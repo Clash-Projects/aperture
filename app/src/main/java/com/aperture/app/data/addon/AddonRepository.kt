@@ -18,7 +18,11 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipInputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,10 +31,12 @@ private val Context.addonsDataStore: DataStore<Preferences> by preferencesDataSt
 )
 
 /**
- * Manages user-installed declarative JSON addons (e.g., Ani.pm official REST+Embed manifest).
+ * Manages user-installed addons across Stremio, Nuvio, CloudStream, Zangetsu, and Aperture.
+ * Supports JSON manifests, provider repository arrays, `.js` provider descriptors/scripts,
+ * and `.cs3` ZIP metadata descriptors (strictly skipping `.dex`/executable code).
  *
  * Stored in an isolated DataStore (`aperture_addons`) so existing Room v4 tables
- * require no migration. Never loads executable code.
+ * require no migration.
  */
 @Singleton
 class AddonRepository @Inject constructor(
@@ -47,7 +53,7 @@ class AddonRepository @Inject constructor(
 
     private val httpClient: OkHttpClient = baseOkHttpClient.newBuilder()
         .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
         .build()
 
     val addons: Flow<List<InstalledAddon>> = context.addonsDataStore.data.map { prefs ->
@@ -96,26 +102,29 @@ class AddonRepository @Inject constructor(
     ): Result<InstalledAddon> = withContext(Dispatchers.IO) {
         val validUrl = AddonValidator.validateHttpsPublicUrl(rawUrl)
             ?: return@withContext Result.failure(
-                IllegalArgumentException("Enter a valid public HTTPS or stremio:// manifest URL (no trackers or local IPs)."),
+                IllegalArgumentException("Enter a valid public HTTPS or stremio:// addon URL (no trackers or local IPs)."),
             )
 
         val candidateUrls = buildList {
             add(validUrl)
             val withoutQuery = validUrl.substringBefore('?').trimEnd('/')
-            if (!withoutQuery.endsWith(".json", ignoreCase = true)) {
+            val hasFileExt = withoutQuery.endsWith(".json", ignoreCase = true) ||
+                withoutQuery.endsWith(".js", ignoreCase = true) ||
+                withoutQuery.endsWith(".cs3", ignoreCase = true)
+            if (!hasFileExt) {
                 add("$withoutQuery/manifest.json")
             }
         }
 
         var lastError: Throwable? = null
         for (targetUrl in candidateUrls) {
-            val fetchRes = fetchManifestString(targetUrl)
-            val rawJson = fetchRes.getOrNull()
-            if (rawJson == null) {
+            val fetchRes = fetchAddonPayload(targetUrl)
+            val bytes = fetchRes.getOrNull()
+            if (bytes == null) {
                 lastError = fetchRes.exceptionOrNull()
             } else {
-                val parsed = installFromJson(
-                    rawJson = rawJson,
+                val parsed = installFromPayloadBytes(
+                    bytes = bytes,
                     sourceUrl = targetUrl,
                     ecosystemHint = ecosystemHint,
                 )
@@ -127,14 +136,14 @@ class AddonRepository @Inject constructor(
         }
 
         Result.failure(
-            lastError ?: IllegalStateException("Could not fetch addon manifest from URL."),
+            lastError ?: IllegalStateException("Could not fetch addon from URL."),
         )
     }
 
-    private fun fetchManifestString(targetUrl: String): Result<String> {
+    private fun fetchAddonPayload(targetUrl: String, maxBytes: Int = MAX_CS3_ARCHIVE_BYTES): Result<ByteArray> {
         val request = Request.Builder()
             .url(targetUrl)
-            .header("Accept", "application/json")
+            .header("Accept", "application/json, text/javascript, application/javascript, application/zip, */*")
             .get()
             .build()
 
@@ -146,33 +155,33 @@ class AddonRepository @Inject constructor(
                     )
                 }
                 val declaredLen = resp.body?.contentLength() ?: -1L
-                if (declaredLen > AddonValidator.MAX_MANIFEST_BYTES) {
+                if (declaredLen > maxBytes) {
                     return Result.failure(
-                        IllegalArgumentException("Addon manifest exceeds 64 KB limit."),
+                        IllegalArgumentException("Addon file exceeds maximum allowed size."),
                     )
                 }
                 val body = resp.body
                 val bytes = if (body == null) {
                     ByteArray(0)
                 } else {
-                    val maxRead = AddonValidator.MAX_MANIFEST_BYTES + 1
+                    val maxRead = maxBytes + 1
                     body.source().use { src ->
                         src.request(maxRead.toLong())
                         val size = minOf(src.buffer.size, maxRead.toLong()).toInt()
                         src.buffer.readByteArray(size.toLong())
                     }
                 }
-                if (bytes.isEmpty() || bytes.size > AddonValidator.MAX_MANIFEST_BYTES) {
+                if (bytes.isEmpty() || bytes.size > maxBytes) {
                     return Result.failure(
-                        IllegalArgumentException("Addon manifest must be between 1 byte and 64 KB."),
+                        IllegalArgumentException("Addon payload must be between 1 byte and ${maxBytes / 1024} KB."),
                     )
                 }
-                Result.success(bytes.toString(Charsets.UTF_8))
+                Result.success(bytes)
             }
         } catch (e: Exception) {
-            appLogger.w(TAG, "Failed fetching addon manifest: ${e.javaClass.simpleName}")
+            appLogger.w(TAG, "Failed fetching addon payload: ${e.javaClass.simpleName}")
             Result.failure(
-                IllegalStateException(e.message ?: "Network error while fetching addon manifest."),
+                IllegalStateException(e.message ?: "Network error while fetching addon."),
             )
         }
     }
@@ -183,16 +192,16 @@ class AddonRepository @Inject constructor(
     ): Result<InstalledAddon> = withContext(Dispatchers.IO) {
         val bytes = try {
             context.contentResolver.openInputStream(uri)?.use { input ->
-                val buffer = java.io.ByteArrayOutputStream()
+                val buffer = ByteArrayOutputStream()
                 val chunk = ByteArray(4096)
                 var total = 0
                 while (true) {
                     val read = input.read(chunk)
                     if (read <= 0) break
                     total += read
-                    if (total > AddonValidator.MAX_MANIFEST_BYTES) {
+                    if (total > MAX_CS3_ARCHIVE_BYTES) {
                         return@withContext Result.failure(
-                            IllegalArgumentException("Addon manifest file exceeds 64 KB limit."),
+                            IllegalArgumentException("Addon file exceeds 4 MB limit."),
                         )
                     }
                     buffer.write(chunk, 0, read)
@@ -214,25 +223,75 @@ class AddonRepository @Inject constructor(
             )
         }
 
-        val rawText = bytes.toString(Charsets.UTF_8)
-        val trimmedStart = rawText.trimStart()
-        if (!trimmedStart.startsWith("{") && !trimmedStart.startsWith("[")) {
-            return@withContext Result.failure(
-                IllegalArgumentException(
-                    "Unsupported file. Script/binary plugins (.js / .cs3 / .apk) are not supported—upload a .json manifest for Stremio, Nuvio, CloudStream, Zangetsu, or Aperture.",
-                ),
+        val hintName = uri.lastPathSegment.orEmpty()
+        val pseudoSource = if (hintName.endsWith(".js", true) || hintName.endsWith(".cs3", true)) {
+            "https://local.import/${hintName.substringAfterLast('/')}"
+        } else {
+            ""
+        }
+
+        installFromPayloadBytes(
+            bytes = bytes,
+            sourceUrl = pseudoSource,
+            ecosystemHint = ecosystemHint,
+            clearPseudoSource = true,
+        )
+    }
+
+    private suspend fun installFromPayloadBytes(
+        bytes: ByteArray,
+        sourceUrl: String,
+        ecosystemHint: String,
+        clearPseudoSource: Boolean = false,
+    ): Result<InstalledAddon> {
+        val effectiveSourceUrl = if (clearPseudoSource) "" else sourceUrl
+        if (isZipArchive(bytes)) {
+            val cs3Json = extractCs3MetadataJson(bytes)
+                ?: return Result.failure(
+                    IllegalArgumentException("Could not find manifest.json inside .cs3 archive."),
+                )
+            val parsedCs3 = AddonManifestParser.parse(
+                rawJson = cs3Json,
+                sourceUrl = sourceUrl,
+                json = json,
+                ecosystemHint = ecosystemHint.ifBlank { AddonEcosystem.CLOUDSTREAM.key },
+            ).getOrElse { return Result.failure(it) }
+
+            val markedProviders = parsedCs3.resolvedProviders.map { p ->
+                p.copy(
+                    format = "cs3",
+                    sourceUrl = p.sourceUrl.ifBlank { effectiveSourceUrl },
+                )
+            }
+            val finalManifest = parsedCs3.copy(
+                ecosystem = AddonEcosystem.CLOUDSTREAM.key,
+                providers = markedProviders,
+            )
+            return saveInstalledManifest(finalManifest, effectiveSourceUrl)
+        }
+
+        if (bytes.size > AddonValidator.MAX_MANIFEST_BYTES) {
+            return Result.failure(
+                IllegalArgumentException("Addon manifest/script exceeds 256 KB limit."),
             )
         }
 
-        installFromJson(rawJson = rawText, sourceUrl = "", ecosystemHint = ecosystemHint)
+        val rawText = bytes.toString(Charsets.UTF_8)
+        return installFromJson(
+            rawJson = rawText,
+            sourceUrl = sourceUrl,
+            ecosystemHint = ecosystemHint,
+            clearSourceUrl = clearPseudoSource,
+        )
     }
 
     suspend fun installFromJson(
         rawJson: String,
         sourceUrl: String = "",
         ecosystemHint: String = "",
+        clearSourceUrl: Boolean = false,
     ): Result<InstalledAddon> = withContext(Dispatchers.IO) {
-        val validated = AddonManifestParser.parse(
+        var validated = AddonManifestParser.parse(
             rawJson = rawJson,
             sourceUrl = sourceUrl,
             json = json,
@@ -241,6 +300,40 @@ class AddonRepository @Inject constructor(
             return@withContext Result.failure(err)
         }
 
+        // If this is a CloudStream / multi-list repository with pluginLists, resolve those provider lists now
+        if (validated.pluginLists.isNotEmpty()) {
+            val aggregatedProviders = mutableListOf<AddonProviderEntry>()
+            aggregatedProviders.addAll(validated.providers)
+            validated.pluginLists.take(MAX_PLUGIN_LISTS).forEach { listUrl ->
+                val listBytes = fetchAddonPayload(listUrl, maxBytes = AddonValidator.MAX_MANIFEST_BYTES).getOrNull()
+                    ?: return@forEach
+                val listText = listBytes.toString(Charsets.UTF_8)
+                AddonManifestParser.parse(
+                    rawJson = listText,
+                    sourceUrl = listUrl,
+                    json = json,
+                    ecosystemHint = validated.ecosystem,
+                ).getOrNull()?.let { parsedList ->
+                    aggregatedProviders.addAll(parsedList.providers)
+                }
+            }
+            if (aggregatedProviders.isNotEmpty()) {
+                validated = validated.copy(
+                    providers = aggregatedProviders.distinctBy {
+                        it.id.ifBlank { it.name.lowercase(Locale.ROOT) }
+                    },
+                )
+            }
+        }
+
+        val savedUrl = if (clearSourceUrl) "" else sourceUrl
+        saveInstalledManifest(validated, savedUrl)
+    }
+
+    private suspend fun saveInstalledManifest(
+        validated: AddonManifest,
+        sourceUrl: String,
+    ): Result<InstalledAddon> {
         val now = System.currentTimeMillis()
         val entry = InstalledAddon(
             manifest = validated,
@@ -251,8 +344,11 @@ class AddonRepository @Inject constructor(
         )
 
         upsertAddon(entry)
-        appLogger.i(TAG, "Installed addon '${validated.id}' v${validated.version} (${validated.resolvedEcosystem.displayName} / ${validated.type})")
-        Result.success(entry)
+        appLogger.i(
+            TAG,
+            "Installed addon '${validated.id}' v${validated.version} (${validated.resolvedEcosystem.displayName} / ${validated.type}, ${validated.resolvedProviders.size} providers)",
+        )
+        return Result.success(entry)
     }
 
     suspend fun refreshAddon(addonId: String): Result<InstalledAddon> {
@@ -261,11 +357,19 @@ class AddonRepository @Inject constructor(
         if (existing.sourceUrl.isBlank()) {
             return Result.failure(IllegalArgumentException("This addon was imported locally and has no remote URL to refresh."))
         }
+        val previousDisabledIds = existing.manifest.resolvedProviders
+            .filter { !it.isEnabled }
+            .map { it.id }
+            .toSet()
         return installFromUrl(
             rawUrl = existing.sourceUrl,
             ecosystemHint = existing.manifest.ecosystem,
         ).map { updated ->
+            val preservedProviders = updated.manifest.resolvedProviders.map { prov ->
+                if (prov.id in previousDisabledIds) prov.copy(isEnabled = false) else prov
+            }
             val merged = updated.copy(
+                manifest = updated.manifest.copy(providers = preservedProviders),
                 isEnabled = existing.isEnabled,
                 installedAtMs = existing.installedAtMs,
             )
@@ -301,6 +405,45 @@ class AddonRepository @Inject constructor(
             } else if (enabled && prefs[Keys.ACTIVE_HOME_ADDON_ID].isNullOrBlank()) {
                 prefs[Keys.ACTIVE_HOME_ADDON_ID] = addonId
             }
+        }
+    }
+
+    suspend fun setProviderEnabled(addonId: String, providerId: String, enabled: Boolean) {
+        context.addonsDataStore.edit { prefs ->
+            val current = decodeAddons(prefs[Keys.INSTALLED_ADDONS_JSON].orEmpty())
+            val updated = current.map { addon ->
+                if (addon.manifest.id != addonId) {
+                    addon
+                } else {
+                    val baseProviders = addon.manifest.resolvedProviders
+                    val nextProviders = baseProviders.map { prov ->
+                        if (prov.id == providerId) prov.copy(isEnabled = enabled) else prov
+                    }
+                    addon.copy(
+                        manifest = addon.manifest.copy(providers = nextProviders),
+                    )
+                }
+            }
+            prefs[Keys.INSTALLED_ADDONS_JSON] = encodeAddons(updated)
+        }
+    }
+
+    suspend fun setAllProvidersEnabled(addonId: String, enabled: Boolean) {
+        context.addonsDataStore.edit { prefs ->
+            val current = decodeAddons(prefs[Keys.INSTALLED_ADDONS_JSON].orEmpty())
+            val updated = current.map { addon ->
+                if (addon.manifest.id != addonId) {
+                    addon
+                } else {
+                    val nextProviders = addon.manifest.resolvedProviders.map { prov ->
+                        prov.copy(isEnabled = enabled)
+                    }
+                    addon.copy(
+                        manifest = addon.manifest.copy(providers = nextProviders),
+                    )
+                }
+            }
+            prefs[Keys.INSTALLED_ADDONS_JSON] = encodeAddons(updated)
         }
     }
 
@@ -352,7 +495,47 @@ class AddonRepository @Inject constructor(
     private fun encodeAddons(list: List<InstalledAddon>): String =
         json.encodeToString(list)
 
-    private companion object {
-        const val TAG = "AddonRepository"
+    companion object {
+        private const val TAG = "AddonRepository"
+        private const val MAX_CS3_ARCHIVE_BYTES = 4 * 1024 * 1024 // 4 MB
+        private const val MAX_PLUGIN_LISTS = 6
+
+        internal fun isZipArchive(bytes: ByteArray): Boolean =
+            bytes.size >= 4 &&
+                bytes[0] == 0x50.toByte() &&
+                bytes[1] == 0x4B.toByte()
+
+        /**
+         * Safely reads ONLY `manifest.json` or `plugin.json` from a CloudStream `.cs3` ZIP archive.
+         * Never extracts or executes `classes.dex` or native binaries.
+         */
+        internal fun extractCs3MetadataJson(zipBytes: ByteArray): String? {
+            if (!isZipArchive(zipBytes)) return null
+            return runCatching {
+                ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        val name = entry.name.substringAfterLast('/').lowercase(Locale.ROOT)
+                        if (!entry.isDirectory && (name == "manifest.json" || name == "plugin.json")) {
+                            val out = ByteArrayOutputStream()
+                            val buf = ByteArray(2048)
+                            var total = 0
+                            while (true) {
+                                val read = zis.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > 64 * 1024) break
+                                out.write(buf, 0, read)
+                            }
+                            val text = out.toString(Charsets.UTF_8.name()).trim()
+                            if (text.startsWith("{")) return@runCatching text
+                        }
+                        zis.closeEntry()
+                        entry = zis.nextEntry
+                    }
+                    null
+                }
+            }.getOrNull()
+        }
     }
 }

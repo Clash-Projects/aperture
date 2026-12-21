@@ -84,6 +84,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.aperture.app.R
 import com.aperture.app.data.addon.AddonHubConfig
+import com.aperture.app.data.addon.AddonProviderEntry
+import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.components.ApertureBrandMark
@@ -99,6 +101,7 @@ import com.aperture.app.ui.components.adaptivePosterColumns
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.screens.home.ActiveAddonPill
+import com.aperture.app.ui.screens.home.AddonProvidersBar
 import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
 import com.aperture.app.ui.theme.ApertureColors
 import kotlinx.coroutines.launch
@@ -122,6 +125,7 @@ fun AddonBrowserScreen(
     }
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val installedAddons by viewModel.installedAddons.collectAsStateWithLifecycle()
     val continueWatching by viewModel.continueWatching.collectAsStateWithLifecycle()
     val recentlyWatched by viewModel.recentlyWatched.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -133,7 +137,28 @@ fun AddonBrowserScreen(
             else -> null
         }
     }
-    val addonDisplayName = state.addon?.manifest?.let { AddonHubConfig.displayNameFor(it) }.orEmpty()
+    val addonDisplayName = state.addon?.manifest?.let { manifest ->
+        val baseName = AddonHubConfig.displayNameFor(manifest)
+        val providers = manifest.resolvedProviders
+        if (providers.size > 1) {
+            "$baseName • ${providers.count { it.isEnabled }}/${providers.size}"
+        } else {
+            baseName
+        }
+    }.orEmpty()
+    val loadedAddonBarProviders = remember(state.addon, installedAddons) {
+        buildList {
+            val active = state.addon
+            if (active != null && active.manifest.resolvedProviders.isNotEmpty()) {
+                active.manifest.resolvedProviders.forEach { add(active to it) }
+            }
+            installedAddons.forEach { addon ->
+                if (addon.isEnabled && addon.manifest.id != active?.manifest?.id && addon.manifest.resolvedProviders.isNotEmpty()) {
+                    addon.manifest.resolvedProviders.forEach { add(addon to it) }
+                }
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -266,6 +291,13 @@ fun AddonBrowserScreen(
                     activeAddonLogoRes = activeAddonLogoRes,
                     isHostedInHome = isHostedInHome,
                     onActiveAddonClick = onActiveAddonClick,
+                    loadedProviders = loadedAddonBarProviders,
+                    onToggleProvider = { aid, provider ->
+                        viewModel.setProviderEnabled(aid, provider.id, !provider.isEnabled)
+                    },
+                    onOpenAddonBar = {
+                        onActiveAddonClick?.invoke() ?: onOpenAddonsSettings()
+                    },
                     state = state,
                     continueWatching = continueWatching,
                     recentlyWatched = recentlyWatched,
@@ -415,6 +447,9 @@ private fun NativeAddonHomeContent(
     activeAddonLogoRes: Int?,
     isHostedInHome: Boolean,
     onActiveAddonClick: (() -> Unit)?,
+    loadedProviders: List<Pair<InstalledAddon, AddonProviderEntry>>,
+    onToggleProvider: (String, AddonProviderEntry) -> Unit,
+    onOpenAddonBar: () -> Unit,
     state: AddonBrowserUiState,
     continueWatching: List<WatchProgressEntity>,
     recentlyWatched: List<MediaItem>,
@@ -699,6 +734,16 @@ private fun NativeAddonHomeContent(
                                     .testTag("addon_filter_chip_${chip.lowercase()}"),
                             )
                         }
+                    }
+                }
+
+                if (loadedProviders.isNotEmpty()) {
+                    item(key = "addon_providers_bar") {
+                        AddonProvidersBar(
+                            entries = loadedProviders,
+                            onToggleProvider = onToggleProvider,
+                            onOpenAddonBar = onOpenAddonBar,
+                        )
                     }
                 }
 

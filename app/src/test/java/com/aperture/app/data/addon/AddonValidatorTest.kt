@@ -53,7 +53,7 @@ class AddonValidatorTest {
     fun `validateManifest rejects invalid id and unsupported type`() {
         assertTrue(AddonValidator.validateManifest(validPartnerManifest().copy(id = "x")).isFailure)
         assertTrue(AddonValidator.validateManifest(validPartnerManifest().copy(id = "bad id!")).isFailure)
-        assertTrue(AddonValidator.validateManifest(validPartnerManifest().copy(type = "JS_PLUGIN")).isFailure)
+        assertTrue(AddonValidator.validateManifest(validPartnerManifest().copy(type = "UNKNOWN_TYPE")).isFailure)
     }
 
     @Test
@@ -301,21 +301,77 @@ class AddonValidatorTest {
     }
 
     @Test
-    fun `AddonManifestParser rejects compiled CloudStream cs3, Nuvio JS scrapers, and local Stremio manifests without baseUrl`() {
+    fun `AddonManifestParser supports CloudStream repos, Nuvio JS scrapers, standalone JS plugins, and local Stremio baseUrl check`() {
         val cs3Repo = """{"name":"CS3 Repo","pluginLists":["https://example.com/plugins.json"]}"""
-        assertTrue(AddonManifestParser.parse(cs3Repo, json = json).isFailure)
+        val cs3RepoParsed = AddonManifestParser.parse(cs3Repo, sourceUrl = "https://example.com/repo.json", json = json)
+        assertTrue(cs3RepoParsed.isSuccess)
+        val cs3Manifest = cs3RepoParsed.getOrThrow()
+        assertEquals(AddonManifest.TYPE_PROVIDER_REPO, cs3Manifest.type)
+        assertEquals(AddonEcosystem.CLOUDSTREAM, cs3Manifest.resolvedEcosystem)
+        assertEquals(listOf("https://example.com/plugins.json"), cs3Manifest.pluginLists)
 
-        val cs3Url = """{"id":"bad.cs3","name":"Plugin","baseUrl":"https://example.com/plugin.cs3"}"""
-        assertTrue(AddonManifestParser.parse(cs3Url, json = json).isFailure)
+        val cs3PluginArray = """
+            [
+              {
+                "name": "StreamSample",
+                "internalName": "StreamSample",
+                "url": "https://example.com/StreamSample.cs3",
+                "tvTypes": ["Movie", "TvSeries"],
+                "language": "en",
+                "version": 3
+              }
+            ]
+        """.trimIndent()
+        val parsedArray = AddonManifestParser.parse(
+            rawJson = cs3PluginArray,
+            sourceUrl = "https://example.com/plugins.json",
+            json = json,
+        ).getOrThrow()
+        assertEquals(AddonEcosystem.CLOUDSTREAM, parsedArray.resolvedEcosystem)
+        assertEquals(1, parsedArray.providers.size)
+        assertEquals("cs3", parsedArray.providers.first().format)
+        assertEquals("https://example.com/StreamSample.cs3", parsedArray.providers.first().sourceUrl)
 
-        val nuvioArray = """[{"id":"nuvio.test","scriptUrl":"https://example.com/a.js"}]"""
-        assertTrue(AddonManifestParser.parse(nuvioArray, json = json).isFailure)
+        val nuvioObject = """
+            {
+              "name": "Nuvio Providers Pack",
+              "scrapers": [
+                { "id": "vidsrc", "name": "VidSrc", "filename": "providers/vidsrc.js", "formats": ["movie", "tv"] },
+                { "id": "anilist_bridge", "name": "Anime Bridge", "url": "https://cdn.example.net/js/anime.js", "supportedTypes": ["anime"] }
+              ]
+            }
+        """.trimIndent()
+        val nuvioManifest = AddonManifestParser.parse(
+            rawJson = nuvioObject,
+            sourceUrl = "https://nuvio.example.com/manifest.json",
+            json = json,
+        ).getOrThrow()
+        assertEquals(AddonManifest.TYPE_PROVIDER_REPO, nuvioManifest.type)
+        assertEquals(AddonEcosystem.NUVIO, nuvioManifest.resolvedEcosystem)
+        assertEquals(2, nuvioManifest.providers.size)
+        assertEquals("https://nuvio.example.com/providers/vidsrc.js", nuvioManifest.providers[0].sourceUrl)
+        assertEquals("js", nuvioManifest.providers[0].format)
+        assertEquals("https://cdn.example.net/js/anime.js", nuvioManifest.providers[1].sourceUrl)
+        assertTrue(nuvioManifest.supportsStreamResolution)
 
-        val nuvioObject = """{"id":"nuvio.plugin","name":"Nuvio JS","scrapers":[{"name":"test"}]}"""
-        assertTrue(AddonManifestParser.parse(nuvioObject, json = json).isFailure)
-
-        val jsPlugin = """{"id":"bad.js","name":"JS Plugin","type":"JS_PLUGIN","baseUrl":"https://example.com"}"""
-        assertTrue(AddonManifestParser.parse(jsPlugin, json = json).isFailure)
+        val standaloneJs = """
+            // @name My Nuvio JS Provider
+            // @version 1.2.0
+            // @description Fast HLS scraper
+            async function getStreams(tmdbId, mediaType, season, episode) {
+              return [{ url: "https://cdn.example.net/stream.m3u8", quality: "1080p" }];
+            }
+            module.exports = { getStreams };
+        """.trimIndent()
+        val jsParsed = AddonManifestParser.parse(
+            rawJson = standaloneJs,
+            sourceUrl = "https://nuvio.example.com/myprovider.js",
+            json = json,
+        ).getOrThrow()
+        assertEquals(AddonEcosystem.NUVIO, jsParsed.resolvedEcosystem)
+        assertEquals(1, jsParsed.providers.size)
+        assertEquals("js", jsParsed.providers.first().format)
+        assertTrue(jsParsed.providers.first().inlineScript.contains("getStreams"))
 
         val localStremioMissingBase = """
             {
@@ -344,6 +400,47 @@ class AddonValidatorTest {
         assertTrue(parsedLocal.isSuccess)
         assertEquals("https://example.com/addon", parsedLocal.getOrThrow().baseUrl)
         assertTrue(parsedLocal.getOrThrow().supportsStremioStream)
+    }
+
+    @Test
+    fun `extractCs3MetadataJson reads manifest from cs3 zip safely without loading dex`() {
+        val baos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(baos).use { zos ->
+            zos.putNextEntry(java.util.zip.ZipEntry("classes.dex"))
+            zos.write(byteArrayOf(0x64, 0x65, 0x78))
+            zos.closeEntry()
+            zos.putNextEntry(java.util.zip.ZipEntry("manifest.json"))
+            zos.write("""{"name":"SampleCS3","version":2,"pluginClassName":"com.example.Sample"}""".toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+        }
+        val extracted = AddonRepository.extractCs3MetadataJson(baos.toByteArray())
+        assertNotNull(extracted)
+        assertTrue(extracted!!.contains("SampleCS3"))
+        assertFalse(extracted.contains("dex"))
+    }
+
+    @Test
+    fun `NuvioJsRunner parseJsResult filters insecure urls and maps streams cleanly`() {
+        val raw = """
+            {
+              "streams": [
+                { "url": "https://cdn.example.net/master.m3u8", "quality": "1080p", "name": "FastHLS", "headers": { "Referer": "https://cdn.example.net/" } },
+                { "url": "http://insecure.example.com/video.mp4", "quality": "720p" },
+                { "url": "https://127.0.0.1/local.mp4", "quality": "480p" }
+              ]
+            }
+        """.trimIndent()
+        val (streams, err) = NuvioJsRunner.parseJsResult(
+            rawResultJson = raw,
+            providerId = "nuvio:fast",
+            providerName = "Nuvio • FastHLS",
+            json = json,
+        )
+        assertNull(err)
+        assertEquals(1, streams.size)
+        assertEquals(1080, streams.first().resolution)
+        assertEquals("HLS", streams.first().format)
+        assertEquals("https://cdn.example.net/", streams.first().headers["Referer"])
     }
 
     @Test

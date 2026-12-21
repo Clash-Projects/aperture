@@ -1,7 +1,10 @@
 package com.aperture.app.data.provider
 
 import com.aperture.app.data.addon.AddonManifest
+import com.aperture.app.data.addon.AddonProviderEntry
 import com.aperture.app.data.addon.AddonRepository
+import com.aperture.app.data.addon.AddonValidator
+import com.aperture.app.data.addon.NuvioJsRunner
 import com.aperture.app.data.addon.RestEmbedAddonClient
 import com.aperture.app.data.addon.StremioHttpClient
 import com.aperture.app.data.local.ProviderDao
@@ -19,6 +22,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -442,6 +447,7 @@ class PlaybackProviderManager @Inject constructor(
     private val addonRepository: AddonRepository,
     private val stremioHttpClient: StremioHttpClient,
     private val restEmbedAddonClient: RestEmbedAddonClient,
+    private val nuvioJsRunner: NuvioJsRunner,
 ) {
     fun observeProviders(): Flow<List<ProviderEntity>> = providerDao.observeProviders()
 
@@ -550,23 +556,144 @@ class PlaybackProviderManager @Inject constructor(
                 }
             }
 
+        val repoResults = resolveProviderRepoAddons(
+            enabledAddons = enabledAddons.map { it.manifest },
+            subjectId = resolvedImdbPair?.second ?: subjectId,
+            season = season,
+            episode = episode,
+            title = title,
+        )
+
         val allProviders = addonProviders + stremioProviders + bridgeProviders + customProviders
-        if (allProviders.isEmpty()) {
+        if (allProviders.isEmpty() && repoResults.isEmpty()) {
             return@coroutineScope listOf(
                 ProviderResolutionResult(
                     providerId = "none",
                     providerName = "No streaming addon",
                     streams = emptyList(),
                     subtitles = emptyList(),
-                    error = "No streaming addon enabled. Install a Stremio, Nuvio, CloudStream, Zangetsu, or Aperture HTTPS manifest in Settings → Addons.",
+                    error = "No streaming addon enabled. Install a Stremio, Nuvio, CloudStream, Zangetsu, or Aperture addon in Settings → Addons.",
                 )
             )
         }
 
-        allProviders.map { provider ->
+        val providerResults = allProviders.map { provider ->
             async {
                 provider.resolveStreams(subjectId, detailPath, season, episode, title)
             }
         }.awaitAll()
+
+        providerResults + repoResults
+    }
+
+    suspend fun resolveProviderRepoAddons(
+        enabledAddons: List<AddonManifest>,
+        subjectId: String,
+        season: Int,
+        episode: Int,
+        title: String,
+    ): List<ProviderResolutionResult> = coroutineScope {
+        val jsSemaphore = Semaphore(3)
+        val tasks = mutableListOf<kotlinx.coroutines.Deferred<ProviderResolutionResult>>()
+        val cs3MetadataOnlyNames = mutableListOf<String>()
+
+        for (manifest in enabledAddons) {
+            val enabledEntries = manifest.providers.filter { it.isEnabled }
+            if (enabledEntries.isEmpty() && !manifest.isProviderRepo) continue
+            val entriesToRun = if (enabledEntries.isNotEmpty()) enabledEntries else manifest.resolvedProviders.filter { it.isEnabled }
+
+            for (entry in entriesToRun) {
+                when {
+                    entry.format.equals("js", ignoreCase = true) || entry.inlineScript.isNotBlank() -> {
+                        tasks.add(
+                            async {
+                                jsSemaphore.withPermit {
+                                    nuvioJsRunner.resolveProviderStreams(
+                                        manifest = manifest,
+                                        provider = entry,
+                                        subjectId = subjectId,
+                                        season = season,
+                                        episode = episode,
+                                        title = title,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                    entry.streamPath.isNotBlank() -> {
+                        val subBase = entry.sourceUrl.takeIf { it.isNotBlank() }?.let {
+                            AddonValidator.validateHttpsPublicUrl(it)?.substringBeforeLast('/')
+                        } ?: manifest.baseUrl
+                        val subManifest = manifest.copy(
+                            id = "${manifest.id}.${entry.id}",
+                            name = entry.name,
+                            baseUrl = subBase,
+                            endpoints = manifest.endpoints.copy(streamPath = entry.streamPath),
+                        )
+                        tasks.add(
+                            async {
+                                restEmbedAddonClient.fetchBridgeStreams(
+                                    manifest = subManifest,
+                                    subjectId = subjectId,
+                                    season = season,
+                                    episode = episode,
+                                    title = title,
+                                ) ?: ProviderResolutionResult(
+                                    providerId = "${manifest.id}:${entry.id}",
+                                    providerName = "${manifest.resolvedEcosystem.displayName} • ${entry.name}",
+                                    streams = emptyList(),
+                                    subtitles = emptyList(),
+                                    error = "No streams returned by ${entry.name}",
+                                )
+                            },
+                        )
+                    }
+                    entry.format.equals("stremio", ignoreCase = true) && entry.sourceUrl.isNotBlank() -> {
+                        val base = entry.sourceUrl.removeSuffix("/manifest.json").trimEnd('/')
+                        val subManifest = manifest.copy(
+                            id = "${manifest.id}.${entry.id}",
+                            name = entry.name,
+                            type = AddonManifest.TYPE_STREMIO_HTTP,
+                            baseUrl = base,
+                            stremioResources = listOf("stream"),
+                        )
+                        tasks.add(
+                            async {
+                                val isSeries = season > 0 && episode > 0
+                                val type = if (isSeries) "series" else "movie"
+                                val videoId = if (isSeries && !subjectId.contains(':')) "$subjectId:$season:$episode" else subjectId
+                                val res = stremioHttpClient.fetchStreams(subManifest, type, videoId)
+                                ProviderResolutionResult(
+                                    providerId = "${manifest.id}:${entry.id}",
+                                    providerName = "${manifest.resolvedEcosystem.displayName} • ${entry.name}",
+                                    streams = res.streams,
+                                    subtitles = res.subtitles,
+                                    error = if (res.streams.isEmpty()) "No streams returned by ${entry.name}" else null,
+                                )
+                            },
+                        )
+                    }
+                    entry.format.equals("cs3", ignoreCase = true) -> {
+                        cs3MetadataOnlyNames.add(entry.name)
+                    }
+                }
+            }
+        }
+
+        val resolved = tasks.awaitAll().toMutableList()
+        if (cs3MetadataOnlyNames.isNotEmpty() && resolved.none { it.streams.isNotEmpty() }) {
+            val preview = cs3MetadataOnlyNames.take(3).joinToString(", ")
+            val extra = if (cs3MetadataOnlyNames.size > 3) " +${cs3MetadataOnlyNames.size - 3} more" else ""
+            resolved.add(
+                ProviderResolutionResult(
+                    providerId = "cloudstream_cs3_meta",
+                    providerName = "CloudStream • $preview$extra",
+                    streams = emptyList(),
+                    subtitles = emptyList(),
+                    error = "CloudStream .cs3 metadata loaded (Android DEX execution disabled by policy; pair with an HTTP/Stremio bridge or Nuvio JS provider to play).",
+                ),
+            )
+        }
+        resolved
     }
 }

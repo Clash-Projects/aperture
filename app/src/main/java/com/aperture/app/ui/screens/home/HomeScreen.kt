@@ -2,6 +2,7 @@ package com.aperture.app.ui.screens.home
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -48,6 +49,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -74,6 +77,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -106,6 +111,7 @@ import com.aperture.app.R
 import kotlinx.coroutines.launch
 import com.aperture.app.data.addon.AddonEcosystem
 import com.aperture.app.data.addon.AddonHubConfig
+import com.aperture.app.data.addon.AddonProviderEntry
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.preferences.HiddenCategoriesRepository
@@ -198,7 +204,7 @@ fun HomeScreen(
 
     val launchAddonFilePicker: () -> Unit = {
         runCatching {
-            addonFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            addonFileLauncher.launch(arrayOf("*/*"))
         }.onFailure {
             installAddonError = "No file picker available on this device. Open Settings to paste URL or JSON."
         }
@@ -208,7 +214,28 @@ fun HomeScreen(
     val visibleFilterChips = remember(filterChips, hiddenCategoryKeys) {
         filterChips.filter { it == "All" || HiddenCategoriesRepository.normalize(it) !in hiddenCategoryKeys }
     }
-    val activeAddonName = activeHomeAddon?.let { AddonHubConfig.displayNameFor(it.manifest) }.orEmpty()
+    val activeAddonName = activeHomeAddon?.manifest?.let { manifest ->
+        val baseName = AddonHubConfig.displayNameFor(manifest)
+        val providers = manifest.resolvedProviders
+        if (providers.size > 1) {
+            "$baseName • ${providers.count { it.isEnabled }}/${providers.size}"
+        } else {
+            baseName
+        }
+    }.orEmpty()
+    val loadedAddonBarProviders = remember(activeHomeAddon, installedAddons) {
+        buildList {
+            val active = activeHomeAddon
+            if (active != null && active.manifest.resolvedProviders.isNotEmpty()) {
+                active.manifest.resolvedProviders.forEach { add(active to it) }
+            }
+            installedAddons.forEach { addon ->
+                if (addon.isEnabled && addon.manifest.id != active?.manifest?.id && addon.manifest.resolvedProviders.isNotEmpty()) {
+                    addon.manifest.resolvedProviders.forEach { add(addon to it) }
+                }
+            }
+        }
+    }
     val activeAddonLogoRes = activeHomeAddon?.manifest?.let { manifest ->
         when {
             AddonHubConfig.isMovieBoxAddon(manifest.id, manifest.name) -> R.drawable.ic_aperture_logo
@@ -443,6 +470,19 @@ fun HomeScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        // Loaded Providers Strip within active multi-provider addons (Nuvio / CloudStream / Stremio)
+                        if (loadedAddonBarProviders.isNotEmpty()) {
+                            item(key = "addon_providers_bar") {
+                                AddonProvidersBar(
+                                    entries = loadedAddonBarProviders,
+                                    onToggleProvider = { addonId, provider ->
+                                        viewModel.setProviderEnabled(addonId, provider.id, !provider.isEnabled)
+                                    },
+                                    onOpenAddonBar = { showAddonSwitcher = true },
+                                )
                             }
                         }
 
@@ -802,6 +842,12 @@ fun HomeScreen(
                 viewModel.selectActiveHomeAddon(addonId)
                 showAddonSwitcher = false
             },
+            onToggleProvider = { addonId, providerId, enabled ->
+                viewModel.setProviderEnabled(addonId, providerId, enabled)
+            },
+            onToggleAllProviders = { addonId, enabled ->
+                viewModel.setAllProvidersEnabled(addonId, enabled)
+            },
             onAddAddonClick = {
                 installAddonError = null
                 showAddonSwitcher = false
@@ -921,7 +967,7 @@ private fun NoAddonHomeEmptyState(
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    text = "Install your own declarative HTTPS JSON manifests or .json files. Aperture bundles no built-in catalogs or scrapers.",
+                    text = "Install your own Stremio, Nuvio (.json / .js), CloudStream (repo / .cs3), Zangetsu, or Aperture addons. Aperture bundles no built-in catalogs or scrapers.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = ApertureColors.TextSecondary,
                     textAlign = TextAlign.Center,
@@ -978,7 +1024,7 @@ private fun NoAddonHomeEmptyState(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Add Addon (URL / JSON)",
+                    text = "Add Addon (URL / JSON / .js)",
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -1001,7 +1047,7 @@ private fun NoAddonHomeEmptyState(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Upload .json Addon File",
+                    text = "Upload .json, .js, or .cs3 File",
                     color = ApertureColors.TextPrimary,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -1163,11 +1209,120 @@ private fun HomeTopOverlayRow(
 }
 
 @Composable
+internal fun AddonProvidersBar(
+    entries: List<Pair<InstalledAddon, AddonProviderEntry>>,
+    onToggleProvider: (String, AddonProviderEntry) -> Unit,
+    onOpenAddonBar: () -> Unit,
+) {
+    val activeCount = entries.count { it.second.isEnabled }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            item(key = "providers_bar_header") {
+                val shape = RoundedCornerShape(50)
+                Surface(
+                    onClick = onOpenAddonBar,
+                    shape = shape,
+                    color = ApertureColors.AccentWhite.copy(alpha = 0.14f),
+                    border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = shape, borderWidth = 2.dp)
+                        .testTag("addon_providers_bar_manage"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Extension,
+                            contentDescription = "Manage providers",
+                            tint = ApertureColors.AccentWhite,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = "Providers ($activeCount/${entries.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ApertureColors.TextPrimary,
+                        )
+                    }
+                }
+            }
+            items(
+                items = entries.take(36),
+                key = { (addon, prov) -> "provider_bar_${addon.manifest.id}_${prov.id}" },
+            ) { (addon, provider) ->
+                val accent = ecosystemAccentColor(addon.manifest.resolvedEcosystem)
+                val shape = RoundedCornerShape(50)
+                Surface(
+                    onClick = { onToggleProvider(addon.manifest.id, provider) },
+                    shape = shape,
+                    color = if (provider.isEnabled) {
+                        accent.copy(alpha = 0.16f)
+                    } else {
+                        ApertureColors.Charcoal.copy(alpha = 0.65f)
+                    },
+                    border = BorderStroke(
+                        width = 0.75.dp,
+                        color = if (provider.isEnabled) accent.copy(alpha = 0.55f) else ApertureColors.GlassBorderSubtle,
+                    ),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = shape, borderWidth = 2.dp)
+                        .testTag("addon_bar_provider_${provider.id}"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (provider.isEnabled) Color(0xFF4ADE80) else ApertureColors.TextTertiary.copy(alpha = 0.45f),
+                                ),
+                        )
+                        Text(
+                            text = provider.name,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (provider.isEnabled) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (provider.isEnabled) ApertureColors.TextPrimary else ApertureColors.TextTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 150.dp),
+                        )
+                        if (provider.format.isNotBlank()) {
+                            Text(
+                                text = provider.format.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (provider.isEnabled) accent else ApertureColors.TextTertiary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ActiveAddonSwitcherDialog(
     installedAddons: List<InstalledAddon>,
     activeHomeAddonId: String,
     installError: String?,
     onSelectAddon: (String) -> Unit,
+    onToggleProvider: (String, String, Boolean) -> Unit,
+    onToggleAllProviders: (String, Boolean) -> Unit,
     onAddAddonClick: () -> Unit,
     onUploadAddonFile: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -1179,6 +1334,18 @@ private fun ActiveAddonSwitcherDialog(
             if (list.isEmpty()) null else eco to list
         }
     }
+    var expandedAddonIds by remember(activeHomeAddonId, installedAddons) {
+        mutableStateOf(
+            buildSet {
+                if (activeHomeAddonId.isNotBlank()) add(activeHomeAddonId)
+                installedAddons
+                    .filter { it.manifest.resolvedProviders.size > 1 || it.manifest.isProviderRepo }
+                    .take(2)
+                    .forEach { add(it.manifest.id) }
+            },
+        )
+    }
+    var providerSearchQuery by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1208,9 +1375,22 @@ private fun ActiveAddonSwitcherDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                val totalProviderCount = remember(installedAddons) {
+                    installedAddons.sumOf { it.manifest.resolvedProviders.size }
+                }
+                if (totalProviderCount > 6) {
+                    OutlinedTextField(
+                        value = providerSearchQuery,
+                        onValueChange = { providerSearchQuery = it },
+                        placeholder = { Text("Filter loaded providers...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
                 if (installedAddons.isEmpty()) {
                     Text(
-                        text = "No addons installed yet. Add a URL, JSON manifest, or .json file for Stremio, Nuvio, CloudStream, Zangetsu, or Aperture.",
+                        text = "No addons installed yet. Add a URL, JSON, .js (Nuvio), or .cs3 (CloudStream) addon.",
                         style = MaterialTheme.typography.bodySmall,
                         color = ApertureColors.TextSecondary,
                     )
@@ -1241,14 +1421,22 @@ private fun ActiveAddonSwitcherDialog(
                             val isRunning = addon.isEnabled && manifest.id == activeHomeAddonId
                             val isDirect = manifest.isDirectRestCatalog
                             val shape = RoundedCornerShape(14.dp)
-                            val providerCount = manifest.resolvedProviders.size
+                            val providers = manifest.resolvedProviders
+                            val activeProviderCount = providers.count { it.isEnabled }
+                            val isExpanded = manifest.id in expandedAddonIds
+                            val filteredProviders = if (providerSearchQuery.isBlank()) {
+                                providers
+                            } else {
+                                providers.filter {
+                                    it.name.contains(providerSearchQuery, ignoreCase = true) ||
+                                        it.types.any { t -> t.contains(providerSearchQuery, ignoreCase = true) }
+                                }
+                            }
+
                             GlassPanel(
                                 shape = shape,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 56.dp)
-                                    .apertureFocusRing(shape = shape, borderWidth = 2.dp)
-                                    .clip(shape)
                                     .then(
                                         if (isRunning) {
                                             Modifier.border(1.dp, Color(0xFF4ADE80).copy(alpha = 0.65f), shape)
@@ -1256,100 +1444,217 @@ private fun ActiveAddonSwitcherDialog(
                                             Modifier
                                         },
                                     )
-                                    .clickable {
-                                        onSelectAddon(manifest.id)
-                                    }
                                     .testTag("addon_switcher_item_${manifest.id}"),
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    val displayName = AddonHubConfig.displayNameFor(manifest)
-                                    val logoRes = when {
-                                        AddonHubConfig.isMovieBoxAddon(manifest.id, manifest.name) -> R.drawable.ic_aperture_logo
-                                        AddonHubConfig.isAniPmAddon(manifest.id, manifest.name) -> R.drawable.ic_anipm_logo
-                                        else -> null
-                                    }
-                                    when {
-                                        manifest.logoUrl.isNotBlank() -> {
-                                            AsyncImage(
-                                                model = manifest.logoUrl,
-                                                contentDescription = displayName,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(28.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(8.dp)),
-                                            )
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 56.dp)
+                                            .apertureFocusRing(shape = shape, borderWidth = 2.dp)
+                                            .clickable { onSelectAddon(manifest.id) }
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        val displayName = AddonHubConfig.displayNameFor(manifest)
+                                        val logoRes = when {
+                                            AddonHubConfig.isMovieBoxAddon(manifest.id, manifest.name) -> R.drawable.ic_aperture_logo
+                                            AddonHubConfig.isAniPmAddon(manifest.id, manifest.name) -> R.drawable.ic_anipm_logo
+                                            else -> null
                                         }
-                                        logoRes != null -> {
-                                            Image(
-                                                painter = painterResource(id = logoRes),
-                                                contentDescription = displayName,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier
-                                                    .size(28.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(8.dp)),
-                                            )
-                                        }
-                                        else -> {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(9.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        when {
-                                                            isRunning -> Color(0xFF4ADE80)
-                                                            addon.isEnabled -> ecoColor
-                                                            else -> ApertureColors.TextTertiary.copy(alpha = 0.5f)
-                                                        },
-                                                    ),
-                                            )
-                                        }
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = displayName,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = ApertureColors.TextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = buildString {
-                                                append(
-                                                    when {
-                                                        isRunning -> "Running on Home"
-                                                        !addon.isEnabled -> "Disabled • Tap to enable"
-                                                        isDirect -> "Catalog addon • Tap to run"
-                                                        manifest.supportsStreamResolution && manifest.stremioCatalogs.isEmpty() ->
-                                                            "Stream provider • Tap to inspect"
-                                                        else -> "Tap to run on Home"
-                                                    },
+                                        when {
+                                            manifest.logoUrl.isNotBlank() -> {
+                                                AsyncImage(
+                                                    model = manifest.logoUrl,
+                                                    contentDescription = displayName,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(28.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(8.dp)),
                                                 )
-                                                if (providerCount > 0) {
-                                                    append(" • $providerCount provider${if (providerCount == 1) "" else "s"}")
-                                                }
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (isRunning) Color(0xFFD1FAE5) else ApertureColors.TextTertiary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                            }
+                                            logoRes != null -> {
+                                                Image(
+                                                    painter = painterResource(id = logoRes),
+                                                    contentDescription = displayName,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(28.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(8.dp)),
+                                                )
+                                            }
+                                            else -> {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(9.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            when {
+                                                                isRunning -> Color(0xFF4ADE80)
+                                                                addon.isEnabled -> ecoColor
+                                                                else -> ApertureColors.TextTertiary.copy(alpha = 0.5f)
+                                                            },
+                                                        ),
+                                                )
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = displayName,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = ApertureColors.TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = buildString {
+                                                    append(
+                                                        when {
+                                                            isRunning -> "Running on Home"
+                                                            !addon.isEnabled -> "Disabled • Tap to enable"
+                                                            isDirect -> "Catalog addon • Tap to run"
+                                                            manifest.supportsStreamResolution && manifest.stremioCatalogs.isEmpty() ->
+                                                                "Stream pack • Tap to activate"
+                                                            else -> "Tap to run on Home"
+                                                        },
+                                                    )
+                                                    if (providers.isNotEmpty()) {
+                                                        append(" • $activeProviderCount/${providers.size} providers")
+                                                    }
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isRunning) Color(0xFFD1FAE5) else ApertureColors.TextTertiary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        if (isRunning) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = "Active",
+                                                tint = Color(0xFF4ADE80),
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                        if (providers.size > 1) {
+                                            IconButton(
+                                                onClick = {
+                                                    expandedAddonIds = if (isExpanded) {
+                                                        expandedAddonIds - manifest.id
+                                                    } else {
+                                                        expandedAddonIds + manifest.id
+                                                    }
+                                                },
+                                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                                    contentDescription = if (isExpanded) "Hide providers" else "Show providers",
+                                                    tint = ApertureColors.TextSecondary,
+                                                )
+                                            }
+                                        }
                                     }
-                                    if (isRunning) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CheckCircle,
-                                            contentDescription = "Active",
-                                            tint = Color(0xFF4ADE80),
-                                            modifier = Modifier.size(20.dp),
-                                        )
+
+                                    AnimatedVisibility(visible = providers.size > 1 && isExpanded) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(ApertureColors.PureBlack.copy(alpha = 0.4f))
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = "Providers ($activeProviderCount/${providers.size})",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = ApertureColors.TextSecondary,
+                                                )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    TextButton(
+                                                        onClick = { onToggleAllProviders(manifest.id, true) },
+                                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                                    ) {
+                                                        Text("All On", style = MaterialTheme.typography.labelSmall, color = ApertureColors.AccentWhite)
+                                                    }
+                                                    TextButton(
+                                                        onClick = { onToggleAllProviders(manifest.id, false) },
+                                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                                    ) {
+                                                        Text("All Off", style = MaterialTheme.typography.labelSmall, color = ApertureColors.TextTertiary)
+                                                    }
+                                                }
+                                            }
+                                            filteredProviders.forEach { provider ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(ApertureColors.Charcoal.copy(alpha = 0.55f))
+                                                        .clickable {
+                                                            onToggleProvider(manifest.id, provider.id, !provider.isEnabled)
+                                                        }
+                                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        ) {
+                                                            Text(
+                                                                text = provider.name,
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                color = if (provider.isEnabled) ApertureColors.TextPrimary else ApertureColors.TextTertiary,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f, fill = false),
+                                                            )
+                                                            if (provider.format.isNotBlank()) {
+                                                                Text(
+                                                                    text = provider.format.uppercase(),
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = ecoColor,
+                                                                )
+                                                            }
+                                                        }
+                                                        val subtitle = buildList {
+                                                            if (provider.types.isNotEmpty()) add(provider.types.joinToString(" • "))
+                                                            if (provider.languages.isNotEmpty()) add(provider.languages.joinToString(", ").uppercase())
+                                                        }.joinToString(" • ")
+                                                        if (subtitle.isNotBlank()) {
+                                                            Text(
+                                                                text = subtitle,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = ApertureColors.TextTertiary,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                            )
+                                                        }
+                                                    }
+                                                    Switch(
+                                                        checked = provider.isEnabled,
+                                                        onCheckedChange = { checked ->
+                                                            onToggleProvider(manifest.id, provider.id, checked)
+                                                        },
+                                                        colors = SwitchDefaults.colors(
+                                                            checkedThumbColor = ApertureColors.PureBlack,
+                                                            checkedTrackColor = ApertureColors.AccentWhite,
+                                                        ),
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1377,7 +1682,7 @@ private fun ActiveAddonSwitcherDialog(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Add URL / JSON Addon",
+                        text = "Add URL / JSON / .js",
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -1400,7 +1705,7 @@ private fun ActiveAddonSwitcherDialog(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Upload .json File",
+                        text = "Upload .json / .js / .cs3 File",
                         color = ApertureColors.TextPrimary,
                         fontWeight = FontWeight.Medium,
                     )
@@ -1466,7 +1771,7 @@ private fun HomeQuickAddAddonDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "Install HTTPS or stremio:// JSON manifests for Stremio, Nuvio, CloudStream, Zangetsu, or Aperture.",
+                    text = "Install Stremio, Nuvio (.json / .js), CloudStream (repo / .cs3), Zangetsu, or Aperture addons.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ApertureColors.TextSecondary,
                 )
@@ -1514,8 +1819,8 @@ private fun HomeQuickAddAddonDialog(
                     OutlinedTextField(
                         value = urlInput,
                         onValueChange = { urlInput = it },
-                        label = { Text("Manifest URL (https:// or stremio://)") },
-                        placeholder = { Text("https://.../manifest.json") },
+                        label = { Text("Manifest / Repo / .js / .cs3 URL") },
+                        placeholder = { Text("https://.../manifest.json or plugins.json") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1523,7 +1828,7 @@ private fun HomeQuickAddAddonDialog(
                     OutlinedTextField(
                         value = jsonInput,
                         onValueChange = { jsonInput = it },
-                        label = { Text("Manifest JSON") },
+                        label = { Text("Manifest JSON or JS Provider") },
                         placeholder = { Text("{\"id\":\"example.addon\",...}") },
                         textStyle = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = FontFamily.Monospace,
@@ -1549,7 +1854,7 @@ private fun HomeQuickAddAddonDialog(
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Upload .json File Instead", color = ApertureColors.TextPrimary)
+                    Text("Upload .json, .js, or .cs3 File", color = ApertureColors.TextPrimary)
                 }
             }
         },

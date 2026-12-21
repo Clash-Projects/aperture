@@ -175,6 +175,9 @@ class AddonBrowserViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(AddonBrowserUiState(addonId = initialAddonId))
     val uiState: StateFlow<AddonBrowserUiState> = _uiState.asStateFlow()
 
+    val installedAddons: StateFlow<List<InstalledAddon>> = addonRepository.addons
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     @Volatile
     private var allowNsfwContent: Boolean = false
     @Volatile
@@ -401,6 +404,12 @@ class AddonBrowserViewModel @Inject constructor(
         }
     }
 
+    fun setProviderEnabled(addonId: String, providerId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            addonRepository.setProviderEnabled(addonId, providerId, enabled)
+        }
+    }
+
     fun refreshFeed() {
         val manifest = _uiState.value.addon?.manifest ?: return
         loadFeed(manifest, forceRefresh = true)
@@ -446,6 +455,59 @@ class AddonBrowserViewModel @Inject constructor(
                         feedError = if (sections.isEmpty()) {
                             "No titles returned by ${manifest.name}. Check your connection or pull to retry."
                         } else null,
+                    )
+                }
+                return@launch
+            }
+
+            if (manifest.isProviderRepo) {
+                val otherCatalogAddon = addonRepository.getEnabledAddons()
+                    .firstOrNull { it.manifest.isStremioHttp && it.manifest.stremioCatalogs.isNotEmpty() }
+                if (otherCatalogAddon != null) {
+                    val (banners, sections) = runCatching {
+                        stremioHttpClient.fetchHomeFeed(otherCatalogAddon.manifest, allowNsfwContent = safe)
+                    }.getOrDefault(emptyList<MediaItem>() to emptyList())
+                    if (sections.isNotEmpty()) {
+                        _uiState.update {
+                            it.copy(
+                                isLoadingFeed = false,
+                                isRefreshing = false,
+                                featuredBanners = banners,
+                                sections = sections,
+                                feedError = null,
+                            )
+                        }
+                        return@launch
+                    }
+                }
+                val isAnimeFocused = manifest.resolvedProviders.any { p ->
+                    p.types.any { it.contains("anime", ignoreCase = true) }
+                } || manifest.resolvedEcosystem == com.aperture.app.data.addon.AddonEcosystem.ZANGETSU
+                if (isAnimeFocused) {
+                    val feed = aniListMetadataClient.fetchHomeFeed(allowNsfwContent = safe)
+                    if (feed.sections.isNotEmpty()) {
+                        aniListMetaCache.putAll(feed.metaById)
+                        _uiState.update {
+                            it.copy(
+                                isLoadingFeed = false,
+                                isRefreshing = false,
+                                featuredBanners = feed.banners,
+                                sections = feed.sections,
+                                feedError = null,
+                            )
+                        }
+                        return@launch
+                    }
+                }
+                val enabledProviderCount = manifest.resolvedProviders.count { it.isEnabled }
+                val totalProviderCount = manifest.resolvedProviders.size
+                _uiState.update {
+                    it.copy(
+                        isLoadingFeed = false,
+                        isRefreshing = false,
+                        featuredBanners = emptyList(),
+                        sections = emptyList(),
+                        feedError = "${manifest.name} (${manifest.resolvedEcosystem.displayName}) has $enabledProviderCount/$totalProviderCount providers active in the addon bar. Search or switch to a catalog addon—enabled providers resolve streams automatically when playing.",
                     )
                 }
                 return@launch
@@ -807,6 +869,59 @@ class AddonBrowserViewModel @Inject constructor(
                         } else null,
                     )
                 }
+            } else if (manifest.isProviderRepo) {
+                val catalogAddons = addonRepository.getEnabledAddons()
+                    .filter { it.manifest.isStremioHttp && it.manifest.stremioCatalogs.isNotEmpty() }
+                if (catalogAddons.isNotEmpty()) {
+                    val combined = coroutineScope {
+                        catalogAddons.map { catAddon ->
+                            async {
+                                runCatching {
+                                    stremioHttpClient.searchCatalogs(
+                                        manifest = catAddon.manifest,
+                                        query = query,
+                                        allowNsfwContent = safe,
+                                    )
+                                }.getOrDefault(emptyList())
+                            }
+                        }.awaitAll().flatten()
+                    }
+                    val sanitized = sanitize(combined, safe)
+                    _uiState.update {
+                        it.copy(
+                            isSearching = false,
+                            isLoadingMoreSearch = false,
+                            searchResults = sanitized,
+                            searchHasNextPage = false,
+                            searchError = if (sanitized.isEmpty()) "No titles found for \"$query\"." else null,
+                        )
+                    }
+                } else {
+                    val res = aniListMetadataClient.searchAnime(
+                        query = query,
+                        page = page,
+                        perPage = 30,
+                        allowNsfwContent = safe,
+                    )
+                    aniListMetaCache.putAll(res.metaById)
+                    val merged = if (append) {
+                        (_uiState.value.searchResults + res.items).distinctBy { it.id }
+                    } else {
+                        res.items
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isSearching = false,
+                            isLoadingMoreSearch = false,
+                            searchResults = merged,
+                            searchPage = res.currentPage,
+                            searchHasNextPage = res.hasNextPage,
+                            searchError = if (merged.isEmpty()) {
+                                res.error ?: "No titles found for \"$query\"."
+                            } else null,
+                        )
+                    }
+                }
             } else {
                 val results = runCatching {
                     restEmbedAddonClient.searchTitles(
@@ -866,7 +981,8 @@ class AddonBrowserViewModel @Inject constructor(
     fun openItemDetail(item: MediaItem) {
         val manifest = _uiState.value.addon?.manifest ?: return
         val cachedMeta = aniListMetaCache[item.id]
-        val isStremio = manifest.isStremioHttp
+        val isStremio = manifest.isStremioHttp ||
+            (manifest.isProviderRepo && (item.id.startsWith("tt", ignoreCase = true) || item.detailPath in setOf("movie", "series", "anime")))
         val useAniList = !isStremio && AniListMetadataClient.isAnimeAddon(manifest)
         val safe = allowNsfwContent
 
@@ -892,7 +1008,7 @@ class AddonBrowserViewModel @Inject constructor(
                 val itemType = item.detailPath.ifBlank {
                     StremioHttpClient.stremioTypeForCategory(item.category)
                 }
-                var fetchedMeta = if (manifest.supportsStremioMeta || manifest.stremioResources.isEmpty()) {
+                var fetchedMeta = if (manifest.isStremioHttp && (manifest.supportsStremioMeta || manifest.stremioResources.isEmpty())) {
                     stremioHttpClient.fetchMeta(manifest, itemType, item.id, safe)
                 } else null
 
@@ -1274,7 +1390,17 @@ class AddonBrowserViewModel @Inject constructor(
                 results.addAll(bridgeRes)
             }
 
-            // 3. Direct Aperture catalog addons (if configured)
+            // 3. Multi-provider repositories (Nuvio .js, CloudStream repos, custom sub-providers)
+            val repoResults = providerManager.resolveProviderRepoAddons(
+                enabledAddons = enabledAddons.map { it.manifest },
+                subjectId = stremioVideoId?.substringBefore(':') ?: item.id,
+                season = if (isSeries) season else 0,
+                episode = if (isSeries) epNumber else 0,
+                title = stateSnap.selectedAniListMeta?.title ?: item.title,
+            )
+            results.addAll(repoResults)
+
+            // 4. Direct Aperture catalog addons (if configured)
             val nativeRes = resolveNativeEpisode(
                 item = item,
                 detail = detail,
@@ -1432,7 +1558,8 @@ class AddonBrowserViewModel @Inject constructor(
 
         viewModelScope.launch {
             val activeManifest = stateSnapshot.addon?.manifest
-            val resolvedResult = if (activeManifest?.isStremioHttp == true) {
+            val useMultiStream = activeManifest?.isStremioHttp == true || activeManifest?.isProviderRepo == true
+            val resolvedResult = if (useMultiStream && activeManifest != null) {
                 resolveStremioEpisode(
                     manifest = activeManifest,
                     item = item,
@@ -1453,13 +1580,12 @@ class AddonBrowserViewModel @Inject constructor(
             }
 
             val resolved = resolvedResult.getOrElse { err ->
-                val isStremio = activeManifest?.isStremioHttp == true
                 _uiState.update {
                     it.copy(
                         isResolvingPlayback = false,
                         resolvingEpisode = 0,
                         playbackError = err.message ?: "No direct stream available for Episode $epNumber in Aperture Player.",
-                        fallbackEmbedPayload = if (isStremio) null else buildEmbedPayload(item, detail, epNumber, meta),
+                        fallbackEmbedPayload = if (useMultiStream) null else buildEmbedPayload(item, detail, epNumber, meta),
                     )
                 }
                 return@launch
@@ -1556,7 +1682,7 @@ class AddonBrowserViewModel @Inject constructor(
 
         viewModelScope.launch {
             val activeManifest = stateSnapshot.addon?.manifest
-            val resolved = if (activeManifest?.isStremioHttp == true) {
+            val resolved = if (activeManifest?.isStremioHttp == true || activeManifest?.isProviderRepo == true) {
                 resolveStremioEpisode(
                     manifest = activeManifest,
                     item = item,
@@ -1695,6 +1821,14 @@ class AddonBrowserViewModel @Inject constructor(
             }
         }.awaitAll().filterNotNull()
 
+        val repoResults = providerManager.resolveProviderRepoAddons(
+            enabledAddons = enabledAddons.map { it.manifest },
+            subjectId = videoId.substringBefore(':').ifBlank { item.id },
+            season = if (hasSeasons) season else 0,
+            episode = if (hasSeasons) epNumber else 0,
+            title = stremioMeta?.title?.ifBlank { item.title } ?: item.title,
+        )
+
         val subtitleAddons = enabledAddons
             .map { it.manifest }
             .filter { it.supportsStremioSubtitles }
@@ -1702,9 +1836,14 @@ class AddonBrowserViewModel @Inject constructor(
             async { stremioHttpClient.fetchSubtitles(subManifest, rawType, videoId) }
         }.awaitAll().flatten()
 
-        val streams = (stremioResults.flatMap { it.streams } + bridgeResults.flatMap { it.streams })
+        val streams = (stremioResults.flatMap { it.streams } +
+            bridgeResults.flatMap { it.streams } +
+            repoResults.flatMap { it.streams })
             .distinctBy { it.url }
-        val subtitles = (stremioResults.flatMap { it.subtitles } + bridgeResults.flatMap { it.subtitles } + externalSubs)
+        val subtitles = (stremioResults.flatMap { it.subtitles } +
+            bridgeResults.flatMap { it.subtitles } +
+            repoResults.flatMap { it.subtitles } +
+            externalSubs)
             .distinctBy { it.url }
         val hadTorrentOnly = stremioResults.any { it.hadTorrentOnlyStreams }
 

@@ -122,6 +122,18 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun setProviderEnabled(addonId: String, providerId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            addonRepository.setProviderEnabled(addonId, providerId, enabled)
+        }
+    }
+
+    fun setAllProvidersEnabled(addonId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            addonRepository.setAllProvidersEnabled(addonId, enabled)
+        }
+    }
+
     fun installAddonFromUrl(
         url: String,
         ecosystemHint: String = "",

@@ -436,6 +436,8 @@ fun SettingsScreen(
                                     onInstallUri = { uri, eco, cb -> viewModel.installAddonFromUri(uri, eco, cb) },
                                     onRefresh = viewModel::refreshAddon,
                                     onToggle = viewModel::setAddonEnabled,
+                                    onToggleProvider = viewModel::setAddonProviderEnabled,
+                                    onToggleAllProviders = viewModel::setAllAddonProvidersEnabled,
                                     onRemove = viewModel::removeAddon,
                                     onStatusMessage = { msg -> statusBanner = msg },
                                 )

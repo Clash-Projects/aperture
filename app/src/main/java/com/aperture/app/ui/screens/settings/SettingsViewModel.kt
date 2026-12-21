@@ -281,6 +281,14 @@ class SettingsViewModel @Inject constructor(
         addonRepository.setAddonEnabled(addonId, enabled)
     }
 
+    fun setAddonProviderEnabled(addonId: String, providerId: String, enabled: Boolean) = viewModelScope.launch {
+        addonRepository.setProviderEnabled(addonId, providerId, enabled)
+    }
+
+    fun setAllAddonProvidersEnabled(addonId: String, enabled: Boolean) = viewModelScope.launch {
+        addonRepository.setAllProvidersEnabled(addonId, enabled)
+    }
+
     fun removeAddon(addonId: String) = viewModelScope.launch {
         addonRepository.removeAddon(addonId)
     }

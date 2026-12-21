@@ -91,6 +91,8 @@ fun AddonsSection(
     onInstallUri: (Uri, String, (Result<InstalledAddon>) -> Unit) -> Unit,
     onRefresh: (String, (Result<InstalledAddon>) -> Unit) -> Unit,
     onToggle: (String, Boolean) -> Unit,
+    onToggleProvider: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    onToggleAllProviders: (String, Boolean) -> Unit = { _, _ -> },
     onRemove: (String) -> Unit,
     onStatusMessage: (String) -> Unit,
 ) {
@@ -188,7 +190,7 @@ fun AddonsSection(
                             color = ApertureColors.TextPrimary,
                         )
                         Text(
-                            text = "Stremio, Nuvio, CloudStream, Zangetsu & Aperture JSON manifests",
+                            text = "Stremio, Nuvio (.json / .js), CloudStream (repo / .cs3), Zangetsu & Aperture",
                             style = MaterialTheme.typography.labelSmall,
                             color = ApertureColors.TextTertiary,
                         )
@@ -214,7 +216,7 @@ fun AddonsSection(
                         .apertureFocusRing(shape = RoundedCornerShape(14.dp))
                         .clickable {
                             runCatching {
-                                directFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                directFileLauncher.launch(arrayOf("*/*"))
                             }.onFailure {
                                 onStatusMessage("No file picker available on this device. Tap Install to paste URL or JSON.")
                             }
@@ -227,12 +229,12 @@ fun AddonsSection(
                     SettingsLeadingIcon(Icons.Rounded.UploadFile)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Upload .json Manifest File",
+                            text = "Upload .json, .js, or .cs3 File",
                             style = MaterialTheme.typography.titleSmall,
                             color = ApertureColors.TextPrimary,
                         )
                         Text(
-                            text = "Import declarative JSON manifests (compiled .cs3 / .js scripts blocked)",
+                            text = "Import manifests, Nuvio .js plugins, or CloudStream .cs3 / plugins lists",
                             style = MaterialTheme.typography.labelSmall,
                             color = ApertureColors.TextTertiary,
                         )
@@ -396,6 +398,12 @@ fun AddonsSection(
                                         onStatusMessage("Removed $name")
                                     },
                                     onToggle = { enabled -> onToggle(addon.manifest.id, enabled) },
+                                    onToggleProvider = { providerId, enabled ->
+                                        onToggleProvider(addon.manifest.id, providerId, enabled)
+                                    },
+                                    onToggleAllProviders = { enabled ->
+                                        onToggleAllProviders(addon.manifest.id, enabled)
+                                    },
                                 )
                             }
                         }
@@ -461,6 +469,8 @@ private fun InstalledAddonRow(
     onRefresh: () -> Unit,
     onRemove: () -> Unit,
     onToggle: (Boolean) -> Unit,
+    onToggleProvider: (String, Boolean) -> Unit,
+    onToggleAllProviders: (Boolean) -> Unit,
 ) {
     val manifest = addon.manifest
     val displayName = AddonHubConfig.displayNameFor(manifest)
@@ -670,36 +680,98 @@ private fun InstalledAddonRow(
                     )
                 }
                 if (providers.isNotEmpty()) {
-                    Text(
-                        text = "Installed Providers (${providers.size})",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ApertureColors.TextPrimary,
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val activeProvidersCount = providers.count { it.isEnabled }
+                        Text(
+                            text = "Providers ($activeProvidersCount/${providers.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ApertureColors.TextPrimary,
+                        )
+                        if (providers.size > 1) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(
+                                    onClick = { onToggleAllProviders(true) },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("All On", style = MaterialTheme.typography.labelSmall, color = ApertureColors.AccentWhite)
+                                }
+                                TextButton(
+                                    onClick = { onToggleAllProviders(false) },
+                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("All Off", style = MaterialTheme.typography.labelSmall, color = ApertureColors.TextTertiary)
+                                }
+                            }
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         providers.forEach { provider ->
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(ApertureColors.Charcoal.copy(alpha = 0.55f))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = "• ${provider.name}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ApertureColors.TextPrimary,
+                                Column(
                                     modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                val metaParts = buildList {
-                                    if (provider.types.isNotEmpty()) add(provider.types.joinToString("/").uppercase())
-                                    if (provider.languages.isNotEmpty()) add(provider.languages.joinToString(", "))
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = provider.name,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (provider.isEnabled) ApertureColors.TextPrimary else ApertureColors.TextTertiary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (provider.format.isNotBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(5.dp),
+                                                color = ApertureColors.PureBlack.copy(alpha = 0.6f),
+                                            ) {
+                                                Text(
+                                                    text = provider.format.uppercase(),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = accent,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    val metaParts = buildList {
+                                        if (provider.types.isNotEmpty()) add(provider.types.joinToString("/").uppercase())
+                                        if (provider.languages.isNotEmpty()) add(provider.languages.joinToString(", "))
+                                    }
+                                    if (metaParts.isNotEmpty()) {
+                                        Text(
+                                            text = metaParts.joinToString(" • "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ApertureColors.TextTertiary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
-                                if (metaParts.isNotEmpty()) {
-                                    Text(
-                                        text = metaParts.joinToString(" • "),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ApertureColors.TextTertiary,
+                                if (providers.size > 1) {
+                                    Switch(
+                                        checked = provider.isEnabled,
+                                        onCheckedChange = { onToggleProvider(provider.id, it) },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = ApertureColors.PureBlack,
+                                            checkedTrackColor = ApertureColors.AccentWhite,
+                                        ),
                                     )
                                 }
                             }
@@ -861,7 +933,7 @@ private fun AddAddonDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "Supports HTTPS / stremio:// JSON manifests for Stremio, Nuvio, CloudStream, Zangetsu, and Aperture. Compiled .cs3 or .js scrapers are not executed.",
+                    text = "Install Stremio, Nuvio (.json / .js), CloudStream (repo / .cs3), Zangetsu, or Aperture addons by URL, pasted JSON/JS, or local file upload.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ApertureColors.TextSecondary,
                 )
@@ -924,8 +996,8 @@ private fun AddAddonDialog(
                         OutlinedTextField(
                             value = urlInput,
                             onValueChange = { urlInput = it },
-                            label = { Text("Manifest URL (https:// or stremio://)") },
-                            placeholder = { Text("https://.../manifest.json") },
+                            label = { Text("Manifest / Repo / .js / .cs3 URL") },
+                            placeholder = { Text("https://.../manifest.json or plugins.json") },
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -936,7 +1008,7 @@ private fun AddAddonDialog(
                         OutlinedButton(
                             onClick = {
                                 runCatching {
-                                    dialogFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                    dialogFileLauncher.launch(arrayOf("*/*"))
                                 }.onFailure {
                                     onPickerUnavailable()
                                 }
@@ -957,7 +1029,7 @@ private fun AddAddonDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (selectedFileName.isBlank()) "Choose .json File" else "Change File",
+                                text = if (selectedFileName.isBlank()) "Choose .json / .js / .cs3 File" else "Change File",
                                 color = ApertureColors.AccentWhite,
                                 fontWeight = FontWeight.SemiBold,
                             )

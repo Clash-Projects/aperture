@@ -88,6 +88,13 @@ data class AddonProviderEntry(
     val name: String = "",
     val types: List<String> = emptyList(),
     val languages: List<String> = emptyList(),
+    val sourceUrl: String = "",
+    val streamPath: String = "",
+    val format: String = "",
+    val logoUrl: String = "",
+    val description: String = "",
+    val isEnabled: Boolean = true,
+    val inlineScript: String = "",
 )
 
 @Serializable
@@ -132,17 +139,21 @@ data class AddonManifest(
     val stremioTypes: List<String> = emptyList(),
     val stremioCatalogs: List<StremioCatalogEntry> = emptyList(),
     val stremioIdPrefixes: List<String> = emptyList(),
+    val pluginLists: List<String> = emptyList(),
     val logoUrl: String = "",
 ) {
     val isEmbedOnly: Boolean
         get() = type.equals(TYPE_REST_EMBED, ignoreCase = true) ||
-            (!isStremioHttp && !supportsDirectDownload)
+            (!isStremioHttp && !isProviderRepo && !supportsDirectDownload)
 
     val isDirectRestCatalog: Boolean
         get() = type.equals(TYPE_REST_DIRECT, ignoreCase = true) && endpoints.searchPath.isNotBlank()
 
     val isStremioHttp: Boolean
         get() = type.equals(TYPE_STREMIO_HTTP, ignoreCase = true)
+
+    val isProviderRepo: Boolean
+        get() = type.equals(TYPE_PROVIDER_REPO, ignoreCase = true)
 
     val supportsStremioStream: Boolean
         get() = isStremioHttp && (
@@ -160,7 +171,17 @@ data class AddonManifest(
         get() = !isStremioHttp && endpoints.streamPath.isNotBlank()
 
     val supportsStreamResolution: Boolean
-        get() = supportsStremioStream || supportsRestStreamBridge || isDirectRestCatalog
+        get() = supportsStremioStream ||
+            supportsRestStreamBridge ||
+            isDirectRestCatalog ||
+            resolvedProviders.any {
+                it.isEnabled && (
+                    it.format.equals("js", ignoreCase = true) ||
+                        it.streamPath.isNotBlank() ||
+                        it.format.equals("stremio", ignoreCase = true) ||
+                        it.format.equals("cs3", ignoreCase = true)
+                    )
+            }
 
     val resolvedEcosystem: AddonEcosystem
         get() = AddonEcosystem.detect(
@@ -201,6 +222,7 @@ data class AddonManifest(
         const val TYPE_REST_EMBED = "REST_EMBED"
         const val TYPE_REST_DIRECT = "REST_DIRECT"
         const val TYPE_STREMIO_HTTP = "STREMIO_HTTP"
+        const val TYPE_PROVIDER_REPO = "PROVIDER_REPO"
     }
 }
 
@@ -240,12 +262,14 @@ data class InstalledAddon(
  */
 object AddonValidator {
 
-    const val MAX_MANIFEST_BYTES = 64 * 1024 // 64 KB
+    const val MAX_MANIFEST_BYTES = 256 * 1024 // 256 KB (supports large provider repos & scripts)
+    const val MAX_INLINE_SCRIPT_CHARS = 128 * 1024
     private val ID_REGEX = Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]{2,79}\$")
     private val ALLOWED_TYPES = setOf(
         AddonManifest.TYPE_REST_EMBED,
         AddonManifest.TYPE_REST_DIRECT,
         AddonManifest.TYPE_STREMIO_HTTP,
+        AddonManifest.TYPE_PROVIDER_REPO,
     )
     private val SAFE_QUERY_KEY_REGEX = Regex("^[a-zA-Z0-9_-]{1,32}\$")
     private val SAFE_QUERY_VALUE_REGEX = Regex("^[a-zA-Z0-9._-]{1,32}\$")
@@ -374,11 +398,29 @@ object AddonValidator {
                 if (cleanEntryName.isEmpty() && cleanEntryId.isEmpty()) {
                     null
                 } else {
+                    val safeSourceUrl = entry.sourceUrl.trim().takeIf { it.isNotEmpty() }?.let {
+                        validateHttpsPublicUrl(it).orEmpty()
+                    }.orEmpty()
+                    val safeLogoUrl = entry.logoUrl.trim().takeIf { it.isNotEmpty() }?.let {
+                        validateHttpsPublicUrl(it).orEmpty()
+                    }.orEmpty()
+                    val safeInlineScript = if (entry.inlineScript.length <= MAX_INLINE_SCRIPT_CHARS) {
+                        entry.inlineScript
+                    } else {
+                        entry.inlineScript.take(MAX_INLINE_SCRIPT_CHARS)
+                    }
                     AddonProviderEntry(
                         id = cleanEntryId.ifBlank { cleanEntryName.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._-]+"), "-") },
                         name = cleanEntryName.ifBlank { cleanEntryId },
                         types = entry.types.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.distinct(),
                         languages = entry.languages.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.distinct(),
+                        sourceUrl = safeSourceUrl,
+                        streamPath = entry.streamPath.trim().take(256),
+                        format = entry.format.trim().lowercase(Locale.ROOT).take(24),
+                        logoUrl = safeLogoUrl,
+                        description = entry.description.trim().take(240),
+                        isEnabled = entry.isEnabled,
+                        inlineScript = safeInlineScript,
                     )
                 }
             }
@@ -432,6 +474,9 @@ object AddonValidator {
                 stremioIdPrefixes = manifest.stremioIdPrefixes
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
+                    .distinct(),
+                pluginLists = manifest.pluginLists
+                    .mapNotNull { validateHttpsPublicUrl(it) }
                     .distinct(),
                 logoUrl = validLogoUrl,
             ),
