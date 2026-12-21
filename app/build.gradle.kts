@@ -23,6 +23,9 @@ android {
 
         val safeOnlyBuild = (project.findProperty("safeOnly") as String?)?.toBoolean() == true
         buildConfigField("boolean", "SAFE_ONLY", safeOnlyBuild.toString())
+
+        val traktClientId = System.getenv("TRAKT_CLIENT_ID")?.trim().orEmpty()
+        buildConfigField("String", "TRAKT_CLIENT_ID", "\"${traktClientId.replace("\"", "\\\"")}\"")
     }
 
     signingConfigs {

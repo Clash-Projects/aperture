@@ -2,6 +2,7 @@ package com.aperture.app
 
 import android.app.UiModeManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Bundle
@@ -31,6 +32,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.data.analytics.InstallationTracker
 import com.aperture.app.data.cloud.AccountRepository
+import com.aperture.app.data.tracker.TraktAuthRepository
 import com.aperture.app.data.update.AppUpdateChecker
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.ui.components.ApertureBrandMark
@@ -64,6 +66,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var installationTracker: InstallationTracker
 
+    @Inject
+    lateinit var traktAuthRepository: TraktAuthRepository
+
     private var wasStopped = false
     private val openPopupTrigger = mutableLongStateOf(1L)
 
@@ -82,10 +87,17 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        traktAuthRepository.handleAuthRedirect(intent.data)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        traktAuthRepository.handleAuthRedirect(intent?.data)
 
         setContent {
             val prefs by startupViewModel.preferences.collectAsStateWithLifecycle()

@@ -66,6 +66,8 @@ jobs:
           fi
 
       - name: Run unit tests & build Standard Debug APK
+        env:
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
         run: |
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest assembleDebug --console=plain
@@ -133,6 +135,8 @@ jobs:
           fi
 
       - name: Run unit tests & build TV Debug APK
+        env:
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
         run: |
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest assembleDebug --console=plain
@@ -205,6 +209,8 @@ jobs:
           fi
 
       - name: Run unit tests & build Safe Debug APK
+        env:
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
         run: |
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest assembleDebug -PsafeOnly=true --console=plain

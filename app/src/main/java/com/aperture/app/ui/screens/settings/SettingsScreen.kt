@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -121,6 +123,7 @@ fun SettingsScreen(
     val installedAddons by viewModel.installedAddons.collectAsStateWithLifecycle()
     val hiddenCategories by viewModel.hiddenCategories.collectAsStateWithLifecycle()
     val accountSession by viewModel.accountSession.collectAsStateWithLifecycle()
+    val traktSession by viewModel.traktSession.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val cacheSize by viewModel.cacheSizeLabel.collectAsStateWithLifecycle()
     val logSize by viewModel.logSizeLabel.collectAsStateWithLifecycle()
@@ -139,6 +142,21 @@ fun SettingsScreen(
     var showClearSearchesDialog by remember { mutableStateOf(false) }
     var showHiddenCategoriesDialog by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
+
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportUserDataToUri(uri) { result ->
+                statusBanner = result.fold(
+                    onSuccess = { summary ->
+                        "Saved JSON (${summary.watchlistCount} watchlist, ${summary.favoritesCount} favorites, ${summary.watchHistoryCount} history)"
+                    },
+                    onFailure = { err -> err.message ?: "Failed to export data" },
+                )
+            }
+        }
+    }
 
     BackHandler(enabled = activeMenu != SettingsSubMenu.HUB) {
         activeMenu = SettingsSubMenu.HUB
@@ -390,16 +408,62 @@ fun SettingsScreen(
                     item(key = "submenu_body") {
                         when (menu) {
                             SettingsSubMenu.ACCOUNT -> {
-                                AccountSection(
-                                    session = accountSession,
-                                    onSignInClick = { viewModel.signInWithGoogle(context) },
-                                    onSignOutClick = { viewModel.signOut(context) },
-                                    onSyncNow = viewModel::syncNow,
-                                    onSelectProfile = viewModel::selectProfile,
-                                    onCreateProfile = viewModel::createProfile,
-                                    onUpdateProfile = viewModel::updateProfile,
-                                    onDeleteProfile = viewModel::deleteProfile,
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                                    AccountSection(
+                                        session = accountSession,
+                                        onSignInClick = { viewModel.signInWithGoogle(context) },
+                                        onSignOutClick = { viewModel.signOut(context) },
+                                        onSyncNow = viewModel::syncNow,
+                                        onSelectProfile = viewModel::selectProfile,
+                                        onCreateProfile = viewModel::createProfile,
+                                        onUpdateProfile = viewModel::updateProfile,
+                                        onDeleteProfile = viewModel::deleteProfile,
+                                    )
+                                    SettingsSection(title = "Trackers (Beta)") {
+                                        val traktSubtitle = when {
+                                            traktSession.errorMessage != null -> traktSession.errorMessage!!
+                                            traktSession.isSigningIn -> "Waiting for browser authorization…"
+                                            traktSession.isConnected && traktSession.username.isNotBlank() ->
+                                                "Connected as @${traktSession.username}"
+                                            traktSession.isConnected -> "Connected to Trakt"
+                                            !traktSession.isConfigured ->
+                                                "Not configured in this build (TRAKT_CLIENT_ID missing)"
+                                            else -> "Sign in with Trakt.tv via PKCE (no secret embedded)"
+                                        }
+                                        val traktValue = when {
+                                            traktSession.isSigningIn -> "Signing in…"
+                                            traktSession.isConnected -> "Disconnect"
+                                            traktSession.isConfigured -> "Connect"
+                                            else -> "Unavailable"
+                                        }
+                                        SettingsValueRow(
+                                            icon = Icons.Rounded.AccountCircle,
+                                            title = "Trakt.tv",
+                                            subtitle = traktSubtitle,
+                                            value = traktValue,
+                                            valueColor = if (traktSession.isConnected) {
+                                                ApertureColors.ErrorRed
+                                            } else {
+                                                ApertureColors.AccentWhite
+                                            },
+                                            onClick = {
+                                                when {
+                                                    traktSession.isConnected -> {
+                                                        viewModel.disconnectTrakt()
+                                                        statusBanner = "Disconnected Trakt"
+                                                    }
+                                                    traktSession.isConfigured && !traktSession.isSigningIn -> {
+                                                        viewModel.connectTrakt(context)
+                                                    }
+                                                    !traktSession.isConfigured -> {
+                                                        statusBanner = "Trakt Client ID is not configured in this build"
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("settings_trakt_connect"),
+                                        )
+                                    }
+                                }
                             }
 
                             SettingsSubMenu.APPEARANCE -> {
@@ -470,6 +534,33 @@ fun SettingsScreen(
                                     onOpenClearHistory = { showClearHistoryDialog = true },
                                     onOpenClearSearches = { showClearSearchesDialog = true },
                                     onOpenHiddenCategories = { showHiddenCategoriesDialog = true },
+                                    onSaveDataJson = {
+                                        runCatching {
+                                            exportJsonLauncher.launch(viewModel.suggestedExportFileName())
+                                        }.onFailure {
+                                            statusBanner = "File picker unavailable on this device — use Share Data JSON"
+                                        }
+                                    },
+                                    onShareDataJson = {
+                                        viewModel.exportUserDataForSharing { result ->
+                                            result.onSuccess { (file, summary) ->
+                                                val launched = shareCacheFile(
+                                                    context = context,
+                                                    file = file,
+                                                    mimeType = "application/json",
+                                                    subject = "Aperture Data Export v${BuildConfig.VERSION_NAME}",
+                                                    chooserTitle = "Share Aperture Data JSON",
+                                                )
+                                                statusBanner = if (launched) {
+                                                    "Exported ${summary.watchHistoryCount} history, ${summary.watchlistCount} watchlist items"
+                                                } else {
+                                                    "Unable to open share sheet"
+                                                }
+                                            }.onFailure { err ->
+                                                statusBanner = err.message ?: "Failed to export data"
+                                            }
+                                        }
+                                    },
                                     onOpenLogs = {
                                         viewModel.refreshLogs()
                                         showLogsDialog = true
@@ -846,20 +937,34 @@ private fun SettingsHubBoxCard(
     }
 }
 
-private fun shareLogFile(context: Context, file: File): Boolean = runCatching {
+private fun shareLogFile(context: Context, file: File): Boolean = shareCacheFile(
+    context = context,
+    file = file,
+    mimeType = "text/plain",
+    subject = "Aperture Diagnostic Logs v${BuildConfig.VERSION_NAME}",
+    chooserTitle = "Share Logs File",
+)
+
+private fun shareCacheFile(
+    context: Context,
+    file: File,
+    mimeType: String,
+    subject: String,
+    chooserTitle: String,
+): Boolean = runCatching {
     val uri = FileProvider.getUriForFile(
         context,
         "${context.packageName}.fileprovider",
         file,
     )
     val shareIntent = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
+        type = mimeType
         putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_SUBJECT, "Aperture Diagnostic Logs v${BuildConfig.VERSION_NAME}")
-        clipData = ClipData.newRawUri("Aperture Diagnostic Logs", uri)
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        clipData = ClipData.newRawUri(subject, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    val chooser = Intent.createChooser(shareIntent, "Share Logs File").apply {
+    val chooser = Intent.createChooser(shareIntent, chooserTitle).apply {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(chooser)

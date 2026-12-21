@@ -30,6 +30,24 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
+-keep @kotlinx.serialization.Serializable class com.aperture.app.data.repository.** { *; }
+-keep,includedescriptorclasses class com.aperture.app.data.repository.**$$serializer { *; }
+-keepclassmembers class com.aperture.app.data.repository.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.aperture.app.data.repository.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+-keep @kotlinx.serialization.Serializable class com.aperture.app.data.tracker.** { *; }
+-keep,includedescriptorclasses class com.aperture.app.data.tracker.**$$serializer { *; }
+-keepclassmembers class com.aperture.app.data.tracker.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.aperture.app.data.tracker.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
 # OkHttp / Conscrypt optional warnings
 -dontwarn okhttp3.**
 -dontwarn okio.**

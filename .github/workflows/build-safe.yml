@@ -78,6 +78,8 @@ jobs:
           echo "ANDROID_KEYSTORE_PATH=${{ runner.temp }}/release.jks" >> "$GITHUB_ENV"
 
       - name: Build Safe Release APK
+        env:
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease -PsafeOnly=true --console=plain

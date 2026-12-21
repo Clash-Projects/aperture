@@ -71,6 +71,8 @@ jobs:
           fi
 
       - name: Build Signed Release APK
+        env:
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
         run: chmod +x gradlew && ./gradlew assembleRelease --console=plain
 
       - name: Upload Release APK

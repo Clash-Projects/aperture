@@ -15,8 +15,12 @@ import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.preferences.HiddenCategoriesRepository
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.provider.PlaybackProviderManager
+import com.aperture.app.data.repository.ExportSummary
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
+import com.aperture.app.data.repository.UserDataExportRepository
+import com.aperture.app.data.tracker.TraktAuthRepository
+import com.aperture.app.data.tracker.TraktSessionState
 import com.aperture.app.data.update.AppUpdateChecker
 import com.aperture.app.data.update.UpdateCheckState
 import com.aperture.app.domain.model.UserPreferences
@@ -44,9 +48,13 @@ class SettingsViewModel @Inject constructor(
     private val addonRepository: AddonRepository,
     private val appUpdateChecker: AppUpdateChecker,
     private val appLogger: AppLogger,
+    private val userDataExportRepository: UserDataExportRepository,
+    private val traktAuthRepository: TraktAuthRepository,
 ) : ViewModel() {
 
     val accountSession: StateFlow<AccountSessionState> = accountRepository.sessionState
+
+    val traktSession: StateFlow<TraktSessionState> = traktAuthRepository.sessionState
 
     val updateState: StateFlow<UpdateCheckState> = appUpdateChecker.state
 
@@ -100,6 +108,20 @@ class SettingsViewModel @Inject constructor(
             kotlinx.coroutines.withContext(Dispatchers.Main) {
                 onResult(result)
             }
+        }
+    }
+
+    fun suggestedExportFileName(): String = userDataExportRepository.suggestedFileName()
+
+    fun exportUserDataToUri(uri: Uri, onResult: (Result<ExportSummary>) -> Unit) {
+        viewModelScope.launch {
+            onResult(userDataExportRepository.exportToUri(uri))
+        }
+    }
+
+    fun exportUserDataForSharing(onResult: (Result<Pair<File, ExportSummary>>) -> Unit) {
+        viewModelScope.launch {
+            onResult(userDataExportRepository.exportToCacheFile())
         }
     }
 
@@ -295,6 +317,14 @@ class SettingsViewModel @Inject constructor(
 
     fun signInWithGoogle(activityContext: Context) = viewModelScope.launch {
         accountRepository.signInWithGoogle(activityContext)
+    }
+
+    fun connectTrakt(activityContext: Context) {
+        traktAuthRepository.startSignIn(activityContext)
+    }
+
+    fun disconnectTrakt() {
+        traktAuthRepository.disconnect()
     }
 
     fun signOut(activityContext: Context) = viewModelScope.launch {

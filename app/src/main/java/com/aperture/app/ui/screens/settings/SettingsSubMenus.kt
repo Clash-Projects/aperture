@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.HighQuality
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speed
@@ -852,6 +854,8 @@ internal fun StorageSubMenu(
     onOpenClearHistory: () -> Unit,
     onOpenClearSearches: () -> Unit,
     onOpenHiddenCategories: () -> Unit,
+    onSaveDataJson: () -> Unit,
+    onShareDataJson: () -> Unit,
     onOpenLogs: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -901,6 +905,26 @@ internal fun StorageSubMenu(
                 value = if (hiddenCount == 0) "None" else "$hiddenCount hidden",
                 onClick = onOpenHiddenCategories,
                 modifier = Modifier.testTag("settings_hidden_categories"),
+            )
+        }
+
+        SettingsSection(title = "Export Your Data") {
+            SettingsValueRow(
+                icon = Icons.Rounded.Download,
+                title = "Save Data as JSON",
+                subtitle = "Export watchlist, favorites, watch history & addons to any folder (Trakt / Simkl compatible)",
+                value = "Save",
+                onClick = onSaveDataJson,
+                modifier = Modifier.testTag("settings_export_json_save"),
+            )
+            SettingsDivider()
+            SettingsValueRow(
+                icon = Icons.Rounded.Share,
+                title = "Share Data JSON",
+                subtitle = "Send or save your JSON export via another app",
+                value = "Share",
+                onClick = onShareDataJson,
+                modifier = Modifier.testTag("settings_export_json_share"),
             )
         }
 
