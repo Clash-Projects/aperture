@@ -65,10 +65,13 @@ com.aperture.app/
 │   │   ├── MediaHttpClient.kt            # Async OkHttp JSON client bound to active user-installed addon, mirror failover, TTL cache
 │   │   └── model/
 │   │       └── MediaRemoteModels.kt      # @Serializable DTOs for home, search, detail, play, captions, suggest
-│   └── repository/
-│       ├── EpisodeMetadataRepository.kt  # Episode titles/metadata lookup and caching
-│       ├── LibraryRepository.kt          # Watchlist, Favorites, History, Continue Watching, Recent Searches, cloud sync helpers
-│       └── MediaRepository.kt            # Maps remote DTOs to domain models (deduplicated cast, NSFW checks, fallback helpers)
+│   ├── repository/
+│   │   ├── EpisodeMetadataRepository.kt  # Episode titles/metadata lookup and caching
+│   │   ├── LibraryRepository.kt          # Watchlist, Favorites, History, Continue Watching, Recent Searches, cloud sync helpers
+│   │   ├── MediaRepository.kt            # Maps remote DTOs to domain models (deduplicated cast, NSFW checks, fallback helpers)
+│   │   └── UserDataExportRepository.kt   # Exports active-profile watchlist, favorites, history, addons & preferences to JSON
+│   └── tracker/
+│       └── TraktAuthRepository.kt        # Trakt.tv OAuth 2.0 PKCE login (BuildConfig.TRAKT_CLIENT_ID only, DataStore session)
 ├── data/update/
 │   └── AppUpdateChecker.kt               # Checks GitHub Clash-Projects/aperture latest release & opens release/APK links
 ├── domain/
@@ -143,6 +146,11 @@ com.aperture.app/
     - `ApertureNavigation` provides `LocalIsTv` (`isTelevisionDevice(context)`) and switches to a side `NavigationRail`.
     - Interactive UI elements use `Modifier.apertureFocusRing(...)`, which draws a high-contrast white ring via `drawWithContent` **above** child layers so posters/backgrounds never obscure focus, and disables heavy card/icon scale animations & Coil crossfade on TV to prevent D-pad scroll lag.
     - Both `PlayerScreen` and `EmbedPlayerScreen` wire a focusable root with `onPreviewKeyEvent` + `playPauseFocusRequester` so pressing `Rewind` / `Fast Forward` / `Skip` / `Step` remote keys (or `DPAD_LEFT` / `DPAD_RIGHT` while controls are hidden) seeks immediately by `±10s` with a cumulative `-10s`/`+10s` HUD pill without moving D-pad highlight onto a button, while other remote keys wake playback controls and `Menu`/`Settings`/`Info` opens Playback Settings directly.
+11. **User Data Export & External Trackers (Trakt PKCE)**:
+    - **JSON Export (`UserDataExportRepository`)**: Exposed in **Settings → Storage & Diagnostics → Export Your Data** (`Save Data as JSON` via `CreateDocument("application/json")` and `Share Data JSON` via `FileProvider` `shared_logs/`). Exports `schemaVersion = 1` JSON with `watchlist`, `favorites`, `watchHistory`, `continueWatching`, `recentSearches`, `hiddenCategories`, `installedAddons`, `downloads`, and `preferences`.
+    - **Model Property Conventions**: `InstalledAddon` wraps `manifest: AddonManifest` (`id`, `name`, `ecosystem: String`, `type: String`) alongside `sourceUrl` and `isEnabled` (not top-level `id`/`name`/`manifestUrl`/`enabled`). `UserPreferences` uses `defaultPlaybackSpeed` (not `playbackSpeed`).
+    - **Trakt PKCE (`TraktAuthRepository`)**: Uses OAuth 2.0 PKCE (`S256`) with `BuildConfig.TRAKT_CLIENT_ID` (from `TRAKT_CLIENT_ID` env/secret; no embedded client secret) and `aperture://trakt/callback` deep-link handling in `AndroidManifest.xml` + `MainActivity` (`onCreate` and `onNewIntent`).
+    - **R8 Keep Rules**: Whenever adding `@kotlinx.serialization.Serializable` classes in a new package (e.g., `data.repository`, `data.tracker`), add `-keep @kotlinx.serialization.Serializable` and `$$serializer` rules to `app/proguard-rules.pro` because `android.enableR8.fullMode=true` is enabled.
 
 ---
 
@@ -150,4 +158,5 @@ com.aperture.app/
 
 - Workflows: `build.yml` (release), `build-tv.yml` (TV release), `build-safe.yml` (safe-only release), `build-debug.yml` (manual debug matrix).
 - Release workflows restore `app/google-services.json` from `secrets.GOOGLE_SERVICES_JSON_BASE64` or `secrets.GOOGLE_SERVICES_JSON` if absent, decode `KEYSTORE_BASE64`, build via `./gradlew assembleRelease` (with `-PsafeOnly=true` on safe builds), and upload the APK artifact.
+- All build workflows pass `TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}` into `app/build.gradle.kts` (`BuildConfig.TRAKT_CLIENT_ID`).
 - Ensure the **release keystore SHA-1 and SHA-256** fingerprints are registered in Firebase Console so Google Sign-In works in signed release builds as well as debug builds.
