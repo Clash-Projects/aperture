@@ -1,0 +1,1231 @@
+package com.aperture.app.ui.screens.settings
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.aperture.app.BuildConfig
+import com.aperture.app.R
+import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.domain.model.PlaybackPreferenceResolver
+import com.aperture.app.domain.model.PlayerTarget
+import com.aperture.app.domain.model.UserPreferences
+import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.ui.components.LocalUseGlassUi
+import com.aperture.app.ui.components.apertureFocusRing
+import com.aperture.app.ui.components.aperturePressScale
+import com.aperture.app.ui.screens.player.ExternalVideoApp
+import com.aperture.app.ui.screens.player.queryInstalledVideoPlayers
+import com.aperture.app.ui.theme.ApertureColors
+
+@Composable
+internal fun SettingsSubMenuHeader(
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                .testTag("settings_submenu_back_button"),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (LocalUseGlassUi.current) Color.White.copy(alpha = 0.08f) else ApertureColors.CharcoalElevated,
+                    )
+                    .border(0.75.dp, ApertureColors.GlassBorder, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back to Settings",
+                    tint = ApertureColors.TextPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = ApertureColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = ApertureColors.TextTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AppearanceSubMenu(
+    prefs: UserPreferences,
+    onSelectUiStyle: (ApertureUiStyle) -> Unit,
+    onSetAmoledBlack: (Boolean) -> Unit,
+    onSetSubtleBlur: (Boolean) -> Unit,
+) {
+    val selectedStyle = ApertureUiStyle.fromKey(prefs.uiStyle)
+
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        SettingsSection(title = "UI Style") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Choose how cards, navigation bar, and glass depth look across Aperture",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ApertureColors.TextTertiary,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    UiStyleOptionCard(
+                        style = ApertureUiStyle.GLASS,
+                        selected = selectedStyle == ApertureUiStyle.GLASS,
+                        onClick = { onSelectUiStyle(ApertureUiStyle.GLASS) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_ui_style_glass"),
+                    )
+                    UiStyleOptionCard(
+                        style = ApertureUiStyle.CLASSIC,
+                        selected = selectedStyle == ApertureUiStyle.CLASSIC,
+                        onClick = { onSelectUiStyle(ApertureUiStyle.CLASSIC) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_ui_style_classic"),
+                    )
+                }
+            }
+        }
+
+        SettingsSection(title = "Display & Surface") {
+            SettingsToggleRow(
+                icon = Icons.Rounded.Contrast,
+                title = "AMOLED Pure Black",
+                subtitle = "Use true #000000 background for deep contrast on OLED panels",
+                checked = prefs.amoledBlackMode,
+                onCheckedChange = onSetAmoledBlack,
+                modifier = Modifier.testTag("settings_amoled_black"),
+            )
+            SettingsDivider()
+            SettingsToggleRow(
+                icon = Icons.Rounded.BlurOn,
+                title = "Subtle Glass Highlights",
+                subtitle = "Soft top-edge specular sheen on frosted panels and curved bar",
+                checked = prefs.subtleBlurEnabled,
+                onCheckedChange = onSetSubtleBlur,
+                modifier = Modifier.testTag("settings_subtle_blur"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun UiStyleOptionCard(
+    style: ApertureUiStyle,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isGlassOption = style == ApertureUiStyle.GLASS
+    val shape = RoundedCornerShape(18.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) ApertureColors.AccentWhite else ApertureColors.GlassBorderSubtle,
+        animationSpec = tween(200),
+        label = "ui_style_border",
+    )
+    val bgColor = when {
+        selected && isGlassOption -> Color(0xAA1C1C24)
+        isGlassOption -> Color(0x7014141A)
+        selected -> ApertureColors.CharcoalElevated
+        else -> ApertureColors.Charcoal
+    }
+
+    Column(
+        modifier = modifier
+            .defaultMinSize(minHeight = 140.dp)
+            .aperturePressScale(interactionSource = interactionSource)
+            .clip(shape)
+            .background(bgColor)
+            .border(
+                width = if (selected) 1.5.dp else 0.75.dp,
+                color = borderColor,
+                shape = shape,
+            )
+            .apertureFocusRing(shape = shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick,
+            )
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // Mini UI preview showing the card + curved nav bar difference
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    if (isGlassOption) {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF1A1B24),
+                                Color(0xFF0A0A0E),
+                            ),
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF0A0A0A),
+                                Color(0xFF000000),
+                            ),
+                        )
+                    },
+                )
+                .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(12.dp))
+                .padding(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.68f)
+                    .height(14.dp)
+                    .align(Alignment.TopStart)
+                    .clip(RoundedCornerShape(if (isGlassOption) 8.dp else 5.dp))
+                    .background(if (isGlassOption) Color.White.copy(alpha = 0.14f) else ApertureColors.CharcoalElevated)
+                    .border(
+                        0.5.dp,
+                        if (isGlassOption) Color.White.copy(alpha = 0.25f) else ApertureColors.GlassBorderSubtle,
+                        RoundedCornerShape(if (isGlassOption) 8.dp else 5.dp),
+                    ),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(18.dp)
+                    .align(Alignment.BottomCenter)
+                    .clip(RoundedCornerShape(if (isGlassOption) 12.dp else 7.dp))
+                    .background(if (isGlassOption) Color(0xB31B1B22) else Color(0xFF151517))
+                    .border(
+                        0.75.dp,
+                        if (isGlassOption) Color.White.copy(alpha = 0.30f) else ApertureColors.GlassBorderSubtle,
+                        RoundedCornerShape(if (isGlassOption) 12.dp else 7.dp),
+                    ),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(start = 5.dp)
+                        .width(24.dp)
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (isGlassOption) Color.White.copy(alpha = 0.28f) else ApertureColors.CharcoalElevated),
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = if (isGlassOption) Icons.Rounded.AutoAwesome else Icons.Rounded.Layers,
+                    contentDescription = null,
+                    tint = if (selected) ApertureColors.AccentWhite else ApertureColors.TextSecondary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = style.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ApertureColors.TextPrimary,
+                )
+            }
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = "Selected",
+                    tint = ApertureColors.AccentWhite,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        Text(
+            text = style.description,
+            style = MaterialTheme.typography.labelSmall,
+            color = ApertureColors.TextTertiary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+internal fun PlaybackSubMenu(
+    prefs: UserPreferences,
+    viewModel: SettingsViewModel,
+) {
+    val context = LocalContext.current
+    var showPlayerTargetDialog by remember { mutableStateOf(false) }
+    var showQualityMenu by remember { mutableStateOf(false) }
+    var showAudioLanguageMenu by remember { mutableStateOf(false) }
+    var showSpeedMenu by remember { mutableStateOf(false) }
+    var showAspectMenu by remember { mutableStateOf(false) }
+    var showSubtitleLanguageMenu by remember { mutableStateOf(false) }
+    var showSubtitleSizeMenu by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        SettingsSection(title = "Video & Audio") {
+            SettingsValueRow(
+                icon = Icons.Rounded.OpenInNew,
+                title = "Default Video Player",
+                subtitle = if (PlayerTarget.isExternal(prefs.playerTarget)) {
+                    "Prompts for quality before opening ${prefs.playerTargetName}"
+                } else {
+                    "Choose Aperture Player or any external video app"
+                },
+                value = prefs.playerTargetName,
+                onClick = { showPlayerTargetDialog = true },
+                modifier = Modifier.testTag("settings_player_target"),
+            )
+            SettingsDivider()
+            SettingsDropdownRow(
+                icon = Icons.Rounded.HighQuality,
+                title = "Preferred Quality",
+                subtitle = "Default resolution when starting playback",
+                value = prefs.preferredQuality,
+                expanded = showQualityMenu,
+                onOpen = { showQualityMenu = true },
+                onDismiss = { showQualityMenu = false },
+                options = PlaybackPreferenceResolver.qualityOptions,
+                onSelect = { q ->
+                    showQualityMenu = false
+                    viewModel.setPreferredQuality(q)
+                },
+                modifier = Modifier.testTag("settings_preferred_quality"),
+            )
+            SettingsDivider()
+            SettingsDropdownRow(
+                icon = Icons.Rounded.RecordVoiceOver,
+                title = "Preferred Audio Language",
+                subtitle = "Auto-selected dub or track when available",
+                value = PlaybackPreferenceResolver.displayNameForAudio(prefs.preferredAudioLanguage),
+                expanded = showAudioLanguageMenu,
+                onOpen = { showAudioLanguageMenu = true },
+                onDismiss = { showAudioLanguageMenu = false },
+                options = PlaybackPreferenceResolver.audioLanguageOptions.map { it.label },
+                onSelect = { label ->
+                    showAudioLanguageMenu = false
+                    val code = PlaybackPreferenceResolver.audioLanguageOptions
+                        .firstOrNull { it.label == label }?.code ?: "en"
+                    viewModel.setPreferredAudioLanguage(code)
+                },
+                modifier = Modifier.testTag("settings_preferred_audio_language"),
+            )
+            SettingsDivider()
+            SettingsDropdownRow(
+                icon = Icons.Rounded.Speed,
+                title = "Default Playback Speed",
+                value = "${prefs.defaultPlaybackSpeed}x",
+                expanded = showSpeedMenu,
+                onOpen = { showSpeedMenu = true },
+                onDismiss = { showSpeedMenu = false },
+                options = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).map { "${it}x" },
+                onSelect = { label ->
+                    showSpeedMenu = false
+                    label.removeSuffix("x").toFloatOrNull()?.let(viewModel::setPlaybackSpeed)
+                },
+                modifier = Modifier.testTag("settings_playback_speed"),
+            )
+            SettingsDivider()
+            SettingsDropdownRow(
+                icon = Icons.Rounded.AspectRatio,
+                title = "Default Aspect Ratio",
+                subtitle = "How videos fit the screen on launch",
+                value = prefs.defaultAspectMode,
+                expanded = showAspectMenu,
+                onOpen = { showAspectMenu = true },
+                onDismiss = { showAspectMenu = false },
+                options = listOf("Fit", "Fill", "Zoom", "Stretch"),
+                onSelect = { mode ->
+                    showAspectMenu = false
+                    viewModel.setDefaultAspectMode(mode)
+                },
+                modifier = Modifier.testTag("settings_default_aspect_mode"),
+            )
+            SettingsDivider()
+            SettingsToggleRow(
+                icon = Icons.Rounded.PictureInPictureAlt,
+                title = "Auto-Enter Picture-in-Picture",
+                subtitle = "Minimize into a playable floating window when leaving",
+                checked = prefs.autoEnterPip,
+                onCheckedChange = viewModel::setAutoEnterPip,
+                modifier = Modifier.testTag("settings_auto_enter_pip"),
+            )
+            SettingsDivider()
+            SettingsToggleRow(
+                icon = Icons.Rounded.WbSunny,
+                title = "Keep Screen On",
+                subtitle = "Prevent the display from sleeping while playing",
+                checked = prefs.keepScreenOn,
+                onCheckedChange = viewModel::setKeepScreenOn,
+                modifier = Modifier.testTag("settings_keep_screen_on"),
+            )
+            SettingsDivider()
+            SettingsToggleRow(
+                icon = Icons.Rounded.PlayCircleOutline,
+                title = "Resume Playback",
+                subtitle = "Continue from your last saved timestamp",
+                checked = prefs.resumePlayback,
+                onCheckedChange = viewModel::setResumePlayback,
+                modifier = Modifier.testTag("settings_resume_playback"),
+            )
+            SettingsDivider()
+            SettingsToggleRow(
+                icon = Icons.Rounded.SkipNext,
+                title = "Auto-Play Next Episode",
+                subtitle = "Automatically advance in series and anime",
+                checked = prefs.autoPlayNextEpisode,
+                onCheckedChange = viewModel::setAutoPlayNext,
+                modifier = Modifier.testTag("settings_autoplay_next"),
+            )
+        }
+
+        SettingsSection(title = "Subtitles") {
+            SettingsToggleRow(
+                icon = Icons.Rounded.ClosedCaption,
+                title = "Enable Subtitles by Default",
+                subtitle = "Auto-select matching captions when available",
+                checked = prefs.subtitleEnabled,
+                onCheckedChange = viewModel::setSubtitleEnabled,
+                modifier = Modifier.testTag("settings_subtitle_enabled"),
+            )
+            SettingsDivider()
+            SettingsDropdownRow(
+                icon = Icons.Rounded.Translate,
+                title = "Preferred Subtitle Language",
+                value = PlaybackPreferenceResolver.displayNameForSubtitle(prefs.subtitleLanguage),
+                expanded = showSubtitleLanguageMenu,
+                onOpen = { showSubtitleLanguageMenu = true },
+                onDismiss = { showSubtitleLanguageMenu = false },
+                options = PlaybackPreferenceResolver.subtitleLanguageOptions.map { it.label },
+                onSelect = { label ->
+                    showSubtitleLanguageMenu = false
+                    val code = PlaybackPreferenceResolver.subtitleLanguageOptions
+                        .firstOrNull { it.label == label }?.code ?: "en"
+                    viewModel.setSubtitleLanguage(code)
+                },
+                modifier = Modifier.testTag("settings_subtitle_language"),
+            )
+            SettingsDivider()
+            val sizeOptions = listOf(14f, 16f, 18f, 22f, 26f, 30f)
+            SettingsDropdownRow(
+                icon = Icons.Rounded.FormatSize,
+                title = "Subtitle Text Size",
+                value = "${prefs.subtitleFontSizeSp.toInt()}sp",
+                expanded = showSubtitleSizeMenu,
+                onOpen = { showSubtitleSizeMenu = true },
+                onDismiss = { showSubtitleSizeMenu = false },
+                options = sizeOptions.map { "${it.toInt()}sp" },
+                onSelect = { label ->
+                    showSubtitleSizeMenu = false
+                    label.removeSuffix("sp").toFloatOrNull()?.let(viewModel::setSubtitleFontSize)
+                },
+                modifier = Modifier.testTag("settings_subtitle_size"),
+            )
+        }
+    }
+
+    if (showPlayerTargetDialog) {
+        SelectVideoPlayerDialog(
+            selectedTarget = prefs.playerTarget,
+            context = context,
+            onSelectTarget = { target, label ->
+                viewModel.setPlayerTarget(target, label)
+                showPlayerTargetDialog = false
+            },
+            onDismiss = { showPlayerTargetDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun SelectVideoPlayerDialog(
+    selectedTarget: String,
+    context: android.content.Context,
+    onSelectTarget: (String, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val useGlass = LocalUseGlassUi.current
+    var installedPlayers by remember { mutableStateOf(queryInstalledVideoPlayers(context)) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = if (useGlass) Color(0xEC16161C) else ApertureColors.CharcoalElevated,
+        title = {
+            Text(
+                text = "Default Video Player",
+                color = ApertureColors.TextPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "External players let you pick stream quality right before launching.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ApertureColors.TextTertiary,
+                )
+
+                PlayerOptionCard(
+                    title = "Aperture Player",
+                    subtitle = "Built-in player with gestures, PiP & subtitles",
+                    selected = selectedTarget == PlayerTarget.APERTURE,
+                    icon = Icons.Rounded.PlayArrow,
+                    onClick = { onSelectTarget(PlayerTarget.APERTURE, "Aperture Player") },
+                    modifier = Modifier.testTag("settings_player_option_aperture"),
+                )
+
+                PlayerOptionCard(
+                    title = "Ask Every Time",
+                    subtitle = "Choose quality, then pick an installed video app",
+                    selected = selectedTarget == PlayerTarget.EXTERNAL_ASK,
+                    icon = Icons.Rounded.OpenInNew,
+                    onClick = { onSelectTarget(PlayerTarget.EXTERNAL_ASK, "Ask Every Time") },
+                    modifier = Modifier.testTag("settings_player_option_external_ask"),
+                )
+
+                if (installedPlayers.isEmpty()) {
+                    Text(
+                        text = "No external video player apps detected on this device.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ApertureColors.TextTertiary,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                } else {
+                    Text(
+                        text = "Installed Video Players",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ApertureColors.TextSecondary,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                    installedPlayers.forEach { app: ExternalVideoApp ->
+                        val sanitizedPkg = app.packageName.lowercase().replace(Regex("[^a-z0-9]+"), "_")
+                        PlayerOptionCard(
+                            title = app.appName,
+                            subtitle = app.packageName,
+                            selected = selectedTarget == app.packageName,
+                            icon = Icons.Rounded.OpenInNew,
+                            onClick = { onSelectTarget(app.packageName, app.appName) },
+                            modifier = Modifier.testTag("settings_player_option_$sanitizedPkg"),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { installedPlayers = queryInstalledVideoPlayers(context) },
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    tint = ApertureColors.AccentWhite,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Refresh", color = ApertureColors.AccentWhite)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+            ) {
+                Text("Close", color = ApertureColors.TextSecondary)
+            }
+        },
+    )
+}
+
+@Composable
+private fun PlayerOptionCard(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    GlassPanel(
+        shape = shape,
+        modifier = modifier
+            .fillMaxWidth()
+            .aperturePressScale(interactionSource = interactionSource)
+            .apertureFocusRing(shape = shape, borderWidth = 2.dp)
+            .clip(shape)
+            .then(
+                if (selected) {
+                    Modifier.border(1.dp, Color.White.copy(alpha = 0.35f), shape)
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick,
+            ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 56.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SettingsLeadingIcon(icon)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = ApertureColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ApertureColors.TextTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = "Selected",
+                    tint = ApertureColors.AccentWhite,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun GesturesSubMenu(
+    prefs: UserPreferences,
+    viewModel: SettingsViewModel,
+) {
+    var showSeekStepMenu by remember { mutableStateOf(false) }
+    var showAutoHideMenu by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        SettingsSection(title = "Touch & Player Gestures") {
+            SettingsToggleRow(
+                icon = Icons.Rounded.VolumeUp,
+                title = "Volume Swipe Gesture",
+                subtitle = "Swipe up or down on the right side to adjust audio",
+                checked = prefs.volumeGestureEnabled,
+                onCheckedChange = viewModel::setVolumeGestureEnabled,
+                modifier = Modifier.testTag("settings_volume_gesture"),
+            )
+            SettingsDivider()
+            SettingsToggleRow(
+                icon = Icons.Rounded.BrightnessMedium,
+                title = "Brightness Swipe Gesture",
+                subtitle = "Swipe up or down on the left side to adjust brightness",
+                checked = prefs.brightnessGestureEnabled,
+                onCheckedChange = viewModel::setBrightnessGestureEnabled,
+                modifier = Modifier.testTag("settings_brightness_gesture"),
+            )
+            SettingsDivider()
+            SettingsToggleRow(
+                icon = Icons.Rounded.FastForward,
+                title = "Hold for 2x Speed",
+                subtitle = "Press and hold anywhere on the video to play at 2x",
+                checked = prefs.holdTo2xEnabled,
+                onCheckedChange = viewModel::setHoldTo2xEnabled,
+                modifier = Modifier.testTag("settings_hold_to_2x"),
+            )
+        }
+
+        SettingsSection(title = "Seek & Controls Timing") {
+            SettingsDropdownRow(
+                icon = Icons.Rounded.FastForward,
+                title = "Seek Step Duration",
+                subtitle = "Used by double-tap, skip buttons, remote keys, and PiP",
+                value = "${prefs.seekStepSeconds}s",
+                expanded = showSeekStepMenu,
+                onOpen = { showSeekStepMenu = true },
+                onDismiss = { showSeekStepMenu = false },
+                options = listOf("5s", "10s", "15s", "30s"),
+                onSelect = { label ->
+                    showSeekStepMenu = false
+                    label.removeSuffix("s").toIntOrNull()?.let(viewModel::setSeekStepSeconds)
+                },
+                modifier = Modifier.testTag("settings_seek_step"),
+            )
+            SettingsDivider()
+            val autoHideOptions = listOf(2000L to "2s", 3500L to "3.5s", 5000L to "5s", 8000L to "8s")
+            val currentAutoHideLabel = autoHideOptions.firstOrNull { it.first == prefs.controlsAutoHideMs }?.second ?: "3.5s"
+            SettingsDropdownRow(
+                icon = Icons.Rounded.Timer,
+                title = "Auto-Hide Controls",
+                subtitle = "Hide player overlay after inactivity",
+                value = currentAutoHideLabel,
+                expanded = showAutoHideMenu,
+                onOpen = { showAutoHideMenu = true },
+                onDismiss = { showAutoHideMenu = false },
+                options = autoHideOptions.map { it.second },
+                onSelect = { label ->
+                    showAutoHideMenu = false
+                    autoHideOptions.firstOrNull { it.second == label }?.first?.let(viewModel::setControlsAutoHideMs)
+                },
+                modifier = Modifier.testTag("settings_controls_auto_hide"),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun SafetySubMenu(
+    prefs: UserPreferences,
+    onToggleNsfw: (Boolean) -> Unit,
+) {
+    SettingsSection(title = "Content Filtering") {
+        SettingsToggleRow(
+            icon = Icons.Rounded.Shield,
+            title = "Allow NSFW / 18+ Content",
+            subtitle = "When off, adult posters, search results, and playback are blocked",
+            checked = prefs.allowNsfwContent,
+            onCheckedChange = onToggleNsfw,
+            modifier = Modifier.testTag("settings_allow_nsfw_toggle"),
+        )
+    }
+}
+
+@Composable
+internal fun StorageSubMenu(
+    cacheSize: String,
+    logSize: String,
+    hiddenCount: Int,
+    onRefreshCache: () -> Unit,
+    onClearCache: () -> Unit,
+    onOpenClearHistory: () -> Unit,
+    onOpenClearSearches: () -> Unit,
+    onOpenHiddenCategories: () -> Unit,
+    onOpenLogs: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        SettingsSection(title = "Storage & History") {
+            SettingsValueRow(
+                icon = Icons.Rounded.Storage,
+                title = "Cached Images & Metadata",
+                subtitle = "Tap to recalculate size",
+                value = cacheSize,
+                onClick = onRefreshCache,
+                modifier = Modifier.testTag("settings_cache_size"),
+            )
+            SettingsDivider()
+            SettingsValueRow(
+                icon = Icons.Rounded.CleaningServices,
+                title = "Clear Cache",
+                subtitle = "Remove cached posters and feed metadata",
+                value = "Clear",
+                onClick = onClearCache,
+                modifier = Modifier.testTag("settings_clear_cache"),
+            )
+            SettingsDivider()
+            SettingsValueRow(
+                icon = Icons.Rounded.History,
+                title = "Clear Watch History",
+                subtitle = "Reset Continue Watching and watched progress",
+                value = "Reset",
+                valueColor = ApertureColors.ErrorRed,
+                onClick = onOpenClearHistory,
+                modifier = Modifier.testTag("settings_clear_history"),
+            )
+            SettingsDivider()
+            SettingsValueRow(
+                icon = Icons.Rounded.SearchOff,
+                title = "Clear Recent Searches",
+                subtitle = "Remove saved search terms",
+                value = "Reset",
+                valueColor = ApertureColors.ErrorRed,
+                onClick = onOpenClearSearches,
+                modifier = Modifier.testTag("settings_clear_searches"),
+            )
+            SettingsDivider()
+            SettingsValueRow(
+                icon = Icons.Rounded.VisibilityOff,
+                title = "Hidden Categories",
+                subtitle = "Restore MovieBox Aperture rows you removed from Home",
+                value = if (hiddenCount == 0) "None" else "$hiddenCount hidden",
+                onClick = onOpenHiddenCategories,
+                modifier = Modifier.testTag("settings_hidden_categories"),
+            )
+        }
+
+        SettingsSection(title = "Diagnostics") {
+            SettingsValueRow(
+                icon = Icons.Rounded.BugReport,
+                title = "App & Crash Logs",
+                subtitle = "Inspect, copy, or share full runtime logs",
+                value = logSize,
+                onClick = onOpenLogs,
+                modifier = Modifier.testTag("settings_view_logs"),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AboutDeveloperSubMenu() {
+    val uriHandler = LocalUriHandler.current
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        SettingsSection(title = "About") {
+            SettingsValueRow(
+                icon = Icons.Rounded.Info,
+                title = "Aperture",
+                subtitle = "Android & Android TV Media Platform",
+                value = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                onClick = {},
+            )
+        }
+
+        SettingsSection(title = "Developer") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "Ayush Ranjan",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ApertureColors.TextPrimary,
+                    )
+                    Text(
+                        text = "Creator & Developer",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ApertureColors.TextTertiary,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    DeveloperSocialCircle(
+                        iconRes = R.drawable.ic_social_telegram,
+                        contentDescription = "Open Telegram @ayush9942",
+                        label = "Telegram",
+                        handle = "@ayush9942",
+                        isAppLogo = false,
+                        containerColor = Color(0xFF229ED9),
+                        onClick = { runCatching { uriHandler.openUri("https://t.me/ayush9942") } },
+                        modifier = Modifier.testTag("dev_link_telegram"),
+                    )
+                    DeveloperSocialCircle(
+                        iconRes = R.drawable.ic_aperture_logo,
+                        contentDescription = "Open Updates Channel @Ayuuu_Release",
+                        label = "Updates",
+                        handle = "@Ayuuu_Release",
+                        isAppLogo = true,
+                        containerColor = ApertureColors.PureBlack,
+                        onClick = { runCatching { uriHandler.openUri("https://t.me/Ayuuu_Release") } },
+                        modifier = Modifier.testTag("dev_link_updates"),
+                    )
+                    DeveloperSocialCircle(
+                        iconRes = R.drawable.ic_social_github,
+                        contentDescription = "Open GitHub Ayush9942",
+                        label = "GitHub",
+                        handle = "Ayush9942",
+                        isAppLogo = false,
+                        containerColor = Color(0xFF24292F),
+                        onClick = { runCatching { uriHandler.openUri("https://github.com/Ayush9942") } },
+                        modifier = Modifier.testTag("dev_link_github"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SettingsSection(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = ApertureColors.TextSecondary,
+            modifier = Modifier.padding(start = 4.dp),
+        )
+        GlassPanel(shape = RoundedCornerShape(20.dp)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SettingsDivider() {
+    HorizontalDivider(
+        color = ApertureColors.GlassBorderSubtle,
+        modifier = Modifier.padding(start = 60.dp),
+    )
+}
+
+@Composable
+internal fun SettingsLeadingIcon(icon: ImageVector) {
+    val useGlass = LocalUseGlassUi.current
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (useGlass) Color.White.copy(alpha = 0.08f) else ApertureColors.CharcoalElevated)
+            .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(10.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = ApertureColors.TextPrimary,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+@Composable
+internal fun SettingsToggleRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 60.dp)
+            .apertureFocusRing(shape = RoundedCornerShape(14.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsLeadingIcon(icon)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = ApertureColors.TextPrimary)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ApertureColors.TextTertiary)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = ApertureColors.PureBlack,
+                checkedTrackColor = ApertureColors.AccentWhite,
+            ),
+        )
+    }
+}
+
+@Composable
+internal fun SettingsValueRow(
+    icon: ImageVector,
+    title: String,
+    value: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    valueColor: Color = ApertureColors.TextSecondary,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
+            .apertureFocusRing(shape = RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SettingsLeadingIcon(icon)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = ApertureColors.TextPrimary)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ApertureColors.TextTertiary)
+            }
+        }
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (LocalUseGlassUi.current) Color.White.copy(alpha = 0.08f) else ApertureColors.CharcoalElevated,
+            border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelMedium,
+                color = valueColor,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun SettingsDropdownRow(
+    icon: ImageVector,
+    title: String,
+    value: String,
+    expanded: Boolean,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    options: List<String>,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+) {
+    Box(modifier = modifier.fillMaxWidth()) {
+        SettingsValueRow(
+            icon = icon,
+            title = title,
+            subtitle = subtitle,
+            value = value,
+            onClick = onOpen,
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = onDismiss,
+            containerColor = ApertureColors.CharcoalElevated,
+        ) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = option,
+                            color = if (option == value) ApertureColors.AccentWhite else ApertureColors.TextSecondary,
+                            fontWeight = if (option == value) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    onClick = { onSelect(option) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeveloperSocialCircle(
+    iconRes: Int,
+    contentDescription: String,
+    label: String,
+    handle: String,
+    isAppLogo: Boolean,
+    containerColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .defaultMinSize(minWidth = 80.dp, minHeight = 48.dp)
+            .aperturePressScale(interactionSource = interactionSource)
+            .clip(RoundedCornerShape(14.dp))
+            .apertureFocusRing(shape = RoundedCornerShape(14.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick,
+            )
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(CircleShape)
+                .background(containerColor)
+                .border(0.75.dp, ApertureColors.GlassBorder, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isAppLogo) {
+                Image(
+                    painter = painterResource(id = iconRes),
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(CircleShape),
+                )
+            } else {
+                Icon(
+                    painter = painterResource(id = iconRes),
+                    contentDescription = contentDescription,
+                    tint = Color.Unspecified,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Medium,
+            color = ApertureColors.TextPrimary,
+        )
+        Text(
+            text = handle,
+            style = MaterialTheme.typography.labelSmall,
+            color = ApertureColors.TextTertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

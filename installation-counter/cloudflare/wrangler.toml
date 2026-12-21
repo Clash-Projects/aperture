@@ -1,0 +1,33 @@
+name = "aperture-install-counter"
+main = "src/index.ts"
+compatibility_date = "2025-01-15"
+compatibility_flags = ["nodejs_compat"]
+
+# Keep Workers observability light and privacy-safe
+[observability]
+enabled = false
+
+# D1 database binding
+# Replace database_id with the ID shown after creating your D1 database in Cloudflare.
+[[d1_databases]]
+binding = "DB"
+database_name = "install-counter-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# Optional non-secret configuration variables:
+# - ALLOWED_APP_IDS: Comma-separated list of permitted Android package names.
+#   Leave empty to accept installations from any valid Android package ID.
+# - MAX_INSTALLS_PER_WINDOW: Rate limit per hashed network bucket per 60 seconds.
+# - MAX_LOGIN_ATTEMPTS_PER_WINDOW: Login rate limit per hashed network bucket per 15 minutes.
+# - SESSION_TTL_SECONDS: Admin dashboard session token lifetime (default 3600 = 1 hour).
+[vars]
+ALLOWED_APP_IDS = ""
+MAX_INSTALLS_PER_WINDOW = "12"
+MAX_LOGIN_ATTEMPTS_PER_WINDOW = "8"
+SESSION_TTL_SECONDS = "3600"
+
+# Secrets (DO NOT put real secrets in this file!)
+# Set via Cloudflare Dashboard -> Workers & Pages -> Your Worker -> Settings -> Variables and Secrets
+# or via CLI:
+#   npx wrangler secret put ADMIN_PASSWORD
+#   npx wrangler secret put SESSION_SECRET

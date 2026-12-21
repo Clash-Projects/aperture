@@ -1,0 +1,18 @@
+{
+  "name": "aperture-install-counter",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Privacy-friendly Android installation counter powered by Cloudflare Workers and D1",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "db:init:local": "wrangler d1 execute install-counter-db --local --file=./schema.sql",
+    "db:init:remote": "wrangler d1 execute install-counter-db --remote --file=./schema.sql"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250115.0",
+    "typescript": "^5.7.3",
+    "wrangler": "^3.105.0"
+  }
+}

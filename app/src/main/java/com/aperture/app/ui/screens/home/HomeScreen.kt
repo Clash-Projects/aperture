@@ -1,0 +1,1760 @@
+package com.aperture.app.ui.screens.home
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import com.aperture.app.R
+import kotlinx.coroutines.launch
+import com.aperture.app.data.addon.AddonHubConfig
+import com.aperture.app.data.addon.FeaturedAddon
+import com.aperture.app.data.addon.InstalledAddon
+import com.aperture.app.data.local.WatchProgressEntity
+import com.aperture.app.data.preferences.HiddenCategoriesRepository
+import com.aperture.app.data.remote.MediaApiConfig
+import com.aperture.app.domain.model.ContentSafetyFilter
+import com.aperture.app.domain.model.LocalGenreCatalog
+import com.aperture.app.domain.model.MediaItem
+import com.aperture.app.ui.components.ApertureBrandMark
+import com.aperture.app.ui.components.AperturePosterCard
+import com.aperture.app.ui.components.ContinueWatchingCard
+import com.aperture.app.ui.components.ErrorStateView
+import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.ui.components.HomeRefreshingBanner
+import com.aperture.app.ui.components.InlineErrorRetryCard
+import com.aperture.app.ui.components.LocalAllowNsfw
+import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalUseGlassUi
+import com.aperture.app.ui.components.MediaHorizontalRow
+import com.aperture.app.ui.components.SkeletonStructuredRow
+import com.aperture.app.ui.components.adaptivePosterColumns
+import com.aperture.app.ui.components.apertureFocusRing
+import com.aperture.app.ui.screens.addon.AddonBrowserScreen
+import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
+import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
+import com.aperture.app.ui.theme.ApertureColors
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+fun HomeScreen(
+    tabId: MediaApiConfig.TabId,
+    sectionTitle: String,
+    onMediaClick: (MediaItem) -> Unit,
+    onResumeClick: (WatchProgressEntity) -> Unit,
+    onSearchClick: () -> Unit = {},
+    onAddonClick: (String) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onLaunchPlayer: (PlaybackLaunchPayload) -> Unit = {},
+    onLaunchEmbedPlayer: (EmbedPlaybackPayload) -> Unit = {},
+    viewModel: HomeViewModel = hiltViewModel(),
+) {
+    val uiState by viewModel.stateForTab(tabId).collectAsStateWithLifecycle()
+    val continueWatching by viewModel.continueWatching.collectAsStateWithLifecycle()
+    val recentlyWatched by viewModel.recentlyWatched.collectAsStateWithLifecycle()
+    val watchlist by viewModel.watchlistItems.collectAsStateWithLifecycle()
+    val installedAddons by viewModel.installedAddons.collectAsStateWithLifecycle()
+    val activeHomeAddon by viewModel.activeHomeAddon.collectAsStateWithLifecycle()
+    val hasLoadedAddons by viewModel.hasLoadedAddons.collectAsStateWithLifecycle()
+    val hiddenCategories by viewModel.hiddenCategories.collectAsStateWithLifecycle()
+    val hiddenCategoryKeys by viewModel.hiddenCategoryKeys.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
+    val haptic = LocalHapticFeedback.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var showAddonSwitcher by remember { mutableStateOf(false) }
+    var pendingHideCategory by remember { mutableStateOf<String?>(null) }
+    var showHiddenCategoriesDialog by remember { mutableStateOf(false) }
+    var installingAddonId by remember { mutableStateOf<String?>(null) }
+    var installAddonError by remember { mutableStateOf<String?>(null) }
+
+    val addonFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            installAddonError = null
+            viewModel.installAddonFromUri(uri) { res ->
+                res.onSuccess { installed ->
+                    showAddonSwitcher = false
+                    scope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(
+                            message = "Installed ${AddonHubConfig.displayNameFor(installed.manifest)}",
+                            duration = SnackbarDuration.Short,
+                        )
+                    }
+                }.onFailure { err ->
+                    installAddonError = err.message ?: "Failed to import addon file."
+                    if (!showAddonSwitcher && activeHomeAddon != null) {
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(
+                                message = err.message ?: "Failed to import addon file.",
+                                duration = SnackbarDuration.Short,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val launchAddonFilePicker: () -> Unit = {
+        runCatching {
+            addonFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+        }.onFailure {
+            installAddonError = "No file picker available on this device. Open Settings to paste URL or JSON."
+        }
+    }
+
+    val filterChips = remember(tabId) { viewModel.filterChipsForTab(tabId) }
+    val visibleFilterChips = remember(filterChips, hiddenCategoryKeys) {
+        filterChips.filter { it == "All" || HiddenCategoriesRepository.normalize(it) !in hiddenCategoryKeys }
+    }
+    val activeAddonName = activeHomeAddon?.let { AddonHubConfig.displayNameFor(it.manifest) }.orEmpty()
+    val activeAddonLogoRes = activeHomeAddon?.manifest?.let { manifest ->
+        when {
+            AddonHubConfig.isMovieBoxAddon(manifest.id, manifest.name) -> R.drawable.ic_aperture_logo
+            AddonHubConfig.isAniPmAddon(manifest.id, manifest.name) -> R.drawable.ic_anipm_logo
+            else -> null
+        }
+    }
+    val hasLocalHomeContent = tabId == MediaApiConfig.TabId.ALL &&
+        activeHomeAddon?.manifest?.isDirectRestCatalog == true &&
+        (continueWatching.isNotEmpty() || recentlyWatched.isNotEmpty() || watchlist.isNotEmpty() || hiddenCategories.isNotEmpty())
+
+    val remainingStructureTitles = remember(uiState.feed, uiState.isRefreshing, uiState.isLoading, tabId) {
+        if (tabId == MediaApiConfig.TabId.ALL && (uiState.isLoading || uiState.isRefreshing)) {
+            val loadedTitles = uiState.feed?.sections?.map { it.title.lowercase() }?.toSet().orEmpty()
+            LocalGenreCatalog.homeStructureTitles.filter { it.lowercase() !in loadedTitles }
+        } else {
+            emptyList()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ApertureColors.PureBlack),
+    ) {
+        when {
+            !hasLoadedAddons -> {
+                CircularProgressIndicator(
+                    color = ApertureColors.AccentWhite,
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .align(Alignment.Center),
+                )
+            }
+
+            activeHomeAddon == null -> {
+                NoAddonHomeEmptyState(
+                    installedAddons = installedAddons,
+                    installingAddonId = installingAddonId,
+                    installError = installAddonError,
+                    onInstallFeatured = { featured ->
+                        installAddonError = null
+                        installingAddonId = featured.id
+                        viewModel.installAddonFromUrl(featured.manifestUrl) { res ->
+                            installingAddonId = null
+                            res.onFailure { err ->
+                                installAddonError = err.message ?: "Failed to download ${featured.name}."
+                            }
+                        }
+                    },
+                    onUploadAddonFile = launchAddonFilePicker,
+                    onOpenAddonsWebsite = {
+                        runCatching { uriHandler.openUri(AddonHubConfig.ADDONS_REPO_URL) }
+                    },
+                    onOpenSettings = onOpenSettings,
+                    onOpenAddonSwitcher = { showAddonSwitcher = true },
+                )
+            }
+
+            !activeHomeAddon!!.manifest.isDirectRestCatalog -> {
+                AddonBrowserScreen(
+                    addonIdOverride = activeHomeAddon!!.manifest.id,
+                    isHostedInHome = true,
+                    onActiveAddonClick = { showAddonSwitcher = true },
+                    onBack = { showAddonSwitcher = true },
+                    onOpenAddonsSettings = onOpenSettings,
+                    onLaunchPlayer = onLaunchPlayer,
+                    onLaunchEmbedPlayer = onLaunchEmbedPlayer,
+                )
+            }
+
+            uiState.error != null && uiState.feed == null && !hasLocalHomeContent && !uiState.isLoading && !uiState.isRefreshing -> {
+                ErrorStateView(
+                    message = uiState.error ?: "Failed to load feed",
+                    onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
+                )
+            }
+
+            uiState.feed != null &&
+                uiState.feed!!.featuredBanners.isEmpty() &&
+                uiState.feed!!.sections.isEmpty() &&
+                !hasLocalHomeContent &&
+                !uiState.isLoading &&
+                !uiState.isRefreshing -> {
+                ErrorStateView(
+                    message = "No titles returned for $sectionTitle. Check connection or retry.",
+                    onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
+                )
+            }
+
+            else -> {
+                val feed = uiState.feed
+                val useGlassUi = LocalUseGlassUi.current
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val gridColumns = adaptivePosterColumns(maxWidth)
+                    PullToRefreshBox(
+                        isRefreshing = uiState.isRefreshing,
+                        onRefresh = { viewModel.loadTab(tabId, forceRefresh = true) },
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 114.dp),
+                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                        ) {
+                        if (feed != null && feed.featuredBanners.isNotEmpty()) {
+                            item(key = "hero_banners") {
+                                FeaturedBannerPager(
+                                    banners = feed.featuredBanners,
+                                    sectionTitle = sectionTitle,
+                                    activeAddonName = activeAddonName,
+                                    activeAddonLogoRes = activeAddonLogoRes,
+                                    onActiveAddonClick = { showAddonSwitcher = true },
+                                    onItemClick = onMediaClick,
+                                    onSearchClick = onSearchClick,
+                                )
+                            }
+                        } else if (uiState.isLoading || uiState.isRefreshing) {
+                            item(key = "hero_structure_skeleton") {
+                                HeroBannerSkeleton(
+                                    activeAddonName = activeAddonName,
+                                    activeAddonLogoRes = activeAddonLogoRes,
+                                    onActiveAddonClick = { showAddonSwitcher = true },
+                                    onSearchClick = onSearchClick,
+                                )
+                            }
+                        } else {
+                            item(key = "top_header") {
+                                HomeTopOverlayRow(
+                                    sectionTitle = sectionTitle,
+                                    activeAddonName = activeAddonName,
+                                    activeAddonLogoRes = activeAddonLogoRes,
+                                    onActiveAddonClick = { showAddonSwitcher = true },
+                                    onSearchClick = onSearchClick,
+                                )
+                            }
+                        }
+
+                        if (uiState.isLoading || uiState.isRefreshing) {
+                            item(key = "home_refresh_banner") {
+                                HomeRefreshingBanner(
+                                    onRefreshClick = { viewModel.loadTab(tabId, forceRefresh = true) },
+                                )
+                            }
+                        }
+
+                        // Specific Content / Genre Filter Strip (long-press any chip except All to hide)
+                        item(key = "category_filter_bar") {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                items(visibleFilterChips, key = { "${tabId.value}_chip_$it" }) { chip ->
+                                    val selected = uiState.selectedFilter == chip
+                                    val canHide = chip != "All"
+                                    val chipShape = RoundedCornerShape(if (useGlassUi) 24.dp else 10.dp)
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .apertureFocusRing(shape = chipShape, borderWidth = 2.dp)
+                                            .clip(chipShape)
+                                            .combinedClickable(
+                                                onClick = { viewModel.selectFilter(tabId, chip) },
+                                                onLongClick = if (canHide) {
+                                                    {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        pendingHideCategory = chip
+                                                    }
+                                                } else {
+                                                    null
+                                                },
+                                                onLongClickLabel = if (canHide) "Hide $chip" else null,
+                                            )
+                                            .testTag("home_filter_chip_${chip.lowercase()}"),
+                                    ) {
+                                        Surface(
+                                            shape = chipShape,
+                                            color = when {
+                                                selected -> ApertureColors.AccentWhite
+                                                useGlassUi -> Color(0x8A17171D)
+                                                else -> ApertureColors.Charcoal
+                                            },
+                                            border = if (selected) {
+                                                null
+                                            } else {
+                                                BorderStroke(
+                                                    0.75.dp,
+                                                    if (useGlassUi) Color.White.copy(alpha = 0.16f) else ApertureColors.GlassBorderSubtle,
+                                                )
+                                            },
+                                        ) {
+                                            Text(
+                                                text = chip,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = if (selected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                if (hiddenCategories.isNotEmpty()) {
+                                    item(key = "${tabId.value}_chip_manage_hidden") {
+                                        val chipShape = RoundedCornerShape(10.dp)
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                .apertureFocusRing(shape = chipShape, borderWidth = 2.dp)
+                                                .clip(chipShape)
+                                                .clickable { showHiddenCategoriesDialog = true }
+                                                .testTag("home_filter_manage_hidden_chip"),
+                                        ) {
+                                            Surface(
+                                                shape = chipShape,
+                                                color = ApertureColors.CharcoalElevated,
+                                                border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Restore,
+                                                        contentDescription = "Manage hidden categories",
+                                                        tint = ApertureColors.TextSecondary,
+                                                        modifier = Modifier.size(14.dp),
+                                                    )
+                                                    Text(
+                                                        text = "Hidden (${hiddenCategories.size})",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = ApertureColors.TextSecondary,
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (uiState.selectedFilter != "All") {
+                            item(key = "filtered_header") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${uiState.selectedFilter} • $sectionTitle",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = ApertureColors.TextPrimary,
+                                    )
+                                    if (uiState.isLoadingFilter) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            color = ApertureColors.AccentWhite,
+                                            strokeWidth = 2.dp,
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (!uiState.isLoadingFilter && uiState.filteredItems.isEmpty()) {
+                                item(key = "filtered_empty") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 24.dp, vertical = 32.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "No titles found for ${uiState.selectedFilter} right now.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = ApertureColors.TextSecondary,
+                                        )
+                                    }
+                                }
+                            } else {
+                                val rows = uiState.filteredItems.chunked(gridColumns)
+                                itemsIndexed(
+                                    items = rows,
+                                    key = { rowIdx, row -> "${tabId.value}_${uiState.selectedFilter}_row_${rowIdx}_${row.firstOrNull()?.id.orEmpty()}" },
+                                ) { _, rowItems ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        rowItems.forEach { item ->
+                                            AperturePosterCard(
+                                                item = item,
+                                                onClick = { onMediaClick(item) },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                        repeat(gridColumns - rowItems.size) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            if (tabId == MediaApiConfig.TabId.ALL && continueWatching.isNotEmpty()) {
+                                item(key = "continue_watching") {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = "Continue Watching",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = ApertureColors.TextPrimary,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                        )
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = 16.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            items(continueWatching, key = { it.key }) { entry ->
+                                                ContinueWatchingCard(
+                                                    entry = entry,
+                                                    onClick = { onResumeClick(entry) },
+                                                    onRemove = {
+                                                        viewModel.removeContinueWatchingItem(entry) { removed ->
+                                                            scope.launch {
+                                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                                val res = snackbarHostState.showSnackbar(
+                                                                    message = "Removed ${removed.title}",
+                                                                    actionLabel = "Undo",
+                                                                    duration = SnackbarDuration.Short,
+                                                                )
+                                                                if (res == SnackbarResult.ActionPerformed) {
+                                                                    viewModel.restoreProgressEntries(listOf(removed))
+                                                                }
+                                                            }
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (tabId == MediaApiConfig.TabId.ALL && recentlyWatched.isNotEmpty()) {
+                                item(key = "recently_watched") {
+                                    MediaHorizontalRow(
+                                        title = "Recently Watched",
+                                        items = recentlyWatched,
+                                        onItemClick = onMediaClick,
+                                        onRemoveItem = { item ->
+                                            viewModel.removeRecentlyWatchedItem(item) { removedEntries ->
+                                                scope.launch {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                                    val res = snackbarHostState.showSnackbar(
+                                                        message = "Removed ${item.title}",
+                                                        actionLabel = if (removedEntries.isNotEmpty()) "Undo" else null,
+                                                        duration = SnackbarDuration.Short,
+                                                    )
+                                                    if (res == SnackbarResult.ActionPerformed && removedEntries.isNotEmpty()) {
+                                                        viewModel.restoreProgressEntries(removedEntries)
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+
+                            if (tabId == MediaApiConfig.TabId.ALL && watchlist.isNotEmpty()) {
+                                item(key = "watchlist_row") {
+                                    MediaHorizontalRow(
+                                        title = "From Your Watchlist",
+                                        items = watchlist,
+                                        onItemClick = onMediaClick,
+                                    )
+                                }
+                            }
+
+                            if (feed != null) {
+                                itemsIndexed(
+                                    items = feed.sections,
+                                    key = { idx, sec -> "${tabId.value}_${idx}_${sec.title}" },
+                                ) { _, section ->
+                                    MediaHorizontalRow(
+                                        title = section.title,
+                                        items = section.items,
+                                        onItemClick = onMediaClick,
+                                        onHideSection = { pendingHideCategory = section.title },
+                                    )
+                                }
+                            }
+
+                            if (remainingStructureTitles.isNotEmpty()) {
+                                items(
+                                    items = remainingStructureTitles,
+                                    key = { title -> "${tabId.value}_structure_$title" },
+                                ) { structureTitle ->
+                                    SkeletonStructuredRow(title = structureTitle)
+                                }
+                            } else if (feed == null && uiState.error != null) {
+                                item(key = "inline_catalog_error") {
+                                    InlineErrorRetryCard(
+                                        message = uiState.error ?: "Failed to load catalog",
+                                        onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
+                                    )
+                                }
+                            }
+
+                            if (hiddenCategories.isNotEmpty()) {
+                                item(key = "manage_hidden_categories_button") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { showHiddenCategoriesDialog = true },
+                                            shape = RoundedCornerShape(50),
+                                            border = BorderStroke(0.75.dp, ApertureColors.GlassBorderSubtle),
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
+                                                .testTag("home_manage_hidden_categories_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.VisibilityOff,
+                                                contentDescription = null,
+                                                tint = ApertureColors.TextSecondary,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Manage hidden (${hiddenCategories.size})",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = ApertureColors.TextSecondary,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    }
+                }
+            }
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 92.dp),
+        )
+    }
+
+    pendingHideCategory?.let { categoryTitle ->
+        AlertDialog(
+            onDismissRequest = { pendingHideCategory = null },
+            containerColor = ApertureColors.CharcoalElevated,
+            title = {
+                Text("Hide category?", color = ApertureColors.TextPrimary)
+            },
+            text = {
+                Text(
+                    text = "\"$categoryTitle\" will be removed from Home and won't load again for this profile. You can restore it anytime in Settings or from Hidden on Home.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ApertureColors.TextSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingHideCategory = null
+                        viewModel.hideCategory(categoryTitle)
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            val res = snackbarHostState.showSnackbar(
+                                message = "Hidden \"$categoryTitle\"",
+                                actionLabel = "Undo",
+                                duration = SnackbarDuration.Short,
+                            )
+                            if (res == SnackbarResult.ActionPerformed) {
+                                viewModel.restoreCategory(categoryTitle)
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("confirm_hide_category_button"),
+                ) {
+                    Text("Hide", color = ApertureColors.AccentWhite, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingHideCategory = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Cancel", color = ApertureColors.TextSecondary)
+                }
+            },
+        )
+    }
+
+    if (showHiddenCategoriesDialog) {
+        AlertDialog(
+            onDismissRequest = { showHiddenCategoriesDialog = false },
+            containerColor = ApertureColors.CharcoalElevated,
+            title = {
+                Text("Hidden Categories", color = ApertureColors.TextPrimary, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (hiddenCategories.isEmpty()) {
+                        Text(
+                            text = "No categories are hidden.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ApertureColors.TextSecondary,
+                        )
+                    } else {
+                        hiddenCategories.forEach { cat ->
+                            GlassPanel(shape = RoundedCornerShape(12.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = cat,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = ApertureColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    IconButton(
+                                        onClick = { viewModel.restoreCategory(cat) },
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .testTag("restore_hidden_category_${cat.lowercase().replace(Regex("[^a-z0-9]+"), "_")}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Restore,
+                                            contentDescription = "Restore $cat",
+                                            tint = ApertureColors.AccentWhite,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (hiddenCategories.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            viewModel.restoreAllHiddenCategories()
+                            showHiddenCategoriesDialog = false
+                        },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("restore_all_hidden_categories_button"),
+                    ) {
+                        Text("Restore all", color = ApertureColors.AccentWhite, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showHiddenCategoriesDialog = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Close", color = ApertureColors.TextSecondary)
+                }
+            },
+        )
+    }
+
+    if (showAddonSwitcher) {
+        ActiveAddonSwitcherDialog(
+            installedAddons = installedAddons,
+            activeHomeAddonId = activeHomeAddon?.manifest?.id.orEmpty(),
+            installingAddonId = installingAddonId,
+            installError = installAddonError,
+            onSelectAddon = { addonId ->
+                viewModel.selectActiveHomeAddon(addonId)
+                showAddonSwitcher = false
+            },
+            onInstallFeatured = { featured ->
+                installAddonError = null
+                installingAddonId = featured.id
+                viewModel.installAddonFromUrl(featured.manifestUrl) { res ->
+                    installingAddonId = null
+                    res.onSuccess {
+                        showAddonSwitcher = false
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(
+                                message = "Installed ${AddonHubConfig.displayNameFor(it.manifest)}",
+                                duration = SnackbarDuration.Short,
+                            )
+                        }
+                    }.onFailure { err ->
+                        installAddonError = err.message ?: "Failed to download ${featured.name}."
+                    }
+                }
+            },
+            onUploadAddonFile = launchAddonFilePicker,
+            onOpenAddonsWebsite = {
+                showAddonSwitcher = false
+                runCatching { uriHandler.openUri(AddonHubConfig.ADDONS_REPO_URL) }
+            },
+            onOpenSettings = {
+                showAddonSwitcher = false
+                onOpenSettings()
+            },
+            onDismiss = {
+                installAddonError = null
+                showAddonSwitcher = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun FeaturedAddonDownloadRow(
+    featured: FeaturedAddon,
+    isInstalled: Boolean,
+    isInstalling: Boolean,
+    onInstallClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val logoRes = when {
+        AddonHubConfig.isMovieBoxAddon(featured.id, featured.name) -> R.drawable.ic_aperture_logo
+        AddonHubConfig.isAniPmAddon(featured.id, featured.name) -> R.drawable.ic_anipm_logo
+        else -> null
+    }
+    val rowShape = RoundedCornerShape(14.dp)
+    GlassPanel(shape = rowShape, modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (logoRes != null) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ApertureColors.PureBlack)
+                        .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(10.dp)),
+                ) {
+                    Image(
+                        painter = painterResource(id = logoRes),
+                        contentDescription = featured.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = featured.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ApertureColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = featured.description,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ApertureColors.TextTertiary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (isInstalled) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = "${featured.name} installed",
+                        tint = Color(0xFF4ADE80),
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Installed",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFD1FAE5),
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            } else {
+                Button(
+                    onClick = onInstallClick,
+                    enabled = !isInstalling,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ApertureColors.AccentWhite,
+                        contentColor = ApertureColors.PureBlack,
+                    ),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp)
+                        .testTag("home_download_featured_${featured.id}"),
+                ) {
+                    if (isInstalling) {
+                        CircularProgressIndicator(
+                            color = ApertureColors.PureBlack,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = "Download ${featured.name}",
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Download", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoAddonHomeEmptyState(
+    installedAddons: List<InstalledAddon>,
+    installingAddonId: String?,
+    installError: String?,
+    onInstallFeatured: (FeaturedAddon) -> Unit,
+    onUploadAddonFile: () -> Unit,
+    onOpenAddonsWebsite: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenAddonSwitcher: () -> Unit,
+) {
+    val installedIds = remember(installedAddons) { installedAddons.map { it.manifest.id }.toSet() }
+    val hasOtherAddons = installedAddons.isNotEmpty()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ApertureColors.PureBlack)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 24.dp)
+            .testTag("home_no_addon_empty_state"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(ApertureColors.CharcoalElevated)
+                    .border(0.75.dp, ApertureColors.GlassBorder, RoundedCornerShape(20.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Extension,
+                    contentDescription = null,
+                    tint = ApertureColors.AccentWhite,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "Download addon for streaming",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ApertureColors.TextPrimary,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = "Install MovieBox Aperture or Ani.pm right here, or browse more addons on GitHub.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ApertureColors.TextSecondary,
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                AddonHubConfig.featuredAddons.forEach { featured ->
+                    FeaturedAddonDownloadRow(
+                        featured = featured,
+                        isInstalled = featured.id in installedIds,
+                        isInstalling = installingAddonId == featured.id,
+                        onInstallClick = { onInstallFeatured(featured) },
+                    )
+                }
+            }
+
+            if (!installError.isNullOrBlank()) {
+                Text(
+                    text = installError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ApertureColors.ErrorRed,
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            OutlinedButton(
+                onClick = onUploadAddonFile,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .apertureFocusRing(shape = RoundedCornerShape(14.dp))
+                    .testTag("home_upload_addon_file_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.UploadFile,
+                    contentDescription = null,
+                    tint = ApertureColors.TextPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Upload .json Addon File",
+                    color = ApertureColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
+            OutlinedButton(
+                onClick = onOpenAddonsWebsite,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .apertureFocusRing(shape = RoundedCornerShape(14.dp))
+                    .testTag("home_download_addons_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.OpenInNew,
+                    contentDescription = null,
+                    tint = ApertureColors.TextPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "More Addons on GitHub",
+                    color = ApertureColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (hasOtherAddons) {
+                    OutlinedButton(
+                        onClick = onOpenAddonSwitcher,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .apertureFocusRing(shape = RoundedCornerShape(12.dp))
+                            .testTag("home_switch_addon_empty_button"),
+                    ) {
+                        Text("Installed Addons", color = ApertureColors.TextPrimary)
+                    }
+                }
+                TextButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(12.dp))
+                        .testTag("home_open_settings_empty_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = null,
+                        tint = ApertureColors.TextSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Settings", color = ApertureColors.TextSecondary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ActiveAddonPill(
+    addonName: String,
+    logoRes: Int?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val useGlassUi = LocalUseGlassUi.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (useGlassUi) Color(0x9416161C) else Color.Black.copy(alpha = 0.62f),
+        border = BorderStroke(
+            width = if (useGlassUi) 0.9.dp else 0.75.dp,
+            color = if (useGlassUi) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.26f),
+        ),
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
+            .testTag("home_active_addon_pill"),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = if (logoRes != null) 7.dp else 11.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (logoRes != null) {
+                Image(
+                    painter = painterResource(id = logoRes),
+                    contentDescription = addonName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .border(0.5.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF4ADE80)),
+                )
+            }
+            Text(
+                text = "$addonName running",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = ApertureColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 204.dp),
+            )
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = "Switch active addon",
+                tint = ApertureColors.TextSecondary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeTopOverlayRow(
+    sectionTitle: String,
+    activeAddonName: String,
+    activeAddonLogoRes: Int?,
+    onActiveAddonClick: () -> Unit,
+    onSearchClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            ApertureBrandMark()
+            if (activeAddonName.isNotBlank()) {
+                ActiveAddonPill(
+                    addonName = activeAddonName,
+                    logoRes = activeAddonLogoRes,
+                    onClick = onActiveAddonClick,
+                )
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (sectionTitle != "Home") {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color.Black.copy(alpha = 0.55f),
+                    modifier = Modifier.border(0.75.dp, ApertureColors.GlassBorder, RoundedCornerShape(50)),
+                ) {
+                    Text(
+                        text = sectionTitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ApertureColors.TextPrimary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+            }
+            HomeSearchPillButton(onClick = onSearchClick)
+        }
+    }
+}
+
+@Composable
+private fun ActiveAddonSwitcherDialog(
+    installedAddons: List<InstalledAddon>,
+    activeHomeAddonId: String,
+    installingAddonId: String?,
+    installError: String?,
+    onSelectAddon: (String) -> Unit,
+    onInstallFeatured: (FeaturedAddon) -> Unit,
+    onUploadAddonFile: () -> Unit,
+    onOpenAddonsWebsite: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val installedIds = remember(installedAddons) { installedAddons.map { it.manifest.id }.toSet() }
+    val missingFeatured = remember(installedIds) {
+        AddonHubConfig.featuredAddons.filter { it.id !in installedIds }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ApertureColors.CharcoalElevated,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Extension,
+                    contentDescription = null,
+                    tint = ApertureColors.AccentWhite,
+                    modifier = Modifier.size(22.dp),
+                )
+                Text(
+                    text = "Addons",
+                    color = ApertureColors.TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (installedAddons.isNotEmpty()) {
+                    installedAddons.forEach { addon ->
+                        val manifest = addon.manifest
+                        val isRunning = addon.isEnabled && manifest.id == activeHomeAddonId
+                        val isDirect = manifest.isDirectRestCatalog
+                        val shape = RoundedCornerShape(14.dp)
+                        GlassPanel(
+                            shape = shape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 56.dp)
+                                .apertureFocusRing(shape = shape, borderWidth = 2.dp)
+                                .clip(shape)
+                                .then(
+                                    if (isRunning) {
+                                        Modifier.border(1.dp, Color(0xFF4ADE80).copy(alpha = 0.65f), shape)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .clickable {
+                                    onSelectAddon(manifest.id)
+                                }
+                                .testTag("addon_switcher_item_${manifest.id}"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                val displayName = AddonHubConfig.displayNameFor(manifest)
+                                val logoRes = when {
+                                    AddonHubConfig.isMovieBoxAddon(manifest.id, manifest.name) -> R.drawable.ic_aperture_logo
+                                    AddonHubConfig.isAniPmAddon(manifest.id, manifest.name) -> R.drawable.ic_anipm_logo
+                                    else -> null
+                                }
+                                if (logoRes != null) {
+                                    Image(
+                                        painter = painterResource(id = logoRes),
+                                        contentDescription = displayName,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(8.dp)),
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                when {
+                                                    isRunning -> Color(0xFF4ADE80)
+                                                    addon.isEnabled -> ApertureColors.TextSecondary
+                                                    else -> ApertureColors.TextTertiary.copy(alpha = 0.5f)
+                                                },
+                                            ),
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = displayName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ApertureColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = when {
+                                            isRunning -> "Running on Home"
+                                            !addon.isEnabled -> "Disabled • Tap to enable"
+                                            isDirect -> "Catalog addon • Tap to run on Home"
+                                            else -> "Addon • Tap to run on Home"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isRunning) Color(0xFFD1FAE5) else ApertureColors.TextTertiary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (isRunning) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = "Active",
+                                        tint = Color(0xFF4ADE80),
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (missingFeatured.isNotEmpty()) {
+                    Text(
+                        text = if (installedAddons.isEmpty()) "Download Addons" else "Available to Download",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ApertureColors.TextSecondary,
+                        modifier = Modifier.padding(top = if (installedAddons.isEmpty()) 0.dp else 4.dp),
+                    )
+                    missingFeatured.forEach { featured ->
+                        FeaturedAddonDownloadRow(
+                            featured = featured,
+                            isInstalled = false,
+                            isInstalling = installingAddonId == featured.id,
+                            onInstallClick = { onInstallFeatured(featured) },
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onUploadAddonFile,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp)
+                        .testTag("addon_switcher_upload_file_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.UploadFile,
+                        contentDescription = null,
+                        tint = ApertureColors.TextPrimary,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Upload .json File",
+                        color = ApertureColors.TextPrimary,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+
+                if (!installError.isNullOrBlank()) {
+                    Text(
+                        text = installError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ApertureColors.ErrorRed,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onOpenAddonsWebsite,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp)
+                    .testTag("addon_switcher_get_addons_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.OpenInNew,
+                    contentDescription = null,
+                    tint = ApertureColors.AccentWhite,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("More", color = ApertureColors.AccentWhite, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+                ) {
+                    Text("Manage", color = ApertureColors.TextSecondary)
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+                ) {
+                    Text("Close", color = ApertureColors.TextTertiary)
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun FeaturedBannerPager(
+    banners: List<MediaItem>,
+    sectionTitle: String,
+    activeAddonName: String,
+    activeAddonLogoRes: Int?,
+    onActiveAddonClick: () -> Unit,
+    onItemClick: (MediaItem) -> Unit,
+    onSearchClick: () -> Unit,
+) {
+    val allowNsfw = LocalAllowNsfw.current
+    val safeBanners = remember(banners, allowNsfw) {
+        if (allowNsfw) banners else banners.filter { ContentSafetyFilter.isSafe(it) }
+    }
+    if (safeBanners.isEmpty()) return
+    val pagerState = rememberPagerState(pageCount = { safeBanners.size })
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(440.dp),
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            val item = safeBanners[page]
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable { onItemClick(item) },
+            ) {
+                AsyncImage(
+                    model = item.backdropUrl.ifBlank { item.posterUrl },
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Black.copy(alpha = 0.55f),
+                                0.4f to Color.Transparent,
+                                0.72f to Color.Black.copy(alpha = 0.72f),
+                                1.0f to ApertureColors.PureBlack,
+                            )
+                        ),
+                )
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (item.genres.isNotEmpty()) {
+                        Text(
+                            text = item.genres.take(3).joinToString(" • "),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ApertureColors.TextSecondary,
+                        )
+                    }
+
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = ApertureColors.TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            onClick = { onItemClick(item) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ApertureColors.AccentWhite,
+                                contentColor = ApertureColors.PureBlack,
+                            ),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .apertureFocusRing(shape = RoundedCornerShape(12.dp)),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Watch Now", fontWeight = FontWeight.SemiBold)
+                        }
+
+                        OutlinedButton(
+                            onClick = { onItemClick(item) },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, ApertureColors.GlassBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = Color.Black.copy(alpha = 0.45f),
+                                contentColor = ApertureColors.TextPrimary,
+                            ),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .apertureFocusRing(shape = RoundedCornerShape(12.dp)),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Details")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Top overlay bar with brand mark, active addon switcher pill, and search button
+        HomeTopOverlayRow(
+            sectionTitle = sectionTitle,
+            activeAddonName = activeAddonName,
+            activeAddonLogoRes = activeAddonLogoRes,
+            onActiveAddonClick = onActiveAddonClick,
+            onSearchClick = onSearchClick,
+        )
+
+        // Pager indicator
+        if (banners.size > 1) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 20.dp, bottom = 34.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                repeat(banners.size.coerceAtMost(8)) { idx ->
+                    val selected = pagerState.currentPage == idx
+                    Box(
+                        modifier = Modifier
+                            .size(width = if (selected) 16.dp else 6.dp, height = 6.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (selected) ApertureColors.AccentWhite else Color.White.copy(alpha = 0.3f)
+                            ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroBannerSkeleton(
+    activeAddonName: String,
+    activeAddonLogoRes: Int?,
+    onActiveAddonClick: () -> Unit,
+    onSearchClick: () -> Unit,
+) {
+    val transition = rememberInfiniteTransition(label = "hero_skeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.72f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(850),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "hero_skeleton_alpha",
+    )
+    val shimmer = ApertureColors.CharcoalElevated.copy(alpha = alpha)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(440.dp)
+            .background(shimmer),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Black.copy(alpha = 0.55f),
+                        0.4f to Color.Transparent,
+                        0.72f to Color.Black.copy(alpha = 0.72f),
+                        1.0f to ApertureColors.PureBlack,
+                    )
+                ),
+        )
+
+        HomeTopOverlayRow(
+            sectionTitle = "Home",
+            activeAddonName = activeAddonName,
+            activeAddonLogoRes = activeAddonLogoRes,
+            onActiveAddonClick = onActiveAddonClick,
+            onSearchClick = onSearchClick,
+        )
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(140.dp)
+                    .height(14.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color.White.copy(alpha = 0.16f)),
+            )
+            Box(
+                modifier = Modifier
+                    .width(230.dp)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.White.copy(alpha = 0.22f)),
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 132.dp, height = 42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.24f)),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(width = 112.dp, height = 42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .border(1.dp, ApertureColors.GlassBorder, RoundedCornerShape(12.dp)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSearchPillButton(
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = Color.Black.copy(alpha = 0.58f),
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
+            .border(0.75.dp, ApertureColors.GlassBorder, RoundedCornerShape(50))
+            .testTag("home_search_button"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = "Search movies, series, and anime",
+                tint = ApertureColors.AccentWhite,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "Search",
+                style = MaterialTheme.typography.labelLarge,
+                color = ApertureColors.TextPrimary,
+            )
+        }
+    }
+}

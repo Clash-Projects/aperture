@@ -1,0 +1,1606 @@
+package com.aperture.app.ui.screens.addon
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.aperture.app.data.addon.AddonHubConfig
+import com.aperture.app.data.addon.AddonManifest
+import com.aperture.app.data.addon.AddonRepository
+import com.aperture.app.data.addon.AddonSeriesDetail
+import com.aperture.app.data.addon.AniListMediaMeta
+import com.aperture.app.data.addon.AniListMetadataClient
+import com.aperture.app.data.addon.InstalledAddon
+import com.aperture.app.data.addon.RestEmbedAddonClient
+import com.aperture.app.data.addon.StremioEpisodeItem
+import com.aperture.app.data.addon.StremioHttpClient
+import com.aperture.app.data.addon.StremioMetaDetail
+import com.aperture.app.data.download.MediaDownloadManager
+import com.aperture.app.data.local.WatchProgressEntity
+import com.aperture.app.data.preferences.AddonWatchAttribution
+import com.aperture.app.data.preferences.AddonWatchHistoryRepository
+import com.aperture.app.data.preferences.UserPreferencesRepository
+import com.aperture.app.data.provider.PlaybackProviderManager
+import com.aperture.app.data.remote.MediaApiConfig
+import com.aperture.app.data.repository.LibraryRepository
+import com.aperture.app.data.repository.MediaRepository
+import com.aperture.app.domain.model.ContentSafetyFilter
+import com.aperture.app.domain.model.DubTrack
+import com.aperture.app.domain.model.HomeSection
+import com.aperture.app.domain.model.MediaCategory
+import com.aperture.app.domain.model.MediaDetail
+import com.aperture.app.domain.model.MediaItem
+import com.aperture.app.domain.model.PlaybackPreferenceResolver
+import com.aperture.app.domain.model.ProviderResolutionResult
+import com.aperture.app.domain.model.SkipSegment
+import com.aperture.app.domain.model.StreamSource
+import com.aperture.app.domain.model.SubtitleTrack
+import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
+import com.aperture.app.ui.screens.player.DEFAULT_EMBED_QUALITIES
+import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+enum class AddonMatchStatus {
+    IDLE,
+    RESOLVING,
+    MATCHED,
+    FALLBACK,
+}
+
+data class AddonBrowserUiState(
+    val addonId: String = "",
+    val hasLoadedAddons: Boolean = false,
+    val addon: InstalledAddon? = null,
+    val useAniListCatalog: Boolean = false,
+    val isStremioAddon: Boolean = false,
+    val isInstalling: Boolean = false,
+    val installError: String? = null,
+
+    // Native Home/Browse feed
+    val isLoadingFeed: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val featuredBanners: List<MediaItem> = emptyList(),
+    val sections: List<HomeSection> = emptyList(),
+    val feedError: String? = null,
+    val selectedFilter: String = "All",
+    val selectedSort: String = AniListMetadataClient.SORT_POPULAR,
+    val isLoadingFilter: Boolean = false,
+    val isLoadingMoreFilter: Boolean = false,
+    val filteredItems: List<MediaItem> = emptyList(),
+    val filterPage: Int = 1,
+    val filterHasNextPage: Boolean = false,
+    val filterError: String? = null,
+
+    // Search
+    val isSearchActive: Boolean = false,
+    val searchQuery: String = "",
+    val isSearching: Boolean = false,
+    val isLoadingMoreSearch: Boolean = false,
+    val searchResults: List<MediaItem> = emptyList(),
+    val searchPage: Int = 1,
+    val searchHasNextPage: Boolean = false,
+    val searchError: String? = null,
+    val hasSearched: Boolean = false,
+
+    // Native Details view (AniList / Stremio metadata + Addon playback match)
+    val selectedItem: MediaItem? = null,
+    val selectedAniListMeta: AniListMediaMeta? = null,
+    val selectedDetail: AddonSeriesDetail? = null,
+    val stremioMeta: StremioMetaDetail? = null,
+    val stremioSelectedSeason: Int = 1,
+    val isLoadingDetail: Boolean = false,
+    val matchStatus: AddonMatchStatus = AddonMatchStatus.IDLE,
+    val preferredLanguage: String = "sub",
+    val preferredQuality: String = "auto",
+
+    // Unified native ExoPlayer (PlayerScreen) launch state
+    val isResolvingPlayback: Boolean = false,
+    val resolvingEpisode: Int = 0,
+    val playbackError: String? = null,
+    val fallbackEmbedPayload: EmbedPlaybackPayload? = null,
+
+    // Native Downloads state (saved via MediaDownloadManager into Downloads/Aperture/<Title>/)
+    val downloadingEpisode: Int = 0,
+    val downloadStatusMessage: String? = null,
+    val downloadedEpisodes: Set<Int> = emptySet(),
+)
+
+private data class ResolvedNativeEpisode(
+    val bestMatch: MediaItem,
+    val nativeDetail: MediaDetail?,
+    val effectiveSubjectId: String,
+    val effectiveSlug: String,
+    val resolvedTitle: String,
+    val effectiveSeason: Int,
+    val effectiveEpisode: Int,
+    val totalEpisodes: Int,
+    val audioLabel: String,
+    val streams: List<StreamSource>,
+    val subtitles: List<SubtitleTrack>,
+    val skipSegments: List<SkipSegment>,
+)
+
+@HiltViewModel
+class AddonBrowserViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    private val addonRepository: AddonRepository,
+    private val restEmbedAddonClient: RestEmbedAddonClient,
+    private val stremioHttpClient: StremioHttpClient,
+    private val aniListMetadataClient: AniListMetadataClient,
+    private val mediaRepository: MediaRepository,
+    private val libraryRepository: LibraryRepository,
+    private val addonWatchHistoryRepository: AddonWatchHistoryRepository,
+    private val providerManager: PlaybackProviderManager,
+    private val mediaDownloadManager: MediaDownloadManager,
+    preferencesRepository: UserPreferencesRepository,
+) : ViewModel() {
+
+    private val initialAddonId: String = savedStateHandle.get<String>("addonId").orEmpty()
+        .ifBlank { AddonHubConfig.ANIPM_ADDON_ID }
+
+    private val targetAddonId = MutableStateFlow(initialAddonId)
+
+    val addonId: String
+        get() = targetAddonId.value
+
+    val sortOptions: List<Pair<String, String>> = AniListMetadataClient.ANIME_SORT_OPTIONS
+
+    private val _uiState = MutableStateFlow(AddonBrowserUiState(addonId = initialAddonId))
+    val uiState: StateFlow<AddonBrowserUiState> = _uiState.asStateFlow()
+
+    @Volatile
+    private var allowNsfwContent: Boolean = false
+    @Volatile
+    private var preferredSubtitleLang: String = "English"
+    @Volatile
+    private var latestAttributions: Map<String, AddonWatchAttribution> = emptyMap()
+    private var loadedFeedForAddonId: String? = null
+    private var downloadedEpisodesJob: Job? = null
+    private val aniListMetaCache = HashMap<String, AniListMediaMeta>()
+
+    private val allowNsfwFlow = preferencesRepository.preferences
+        .map { it.allowNsfwContent }
+        .distinctUntilChanged()
+
+    private val activeResolvedAddonIdFlow = _uiState
+        .map { it.addon?.manifest?.id ?: it.addonId }
+        .distinctUntilChanged()
+
+    val continueWatching: StateFlow<List<WatchProgressEntity>> = combine(
+        libraryRepository.observeContinueWatching(),
+        addonWatchHistoryRepository.attributions,
+        activeResolvedAddonIdFlow,
+        allowNsfwFlow,
+    ) { list, attributions, resolvedAddonId, allowNsfw ->
+        latestAttributions = attributions
+        val addonScoped = list.filter { entry ->
+            AddonWatchHistoryRepository.belongsToAddon(
+                entry = entry,
+                targetAddonId = resolvedAddonId,
+                isDirectRestCatalog = false,
+                attributions = attributions,
+            )
+        }
+        if (allowNsfw) addonScoped else addonScoped.filter { ContentSafetyFilter.isSafeMetadata(it.title, it.detailPath) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val recentlyWatched: StateFlow<List<MediaItem>> = combine(
+        libraryRepository.observeHistory(),
+        addonWatchHistoryRepository.attributions,
+        activeResolvedAddonIdFlow,
+        allowNsfwFlow,
+    ) { list, attributions, resolvedAddonId, allowNsfw ->
+        latestAttributions = attributions
+        list.filter { entry ->
+            AddonWatchHistoryRepository.belongsToAddon(
+                entry = entry,
+                targetAddonId = resolvedAddonId,
+                isDirectRestCatalog = false,
+                attributions = attributions,
+            )
+        }.distinctBy { it.subjectId }.take(15).map { entry ->
+            val sourceId = AddonWatchHistoryRepository.resolveSourceItemId(entry.subjectId, attributions)
+            MediaItem(
+                id = sourceId,
+                detailPath = entry.detailPath,
+                title = entry.title,
+                posterUrl = entry.posterUrl,
+                backdropUrl = entry.backdropUrl,
+                category = MediaCategory.fromSubjectType(entry.categoryValue),
+            )
+        }.let { items ->
+            if (allowNsfw) items else items.filter { ContentSafetyFilter.isSafe(it) }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun openProgressEntry(entry: WatchProgressEntity) {
+        val sourceId = AddonWatchHistoryRepository.resolveSourceItemId(entry.subjectId, latestAttributions)
+        openItemDetail(
+            MediaItem(
+                id = sourceId,
+                detailPath = entry.detailPath,
+                title = entry.title,
+                posterUrl = entry.posterUrl,
+                backdropUrl = entry.backdropUrl,
+                category = MediaCategory.fromSubjectType(entry.categoryValue),
+            ),
+        )
+    }
+
+    fun removeContinueWatchingItem(
+        entry: WatchProgressEntity,
+        onRemoved: (WatchProgressEntity) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            libraryRepository.removeProgressEntry(entry.key)
+            onRemoved(entry)
+        }
+    }
+
+    fun removeRecentlyWatchedItem(
+        item: MediaItem,
+        onRemoved: (List<WatchProgressEntity>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val matchingSubjectIds = buildSet {
+                add(item.id)
+                val currentAddonId = _uiState.value.addon?.manifest?.id ?: _uiState.value.addonId
+                if (currentAddonId.isNotBlank()) {
+                    add(AddonWatchHistoryRepository.embedSubjectId(currentAddonId, item.id))
+                }
+                latestAttributions.forEach { (subjectId, attr) ->
+                    if (attr.sourceItemId == item.id && (currentAddonId.isBlank() || attr.addonId == currentAddonId)) {
+                        add(subjectId)
+                    }
+                }
+            }
+            val removedAll = mutableListOf<WatchProgressEntity>()
+            matchingSubjectIds.forEach { sid ->
+                removedAll.addAll(libraryRepository.removeRecentlyWatched(sid))
+            }
+            onRemoved(removedAll)
+        }
+    }
+
+    fun restoreProgressEntries(entries: List<WatchProgressEntity>) {
+        viewModelScope.launch {
+            libraryRepository.restoreProgressEntries(entries)
+        }
+    }
+
+    val isAniPmTarget: Boolean
+        get() {
+            val id = targetAddonId.value
+            return id == AddonHubConfig.ANIPM_ADDON_ID || id.contains("anipm", ignoreCase = true)
+        }
+
+    fun setTargetAddonId(newAddonId: String) {
+        val clean = newAddonId.trim()
+        if (clean.isEmpty() || clean == targetAddonId.value) return
+        loadedFeedForAddonId = null
+        downloadedEpisodesJob?.cancel()
+        downloadedEpisodesJob = null
+        _uiState.update {
+            AddonBrowserUiState(
+                addonId = clean,
+                hasLoadedAddons = it.hasLoadedAddons,
+            )
+        }
+        targetAddonId.value = clean
+    }
+
+    fun filterChipsFor(state: AddonBrowserUiState): List<String> {
+        val manifest = state.addon?.manifest
+        if (manifest != null && manifest.isStremioHttp) {
+            val catalogNames = manifest.stremioCatalogs
+                .map { it.name.ifBlank { "${it.type.replaceFirstChar { c -> c.uppercase() }} (${it.id})" } }
+                .distinct()
+                .take(8)
+            return if (catalogNames.isEmpty()) listOf("All") else listOf("All") + catalogNames
+        }
+        return filterChipsFor(state.useAniListCatalog)
+    }
+
+    fun filterChipsFor(useAniList: Boolean): List<String> =
+        if (useAniList) {
+            AniListMetadataClient.ANIME_GENRE_CHIPS
+        } else {
+            listOf("All", "Action", "Fantasy", "Adventure", "Sci-Fi", "Comedy", "Drama", "Romance")
+        }
+
+    init {
+        viewModelScope.launch {
+            preferencesRepository.preferences
+                .map { Triple(it.allowNsfwContent, it.preferredQuality, it.subtitleLanguage) }
+                .distinctUntilChanged()
+                .collect { (allowed, qualityPref, subLang) ->
+                    val nsfwChanged = allowNsfwContent != allowed
+                    allowNsfwContent = allowed
+                    preferredSubtitleLang = subLang.ifBlank { "en" }
+                    val normalizedQ = normalizeQualityPref(qualityPref)
+                    _uiState.update { state ->
+                        if (state.preferredQuality == "auto" && normalizedQ != "auto") {
+                            state.copy(preferredQuality = normalizedQ)
+                        } else {
+                            state
+                        }
+                    }
+                    val currentAddon = _uiState.value.addon
+                    if (nsfwChanged && currentAddon != null && currentAddon.isEnabled) {
+                        aniListMetaCache.clear()
+                        loadFeed(currentAddon.manifest, forceRefresh = true)
+                    }
+                }
+        }
+        viewModelScope.launch {
+            combine(targetAddonId, addonRepository.addons) { currentId, list ->
+                currentId to list
+            }.collect { (currentId, list) ->
+                val isAniPm = currentId == AddonHubConfig.ANIPM_ADDON_ID || currentId.contains("anipm", ignoreCase = true)
+                val matched = list.firstOrNull { it.manifest.id == currentId }
+                    ?: if (isAniPm) {
+                        list.firstOrNull {
+                            it.manifest.id.contains("anipm", ignoreCase = true) ||
+                                it.manifest.name.contains("ani.pm", ignoreCase = true)
+                        }
+                    } else {
+                        null
+                    }
+                val isStremio = matched?.manifest?.isStremioHttp == true
+                val useAniList = matched != null && !isStremio && AniListMetadataClient.isAnimeAddon(matched.manifest)
+                _uiState.update {
+                    it.copy(
+                        addonId = currentId,
+                        hasLoadedAddons = true,
+                        addon = matched,
+                        useAniListCatalog = useAniList,
+                        isStremioAddon = isStremio,
+                    )
+                }
+                if (matched != null && matched.isEnabled && loadedFeedForAddonId != matched.manifest.id) {
+                    loadedFeedForAddonId = matched.manifest.id
+                    loadFeed(matched.manifest, forceRefresh = false)
+                } else if (matched == null || !matched.isEnabled) {
+                    loadedFeedForAddonId = null
+                }
+            }
+        }
+    }
+
+    fun installDefaultAniPm() {
+        if (_uiState.value.isInstalling) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isInstalling = true, installError = null) }
+            val result = addonRepository.installFromUrl(AddonHubConfig.ANIPM_MANIFEST_URL)
+            result.onSuccess {
+                _uiState.update { it.copy(isInstalling = false, installError = null) }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isInstalling = false,
+                        installError = err.message ?: "Could not load addon JSON from GitHub.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun enableAddon() {
+        val currentId = _uiState.value.addon?.manifest?.id ?: return
+        viewModelScope.launch {
+            addonRepository.setAddonEnabled(currentId, true)
+        }
+    }
+
+    fun refreshFeed() {
+        val manifest = _uiState.value.addon?.manifest ?: return
+        loadFeed(manifest, forceRefresh = true)
+    }
+
+    private fun loadFeed(manifest: AddonManifest, forceRefresh: Boolean) {
+        val isStremio = manifest.isStremioHttp
+        val useAniList = !isStremio && AniListMetadataClient.isAnimeAddon(manifest)
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    useAniListCatalog = useAniList,
+                    isStremioAddon = isStremio,
+                    isLoadingFeed = !forceRefresh && it.sections.isEmpty(),
+                    isRefreshing = forceRefresh,
+                    feedError = null,
+                )
+            }
+
+            val safe = allowNsfwContent
+            if (isStremio) {
+                if (manifest.stremioCatalogs.isEmpty()) {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingFeed = false,
+                            isRefreshing = false,
+                            featuredBanners = emptyList(),
+                            sections = emptyList(),
+                            feedError = "${manifest.name} is a stream provider addon. Switch to MovieBox Aperture or a Stremio catalog addon on Home—${manifest.name} supplies streams automatically when you play titles.",
+                        )
+                    }
+                    return@launch
+                }
+                val (banners, sections) = runCatching {
+                    stremioHttpClient.fetchHomeFeed(manifest, allowNsfwContent = safe)
+                }.getOrDefault(emptyList<MediaItem>() to emptyList())
+                _uiState.update {
+                    it.copy(
+                        isLoadingFeed = false,
+                        isRefreshing = false,
+                        featuredBanners = banners,
+                        sections = sections,
+                        feedError = if (sections.isEmpty()) {
+                            "No titles returned by ${manifest.name}. Check your connection or pull to retry."
+                        } else null,
+                    )
+                }
+                return@launch
+            }
+
+            if (useAniList) {
+                val feed = aniListMetadataClient.fetchHomeFeed(allowNsfwContent = safe)
+                if (feed.sections.isNotEmpty()) {
+                    aniListMetaCache.putAll(feed.metaById)
+                    _uiState.update {
+                        it.copy(
+                            isLoadingFeed = false,
+                            isRefreshing = false,
+                            featuredBanners = feed.banners,
+                            sections = feed.sections,
+                            feedError = null,
+                        )
+                    }
+                    return@launch
+                }
+                // Fall back to addon REST endpoints only if AniList is completely unreachable
+            }
+
+            loadLegacyAddonFeed(manifest, safe)
+        }
+    }
+
+    private suspend fun loadLegacyAddonFeed(manifest: AddonManifest, safe: Boolean) {
+        val sections = mutableListOf<HomeSection>()
+        val ep = manifest.endpoints
+        val hasDedicatedFeeds = listOf(ep.trendingPath, ep.popularPath, ep.latestPath, ep.homePath)
+            .any { it.isNotBlank() }
+
+        runCatching {
+            coroutineScope {
+                if (hasDedicatedFeeds) {
+                    val trendingJob = async {
+                        if (ep.trendingPath.isNotBlank()) {
+                            restEmbedAddonClient.fetchFeedList(manifest, ep.trendingPath, allowNsfwContent = safe)
+                        } else emptyList()
+                    }
+                    val popularJob = async {
+                        if (ep.popularPath.isNotBlank()) {
+                            restEmbedAddonClient.fetchFeedList(manifest, ep.popularPath, allowNsfwContent = safe)
+                        } else emptyList()
+                    }
+                    val latestJob = async {
+                        if (ep.latestPath.isNotBlank()) {
+                            restEmbedAddonClient.fetchFeedList(manifest, ep.latestPath, allowNsfwContent = safe)
+                        } else emptyList()
+                    }
+                    val homeJob = async {
+                        if (ep.homePath.isNotBlank()) {
+                            restEmbedAddonClient.fetchFeedList(manifest, ep.homePath, allowNsfwContent = safe)
+                        } else emptyList()
+                    }
+
+                    val trending = sanitize(trendingJob.await(), safe)
+                    val popular = sanitize(popularJob.await(), safe)
+                    val latest = sanitize(latestJob.await(), safe)
+                    val home = sanitize(homeJob.await(), safe)
+
+                    if (trending.isNotEmpty()) sections.add(HomeSection("Trending Now", trending))
+                    if (popular.isNotEmpty()) sections.add(HomeSection("Popular Anime", popular))
+                    if (latest.isNotEmpty()) sections.add(HomeSection("New Releases", latest))
+                    if (home.isNotEmpty()) sections.add(HomeSection("Featured", home))
+                }
+
+                if (sections.isEmpty() && ep.searchPath.isNotBlank()) {
+                    val curatedRows = listOf(
+                        "Trending Now" to "frieren",
+                        "Popular Series" to "one",
+                        "Action Favorites" to "demon",
+                        "Top Classics" to "naruto",
+                    )
+                    val results = curatedRows.map { (title, query) ->
+                        title to async {
+                            restEmbedAddonClient.searchTitles(
+                                manifest = manifest,
+                                query = query,
+                                limit = 16,
+                                allowNsfwContent = safe,
+                            )
+                        }
+                    }
+                    results.forEach { (title, deferred) ->
+                        val items = sanitize(deferred.await(), safe)
+                        if (items.isNotEmpty()) sections.add(HomeSection(title, items))
+                    }
+                }
+            }
+        }
+
+        val allItems = sections.flatMap { it.items }.distinctBy { it.id }
+        val banners = allItems
+            .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
+            .take(5)
+
+        _uiState.update {
+            it.copy(
+                isLoadingFeed = false,
+                isRefreshing = false,
+                featuredBanners = banners,
+                sections = sections,
+                feedError = if (sections.isEmpty()) {
+                    "No titles loaded right now. Check your connection or pull to retry."
+                } else null,
+            )
+        }
+    }
+
+    fun selectFilter(chip: String) {
+        if (chip == "All") {
+            _uiState.update {
+                it.copy(
+                    selectedFilter = "All",
+                    isLoadingFilter = false,
+                    isLoadingMoreFilter = false,
+                    filteredItems = emptyList(),
+                    filterPage = 1,
+                    filterHasNextPage = false,
+                    filterError = null,
+                )
+            }
+            return
+        }
+        loadFilterPage(chip = chip, sort = _uiState.value.selectedSort, page = 1, append = false)
+    }
+
+    fun selectSort(sort: String) {
+        val currentChip = _uiState.value.selectedFilter
+        if (currentChip == "All") {
+            // Selecting a sort from All switches straight to All Anime with that sort
+            loadFilterPage(chip = "All Anime", sort = sort, page = 1, append = false)
+        } else {
+            loadFilterPage(chip = currentChip, sort = sort, page = 1, append = false)
+        }
+    }
+
+    fun loadMoreFilterItems() {
+        val state = _uiState.value
+        if (!state.useAniListCatalog || !state.filterHasNextPage || state.isLoadingFilter || state.isLoadingMoreFilter) return
+        loadFilterPage(
+            chip = state.selectedFilter,
+            sort = state.selectedSort,
+            page = state.filterPage + 1,
+            append = true,
+        )
+    }
+
+    private fun loadFilterPage(chip: String, sort: String, page: Int, append: Boolean) {
+        val manifest = _uiState.value.addon?.manifest ?: return
+        val useAniList = _uiState.value.useAniListCatalog
+        val safe = allowNsfwContent
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    selectedFilter = chip,
+                    selectedSort = sort,
+                    isLoadingFilter = !append,
+                    isLoadingMoreFilter = append,
+                    filteredItems = if (append) it.filteredItems else emptyList(),
+                    filterError = null,
+                )
+            }
+
+            if (manifest.isStremioHttp) {
+                val matchingCatalog = manifest.stremioCatalogs.firstOrNull { cat ->
+                    val label = cat.name.ifBlank { "${cat.type.replaceFirstChar { c -> c.uppercase() }} (${cat.id})" }
+                    label.equals(chip, ignoreCase = true) || cat.id.equals(chip, ignoreCase = true)
+                } ?: manifest.stremioCatalogs.firstOrNull()
+                val fetched = if (matchingCatalog != null) {
+                    runCatching {
+                        stremioHttpClient.fetchCatalog(
+                            manifest = manifest,
+                            catalog = matchingCatalog,
+                            searchQuery = null,
+                            allowNsfwContent = safe,
+                        )
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                val sanitized = sanitize(fetched, safe)
+                if (_uiState.value.selectedFilter == chip) {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingFilter = false,
+                            isLoadingMoreFilter = false,
+                            filteredItems = sanitized,
+                            filterHasNextPage = false,
+                            filterError = if (sanitized.isEmpty()) "No titles returned for $chip." else null,
+                        )
+                    }
+                }
+            } else if (useAniList) {
+                val res = if (chip == "All Anime") {
+                    aniListMetadataClient.fetchAllAnimePage(
+                        page = page,
+                        perPage = 30,
+                        sort = sort,
+                        allowNsfwContent = safe,
+                    )
+                } else {
+                    aniListMetadataClient.browseByGenre(
+                        genre = chip,
+                        page = page,
+                        perPage = 30,
+                        sort = sort,
+                        allowNsfwContent = safe,
+                    )
+                }
+                aniListMetaCache.putAll(res.metaById)
+                val current = _uiState.value
+                if (current.selectedFilter == chip && current.selectedSort == sort) {
+                    val merged = if (append) {
+                        (current.filteredItems + res.items).distinctBy { it.id }
+                    } else {
+                        res.items
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isLoadingFilter = false,
+                            isLoadingMoreFilter = false,
+                            filteredItems = merged,
+                            filterPage = res.currentPage,
+                            filterHasNextPage = res.hasNextPage,
+                            filterError = if (merged.isEmpty()) res.error else null,
+                        )
+                    }
+                }
+            } else {
+                val fetched = runCatching {
+                    restEmbedAddonClient.searchTitles(
+                        manifest = manifest,
+                        query = chip,
+                        limit = 24,
+                        allowNsfwContent = safe,
+                    )
+                }.getOrDefault(emptyList())
+                val sanitized = sanitize(fetched, safe)
+                if (_uiState.value.selectedFilter == chip) {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingFilter = false,
+                            isLoadingMoreFilter = false,
+                            filteredItems = sanitized,
+                            filterHasNextPage = false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun toggleSearch(active: Boolean) {
+        _uiState.update {
+            if (!active) {
+                it.copy(
+                    isSearchActive = false,
+                    searchQuery = "",
+                    searchResults = emptyList(),
+                    searchPage = 1,
+                    searchHasNextPage = false,
+                    searchError = null,
+                    hasSearched = false,
+                    isLoadingMoreSearch = false,
+                )
+            } else {
+                it.copy(isSearchActive = true)
+            }
+        }
+    }
+
+    fun onSearchQueryChange(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun submitSearch() {
+        val q = _uiState.value.searchQuery.trim()
+        if (q.isEmpty()) return
+        runSearchPage(query = q, page = 1, append = false)
+    }
+
+    fun loadMoreSearchResults() {
+        val state = _uiState.value
+        val q = state.searchQuery.trim()
+        if (!state.useAniListCatalog || !state.searchHasNextPage || state.isSearching || state.isLoadingMoreSearch || q.isEmpty()) return
+        runSearchPage(query = q, page = state.searchPage + 1, append = true)
+    }
+
+    private fun runSearchPage(query: String, page: Int, append: Boolean) {
+        val manifest = _uiState.value.addon?.manifest ?: return
+        val useAniList = _uiState.value.useAniListCatalog
+        val safe = allowNsfwContent
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isSearchActive = true,
+                    isSearching = !append,
+                    isLoadingMoreSearch = append,
+                    searchError = null,
+                    hasSearched = true,
+                )
+            }
+
+            if (manifest.isStremioHttp) {
+                val results = runCatching {
+                    stremioHttpClient.searchCatalogs(
+                        manifest = manifest,
+                        query = query,
+                        allowNsfwContent = safe,
+                    )
+                }.getOrElse { err ->
+                    _uiState.update {
+                        it.copy(
+                            isSearching = false,
+                            isLoadingMoreSearch = false,
+                            searchError = err.message ?: "Search failed.",
+                        )
+                    }
+                    return@launch
+                }
+                val sanitized = sanitize(results, safe)
+                _uiState.update {
+                    it.copy(
+                        isSearching = false,
+                        isLoadingMoreSearch = false,
+                        searchResults = sanitized,
+                        searchHasNextPage = false,
+                        searchError = if (sanitized.isEmpty()) "No titles found for \"$query\"." else null,
+                    )
+                }
+            } else if (useAniList) {
+                val res = aniListMetadataClient.searchAnime(
+                    query = query,
+                    page = page,
+                    perPage = 30,
+                    allowNsfwContent = safe,
+                )
+                aniListMetaCache.putAll(res.metaById)
+                val current = _uiState.value
+                val merged = if (append) {
+                    (current.searchResults + res.items).distinctBy { it.id }
+                } else {
+                    res.items
+                }
+                _uiState.update {
+                    it.copy(
+                        isSearching = false,
+                        isLoadingMoreSearch = false,
+                        searchResults = merged,
+                        searchPage = res.currentPage,
+                        searchHasNextPage = res.hasNextPage,
+                        searchError = if (merged.isEmpty()) {
+                            res.error ?: "No anime found for \"$query\"."
+                        } else null,
+                    )
+                }
+            } else {
+                val results = runCatching {
+                    restEmbedAddonClient.searchTitles(
+                        manifest = manifest,
+                        query = query,
+                        limit = 30,
+                        allowNsfwContent = safe,
+                    )
+                }.getOrElse { err ->
+                    _uiState.update {
+                        it.copy(
+                            isSearching = false,
+                            isLoadingMoreSearch = false,
+                            searchError = err.message ?: "Search failed.",
+                        )
+                    }
+                    return@launch
+                }
+                val sanitized = sanitize(results, safe)
+                _uiState.update {
+                    it.copy(
+                        isSearching = false,
+                        isLoadingMoreSearch = false,
+                        searchResults = sanitized,
+                        searchHasNextPage = false,
+                        searchError = if (sanitized.isEmpty()) "No titles found for \"$query\"." else null,
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectStremioSeason(season: Int) {
+        _uiState.update { it.copy(stremioSelectedSeason = season) }
+    }
+
+    fun openItemDetail(item: MediaItem) {
+        val manifest = _uiState.value.addon?.manifest ?: return
+        val cachedMeta = aniListMetaCache[item.id]
+        val isStremio = manifest.isStremioHttp
+        val useAniList = !isStremio && _uiState.value.useAniListCatalog
+        val safe = allowNsfwContent
+
+        _uiState.update {
+            it.copy(
+                selectedItem = item,
+                selectedAniListMeta = cachedMeta,
+                selectedDetail = null,
+                stremioMeta = null,
+                stremioSelectedSeason = 1,
+                isLoadingDetail = true,
+                matchStatus = if (useAniList) AddonMatchStatus.RESOLVING else AddonMatchStatus.IDLE,
+            )
+        }
+
+        viewModelScope.launch {
+            if (isStremio) {
+                val itemType = item.detailPath.ifBlank {
+                    StremioHttpClient.stremioTypeForCategory(item.category)
+                }
+                var fetchedMeta = if (manifest.supportsStremioMeta || manifest.stremioResources.isEmpty()) {
+                    stremioHttpClient.fetchMeta(manifest, itemType, item.id, safe)
+                } else null
+
+                if (fetchedMeta == null || (itemType != "movie" && fetchedMeta.seasons.isEmpty())) {
+                    val otherMetaAddons = addonRepository.getEnabledAddons()
+                        .filter { it.manifest.id != manifest.id && it.manifest.supportsStremioMeta }
+                    for (other in otherMetaAddons) {
+                        val candidate = stremioHttpClient.fetchMeta(other.manifest, itemType, item.id, safe)
+                        if (candidate != null) {
+                            fetchedMeta = candidate
+                            if (candidate.seasons.isNotEmpty() || itemType == "movie") break
+                        }
+                    }
+                }
+
+                if (_uiState.value.selectedItem?.id == item.id) {
+                    val firstSeason = fetchedMeta?.seasons?.keys?.firstOrNull() ?: 1
+                    _uiState.update {
+                        it.copy(
+                            stremioMeta = fetchedMeta,
+                            stremioSelectedSeason = firstSeason,
+                            isLoadingDetail = false,
+                            matchStatus = if (fetchedMeta != null) AddonMatchStatus.MATCHED else AddonMatchStatus.IDLE,
+                        )
+                    }
+                }
+                return@launch
+            }
+
+            val anilistId = cachedMeta?.anilistId ?: item.id.toIntOrNull()
+            val metaJob = async {
+                if (useAniList && cachedMeta == null && anilistId != null && anilistId > 0) {
+                    aniListMetadataClient.fetchAnimeDetail(anilistId, allowNsfwContent = safe)
+                        ?.also { aniListMetaCache[item.id] = it }
+                } else {
+                    cachedMeta
+                }
+            }
+
+            val resolvedMeta = metaJob.await()
+            if (_uiState.value.selectedItem?.id == item.id && resolvedMeta != null) {
+                _uiState.update { it.copy(selectedAniListMeta = resolvedMeta) }
+            }
+
+            // Resolve playback info from the addon API (e.g., Ani.pm ID, episodes, languages, qualities)
+            val addonDetail = runCatching {
+                if (useAniList) {
+                    restEmbedAddonClient.resolvePlayableSeries(
+                        manifest = manifest,
+                        anilistId = resolvedMeta?.anilistId ?: anilistId,
+                        malId = resolvedMeta?.malId,
+                        title = resolvedMeta?.title ?: item.title,
+                        allowNsfwContent = safe,
+                    )
+                } else {
+                    restEmbedAddonClient.getSeriesDetail(
+                        manifest = manifest,
+                        animeId = item.id,
+                        allowNsfwContent = safe,
+                    )
+                }
+            }.getOrNull()
+
+            if (_uiState.value.selectedItem?.id == item.id) {
+                val availableLangs = addonDetail?.availableLanguages.orEmpty()
+                val availableQuals = addonDetail?.availableQualities.orEmpty()
+                _uiState.update { state ->
+                    state.copy(
+                        selectedDetail = addonDetail,
+                        isLoadingDetail = false,
+                        matchStatus = when {
+                            addonDetail != null -> AddonMatchStatus.MATCHED
+                            useAniList -> AddonMatchStatus.FALLBACK
+                            else -> AddonMatchStatus.IDLE
+                        },
+                        preferredLanguage = if (availableLangs.isNotEmpty() && state.preferredLanguage !in availableLangs) {
+                            availableLangs.first()
+                        } else {
+                            state.preferredLanguage
+                        },
+                        preferredQuality = if (availableQuals.isNotEmpty() && state.preferredQuality !in availableQuals) {
+                            availableQuals.first()
+                        } else {
+                            state.preferredQuality
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    fun closeItemDetail() {
+        downloadedEpisodesJob?.cancel()
+        downloadedEpisodesJob = null
+        _uiState.update {
+            it.copy(
+                selectedItem = null,
+                selectedAniListMeta = null,
+                selectedDetail = null,
+                stremioMeta = null,
+                stremioSelectedSeason = 1,
+                isLoadingDetail = false,
+                matchStatus = AddonMatchStatus.IDLE,
+                isResolvingPlayback = false,
+                resolvingEpisode = 0,
+                playbackError = null,
+                fallbackEmbedPayload = null,
+                downloadingEpisode = 0,
+                downloadStatusMessage = null,
+                downloadedEpisodes = emptySet(),
+            )
+        }
+    }
+
+    fun clearPlaybackError() {
+        _uiState.update { it.copy(playbackError = null, fallbackEmbedPayload = null) }
+    }
+
+    fun clearDownloadStatus() {
+        _uiState.update { it.copy(downloadStatusMessage = null) }
+    }
+
+    private fun observeDownloadsForSubject(subjectId: String) {
+        if (subjectId.isBlank()) return
+        downloadedEpisodesJob?.cancel()
+        downloadedEpisodesJob = viewModelScope.launch {
+            mediaDownloadManager.observeSubjectDownloads(subjectId).collect { list ->
+                val episodes = list.map { if (it.episode > 0) it.episode else 1 }.toSet()
+                _uiState.update { it.copy(downloadedEpisodes = episodes) }
+            }
+        }
+    }
+
+    /**
+     * Resolves the selected anime episode into a direct stream [PlaybackLaunchPayload]
+     * so playback launches Aperture's exact same native ExoPlayer ([PlayerScreen])
+     * instead of switching to a separate WebView player.
+     */
+    fun playEpisodeInNativePlayer(
+        item: MediaItem,
+        detail: AddonSeriesDetail?,
+        episode: Int,
+        meta: AniListMediaMeta? = _uiState.value.selectedAniListMeta ?: aniListMetaCache[item.id],
+        onLaunchNativePlayer: (PlaybackLaunchPayload) -> Unit,
+    ) {
+        if (_uiState.value.isResolvingPlayback) return
+        val epNumber = episode.coerceAtLeast(1)
+        val safe = allowNsfwContent
+
+        if (!safe && !ContentSafetyFilter.isSafe(item)) {
+            _uiState.update {
+                it.copy(
+                    playbackError = "Playback blocked: NSFW / 18+ content is turned off in Settings.",
+                    fallbackEmbedPayload = null,
+                )
+            }
+            return
+        }
+
+        val stateSnapshot = _uiState.value
+        val preferredLang = stateSnapshot.preferredLanguage
+        val preferredQuality = stateSnapshot.preferredQuality
+
+        _uiState.update {
+            it.copy(
+                isResolvingPlayback = true,
+                resolvingEpisode = epNumber,
+                playbackError = null,
+                fallbackEmbedPayload = null,
+            )
+        }
+
+        viewModelScope.launch {
+            val activeManifest = stateSnapshot.addon?.manifest
+            val resolvedResult = if (activeManifest?.isStremioHttp == true) {
+                resolveStremioEpisode(
+                    manifest = activeManifest,
+                    item = item,
+                    stremioMeta = stateSnapshot.stremioMeta,
+                    season = stateSnapshot.stremioSelectedSeason,
+                    epNumber = epNumber,
+                    allowNsfw = safe,
+                )
+            } else {
+                resolveNativeEpisode(
+                    item = item,
+                    detail = detail,
+                    epNumber = epNumber,
+                    meta = meta,
+                    preferredLang = preferredLang,
+                    allowNsfw = safe,
+                )
+            }
+
+            val resolved = resolvedResult.getOrElse { err ->
+                val isStremio = activeManifest?.isStremioHttp == true
+                _uiState.update {
+                    it.copy(
+                        isResolvingPlayback = false,
+                        resolvingEpisode = 0,
+                        playbackError = err.message ?: "No direct stream available for Episode $epNumber in Aperture Player.",
+                        fallbackEmbedPayload = if (isStremio) null else buildEmbedPayload(item, detail, epNumber, meta),
+                    )
+                }
+                return@launch
+            }
+
+            observeDownloadsForSubject(resolved.effectiveSubjectId)
+
+            val initialStreamIdx = PlaybackPreferenceResolver.selectPreferredStreamIndex(
+                streams = resolved.streams,
+                preferredQuality = if (preferredQuality.equals("auto", ignoreCase = true)) {
+                    "Auto"
+                } else {
+                    preferredQuality
+                },
+            )
+
+            _uiState.update {
+                it.copy(
+                    isResolvingPlayback = false,
+                    resolvingEpisode = 0,
+                    playbackError = null,
+                    fallbackEmbedPayload = null,
+                )
+            }
+
+            val stremioMetaSnap = stateSnapshot.stremioMeta
+            val stremioSeasonEps = stremioMetaSnap?.seasons?.get(resolved.effectiveSeason).orEmpty()
+            val episodeTitles = stremioSeasonEps.associate { it.episode to it.title }
+
+            onLaunchNativePlayer(
+                PlaybackLaunchPayload(
+                    subjectId = resolved.effectiveSubjectId,
+                    detailPath = resolved.effectiveSlug,
+                    title = stremioMetaSnap?.title?.ifBlank { item.title }
+                        ?: meta?.title?.ifBlank { item.title }
+                        ?: resolved.resolvedTitle,
+                    posterUrl = stremioMetaSnap?.posterUrl?.ifBlank { item.posterUrl }
+                        ?: meta?.posterUrl?.ifBlank { item.posterUrl }
+                        ?: resolved.bestMatch.posterUrl,
+                    backdropUrl = stremioMetaSnap?.backdropUrl?.ifBlank { item.backdropUrl }
+                        ?: meta?.backdropUrl?.ifBlank { item.backdropUrl }
+                        ?: resolved.bestMatch.backdropUrl,
+                    categoryValue = (resolved.nativeDetail?.item?.category ?: item.category).subjectTypeValue,
+                    season = resolved.effectiveSeason,
+                    episode = resolved.effectiveEpisode,
+                    totalEpisodesInSeason = resolved.totalEpisodes,
+                    streams = resolved.streams,
+                    subtitles = resolved.subtitles,
+                    initialStreamIndex = initialStreamIdx,
+                    dubs = resolved.nativeDetail?.dubs.orEmpty(),
+                    skipSegments = resolved.skipSegments,
+                    episodeTitles = episodeTitles,
+                    addonId = _uiState.value.addon?.manifest?.id ?: _uiState.value.addonId,
+                    sourceItemId = item.id,
+                ),
+            )
+        }
+    }
+
+    /**
+     * Resolves the selected episode through the exact same native pipeline and saves it
+     * via [MediaDownloadManager] into public `Downloads/Aperture/<Title>/` so it appears
+     * directly in Library -> Downloads alongside standard Aperture downloads.
+     */
+    fun downloadEpisode(
+        item: MediaItem,
+        detail: AddonSeriesDetail?,
+        episode: Int,
+        meta: AniListMediaMeta? = _uiState.value.selectedAniListMeta ?: aniListMetaCache[item.id],
+    ) {
+        if (_uiState.value.downloadingEpisode > 0) return
+        val epNumber = episode.coerceAtLeast(1)
+        val safe = allowNsfwContent
+
+        if (!safe && !ContentSafetyFilter.isSafe(item)) {
+            _uiState.update {
+                it.copy(
+                    downloadStatusMessage = "Download blocked: NSFW / 18+ content is turned off in Settings.",
+                )
+            }
+            return
+        }
+
+        val stateSnapshot = _uiState.value
+        val preferredLang = stateSnapshot.preferredLanguage
+        val preferredQuality = stateSnapshot.preferredQuality
+
+        _uiState.update {
+            it.copy(
+                downloadingEpisode = epNumber,
+                downloadStatusMessage = "Preparing Ep $epNumber download...",
+            )
+        }
+
+        viewModelScope.launch {
+            val activeManifest = stateSnapshot.addon?.manifest
+            val resolved = if (activeManifest?.isStremioHttp == true) {
+                resolveStremioEpisode(
+                    manifest = activeManifest,
+                    item = item,
+                    stremioMeta = stateSnapshot.stremioMeta,
+                    season = stateSnapshot.stremioSelectedSeason,
+                    epNumber = epNumber,
+                    allowNsfw = safe,
+                )
+            } else {
+                resolveNativeEpisode(
+                    item = item,
+                    detail = detail,
+                    epNumber = epNumber,
+                    meta = meta,
+                    preferredLang = preferredLang,
+                    allowNsfw = safe,
+                )
+            }.getOrElse { err ->
+                _uiState.update {
+                    it.copy(
+                        downloadingEpisode = 0,
+                        downloadStatusMessage = err.message ?: "No downloadable stream found for Episode $epNumber.",
+                    )
+                }
+                return@launch
+            }
+
+            observeDownloadsForSubject(resolved.effectiveSubjectId)
+
+            val downloadableStreams = resolved.streams.filter { MediaDownloadManager.isDirectDownloadable(it) }
+            if (downloadableStreams.isEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        downloadingEpisode = 0,
+                        downloadStatusMessage = "Episode $epNumber is streaming-only (no direct MP4/MKV download found).",
+                    )
+                }
+                return@launch
+            }
+
+            val chosenIdx = PlaybackPreferenceResolver.selectPreferredStreamIndex(
+                streams = downloadableStreams,
+                preferredQuality = if (preferredQuality.equals("auto", ignoreCase = true)) {
+                    "Auto"
+                } else {
+                    preferredQuality
+                },
+            )
+            val chosenStream = downloadableStreams.getOrElse(chosenIdx) { downloadableStreams.first() }
+            val chosenSub = resolved.subtitles.firstOrNull {
+                it.languageName.contains(preferredSubtitleLang, ignoreCase = true) ||
+                    it.languageCode.equals(preferredSubtitleLang.take(2), ignoreCase = true)
+            } ?: resolved.subtitles.firstOrNull {
+                it.languageCode.startsWith("en", ignoreCase = true) ||
+                    it.languageName.contains("english", ignoreCase = true)
+            }
+
+            val detailForDownload = resolved.nativeDetail ?: MediaDetail(item = resolved.bestMatch)
+            val result = mediaDownloadManager.enqueueDownload(
+                detail = detailForDownload,
+                season = resolved.effectiveSeason,
+                episode = resolved.effectiveEpisode,
+                stream = chosenStream,
+                audioLabel = resolved.audioLabel,
+                subtitle = chosenSub,
+                allowNsfwContent = safe,
+                subjectIdOverride = resolved.effectiveSubjectId,
+            )
+
+            result.onSuccess {
+                _uiState.update { state ->
+                    state.copy(
+                        downloadingEpisode = 0,
+                        downloadedEpisodes = state.downloadedEpisodes + epNumber,
+                        downloadStatusMessage = "Downloading Ep $epNumber (${chosenStream.qualityLabel.ifBlank { "HD" }}) to Downloads/Aperture/...",
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        downloadingEpisode = 0,
+                        downloadStatusMessage = err.message ?: "Failed to start download for Episode $epNumber.",
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun resolveStremioEpisode(
+        manifest: AddonManifest,
+        item: MediaItem,
+        stremioMeta: StremioMetaDetail?,
+        season: Int,
+        epNumber: Int,
+        allowNsfw: Boolean,
+    ): Result<ResolvedNativeEpisode> = coroutineScope {
+        val seasonEpisodes = stremioMeta?.seasons?.get(season).orEmpty()
+        val hasSeasons = !stremioMeta?.seasons.isNullOrEmpty() || item.category != MediaCategory.MOVIE
+        val targetEpisodeItem: StremioEpisodeItem? = seasonEpisodes.firstOrNull { it.episode == epNumber }
+        val rawType = stremioMeta?.type?.ifBlank { null }
+            ?: item.detailPath.takeIf { it in setOf("movie", "series", "anime") }
+            ?: if (hasSeasons) "series" else "movie"
+
+        val videoId = targetEpisodeItem?.videoId?.ifBlank { null }
+            ?: if (hasSeasons && !item.id.contains(':')) "${item.id}:$season:$epNumber" else item.id
+
+        val enabledAddons = addonRepository.getEnabledAddons()
+        val streamAddons = buildList {
+            if (manifest.supportsStremioStream) add(manifest)
+            enabledAddons.forEach { installed ->
+                if (installed.manifest.id != manifest.id && installed.manifest.supportsStremioStream) {
+                    add(installed.manifest)
+                }
+            }
+        }
+
+        val stremioResults = streamAddons.map { streamManifest ->
+            async {
+                stremioHttpClient.fetchStreams(streamManifest, rawType, videoId)
+            }
+        }.awaitAll()
+
+        val subtitleAddons = enabledAddons
+            .map { it.manifest }
+            .filter { it.supportsStremioSubtitles }
+        val externalSubs = subtitleAddons.map { subManifest ->
+            async { stremioHttpClient.fetchSubtitles(subManifest, rawType, videoId) }
+        }.awaitAll().flatten()
+
+        val streams = stremioResults.flatMap { it.streams }.distinctBy { it.url }
+        val subtitles = (stremioResults.flatMap { it.subtitles } + externalSubs).distinctBy { it.url }
+        val hadTorrentOnly = stremioResults.any { it.hadTorrentOnlyStreams }
+
+        if (streams.isNotEmpty()) {
+            val effectiveSeason = if (hasSeasons) season else 0
+            val effectiveEp = if (hasSeasons) epNumber else 0
+            return@coroutineScope Result.success(
+                ResolvedNativeEpisode(
+                    bestMatch = item,
+                    nativeDetail = null,
+                    effectiveSubjectId = item.id,
+                    effectiveSlug = rawType,
+                    resolvedTitle = stremioMeta?.title?.ifBlank { item.title } ?: item.title,
+                    effectiveSeason = effectiveSeason,
+                    effectiveEpisode = effectiveEp,
+                    totalEpisodes = seasonEpisodes.size.coerceAtLeast(if (hasSeasons) epNumber else 0),
+                    audioLabel = manifest.name,
+                    streams = streams,
+                    subtitles = subtitles,
+                    skipSegments = emptyList(),
+                ),
+            )
+        }
+
+        // Fall back to Aperture direct catalog addons (e.g., MovieBox Aperture) if installed
+        val fallbackNative = resolveNativeEpisode(
+            item = item,
+            detail = null,
+            epNumber = epNumber,
+            meta = null,
+            preferredLang = "sub",
+            allowNsfw = allowNsfw,
+        )
+        if (fallbackNative.isSuccess) {
+            return@coroutineScope fallbackNative
+        }
+
+        val errorMsg = when {
+            hadTorrentOnly -> "Only P2P torrent streams were returned. Install an HTTPS stream addon (or MovieBox Aperture) to play directly."
+            streamAddons.isEmpty() -> "This addon only provides a catalog. Install a Stremio HTTP stream addon or MovieBox Aperture to play."
+            else -> "No playable HTTPS stream found for \"${item.title}\"."
+        }
+        Result.failure(IllegalStateException(errorMsg))
+    }
+
+    private suspend fun resolveNativeEpisode(
+        item: MediaItem,
+        detail: AddonSeriesDetail?,
+        epNumber: Int,
+        meta: AniListMediaMeta?,
+        preferredLang: String,
+        allowNsfw: Boolean,
+    ): Result<ResolvedNativeEpisode> {
+        val candidateQueries = listOfNotNull(
+            meta?.title?.trim()?.takeIf { it.isNotBlank() },
+            meta?.romajiTitle?.trim()?.takeIf { it.isNotBlank() },
+            detail?.title?.trim()?.takeIf { it.isNotBlank() },
+            item.title.trim().takeIf { it.isNotBlank() },
+        ).distinctBy { it.lowercase() }
+
+        val targetYear = meta?.seasonYear?.toString()
+            ?: item.releaseYear.takeIf { it.length == 4 }
+
+        var bestMatch: MediaItem? = null
+        var bestScore = -1
+        for (query in candidateQueries) {
+            val results = mediaRepository.search(
+                query = query,
+                subjectType = MediaApiConfig.SubjectType.ALL,
+                page = 1,
+                perPage = 12,
+            ).getOrNull()?.items.orEmpty()
+                .filter { allowNsfw || ContentSafetyFilter.isSafe(it) }
+
+            for (candidate in results) {
+                val score = scoreNativeMatch(candidate, candidateQueries, targetYear)
+                if (score > bestScore) {
+                    bestScore = score
+                    bestMatch = candidate
+                }
+            }
+            if (bestScore >= 100) break
+        }
+
+        if (bestMatch == null || bestScore < 35) {
+            return Result.failure(
+                IllegalStateException("No direct stream found for \"${item.title}\" in Aperture Player."),
+            )
+        }
+
+        val nativeDetail = mediaRepository.getDetails(
+            subjectId = bestMatch.id,
+            detailPath = bestMatch.detailPath,
+            fallbackTitle = bestMatch.title,
+        ).getOrNull()
+
+        val isSeries = (nativeDetail?.seasons?.isNotEmpty() == true) ||
+            (nativeDetail?.totalSeasons ?: 0) > 0 ||
+            (meta?.episodes ?: 0) > 1 ||
+            (detail?.totalEpisodes ?: 0) > 1 ||
+            bestMatch.category == MediaCategory.TV_SERIES ||
+            bestMatch.category == MediaCategory.ANIME
+
+        val isMovieFormat = meta?.format.equals("MOVIE", ignoreCase = true)
+        val effectiveSeason = if (isSeries && !isMovieFormat) 1 else 0
+        val effectiveEpisode = if (isSeries && !isMovieFormat) epNumber else 0
+
+        val primarySubjectId = nativeDetail?.item?.id?.ifBlank { bestMatch.id } ?: bestMatch.id
+        val primarySlug = nativeDetail?.item?.detailPath?.ifBlank { bestMatch.detailPath } ?: bestMatch.detailPath
+        val resolvedTitle = nativeDetail?.item?.title?.ifBlank { bestMatch.title } ?: bestMatch.title
+
+        val preferredDub: DubTrack? = nativeDetail?.dubs?.let { dubs ->
+            when (preferredLang.lowercase()) {
+                "dub" -> dubs.firstOrNull {
+                    it.languageCode.startsWith("en", ignoreCase = true) ||
+                        it.languageName.contains("english", ignoreCase = true) ||
+                        it.languageName.contains("dub", ignoreCase = true)
+                }
+                "sub" -> dubs.firstOrNull { it.isOriginal }
+                    ?: dubs.firstOrNull {
+                        it.languageCode.startsWith("ja", ignoreCase = true) ||
+                            it.languageName.contains("japanese", ignoreCase = true)
+                    }
+                else -> null
+            }
+        }
+
+        var resolvedResults = emptyList<ProviderResolutionResult>()
+        var effectiveSubjectId = primarySubjectId
+        var effectiveSlug = primarySlug
+        var audioLabel = preferredDub?.languageName ?: "Original"
+
+        if (preferredDub != null && preferredDub.subjectId.isNotBlank() && preferredDub.subjectId != primarySubjectId) {
+            val dubSlug = preferredDub.detailPath.ifBlank { primarySlug }
+            val dubRes = providerManager.resolveAll(
+                subjectId = preferredDub.subjectId,
+                detailPath = dubSlug,
+                season = effectiveSeason,
+                episode = effectiveEpisode,
+                title = resolvedTitle,
+            )
+            if (dubRes.any { it.streams.isNotEmpty() }) {
+                resolvedResults = dubRes
+                effectiveSubjectId = preferredDub.subjectId
+                effectiveSlug = dubSlug
+                audioLabel = preferredDub.languageName.ifBlank { "Original" }
+            }
+        }
+
+        if (resolvedResults.none { it.streams.isNotEmpty() }) {
+            resolvedResults = providerManager.resolveAll(
+                subjectId = primarySubjectId,
+                detailPath = primarySlug,
+                season = effectiveSeason,
+                episode = effectiveEpisode,
+                title = resolvedTitle,
+            )
+            audioLabel = nativeDetail?.dubs?.firstOrNull { it.isOriginal }?.languageName ?: "Original"
+        }
+
+        val allStreams = resolvedResults.flatMap { it.streams }
+        val allSubtitles = resolvedResults.flatMap { it.subtitles }.distinctBy { it.url }
+        val allSkipSegments = resolvedResults.flatMap { it.skipSegments }
+            .distinctBy { "${it.type}_${it.startMs}_${it.endMs}" }
+
+        if (allStreams.isEmpty()) {
+            return Result.failure(
+                IllegalStateException("No direct stream available for Episode $epNumber in Aperture Player."),
+            )
+        }
+
+        val totalEps = maxOf(
+            nativeDetail?.seasons?.firstOrNull { it.seasonNumber == effectiveSeason }?.totalEpisodes ?: 0,
+            detail?.totalEpisodes ?: 0,
+            meta?.episodes ?: 0,
+        )
+
+        return Result.success(
+            ResolvedNativeEpisode(
+                bestMatch = bestMatch,
+                nativeDetail = nativeDetail,
+                effectiveSubjectId = effectiveSubjectId,
+                effectiveSlug = effectiveSlug,
+                resolvedTitle = resolvedTitle,
+                effectiveSeason = effectiveSeason,
+                effectiveEpisode = effectiveEpisode,
+                totalEpisodes = totalEps,
+                audioLabel = audioLabel,
+                streams = allStreams,
+                subtitles = allSubtitles,
+                skipSegments = allSkipSegments,
+            ),
+        )
+    }
+
+    private fun scoreNativeMatch(
+        candidate: MediaItem,
+        queries: List<String>,
+        targetYear: String?,
+    ): Int {
+        val candNorm = normalizeTitle(candidate.title)
+        if (candNorm.isEmpty()) return 0
+
+        var bestTitleScore = 0
+        for (q in queries) {
+            val qNorm = normalizeTitle(q)
+            if (qNorm.isEmpty()) continue
+            val s = when {
+                candNorm == qNorm -> 100
+                candNorm.startsWith(qNorm) || qNorm.startsWith(candNorm) -> 78
+                candNorm.contains(qNorm) || qNorm.contains(candNorm) -> 62
+                else -> {
+                    val qWords = qNorm.split(' ').filter { it.length > 2 }.toSet()
+                    val cWords = candNorm.split(' ').filter { it.length > 2 }.toSet()
+                    if (qWords.isEmpty() || cWords.isEmpty()) 0
+                    else {
+                        val overlap = qWords.intersect(cWords).size
+                        ((overlap.toDouble() / qWords.size.toDouble()) * 55.0).toInt()
+                    }
+                }
+            }
+            if (s > bestTitleScore) bestTitleScore = s
+        }
+
+        if (bestTitleScore == 0) return 0
+        var bonus = 0
+        if (candidate.category == MediaCategory.ANIME) bonus += 15
+        if (!targetYear.isNullOrBlank() && candidate.releaseYear == targetYear) bonus += 10
+        if (candidate.hasResource) bonus += 5
+        return bestTitleScore + bonus
+    }
+
+    private fun normalizeTitle(raw: String): String =
+        raw.lowercase()
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
+
+    fun setPreferredLanguage(lang: String) {
+        val clean = lang.lowercase().let { if (it == "dub" || it == "raw") it else "sub" }
+        _uiState.update { it.copy(preferredLanguage = clean) }
+    }
+
+    fun setPreferredQuality(quality: String) {
+        val clean = quality.trim().lowercase().ifBlank { "auto" }
+        _uiState.update { it.copy(preferredQuality = clean) }
+    }
+
+    fun buildEmbedPayload(
+        item: MediaItem,
+        detail: AddonSeriesDetail?,
+        episode: Int,
+        meta: AniListMediaMeta? = _uiState.value.selectedAniListMeta ?: aniListMetaCache[item.id],
+    ): EmbedPlaybackPayload? {
+        val manifest = _uiState.value.addon?.manifest ?: return null
+        val state = _uiState.value
+        val resolvedTotalEpisodes = maxOf(
+            detail?.totalEpisodes ?: 1,
+            meta?.episodes ?: 1,
+        ).coerceAtLeast(1)
+        val availableLanguages = detail?.availableLanguages?.takeIf { it.isNotEmpty() }
+            ?: listOf("sub", "dub")
+        val availableQualities = detail?.availableQualities?.takeIf { it.isNotEmpty() }
+            ?: DEFAULT_EMBED_QUALITIES
+
+        return EmbedPlaybackPayload(
+            addonId = manifest.id,
+            addonName = manifest.name,
+            animeId = detail?.animeId?.ifBlank { meta?.anilistId?.toString() ?: item.id }
+                ?: meta?.anilistId?.toString()
+                ?: item.id,
+            title = meta?.title?.ifBlank { item.title }
+                ?: detail?.title?.ifBlank { item.title }
+                ?: item.title,
+            episode = episode.coerceAtLeast(1),
+            totalEpisodes = resolvedTotalEpisodes,
+            embedSdkUrl = manifest.endpoints.embedSdkUrl,
+            embedPageTemplate = manifest.endpoints.embedPageTemplate,
+            allowedEmbedHosts = manifest.allowedEmbedHosts,
+            preferredLanguage = state.preferredLanguage,
+            preferredQuality = state.preferredQuality,
+            availableLanguages = availableLanguages,
+            availableQualities = availableQualities,
+            posterUrl = meta?.posterUrl?.ifBlank { item.posterUrl } ?: item.posterUrl,
+            backdropUrl = meta?.backdropUrl?.ifBlank { item.backdropUrl } ?: item.backdropUrl,
+            sourceItemId = item.id,
+        )
+    }
+
+    private fun sanitize(items: List<MediaItem>, allowNsfw: Boolean): List<MediaItem> =
+        items
+            .let { list -> if (allowNsfw) list else list.filter { ContentSafetyFilter.isSafe(it) } }
+            .distinctBy { it.id }
+
+    private fun normalizeQualityPref(raw: String): String = when (raw.trim().lowercase()) {
+        "2160p", "4k" -> "1080p"
+        "1080p" -> "1080p"
+        "720p" -> "720p"
+        "480p" -> "480p"
+        "360p" -> "360p"
+        else -> "auto"
+    }
+}

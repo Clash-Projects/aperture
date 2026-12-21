@@ -1,0 +1,841 @@
+package com.aperture.app.ui.screens.settings
+
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aperture.app.BuildConfig
+import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalUseGlassUi
+import com.aperture.app.ui.components.ProfileAvatar
+import com.aperture.app.ui.components.apertureFocusRing
+import com.aperture.app.ui.components.aperturePressScale
+import com.aperture.app.ui.theme.ApertureColors
+import java.io.File
+
+private enum class SettingsSubMenu(
+    val title: String,
+    val subtitle: String,
+) {
+    HUB("Settings", "Everything organized cleanly in one place"),
+    ACCOUNT("Account & Profiles", "Cloud sync, Google Sign-In, and watch profiles"),
+    APPEARANCE("Appearance & UI", "Switch between Glass and Classic styles"),
+    PLAYBACK("Playback & Subtitles", "Quality, audio, speed, aspect ratio, and captions"),
+    GESTURES("Gestures & Controls", "Touch swipes, hold for 2x, seek step, and timer"),
+    ADDONS("Addons", "Manage Stremio HTTP, Aperture, and local JSON addons"),
+    SAFETY("Content & Safety", "NSFW / 18+ content filtering"),
+    STORAGE("Storage & Diagnostics", "Cache, watch history, hidden categories, and logs"),
+    ABOUT("About & Developer", "App version, links, and creator channels"),
+}
+
+@Composable
+fun SettingsScreen(
+    onSubMenuOpenChanged: (Boolean) -> Unit = {},
+    viewModel: SettingsViewModel = hiltViewModel(),
+) {
+    val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+    val installedAddons by viewModel.installedAddons.collectAsStateWithLifecycle()
+    val hiddenCategories by viewModel.hiddenCategories.collectAsStateWithLifecycle()
+    val accountSession by viewModel.accountSession.collectAsStateWithLifecycle()
+    val cacheSize by viewModel.cacheSizeLabel.collectAsStateWithLifecycle()
+    val logSize by viewModel.logSizeLabel.collectAsStateWithLifecycle()
+    val logContent by viewModel.logContent.collectAsStateWithLifecycle()
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val useGlassUi = LocalUseGlassUi.current
+    val isTv = LocalIsTv.current
+
+    var activeMenu by rememberSaveable { mutableStateOf(SettingsSubMenu.HUB) }
+    LaunchedEffect(activeMenu) {
+        onSubMenuOpenChanged(activeMenu != SettingsSubMenu.HUB)
+    }
+    var showLogsDialog by remember { mutableStateOf(false) }
+    var showClearHistoryDialog by remember { mutableStateOf(false) }
+    var showClearSearchesDialog by remember { mutableStateOf(false) }
+    var showHiddenCategoriesDialog by remember { mutableStateOf(false) }
+    var statusBanner by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(enabled = activeMenu != SettingsSubMenu.HUB) {
+        activeMenu = SettingsSubMenu.HUB
+    }
+
+    val density = LocalDensity.current
+    val swipeBackThresholdPx = remember(density) { with(density) { 80.dp.toPx() } }
+    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+    val animatedDragOffset by animateFloatAsState(
+        targetValue = dragOffsetPx,
+        animationSpec = tween(120),
+        label = "submenu_swipe_back",
+    )
+
+    val rootBackgroundModifier = if (useGlassUi) {
+        Modifier.background(
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF101218),
+                    Color(0xFF060608),
+                    ApertureColors.PureBlack,
+                ),
+            ),
+        )
+    } else {
+        Modifier.background(ApertureColors.PureBlack)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(rootBackgroundModifier)
+            .statusBarsPadding(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        AnimatedContent(
+            targetState = activeMenu,
+            transitionSpec = {
+                if (isTv) {
+                    fadeIn(tween(150)) togetherWith fadeOut(tween(150))
+                } else if (targetState != SettingsSubMenu.HUB) {
+                    (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(210))) togetherWith
+                        (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 8 } + fadeOut(tween(170)))
+                } else {
+                    (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 8 } + fadeIn(tween(210))) togetherWith
+                        (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 5 } + fadeOut(tween(170)))
+                }
+            },
+            label = "settings_submenu_transition",
+            modifier = Modifier
+                .widthIn(max = 680.dp)
+                .fillMaxSize(),
+        ) { menu ->
+            if (menu == SettingsSubMenu.HUB) {
+                val currentUiStyle = ApertureUiStyle.fromKey(prefs.uiStyle)
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp, 14.dp, 16.dp, 118.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item(key = "settings_header") {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        ) {
+                            Text(
+                                text = "Settings",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = ApertureColors.TextPrimary,
+                            )
+                            Text(
+                                text = statusBanner ?: "Open any category box below to customize Aperture",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (statusBanner != null) ApertureColors.AccentWhite else ApertureColors.TextTertiary,
+                            )
+                        }
+                    }
+
+                    // Account & Profiles Box
+                    item(key = "box_account") {
+                        SettingsHubBoxCard(
+                            title = "Account & Profiles",
+                            summary = if (accountSession.signedIn) {
+                                "${accountSession.effectiveDisplayName} • ${accountSession.profiles.size} profile(s)"
+                            } else {
+                                "Guest • Sign in with Google for cloud sync & profiles"
+                            },
+                            icon = Icons.Rounded.AccountCircle,
+                            badge = if (accountSession.signedIn) "Synced" else "Guest",
+                            onClick = { activeMenu = SettingsSubMenu.ACCOUNT },
+                            leadingSlot = if (accountSession.signedIn) {
+                                {
+                                    ProfileAvatar(
+                                        avatarData = accountSession.effectiveAvatar,
+                                        name = accountSession.effectiveDisplayName,
+                                        accentColorHex = accountSession.effectiveAccentHex,
+                                        size = 44.dp,
+                                        showBorder = true,
+                                        contentDescriptionText = "Active profile avatar",
+                                    )
+                                }
+                            } else null,
+                            modifier = Modifier.testTag("settings_box_account"),
+                        )
+                    }
+
+                    // Appearance & UI Style Box (Classic vs Glass)
+                    item(key = "box_appearance") {
+                        SettingsHubBoxCard(
+                            title = "Appearance & UI",
+                            summary = "${currentUiStyle.label} interface • ${if (prefs.amoledBlackMode) "AMOLED Black" else "Dark Surface"}",
+                            icon = if (currentUiStyle == ApertureUiStyle.GLASS) Icons.Rounded.AutoAwesome else Icons.Rounded.Layers,
+                            badge = currentUiStyle.label,
+                            onClick = { activeMenu = SettingsSubMenu.APPEARANCE },
+                            modifier = Modifier.testTag("settings_box_appearance"),
+                        )
+                    }
+
+                    // Playback & Subtitles Box
+                    item(key = "box_playback") {
+                        SettingsHubBoxCard(
+                            title = "Playback & Subtitles",
+                            summary = "${prefs.playerTargetName} • ${prefs.preferredQuality} • ${prefs.defaultPlaybackSpeed}x",
+                            icon = Icons.Rounded.PlayCircleOutline,
+                            onClick = { activeMenu = SettingsSubMenu.PLAYBACK },
+                            modifier = Modifier.testTag("settings_box_playback"),
+                        )
+                    }
+
+                    // Gestures & Controls Box
+                    item(key = "box_gestures") {
+                        val activeCount = listOf(
+                            prefs.volumeGestureEnabled,
+                            prefs.brightnessGestureEnabled,
+                            prefs.holdTo2xEnabled,
+                        ).count { it }
+                        SettingsHubBoxCard(
+                            title = "Gestures & Controls",
+                            summary = "$activeCount touch gestures active • ${prefs.seekStepSeconds}s skip step",
+                            icon = Icons.Rounded.TouchApp,
+                            onClick = { activeMenu = SettingsSubMenu.GESTURES },
+                            modifier = Modifier.testTag("settings_box_gestures"),
+                        )
+                    }
+
+                    // Addons Box
+                    item(key = "box_addons") {
+                        val enabledCount = installedAddons.count { it.isEnabled }
+                        SettingsHubBoxCard(
+                            title = "Addons",
+                            summary = if (installedAddons.isEmpty()) {
+                                "Download MovieBox, Ani.pm, or install Stremio HTTP addons"
+                            } else {
+                                "$enabledCount of ${installedAddons.size} active • URL & .json upload"
+                            },
+                            icon = Icons.Rounded.Extension,
+                            badge = "${installedAddons.size}",
+                            onClick = { activeMenu = SettingsSubMenu.ADDONS },
+                            modifier = Modifier.testTag("settings_box_addons"),
+                        )
+                    }
+
+                    // Content & Safety Box
+                    if (!BuildConfig.SAFE_ONLY) {
+                        item(key = "box_safety") {
+                            SettingsHubBoxCard(
+                                title = "Content & Safety",
+                                summary = if (prefs.allowNsfwContent) {
+                                    "18+ / NSFW posters and playback enabled"
+                                } else {
+                                    "Strict safety active — NSFW blocked everywhere"
+                                },
+                                icon = Icons.Rounded.Shield,
+                                badge = if (prefs.allowNsfwContent) "18+" else "Safe",
+                                onClick = { activeMenu = SettingsSubMenu.SAFETY },
+                                modifier = Modifier.testTag("settings_box_safety"),
+                            )
+                        }
+                    }
+
+                    // Storage, History & Diagnostics Box
+                    item(key = "box_storage") {
+                        SettingsHubBoxCard(
+                            title = "Storage & Diagnostics",
+                            summary = "$cacheSize cache • ${hiddenCategories.size} hidden • Logs $logSize",
+                            icon = Icons.Rounded.Storage,
+                            onClick = { activeMenu = SettingsSubMenu.STORAGE },
+                            modifier = Modifier.testTag("settings_box_storage"),
+                        )
+                    }
+
+                    // About & Developer Box
+                    item(key = "box_about") {
+                        SettingsHubBoxCard(
+                            title = "About & Developer",
+                            summary = "Aperture v${BuildConfig.VERSION_NAME} • Created by Ayush Ranjan",
+                            icon = Icons.Rounded.Info,
+                            onClick = { activeMenu = SettingsSubMenu.ABOUT },
+                            modifier = Modifier.testTag("settings_box_about"),
+                        )
+                    }
+                }
+            } else {
+                val swipeBackModifier = if (!isTv) {
+                    Modifier.pointerInput(menu) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                if (dragOffsetPx >= swipeBackThresholdPx) {
+                                    activeMenu = SettingsSubMenu.HUB
+                                }
+                                dragOffsetPx = 0f
+                            },
+                            onDragCancel = { dragOffsetPx = 0f },
+                            onHorizontalDrag = { _, dragAmount ->
+                                val next = dragOffsetPx + dragAmount
+                                if (next >= 0f) {
+                                    dragOffsetPx = next.coerceAtMost(swipeBackThresholdPx * 1.4f)
+                                }
+                            },
+                        )
+                    }
+                } else {
+                    Modifier
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(swipeBackModifier)
+                        .graphicsLayer { translationX = animatedDragOffset },
+                    contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 118.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    item(key = "submenu_header") {
+                        SettingsSubMenuHeader(
+                            title = menu.title,
+                            subtitle = statusBanner ?: menu.subtitle,
+                            onBack = { activeMenu = SettingsSubMenu.HUB },
+                        )
+                    }
+
+                    item(key = "submenu_body") {
+                        when (menu) {
+                            SettingsSubMenu.ACCOUNT -> {
+                                AccountSection(
+                                    session = accountSession,
+                                    onSignInClick = { viewModel.signInWithGoogle(context) },
+                                    onSignOutClick = { viewModel.signOut(context) },
+                                    onSyncNow = viewModel::syncNow,
+                                    onSelectProfile = viewModel::selectProfile,
+                                    onCreateProfile = viewModel::createProfile,
+                                    onUpdateProfile = viewModel::updateProfile,
+                                    onDeleteProfile = viewModel::deleteProfile,
+                                )
+                            }
+
+                            SettingsSubMenu.APPEARANCE -> {
+                                AppearanceSubMenu(
+                                    prefs = prefs,
+                                    onSelectUiStyle = { style ->
+                                        viewModel.setUiStyle(style.key)
+                                        statusBanner = "${style.label} UI enabled"
+                                    },
+                                    onSetAmoledBlack = viewModel::setAmoledBlack,
+                                    onSetSubtleBlur = viewModel::setSubtleBlur,
+                                )
+                            }
+
+                            SettingsSubMenu.PLAYBACK -> {
+                                PlaybackSubMenu(
+                                    prefs = prefs,
+                                    viewModel = viewModel,
+                                )
+                            }
+
+                            SettingsSubMenu.GESTURES -> {
+                                GesturesSubMenu(
+                                    prefs = prefs,
+                                    viewModel = viewModel,
+                                )
+                            }
+
+                            SettingsSubMenu.ADDONS -> {
+                                AddonsSection(
+                                    addons = installedAddons,
+                                    onInstallUrl = viewModel::installAddonFromUrl,
+                                    onInstallJson = viewModel::installAddonFromJson,
+                                    onInstallUri = viewModel::installAddonFromUri,
+                                    onRefresh = viewModel::refreshAddon,
+                                    onToggle = viewModel::setAddonEnabled,
+                                    onRemove = viewModel::removeAddon,
+                                    onStatusMessage = { msg -> statusBanner = msg },
+                                )
+                            }
+
+                            SettingsSubMenu.SAFETY -> {
+                                SafetySubMenu(
+                                    prefs = prefs,
+                                    onToggleNsfw = { enabled ->
+                                        viewModel.setAllowNsfwContent(enabled)
+                                        statusBanner = if (enabled) {
+                                            "NSFW / 18+ content enabled"
+                                        } else {
+                                            "Strict safety active — NSFW posters & playback blocked"
+                                        }
+                                    },
+                                )
+                            }
+
+                            SettingsSubMenu.STORAGE -> {
+                                StorageSubMenu(
+                                    cacheSize = cacheSize,
+                                    logSize = logSize,
+                                    hiddenCount = hiddenCategories.size,
+                                    onRefreshCache = viewModel::refreshCacheSize,
+                                    onClearCache = {
+                                        viewModel.clearAllCaches()
+                                        statusBanner = "Cache cleared"
+                                    },
+                                    onOpenClearHistory = { showClearHistoryDialog = true },
+                                    onOpenClearSearches = { showClearSearchesDialog = true },
+                                    onOpenHiddenCategories = { showHiddenCategoriesDialog = true },
+                                    onOpenLogs = {
+                                        viewModel.refreshLogs()
+                                        showLogsDialog = true
+                                    },
+                                )
+                            }
+
+                            SettingsSubMenu.ABOUT -> {
+                                AboutDeveloperSubMenu()
+                            }
+
+                            SettingsSubMenu.HUB -> Unit
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showClearHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryDialog = false },
+            containerColor = ApertureColors.CharcoalElevated,
+            title = { Text("Clear watch history?", color = ApertureColors.TextPrimary) },
+            text = {
+                Text(
+                    "This removes all saved timestamps and Continue Watching items from this device.",
+                    color = ApertureColors.TextSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClearHistoryDialog = false
+                    viewModel.clearWatchHistory()
+                    statusBanner = "Watch history cleared"
+                }) {
+                    Text("Clear", color = ApertureColors.ErrorRed)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryDialog = false }) {
+                    Text("Cancel", color = ApertureColors.TextSecondary)
+                }
+            },
+        )
+    }
+
+    if (showClearSearchesDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearSearchesDialog = false },
+            containerColor = ApertureColors.CharcoalElevated,
+            title = { Text("Clear recent searches?", color = ApertureColors.TextPrimary) },
+            text = {
+                Text(
+                    "This removes all saved search suggestions from the Search tab.",
+                    color = ApertureColors.TextSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClearSearchesDialog = false
+                    viewModel.clearSearchHistory()
+                    statusBanner = "Recent searches cleared"
+                }) {
+                    Text("Clear", color = ApertureColors.ErrorRed)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearSearchesDialog = false }) {
+                    Text("Cancel", color = ApertureColors.TextSecondary)
+                }
+            },
+        )
+    }
+
+    if (showHiddenCategoriesDialog) {
+        AlertDialog(
+            onDismissRequest = { showHiddenCategoriesDialog = false },
+            containerColor = ApertureColors.CharcoalElevated,
+            title = { Text("Hidden Categories", color = ApertureColors.TextPrimary) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (hiddenCategories.isEmpty()) {
+                        Text(
+                            text = "No categories are hidden right now. Tap the × button on any Home category row to hide it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ApertureColors.TextSecondary,
+                        )
+                    } else {
+                        hiddenCategories.forEach { cat ->
+                            GlassPanel(shape = RoundedCornerShape(12.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = cat,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = ApertureColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            viewModel.restoreHiddenCategory(cat)
+                                            statusBanner = "Restored \"$cat\""
+                                        },
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .testTag("settings_restore_hidden_${cat.lowercase().replace(Regex("[^a-z0-9]+"), "_")}"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Restore,
+                                            contentDescription = "Restore $cat",
+                                            tint = ApertureColors.AccentWhite,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (hiddenCategories.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            viewModel.restoreAllHiddenCategories()
+                            showHiddenCategoriesDialog = false
+                            statusBanner = "All hidden categories restored"
+                        },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("settings_restore_all_hidden_button"),
+                    ) {
+                        Text("Restore all", color = ApertureColors.AccentWhite, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showHiddenCategoriesDialog = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text("Close", color = ApertureColors.TextSecondary)
+                }
+            },
+        )
+    }
+
+    if (showLogsDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogsDialog = false },
+            containerColor = ApertureColors.CharcoalElevated,
+            title = { Text("App & Crash Logs ($logSize)", color = ApertureColors.TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Preview shows recent logs. Share File exports the complete log history.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ApertureColors.TextTertiary,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(320.dp)
+                            .background(ApertureColors.PureBlack, RoundedCornerShape(10.dp))
+                            .padding(10.dp)
+                            .verticalScroll(rememberScrollState())
+                            .horizontalScroll(rememberScrollState()),
+                    ) {
+                        Text(
+                            text = logContent,
+                            color = ApertureColors.TextSecondary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(logContent))
+                            statusBanner = "Recent logs copied to clipboard"
+                        },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("settings_copy_logs_button"),
+                    ) {
+                        Text("Copy", color = ApertureColors.TextSecondary)
+                    }
+                    TextButton(
+                        onClick = {
+                            viewModel.exportLogsForSharing { result ->
+                                result.onSuccess { file ->
+                                    val launched = shareLogFile(context, file)
+                                    statusBanner = if (launched) {
+                                        "Sharing full logs file (${file.name})"
+                                    } else {
+                                        "No app available to share log file"
+                                    }
+                                }.onFailure { err ->
+                                    statusBanner = err.message ?: "Could not export log file"
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("settings_share_logs_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = null,
+                            tint = ApertureColors.AccentWhite,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.size(6.dp))
+                        Text("Share File", color = ApertureColors.AccentWhite)
+                    }
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(
+                        onClick = { viewModel.clearLogs() },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Clear", color = ApertureColors.ErrorRed)
+                    }
+                    TextButton(
+                        onClick = { showLogsDialog = false },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text("Close", color = ApertureColors.TextSecondary)
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SettingsHubBoxCard(
+    title: String,
+    summary: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    badge: String? = null,
+    leadingSlot: (@Composable () -> Unit)? = null,
+) {
+    val useGlass = LocalUseGlassUi.current
+    val shape = RoundedCornerShape(if (useGlass) 22.dp else 18.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+
+    GlassPanel(
+        shape = shape,
+        modifier = modifier
+            .fillMaxWidth()
+            .aperturePressScale(interactionSource = interactionSource)
+            .apertureFocusRing(shape = shape)
+            .clip(shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick,
+            ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 72.dp)
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (leadingSlot != null) {
+                leadingSlot()
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (useGlass) Color.White.copy(alpha = 0.09f) else ApertureColors.CharcoalElevated,
+                        )
+                        .border(0.65.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = ApertureColors.AccentWhite,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ApertureColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ApertureColors.TextTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (!badge.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (useGlass) Color.White.copy(alpha = 0.10f) else ApertureColors.CharcoalElevated,
+                        )
+                        .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(50))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ApertureColors.AccentWhite,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = "Open $title",
+                tint = ApertureColors.TextSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+private fun shareLogFile(context: Context, file: File): Boolean = runCatching {
+    val uri = FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        file,
+    )
+    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, "Aperture Diagnostic Logs v${BuildConfig.VERSION_NAME}")
+        clipData = ClipData.newRawUri("Aperture Diagnostic Logs", uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    val chooser = Intent.createChooser(shareIntent, "Share Logs File").apply {
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(chooser)
+    true
+}.getOrDefault(false)
