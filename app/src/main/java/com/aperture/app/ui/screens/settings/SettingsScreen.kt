@@ -86,6 +86,7 @@ import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.BuildConfig
+import com.aperture.app.data.update.UpdateCheckState
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
@@ -120,6 +121,7 @@ fun SettingsScreen(
     val installedAddons by viewModel.installedAddons.collectAsStateWithLifecycle()
     val hiddenCategories by viewModel.hiddenCategories.collectAsStateWithLifecycle()
     val accountSession by viewModel.accountSession.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val cacheSize by viewModel.cacheSizeLabel.collectAsStateWithLifecycle()
     val logSize by viewModel.logSizeLabel.collectAsStateWithLifecycle()
     val logContent by viewModel.logContent.collectAsStateWithLifecycle()
@@ -333,8 +335,13 @@ fun SettingsScreen(
                     item(key = "box_about") {
                         SettingsHubBoxCard(
                             title = "About & Developer",
-                            summary = "Aperture v${BuildConfig.VERSION_NAME} • Created by Ayush Ranjan",
+                            summary = if (updateState is UpdateCheckState.UpdateAvailable) {
+                                "Update v${(updateState as UpdateCheckState.UpdateAvailable).info.latestVersion} available on GitHub"
+                            } else {
+                                "Aperture v${BuildConfig.VERSION_NAME} • Updates & Developer"
+                            },
                             icon = Icons.Rounded.Info,
+                            badge = if (updateState is UpdateCheckState.UpdateAvailable) "Update" else null,
                             onClick = { activeMenu = SettingsSubMenu.ABOUT },
                             modifier = Modifier.testTag("settings_box_about"),
                         )
@@ -468,7 +475,23 @@ fun SettingsScreen(
                             }
 
                             SettingsSubMenu.ABOUT -> {
-                                AboutDeveloperSubMenu()
+                                AboutDeveloperSubMenu(
+                                    autoCheckUpdates = prefs.autoCheckUpdates,
+                                    updateState = updateState,
+                                    onCheckUpdates = {
+                                        viewModel.checkForUpdates(isTv = isTv) { res ->
+                                            statusBanner = when (res) {
+                                                is UpdateCheckState.UpdateAvailable ->
+                                                    "Update v${res.info.latestVersion} available"
+                                                is UpdateCheckState.UpToDate ->
+                                                    "You are on the latest version (v${res.currentVersion})"
+                                                is UpdateCheckState.Error -> res.message
+                                                else -> null
+                                            }
+                                        }
+                                    },
+                                    onToggleAutoCheckUpdates = viewModel::setAutoCheckUpdates,
+                                )
                             }
 
                             SettingsSubMenu.HUB -> Unit

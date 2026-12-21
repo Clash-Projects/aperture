@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -90,6 +92,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aperture.app.BuildConfig
 import com.aperture.app.R
+import com.aperture.app.data.update.AppUpdateChecker
+import com.aperture.app.data.update.UpdateCheckState
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.domain.model.PlayerTarget
@@ -914,9 +918,63 @@ internal fun StorageSubMenu(
 }
 
 @Composable
-internal fun AboutDeveloperSubMenu() {
+internal fun AboutDeveloperSubMenu(
+    autoCheckUpdates: Boolean,
+    updateState: UpdateCheckState,
+    onCheckUpdates: () -> Unit,
+    onToggleAutoCheckUpdates: (Boolean) -> Unit,
+) {
     val uriHandler = LocalUriHandler.current
+    val updateBadge = when (updateState) {
+        is UpdateCheckState.Checking -> "Checking…"
+        is UpdateCheckState.UpdateAvailable -> "v${updateState.info.latestVersion}"
+        is UpdateCheckState.UpToDate -> "Up to date"
+        is UpdateCheckState.Error -> "Retry"
+        UpdateCheckState.Idle -> "Check"
+    }
+    val updateSubtitle = when (updateState) {
+        is UpdateCheckState.Checking -> "Checking Clash-Projects/aperture releases on GitHub…"
+        is UpdateCheckState.UpdateAvailable -> "New release v${updateState.info.latestVersion} is available — tap to download"
+        is UpdateCheckState.UpToDate -> "Running the latest release (v${updateState.currentVersion})"
+        is UpdateCheckState.Error -> updateState.message
+        UpdateCheckState.Idle -> "Check GitHub releases for newer APK builds"
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        SettingsSection(title = "App Updates") {
+            SettingsValueRow(
+                icon = Icons.Rounded.SystemUpdate,
+                title = "Check for Updates",
+                subtitle = updateSubtitle,
+                value = updateBadge,
+                valueColor = if (updateState is UpdateCheckState.UpdateAvailable) {
+                    ApertureColors.AccentWhite
+                } else {
+                    ApertureColors.TextSecondary
+                },
+                onClick = onCheckUpdates,
+                modifier = Modifier.testTag("settings_check_updates"),
+            )
+            SettingsDivider()
+            SettingsToggleRow(
+                icon = Icons.Rounded.NewReleases,
+                title = "Auto-Check on Startup",
+                subtitle = "Notify with a popup when a new GitHub release arrives",
+                checked = autoCheckUpdates,
+                onCheckedChange = onToggleAutoCheckUpdates,
+                modifier = Modifier.testTag("settings_auto_update_check"),
+            )
+            SettingsDivider()
+            SettingsValueRow(
+                icon = Icons.Rounded.OpenInNew,
+                title = "GitHub Releases",
+                subtitle = "Clash-Projects/aperture",
+                value = "Open",
+                onClick = { runCatching { uriHandler.openUri(AppUpdateChecker.RELEASES_PAGE_URL) } },
+                modifier = Modifier.testTag("settings_github_releases"),
+            )
+        }
+
         SettingsSection(title = "About") {
             SettingsValueRow(
                 icon = Icons.Rounded.Info,

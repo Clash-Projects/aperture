@@ -225,4 +225,6 @@ data class UserPreferences(
     val uiStyle: String = ApertureUiStyle.GLASS.key,
     val playerTarget: String = PlayerTarget.APERTURE,
     val playerTargetName: String = "Aperture Player",
+    val autoCheckUpdates: Boolean = true,
+    val skippedUpdateVersion: String = "",
 )

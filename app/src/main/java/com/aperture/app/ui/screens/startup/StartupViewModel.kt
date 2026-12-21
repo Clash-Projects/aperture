@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.provider.PlaybackProviderManager
 import com.aperture.app.data.repository.MediaRepository
+import com.aperture.app.data.update.AppUpdateChecker
+import com.aperture.app.data.update.AppUpdateInfo
 import com.aperture.app.domain.model.UserPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,10 +28,13 @@ class StartupViewModel @Inject constructor(
     private val preferencesRepository: UserPreferencesRepository,
     private val providerManager: PlaybackProviderManager,
     private val mediaRepository: MediaRepository,
+    private val appUpdateChecker: AppUpdateChecker,
 ) : ViewModel() {
 
     val preferences: StateFlow<UserPreferences> = preferencesRepository.preferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserPreferences())
+
+    val updatePopupInfo: StateFlow<AppUpdateInfo?> = appUpdateChecker.popupInfo
 
     private val _startupState = MutableStateFlow(StartupUiState())
     val startupState: StateFlow<StartupUiState> = _startupState.asStateFlow()
@@ -47,6 +52,28 @@ class StartupViewModel @Inject constructor(
 
             // Enter app immediately so HomeViewModel drives a single uncontested /home + token load
             _startupState.value = StartupUiState(isInitialized = true, error = null)
+        }
+    }
+
+    fun checkUpdatesOnStartupIfNeeded(isTv: Boolean) {
+        viewModelScope.launch {
+            val prefs = preferencesRepository.preferences.first()
+            appUpdateChecker.checkOnStartupIfNeeded(
+                autoCheckEnabled = prefs.autoCheckUpdates,
+                skippedVersion = prefs.skippedUpdateVersion,
+                isTv = isTv,
+            )
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        appUpdateChecker.dismissPopup()
+    }
+
+    fun skipUpdateVersion(version: String) {
+        appUpdateChecker.dismissPopup()
+        viewModelScope.launch {
+            preferencesRepository.updateSkippedUpdateVersion(version)
         }
     }
 }

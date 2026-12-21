@@ -1,5 +1,9 @@
 package com.aperture.app
 
+import android.app.UiModeManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -15,20 +19,25 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.data.analytics.InstallationTracker
 import com.aperture.app.data.cloud.AccountRepository
+import com.aperture.app.data.update.AppUpdateChecker
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.ui.components.ApertureBrandMark
 import com.aperture.app.ui.components.AppOpenRefreshHintPopup
 import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.components.LocalUseGlassUi
+import com.aperture.app.ui.components.UpdateAvailableDialog
 import com.aperture.app.ui.navigation.ApertureNavHost
 import com.aperture.app.ui.navigation.AppLifecycleCoordinator
 import com.aperture.app.ui.navigation.PlaybackSessionHolder
@@ -82,6 +91,19 @@ class MainActivity : ComponentActivity() {
             val prefs by startupViewModel.preferences.collectAsStateWithLifecycle()
             val startupState by startupViewModel.startupState.collectAsStateWithLifecycle()
             val accountSession by accountRepository.sessionState.collectAsStateWithLifecycle()
+            val pendingUpdate by startupViewModel.updatePopupInfo.collectAsStateWithLifecycle()
+            val context = LocalContext.current
+            val isTv = remember(context) {
+                val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+                uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+                    context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+            }
+
+            LaunchedEffect(startupState.isInitialized) {
+                if (startupState.isInitialized) {
+                    startupViewModel.checkUpdatesOnStartupIfNeeded(isTv)
+                }
+            }
 
             ApertureTheme(amoledBlack = prefs.amoledBlackMode) {
                 if (!startupState.isInitialized) {
@@ -124,6 +146,31 @@ class MainActivity : ComponentActivity() {
                                 triggerId = openPopupTrigger.longValue,
                                 modifier = Modifier.align(Alignment.TopCenter),
                             )
+
+                            pendingUpdate?.let { updateInfo ->
+                                UpdateAvailableDialog(
+                                    info = updateInfo,
+                                    onDownloadHere = {
+                                        AppUpdateChecker.openExternalUrl(
+                                            context = context,
+                                            url = updateInfo.apkDownloadUrl ?: updateInfo.releaseUrl,
+                                        )
+                                        startupViewModel.dismissUpdateDialog()
+                                    },
+                                    onOpenGitHub = {
+                                        AppUpdateChecker.openExternalUrl(
+                                            context = context,
+                                            url = updateInfo.releaseUrl,
+                                        )
+                                    },
+                                    onSkipVersion = {
+                                        startupViewModel.skipUpdateVersion(updateInfo.latestVersion)
+                                    },
+                                    onDismiss = {
+                                        startupViewModel.dismissUpdateDialog()
+                                    },
+                                )
+                            }
                         }
                     }
                 }

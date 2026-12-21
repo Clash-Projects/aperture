@@ -49,6 +49,8 @@ class UserPreferencesRepository @Inject constructor(
         val UI_STYLE = stringPreferencesKey("ui_style")
         val PLAYER_TARGET = stringPreferencesKey("player_target")
         val PLAYER_TARGET_NAME = stringPreferencesKey("player_target_name")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val SKIPPED_UPDATE_VERSION = stringPreferencesKey("skipped_update_version")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -81,6 +83,8 @@ class UserPreferencesRepository @Inject constructor(
             uiStyle = ApertureUiStyle.fromKey(prefs[Keys.UI_STYLE]).key,
             playerTarget = resolvedTarget,
             playerTargetName = prefs[Keys.PLAYER_TARGET_NAME]?.takeIf { it.isNotBlank() } ?: defaultName,
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            skippedUpdateVersion = prefs[Keys.SKIPPED_UPDATE_VERSION] ?: "",
         )
     }
 
@@ -172,5 +176,13 @@ class UserPreferencesRepository @Inject constructor(
             it[Keys.PLAYER_TARGET] = cleanTarget
             it[Keys.PLAYER_TARGET_NAME] = cleanLabel
         }
+    }
+
+    suspend fun updateAutoCheckUpdates(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
+    }
+
+    suspend fun updateSkippedUpdateVersion(version: String) {
+        context.dataStore.edit { it[Keys.SKIPPED_UPDATE_VERSION] = version.trim() }
     }
 }

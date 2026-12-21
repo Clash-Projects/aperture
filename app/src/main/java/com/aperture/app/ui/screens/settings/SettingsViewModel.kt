@@ -17,6 +17,8 @@ import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.provider.PlaybackProviderManager
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
+import com.aperture.app.data.update.AppUpdateChecker
+import com.aperture.app.data.update.UpdateCheckState
 import com.aperture.app.domain.model.UserPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -40,10 +42,13 @@ class SettingsViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val accountRepository: AccountRepository,
     private val addonRepository: AddonRepository,
+    private val appUpdateChecker: AppUpdateChecker,
     private val appLogger: AppLogger,
 ) : ViewModel() {
 
     val accountSession: StateFlow<AccountSessionState> = accountRepository.sessionState
+
+    val updateState: StateFlow<UpdateCheckState> = appUpdateChecker.state
 
     val preferences: StateFlow<UserPreferences> = preferencesRepository.preferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserPreferences())
@@ -133,6 +138,14 @@ class SettingsViewModel @Inject constructor(
 
     fun setPlayerTarget(target: String, label: String) = viewModelScope.launch {
         preferencesRepository.updatePlayerTarget(target, label)
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.updateAutoCheckUpdates(enabled)
+    }
+
+    fun checkForUpdates(isTv: Boolean, onResult: (UpdateCheckState) -> Unit = {}) = viewModelScope.launch {
+        onResult(appUpdateChecker.checkManually(isTv = isTv))
     }
 
     fun setAllowNsfwContent(enabled: Boolean) = viewModelScope.launch {

@@ -69,6 +69,8 @@ com.aperture.app/
 │       ├── EpisodeMetadataRepository.kt  # Episode titles/metadata lookup and caching
 │       ├── LibraryRepository.kt          # Watchlist, Favorites, History, Continue Watching, Recent Searches, cloud sync helpers
 │       └── MediaRepository.kt            # Maps remote DTOs to domain models (deduplicated cast, NSFW checks, fallback helpers)
+├── data/update/
+│   └── AppUpdateChecker.kt               # Checks GitHub Clash-Projects/aperture latest release & opens release/APK links
 ├── domain/
 │   └── model/
 │       ├── ContentSafetyFilter.kt        # Strict NSFW/18+ filtering for discovery, posters, details, and playback
@@ -82,7 +84,8 @@ com.aperture.app/
     ├── components/
     │   ├── ApertureComponents.kt         # GlassPanel, apertureFocusRing (on-top TV ring), Poster/Search/Continue cards, Rows
     │   ├── AppOpenRefreshHintPopup.kt    # Subtle launch/refresh status pill
-    │   └── ProfileAvatar.kt              # Reusable circular avatar (base64 data URI, HTTPS URL, or colored initial fallback)
+    │   ├── ProfileAvatar.kt              # Reusable circular avatar (base64 data URI, HTTPS URL, or colored initial fallback)
+    │   └── UpdateAvailableDialog.kt      # In-app update popup with Download Here & GitHub Release actions
     ├── navigation/
     │   ├── ApertureNavigation.kt         # NavHost + adaptive bottom bar / TV side NavigationRail + LocalIsTv provider
     │   ├── AppLifecycleCoordinator.kt    # Tracks foreground/reopen transitions
