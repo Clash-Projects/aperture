@@ -286,7 +286,10 @@ fun HomeScreen(
                 )
             }
 
-            !activeHomeAddon!!.manifest.isDirectRestCatalog -> {
+            !activeHomeAddon!!.manifest.isDirectRestCatalog &&
+                (activeHomeAddon!!.manifest.supportsStremioCatalog ||
+                    activeHomeAddon!!.manifest.stremioCatalogs.isNotEmpty() ||
+                    activeHomeAddon!!.manifest.endpoints.searchPath.isNotBlank()) -> {
                 AddonBrowserScreen(
                     addonIdOverride = activeHomeAddon!!.manifest.id,
                     isHostedInHome = true,
@@ -839,7 +842,13 @@ fun HomeScreen(
             activeHomeAddonId = activeHomeAddon?.manifest?.id.orEmpty(),
             installError = installAddonError,
             onSelectAddon = { addonId ->
-                viewModel.selectActiveHomeAddon(addonId)
+                val chosen = installedAddons.firstOrNull { it.manifest.id == addonId }
+                val hasCatalog = chosen?.manifest?.let { m ->
+                    m.isDirectRestCatalog || m.supportsStremioCatalog || m.stremioCatalogs.isNotEmpty() || m.endpoints.searchPath.isNotBlank()
+                } ?: false
+                if (hasCatalog) {
+                    viewModel.selectActiveHomeAddon(addonId)
+                }
                 showAddonSwitcher = false
             },
             onToggleProvider = { addonId, providerId, enabled ->
@@ -1334,16 +1343,8 @@ private fun ActiveAddonSwitcherDialog(
             if (list.isEmpty()) null else eco to list
         }
     }
-    var expandedAddonIds by remember(activeHomeAddonId, installedAddons) {
-        mutableStateOf(
-            buildSet {
-                if (activeHomeAddonId.isNotBlank()) add(activeHomeAddonId)
-                installedAddons
-                    .filter { it.manifest.resolvedProviders.size > 1 || it.manifest.isProviderRepo }
-                    .take(2)
-                    .forEach { add(it.manifest.id) }
-            },
-        )
+    var expandedAddonIds by remember(activeHomeAddonId) {
+        mutableStateOf(emptySet<String>())
     }
     var providerSearchQuery by remember { mutableStateOf("") }
 

@@ -594,7 +594,7 @@ class PlaybackProviderManager @Inject constructor(
         episode: Int,
         title: String,
     ): List<ProviderResolutionResult> = coroutineScope {
-        val jsSemaphore = Semaphore(3)
+        val jsSemaphore = Semaphore(6)
         val tasks = mutableListOf<kotlinx.coroutines.Deferred<ProviderResolutionResult>>()
         val cs3MetadataOnlyNames = mutableListOf<String>()
 

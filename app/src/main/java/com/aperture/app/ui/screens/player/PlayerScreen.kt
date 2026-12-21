@@ -824,9 +824,13 @@ fun PlayerScreen(
                 val msg = error.localizedMessage ?: "Playback failed"
                 viewModel.logPlaybackError("ExoPlayer error on stream[$currentStreamIndex]: $msg", error)
                 failedStreamIndices.add(currentStreamIndex)
-                val fallbackIdx = activePayload.streams.indices
-                    .filter { it !in failedStreamIndices }
-                    .maxByOrNull { idx -> activePayload.streams[idx].resolution }
+                val fallbackIdx = if (failedStreamIndices.size <= 3) {
+                    activePayload.streams.indices
+                        .filter { it !in failedStreamIndices }
+                        .maxByOrNull { idx -> activePayload.streams[idx].resolution }
+                } else {
+                    null
+                }
                 if (fallbackIdx != null) {
                     val resumeAt = exoPlayer.currentPosition.coerceAtLeast(0L)
                     if (resumeAt > 0L) pendingSeekMs = resumeAt

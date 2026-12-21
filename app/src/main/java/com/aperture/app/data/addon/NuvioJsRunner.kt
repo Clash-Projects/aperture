@@ -53,8 +53,8 @@ class NuvioJsRunner @Inject constructor(
     private val appLogger: AppLogger,
 ) {
     private val httpClient: OkHttpClient = baseOkHttpClient.newBuilder()
-        .connectTimeout(7, TimeUnit.SECONDS)
-        .readTimeout(9, TimeUnit.SECONDS)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
         .build()
 
     private val scriptCache = ConcurrentHashMap<String, String>()
@@ -443,8 +443,11 @@ class NuvioJsRunner @Inject constructor(
                   window.ApertureBridge.submitResult(JSON.stringify({ error: "No getStreams() export found in provider script." }));
                   return;
                 }
-                const streams = await fn($argId, $argType, $season, $episode);
-                window.ApertureBridge.submitResult(JSON.stringify({ streams: Array.isArray(streams) ? streams : [] }));
+                const rawResult = await fn($argId, $argType, $season, $episode);
+                const resolvedStreams = Array.isArray(rawResult)
+                  ? rawResult
+                  : (rawResult && Array.isArray(rawResult.streams) ? rawResult.streams : []);
+                window.ApertureBridge.submitResult(JSON.stringify({ streams: resolvedStreams }));
               } catch (e) {
                 window.ApertureBridge.submitResult(JSON.stringify({ error: String((e && e.message) || e || "Script execution error") }));
               }
@@ -471,13 +474,23 @@ class NuvioJsRunner @Inject constructor(
                     val opts = runCatching { JSONObject(optionsJson) }.getOrNull()
                     val method = opts?.optString("method", "GET")?.uppercase(Locale.ROOT).orEmpty().ifBlank { "GET" }
                     val hdrBuilder = Headers.Builder()
+                    var hasUserAgent = false
                     opts?.optJSONObject("headers")?.let { hdrObj ->
                         val keys = hdrObj.keys()
                         while (keys.hasNext()) {
                             val k = keys.next()
                             val v = hdrObj.optString(k, "")
-                            if (v.isNotBlank()) hdrBuilder.add(k, v)
+                            if (v.isNotBlank()) {
+                                if (k.equals("User-Agent", ignoreCase = true)) hasUserAgent = true
+                                hdrBuilder.add(k, v)
+                            }
                         }
+                    }
+                    if (!hasUserAgent) {
+                        hdrBuilder.add(
+                            "User-Agent",
+                            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
+                        )
                     }
                     val reqBuilder = Request.Builder()
                         .url(safeUrl)
@@ -538,7 +551,7 @@ class NuvioJsRunner @Inject constructor(
 
     companion object {
         private const val TAG = "NuvioJsRunner"
-        private const val EXECUTION_TIMEOUT_MS = 20_000L
+        private const val EXECUTION_TIMEOUT_MS = 7_500L
 
         internal fun parseJsResult(
             rawResultJson: String,
@@ -555,7 +568,12 @@ class NuvioJsRunner @Inject constructor(
             val streams = mutableListOf<StreamSource>()
             for ((idx, el) in streamsArr.withIndex()) {
                 val obj = el as? JsonObject ?: continue
-                val rawUrl = (obj["url"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                val rawUrl = ((obj["url"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["link"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["file"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["stream"] as? JsonPrimitive)?.contentOrNull)
+                    ?.trim()
+                    .orEmpty()
                 val safeUrl = AddonValidator.validateHttpsPublicUrl(rawUrl) ?: continue
                 val rawTitle = ((obj["title"] as? JsonPrimitive)?.contentOrNull
                     ?: (obj["name"] as? JsonPrimitive)?.contentOrNull
