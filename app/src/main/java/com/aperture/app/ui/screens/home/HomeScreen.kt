@@ -287,7 +287,8 @@ fun HomeScreen(
             }
 
             !activeHomeAddon!!.manifest.isDirectRestCatalog &&
-                (activeHomeAddon!!.manifest.supportsStremioCatalog ||
+                ((activeHomeAddon!!.manifest.isStremioHttp &&
+                    activeHomeAddon!!.manifest.stremioResources.any { it.equals("catalog", ignoreCase = true) }) ||
                     activeHomeAddon!!.manifest.stremioCatalogs.isNotEmpty() ||
                     activeHomeAddon!!.manifest.endpoints.searchPath.isNotBlank()) -> {
                 AddonBrowserScreen(
@@ -844,7 +845,10 @@ fun HomeScreen(
             onSelectAddon = { addonId ->
                 val chosen = installedAddons.firstOrNull { it.manifest.id == addonId }
                 val hasCatalog = chosen?.manifest?.let { m ->
-                    m.isDirectRestCatalog || m.supportsStremioCatalog || m.stremioCatalogs.isNotEmpty() || m.endpoints.searchPath.isNotBlank()
+                    m.isDirectRestCatalog ||
+                        (m.isStremioHttp && m.stremioResources.any { it.equals("catalog", ignoreCase = true) }) ||
+                        m.stremioCatalogs.isNotEmpty() ||
+                        m.endpoints.searchPath.isNotBlank()
                 } ?: false
                 if (hasCatalog) {
                     viewModel.selectActiveHomeAddon(addonId)
