@@ -1,7 +1,6 @@
 package com.aperture.app.data.repository
 
-import com.aperture.app.data.addon.AddonEcosystem
-import com.aperture.app.data.addon.AddonType
+import com.aperture.app.data.addon.AddonManifest
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.local.DownloadEntity
 import com.aperture.app.data.local.LibraryItemEntity
@@ -114,12 +113,15 @@ class UserDataExportRepositoryTest {
         )
         val addons = listOf(
             InstalledAddon(
-                id = "stremio.test",
-                name = "Test Addon",
-                ecosystem = AddonEcosystem.STREMIO,
-                type = AddonType.STREMIO_HTTP,
-                manifestUrl = "https://addon.example.com/manifest.json",
-                enabled = true,
+                manifest = AddonManifest(
+                    id = "stremio.test",
+                    name = "Test Addon",
+                    ecosystem = "stremio",
+                    type = AddonManifest.TYPE_STREMIO_HTTP,
+                    baseUrl = "https://addon.example.com/",
+                ),
+                sourceUrl = "https://addon.example.com/manifest.json",
+                isEnabled = true,
             ),
         )
         val attributions = mapOf(

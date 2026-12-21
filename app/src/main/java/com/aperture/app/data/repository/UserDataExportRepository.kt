@@ -269,12 +269,12 @@ class UserDataExportRepository @Inject constructor(
 
             val exportedAddons = addons.map {
                 ExportedAddonEntry(
-                    id = it.id,
-                    name = it.name,
-                    ecosystem = it.ecosystem.name,
-                    type = it.type.name,
-                    manifestUrl = it.manifestUrl,
-                    enabled = it.enabled,
+                    id = it.manifest.id,
+                    name = it.manifest.name,
+                    ecosystem = it.manifest.ecosystem,
+                    type = it.manifest.type,
+                    manifestUrl = it.sourceUrl,
+                    enabled = it.isEnabled,
                 )
             }
 
@@ -326,7 +326,7 @@ class UserDataExportRepository @Inject constructor(
                     preferredQuality = preferences.preferredQuality,
                     preferredAudioLanguage = preferences.preferredAudioLanguage,
                     defaultAspectMode = preferences.defaultAspectMode,
-                    playbackSpeed = preferences.playbackSpeed,
+                    playbackSpeed = preferences.defaultPlaybackSpeed,
                     subtitleEnabled = preferences.subtitleEnabled,
                     subtitleLanguage = preferences.subtitleLanguage,
                     allowNsfwContent = preferences.allowNsfwContent,
