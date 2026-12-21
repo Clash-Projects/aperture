@@ -22,11 +22,11 @@ jobs:
   debug-standard:
     name: Debug APK (Standard)
     if: ${{ inputs.target == 'all' || inputs.target == 'standard' || inputs.target == '' }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-16vcpu-ubuntu-2604
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: useblacksmith/checkout@v1
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -80,11 +80,11 @@ jobs:
   debug-tv:
     name: Debug APK (Android TV / Google TV)
     if: ${{ inputs.target == 'all' || inputs.target == 'tv' }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-16vcpu-ubuntu-2604
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: useblacksmith/checkout@v1
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -149,11 +149,11 @@ jobs:
   debug-safe:
     name: Debug APK (Safe — No 18+)
     if: ${{ inputs.target == 'all' || inputs.target == 'safe' }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-16vcpu-ubuntu-2604
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: useblacksmith/checkout@v1
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
