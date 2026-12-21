@@ -105,8 +105,10 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.aperture.app.R
@@ -159,6 +161,7 @@ fun PlayerScreen(
     }
     var selectedAbrHeight by remember { mutableStateOf<Int?>(null) }
     val currentStream = activePayload.streams.getOrNull(currentStreamIndex)
+    val failedStreamIndices = remember(activePayload) { mutableSetOf<Int>() }
 
     var hasUserOverriddenQuality by remember { mutableStateOf(false) }
     var hasUserOverriddenSpeed by remember { mutableStateOf(false) }
@@ -367,8 +370,13 @@ fun PlayerScreen(
     }
 
     val exoPlayer = remember(context) {
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(mediaDataSourceFactory))
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setEnableDecoderFallback(true)
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+        ExoPlayer.Builder(context, renderersFactory)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(mediaDataSourceFactory, extractorsFactory))
             .build()
     }
 
@@ -813,10 +821,22 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                isBuffering = false
                 val msg = error.localizedMessage ?: "Playback failed"
-                playbackError = msg
-                viewModel.logPlaybackError("ExoPlayer error: $msg", error)
+                viewModel.logPlaybackError("ExoPlayer error on stream[$currentStreamIndex]: $msg", error)
+                failedStreamIndices.add(currentStreamIndex)
+                val fallbackIdx = activePayload.streams.indices
+                    .filter { it !in failedStreamIndices }
+                    .maxByOrNull { idx -> activePayload.streams[idx].resolution }
+                if (fallbackIdx != null) {
+                    val resumeAt = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    if (resumeAt > 0L) pendingSeekMs = resumeAt
+                    playbackError = null
+                    isBuffering = true
+                    currentStreamIndex = fallbackIdx
+                } else {
+                    isBuffering = false
+                    playbackError = msg
+                }
             }
         }
         exoPlayer.addListener(listener)

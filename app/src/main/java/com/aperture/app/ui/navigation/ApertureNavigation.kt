@@ -428,6 +428,20 @@ fun ApertureNavHost(
                             launchNativeInAperture(externalPayload.copy(initialStreamIndex = idx))
                         }
                     },
+                    onSelectStreamWithOptions = { stream, subtitle, pkgOverride ->
+                        pendingExternalPayload = null
+                        val launched = launchExternalPlayer(
+                            context = context,
+                            payload = externalPayload,
+                            stream = stream,
+                            targetPackage = pkgOverride ?: playerTarget,
+                            selectedSubtitle = subtitle,
+                        )
+                        if (!launched) {
+                            val idx = externalPayload.streams.indexOf(stream).coerceAtLeast(0)
+                            launchNativeInAperture(externalPayload.copy(initialStreamIndex = idx))
+                        }
+                    },
                     onFallbackToAperture = {
                         pendingExternalPayload = null
                         launchNativeInAperture(externalPayload)

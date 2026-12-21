@@ -497,8 +497,9 @@ class PlaybackProviderManager @Inject constructor(
         }
 
         val stremioStreamAddons = enabledAddons.filter { it.manifest.supportsStremioStream }
+        val hasRepoStreamAddons = enabledAddons.any { it.manifest.providers.any { p -> p.isEnabled } || it.manifest.isProviderRepo }
         val resolvedImdbPair = if (
-            stremioStreamAddons.isNotEmpty() &&
+            (stremioStreamAddons.isNotEmpty() || hasRepoStreamAddons) &&
             !subjectId.startsWith("tt", ignoreCase = true) &&
             title.isNotBlank()
         ) {

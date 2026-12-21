@@ -159,24 +159,26 @@ fun GlassPanel(
     content: @Composable () -> Unit,
 ) {
     val useGlass = LocalUseGlassUi.current
+    val isTv = LocalIsTv.current
     val resolvedBackground = if (useGlass && backgroundColor == ApertureColors.GlassSurface) {
-        Color(0x96141418)
+        Color(0xA6121318)
     } else {
         backgroundColor
     }
     val borderModifier = if (useGlass && borderColor == ApertureColors.GlassBorder) {
         Modifier.border(
-            width = 0.85.dp,
+            width = 0.75.dp,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.24f),
-                    Color.White.copy(alpha = 0.06f),
+                    Color.White.copy(alpha = 0.30f),
+                    Color.White.copy(alpha = 0.10f),
+                    Color.White.copy(alpha = 0.04f),
                 ),
             ),
             shape = shape,
         )
     } else {
-        Modifier.border(BorderStroke(0.75.dp, borderColor), shape)
+        Modifier.border(BorderStroke(0.65.dp, borderColor), shape)
     }
 
     Surface(
@@ -184,16 +186,17 @@ fun GlassPanel(
         shape = shape,
         color = resolvedBackground,
         tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
+        shadowElevation = if (useGlass && !isTv) 8.dp else 0.dp,
     ) {
         if (useGlass) {
             Box(
                 modifier = Modifier.background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.07f),
-                            Color.Transparent,
+                            Color.White.copy(alpha = 0.10f),
                             Color.White.copy(alpha = 0.02f),
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.03f),
                         ),
                     ),
                 ),

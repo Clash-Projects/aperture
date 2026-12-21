@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,23 +32,30 @@ import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aperture.app.domain.model.PlayerTarget
 import com.aperture.app.domain.model.StreamSource
+import com.aperture.app.domain.model.SubtitleTrack
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.apertureFocusRing
@@ -96,6 +104,7 @@ fun launchExternalPlayer(
     payload: PlaybackLaunchPayload,
     stream: StreamSource,
     targetPackage: String,
+    selectedSubtitle: SubtitleTrack? = payload.subtitles.firstOrNull { it.url.startsWith("http", ignoreCase = true) },
 ): Boolean {
     val parsedUri = runCatching { Uri.parse(stream.url) }.getOrNull() ?: return false
     val displayTitle = buildString {
@@ -121,7 +130,7 @@ fun launchExternalPlayer(
                 .toTypedArray()
             putExtra("headers", headerArray)
         }
-        val firstSub = payload.subtitles.firstOrNull { it.url.startsWith("http", ignoreCase = true) }
+        val firstSub = selectedSubtitle?.takeIf { it.url.startsWith("http", ignoreCase = true) }
         if (firstSub != null) {
             putExtra("subtitles_location", firstSub.url)
             putExtra("subs", arrayOf(Uri.parse(firstSub.url)))
@@ -164,11 +173,48 @@ fun ExternalQualityPickerDialog(
     payload: PlaybackLaunchPayload,
     playerTargetName: String,
     onSelectStream: (StreamSource) -> Unit,
+    onSelectStreamWithOptions: ((StreamSource, SubtitleTrack?, String?) -> Unit)? = null,
     onFallbackToAperture: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val useGlass = LocalUseGlassUi.current
+    val context = LocalContext.current
     val recommendedIdx = payload.initialStreamIndex.coerceIn(0, (payload.streams.size - 1).coerceAtLeast(0))
+
+    val installedPlayers = remember(context) { queryInstalledVideoPlayers(context) }
+    val httpSubtitles = remember(payload.subtitles) {
+        payload.subtitles.filter { it.url.startsWith("http", ignoreCase = true) }.distinctBy { it.url }
+    }
+    val qualityOptions = remember(payload.streams) {
+        listOf("All") + payload.streams
+            .mapNotNull { s -> s.qualityLabel.takeIf { it.isNotBlank() } ?: if (s.resolution > 0) "${s.resolution}p" else null }
+            .distinct()
+    }
+    val languageOptions = remember(payload.streams) {
+        val known = listOf("English", "Hindi", "Japanese", "Spanish", "French", "German", "Korean", "Dual Audio", "Multi", "Sub", "Dub")
+        val found = known.filter { lang ->
+            payload.streams.any { s ->
+                s.codec.contains(lang, ignoreCase = true) || s.providerName.contains(lang, ignoreCase = true)
+            }
+        }
+        listOf("All") + found
+    }
+
+    var selectedQuality by remember { mutableStateOf("All") }
+    var selectedLanguage by remember { mutableStateOf("All") }
+    var selectedSubtitle by remember(httpSubtitles) { mutableStateOf(httpSubtitles.firstOrNull()) }
+    var selectedPlayerPkg by remember { mutableStateOf<String?>(null) }
+
+    val filteredStreams = remember(payload.streams, selectedQuality, selectedLanguage) {
+        payload.streams.filter { stream ->
+            val qLabel = stream.qualityLabel.ifBlank { if (stream.resolution > 0) "${stream.resolution}p" else "Auto" }
+            val qualityMatch = selectedQuality == "All" || qLabel.equals(selectedQuality, ignoreCase = true)
+            val langMatch = selectedLanguage == "All" ||
+                stream.codec.contains(selectedLanguage, ignoreCase = true) ||
+                stream.providerName.contains(selectedLanguage, ignoreCase = true)
+            qualityMatch && langMatch
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -236,8 +282,123 @@ fun ExternalQualityPickerDialog(
                     )
                 }
 
-                payload.streams.forEachIndexed { index, stream ->
-                    val isRecommended = index == recommendedIdx
+                if (qualityOptions.size > 2) {
+                    Text(
+                        text = "Quality",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ApertureColors.TextTertiary,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        qualityOptions.forEach { q ->
+                            FilterChip(
+                                selected = selectedQuality == q,
+                                onClick = { selectedQuality = q },
+                                label = { Text(q, maxLines = 1) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color.White.copy(alpha = 0.20f),
+                                    selectedLabelColor = ApertureColors.AccentWhite,
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                if (languageOptions.size > 1) {
+                    Text(
+                        text = "Language / Audio",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ApertureColors.TextTertiary,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        languageOptions.forEach { lang ->
+                            FilterChip(
+                                selected = selectedLanguage == lang,
+                                onClick = { selectedLanguage = lang },
+                                label = { Text(lang, maxLines = 1) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color.White.copy(alpha = 0.20f),
+                                    selectedLabelColor = ApertureColors.AccentWhite,
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                if (httpSubtitles.isNotEmpty()) {
+                    Text(
+                        text = "Subtitles",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ApertureColors.TextTertiary,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FilterChip(
+                            selected = selectedSubtitle == null,
+                            onClick = { selectedSubtitle = null },
+                            label = { Text("None", maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color.White.copy(alpha = 0.20f),
+                                selectedLabelColor = ApertureColors.AccentWhite,
+                            ),
+                        )
+                        httpSubtitles.forEach { sub ->
+                            FilterChip(
+                                selected = selectedSubtitle?.url == sub.url,
+                                onClick = { selectedSubtitle = sub },
+                                label = { Text(sub.languageName.ifBlank { sub.languageCode }, maxLines = 1) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color.White.copy(alpha = 0.20f),
+                                    selectedLabelColor = ApertureColors.AccentWhite,
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                if (installedPlayers.isNotEmpty()) {
+                    Text(
+                        text = "Player App",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ApertureColors.TextTertiary,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FilterChip(
+                            selected = selectedPlayerPkg == null,
+                            onClick = { selectedPlayerPkg = null },
+                            label = { Text("Default", maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color.White.copy(alpha = 0.20f),
+                                selectedLabelColor = ApertureColors.AccentWhite,
+                            ),
+                        )
+                        installedPlayers.forEach { app ->
+                            FilterChip(
+                                selected = selectedPlayerPkg == app.packageName,
+                                onClick = { selectedPlayerPkg = app.packageName },
+                                label = { Text(app.appName, maxLines = 1) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color.White.copy(alpha = 0.20f),
+                                    selectedLabelColor = ApertureColors.AccentWhite,
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                val displayStreams = if (filteredStreams.isEmpty()) payload.streams else filteredStreams
+                displayStreams.forEachIndexed { index, stream ->
+                    val isRecommended = payload.streams.indexOf(stream) == recommendedIdx
                     val interactionSource = remember { MutableInteractionSource() }
                     val shape = RoundedCornerShape(16.dp)
 
@@ -262,7 +423,13 @@ fun ExternalQualityPickerDialog(
                             .clickable(
                                 interactionSource = interactionSource,
                                 indication = androidx.compose.material3.ripple(),
-                                onClick = { onSelectStream(stream) },
+                                onClick = {
+                                    if (onSelectStreamWithOptions != null) {
+                                        onSelectStreamWithOptions(stream, selectedSubtitle, selectedPlayerPkg)
+                                    } else {
+                                        onSelectStream(stream)
+                                    }
+                                },
                             )
                             .testTag("external_quality_option_$index"),
                     ) {

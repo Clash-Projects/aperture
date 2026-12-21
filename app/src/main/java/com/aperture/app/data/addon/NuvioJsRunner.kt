@@ -252,7 +252,7 @@ class NuvioJsRunner @Inject constructor(
             (function() {
               const __pending = {};
               let __nextId = 1;
-              window.__onApertureFetchDone = function(id, ok, status, text, err) {
+              window.__onApertureFetchDone = function(id, ok, status, finalUrl, headersJson, text, err) {
                 const entry = __pending[id];
                 if (!entry) return;
                 delete __pending[id];
@@ -260,12 +260,26 @@ class NuvioJsRunner @Inject constructor(
                   entry.reject(new Error(err));
                   return;
                 }
+                let hdrObj = {};
+                try { hdrObj = JSON.parse(headersJson || "{}"); } catch (_) {}
+                const hdrMap = {};
+                Object.keys(hdrObj).forEach(function(k) { hdrMap[k.toLowerCase()] = hdrObj[k]; });
+                const headersApi = {
+                  get: function(name) { return hdrMap[String(name || "").toLowerCase()] || null; },
+                  has: function(name) { return Object.prototype.hasOwnProperty.call(hdrMap, String(name || "").toLowerCase()); },
+                  entries: function() { return Object.entries(hdrMap); },
+                  forEach: function(cb) { Object.keys(hdrMap).forEach(function(k) { cb(hdrMap[k], k, headersApi); }); }
+                };
+                const rawStr = text || "";
                 entry.resolve({
                   ok: ok,
                   status: status,
-                  text: function() { return Promise.resolve(text || ""); },
+                  url: finalUrl || "",
+                  redirected: Boolean(finalUrl),
+                  headers: headersApi,
+                  text: function() { return Promise.resolve(rawStr); },
                   json: function() {
-                    try { return Promise.resolve(JSON.parse(text || "null")); }
+                    try { return Promise.resolve(JSON.parse(rawStr || "null")); }
                     catch (e) { return Promise.reject(e); }
                   }
                 });
@@ -282,13 +296,83 @@ class NuvioJsRunner @Inject constructor(
                   }
                 });
               };
+              async function __axiosReq(method, url, data, config) {
+                const cfg = config || {};
+                const headers = Object.assign({}, cfg.headers || {});
+                const opts = { method: method, headers: headers };
+                if (data !== undefined && data !== null && method !== "GET" && method !== "HEAD") {
+                  opts.body = typeof data === "string" ? data : JSON.stringify(data);
+                }
+                const res = await window.fetch(url, opts);
+                const txt = await res.text();
+                let parsed = txt;
+                if (cfg.responseType !== "text") {
+                  try { parsed = JSON.parse(txt); } catch (_) { parsed = txt; }
+                }
+                return {
+                  data: parsed,
+                  status: res.status,
+                  headers: res.headers,
+                  request: { res: { responseUrl: res.url } }
+                };
+              }
+              window.axios = function(cfg) {
+                const c = cfg || {};
+                return __axiosReq(String(c.method || "GET").toUpperCase(), c.url, c.data, c);
+              };
+              window.axios.get = function(url, cfg) { return __axiosReq("GET", url, null, cfg); };
+              window.axios.post = function(url, data, cfg) { return __axiosReq("POST", url, data, cfg); };
+              window.axios.head = function(url, cfg) { return __axiosReq("HEAD", url, null, cfg); };
+              if (typeof window.Buffer === "undefined") {
+                window.Buffer = {
+                  from: function(input, enc) {
+                    const str = String(input || "");
+                    const e = String(enc || "utf8").toLowerCase();
+                    let utf8 = str;
+                    if (e === "base64" || e === "base64url") {
+                      const b64 = str.replace(/-/g, "+").replace(/_/g, "/");
+                      try { utf8 = decodeURIComponent(escape(atob(b64))); } catch (_) { try { utf8 = atob(b64); } catch (__) { utf8 = str; } }
+                    }
+                    return {
+                      toString: function(outEnc) {
+                        const o = String(outEnc || "utf8").toLowerCase();
+                        if (o === "base64") {
+                          try { return btoa(unescape(encodeURIComponent(utf8))); } catch (_) { return btoa(utf8); }
+                        }
+                        return utf8;
+                      }
+                    };
+                  }
+                };
+              }
               const __domParser = new DOMParser();
               function __wrapNodes(nodes) {
-                const list = Array.from(nodes || []);
+                const list = Array.from(nodes || []).filter(Boolean);
                 const api = {
                   length: list.length,
                   eq: function(i) { return __wrapNodes(list[i] ? [list[i]] : []); },
                   first: function() { return __wrapNodes(list[0] ? [list[0]] : []); },
+                  last: function() { return __wrapNodes(list.length ? [list[list.length - 1]] : []); },
+                  children: function(sel) {
+                    const out = [];
+                    list.forEach(function(el) {
+                      if (el && el.children) {
+                        Array.from(el.children).forEach(function(ch) {
+                          if (!sel || (ch.matches && ch.matches(sel))) out.push(ch);
+                        });
+                      }
+                    });
+                    return __wrapNodes(out);
+                  },
+                  parent: function() {
+                    return __wrapNodes(list.map(function(el) { return el && el.parentElement; }));
+                  },
+                  next: function() {
+                    return __wrapNodes(list.map(function(el) { return el && el.nextElementSibling; }));
+                  },
+                  prev: function() {
+                    return __wrapNodes(list.map(function(el) { return el && el.previousElementSibling; }));
+                  },
                   find: function(sel) {
                     const out = [];
                     list.forEach(function(el) {
@@ -296,21 +380,36 @@ class NuvioJsRunner @Inject constructor(
                     });
                     return __wrapNodes(out);
                   },
+                  filter: function(sel) {
+                    if (typeof sel === "function") {
+                      return __wrapNodes(list.filter(function(el, i) { return sel.call(el, i, el); }));
+                    }
+                    return __wrapNodes(list.filter(function(el) { return el && el.matches && el.matches(sel); }));
+                  },
                   attr: function(name) { return list[0] && list[0].getAttribute ? (list[0].getAttribute(name) || "") : ""; },
                   text: function() { return list.map(function(el) { return el.textContent || ""; }).join(" ").trim(); },
                   html: function() { return list[0] ? (list[0].innerHTML || "") : ""; },
                   each: function(fn) { list.forEach(function(el, idx) { fn.call(el, idx, el); }); return api; },
-                  map: function(fn) { return __wrapNodes(list.map(function(el, idx) { return fn.call(el, idx, el); })); },
-                  get: function() { return list; }
+                  map: function(fn) {
+                    const mapped = list.map(function(el, idx) { return fn.call(el, idx, el); });
+                    return { get: function() { return mapped; }, toArray: function() { return mapped; } };
+                  },
+                  toArray: function() { return list; },
+                  get: function(i) { return typeof i === "number" ? list[i] : list; }
                 };
                 return api;
               }
               const __cheerio = {
                 load: function(html) {
                   const doc = __domParser.parseFromString(String(html || ""), "text/html");
-                  const fn = function(sel) {
-                    if (typeof sel === "string") return __wrapNodes(doc.querySelectorAll(sel));
+                  const fn = function(sel, ctx) {
+                    if (typeof sel === "string") {
+                      if (ctx && ctx.querySelectorAll) return __wrapNodes(ctx.querySelectorAll(sel));
+                      if (ctx && ctx.get) return __wrapNodes((ctx.get()[0] || doc).querySelectorAll(sel));
+                      return __wrapNodes(doc.querySelectorAll(sel));
+                    }
                     if (sel && sel.nodeType) return __wrapNodes([sel]);
+                    if (sel && sel.get) return sel;
                     return __wrapNodes([]);
                   };
                   return fn;
@@ -320,7 +419,9 @@ class NuvioJsRunner @Inject constructor(
               window.exports = {};
               window.module = { exports: window.exports };
               window.require = function(mod) {
-                if (String(mod).includes("cheerio")) return __cheerio;
+                const m = String(mod || "").toLowerCase();
+                if (m.includes("cheerio")) return __cheerio;
+                if (m.includes("axios")) return window.axios;
                 return {};
               };
             })();
@@ -363,7 +464,7 @@ class NuvioJsRunner @Inject constructor(
             scope.launch {
                 val safeUrl = AddonValidator.validateHttpsPublicUrl(rawUrl)
                 if (safeUrl == null || TrackerBlocker.isBlockedUrl(safeUrl)) {
-                    dispatchFetchDone(requestId, false, 403, "", "Blocked or non-HTTPS URL")
+                    dispatchFetchDone(requestId, false, 403, safeUrl.orEmpty(), "{}", "", "Blocked or non-HTTPS URL")
                     return@launch
                 }
                 runCatching {
@@ -389,10 +490,23 @@ class NuvioJsRunner @Inject constructor(
                     }
                     httpClient.newCall(reqBuilder.build()).execute().use { resp ->
                         val text = resp.body?.string().orEmpty().take(512 * 1024)
-                        dispatchFetchDone(requestId, resp.isSuccessful, resp.code, text, null)
+                        val finalUrl = resp.request.url.toString()
+                        val respHeaders = JSONObject()
+                        for (i in 0 until resp.headers.size) {
+                            respHeaders.put(resp.headers.name(i), resp.headers.value(i))
+                        }
+                        dispatchFetchDone(
+                            requestId = requestId,
+                            ok = resp.isSuccessful,
+                            status = resp.code,
+                            finalUrl = finalUrl,
+                            headersJson = respHeaders.toString(),
+                            text = text,
+                            error = null,
+                        )
                     }
                 }.onFailure { err ->
-                    dispatchFetchDone(requestId, false, 0, "", err.message ?: "Network error")
+                    dispatchFetchDone(requestId, false, 0, safeUrl, "{}", "", err.message ?: "Network error")
                 }
             }
         }
@@ -401,12 +515,16 @@ class NuvioJsRunner @Inject constructor(
             requestId: Int,
             ok: Boolean,
             status: Int,
+            finalUrl: String,
+            headersJson: String,
             text: String,
             error: String?,
         ) {
+            val quotedUrl = JSONObject.quote(finalUrl)
+            val quotedHeaders = JSONObject.quote(headersJson)
             val quotedText = JSONObject.quote(text)
             val quotedErr = if (error == null) "null" else JSONObject.quote(error)
-            val js = "window.__onApertureFetchDone($requestId, $ok, $status, $quotedText, $quotedErr);"
+            val js = "window.__onApertureFetchDone($requestId, $ok, $status, $quotedUrl, $quotedHeaders, $quotedText, $quotedErr);"
             webView.post {
                 runCatching { webView.evaluateJavascript(js, null) }
             }
@@ -420,7 +538,7 @@ class NuvioJsRunner @Inject constructor(
 
     companion object {
         private const val TAG = "NuvioJsRunner"
-        private const val EXECUTION_TIMEOUT_MS = 12_000L
+        private const val EXECUTION_TIMEOUT_MS = 20_000L
 
         internal fun parseJsResult(
             rawResultJson: String,
@@ -459,6 +577,12 @@ class NuvioJsRunner @Inject constructor(
                 val format = when {
                     safeUrl.contains(".m3u8", ignoreCase = true) -> "HLS"
                     safeUrl.contains(".mpd", ignoreCase = true) -> "DASH"
+                    safeUrl.contains(".ism", ignoreCase = true) -> "SMOOTH"
+                    safeUrl.contains(".mkv", ignoreCase = true) -> "MKV"
+                    safeUrl.contains(".webm", ignoreCase = true) -> "WEBM"
+                    safeUrl.contains(".ts", ignoreCase = true) -> "TS"
+                    safeUrl.contains(".avi", ignoreCase = true) -> "AVI"
+                    safeUrl.contains(".flv", ignoreCase = true) -> "FLV"
                     else -> "MP4"
                 }
                 streams.add(
