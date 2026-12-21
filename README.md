@@ -93,27 +93,6 @@ Aperture does **not** scrape HTML web pages, run compiled/scripted scraper plugi
 
 ---
 
-## CI/CD Workflows
-
-| Workflow | Trigger | Artifact |
-| --- | --- | --- |
-| `.github/workflows/build.yml` | Push to `main`/`master` or manual | Signed Release APK (`aperture-release-apk`) |
-| `.github/workflows/build-tv.yml` | Push to `main`/`master` or manual | Signed Android TV / Google TV APK (`aperture-tv-release-apk`) |
-| `.github/workflows/build-safe.yml` | Push to `main`/`master` or manual | Signed Safe-Only Release APK (`aperture-safe-release-apk`) |
-| `.github/workflows/build-debug.yml` | Manual (`workflow_dispatch`) | Debug APKs (`standard`, `tv`, `safe`, or `all`) |
-
-### Release Signing Secrets
-
-| Secret | Description |
-| --- | --- |
-| `KEYSTORE_BASE64` | Base64-encoded release `.jks` keystore |
-| `KEYSTORE_PASSWORD` | Keystore password |
-| `KEY_ALIAS` | Signing key alias |
-| `KEY_PASSWORD` | Signing key password |
-| `GOOGLE_SERVICES_JSON` / `GOOGLE_SERVICES_JSON_BASE64` | Firebase `app/google-services.json` (when omitted from the repo) |
-
----
-
 ## Project Structure
 
 - `app/src/main/java/com/aperture/app/` — Kotlin source (`data/`, `domain/`, `di/`, `ui/`)
