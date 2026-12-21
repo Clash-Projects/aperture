@@ -6,6 +6,7 @@ import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaDetail
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -13,6 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -21,14 +23,15 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
 
 /**
- * Fetches real episode titles for TV series and anime from free, unauthenticated
- * public metadata APIs (TVMaze for TV series & multi-season anime; Jikan/MAL for anime).
+ * Fetches rich episode metadata (titles, stills/pictures, duration, release date, rating,
+ * and overview) for TV series and anime from free public metadata APIs (TVMaze & Jikan/MAL).
  */
 @Singleton
 class EpisodeMetadataRepository @Inject constructor(
@@ -41,8 +44,16 @@ class EpisodeMetadataRepository @Inject constructor(
         val expiresAtMs: Long,
     )
 
+    private data class JikanShowMatch(
+        val malId: Int,
+        val defaultDurationMinutes: Int = 0,
+        val showRating: String = "",
+    )
+
     private data class CachedJikanShow(
         val malId: Int,
+        val defaultDurationMinutes: Int,
+        val showRating: String,
         val episodes: MutableMap<Int, EpisodeMetadata>,
         val loadedPages: MutableSet<Int>,
         var perPage: Int,
@@ -70,8 +81,8 @@ class EpisodeMetadataRepository @Inject constructor(
         val cleanTitle = EpisodeMetadataMatcher.cleanShowTitle(rawTitle)
         val baseTitle = EpisodeMetadataMatcher.stripSeasonSuffix(cleanTitle)
         val titleSeasonHint = EpisodeMetadataMatcher.extractSeasonNumber(cleanTitle)
+        val fallbackOriginal = detail.originalTitle.takeIf { it.isNotBlank() && it != rawTitle }
 
-        // Single-season anime listings on MovieBox usually mirror MAL's per-season entries.
         val preferJikanFirst = isAnime && totalSeasons <= 1
 
         try {
@@ -79,28 +90,35 @@ class EpisodeMetadataRepository @Inject constructor(
                 val jikanQuery = cleanTitle.ifBlank { rawTitle }
                 val jikan = fetchFromJikan(
                     query = jikanQuery,
-                    fallbackQuery = detail.originalTitle.takeIf { it.isNotBlank() && it != rawTitle }
-                        ?.let(EpisodeMetadataMatcher::cleanShowTitle),
+                    fallbackQuery = fallbackOriginal?.let(EpisodeMetadataMatcher::cleanShowTitle),
                     targetYear = releaseYear,
                     seasonNumber = safeSeason,
                     targetEpisodeHint = targetEpisodeHint,
                 )
-                if (jikan.isNotEmpty()) return@withContext jikan
-
+                val needsVisualEnrichment = jikan.values.any { it.thumbnailUrl.isBlank() || it.overview.isBlank() }
+                if (jikan.isNotEmpty() && !needsVisualEnrichment) {
+                    return@withContext jikan
+                }
                 val tvMaze = fetchFromTvMaze(
                     query = baseTitle.ifBlank { cleanTitle },
-                    fallbackQuery = detail.originalTitle.takeIf { it.isNotBlank() }
-                        ?.let { EpisodeMetadataMatcher.stripSeasonSuffix(EpisodeMetadataMatcher.cleanShowTitle(it)) },
+                    fallbackQuery = fallbackOriginal?.let {
+                        EpisodeMetadataMatcher.stripSeasonSuffix(EpisodeMetadataMatcher.cleanShowTitle(it))
+                    },
                     targetYear = releaseYear,
                     requestedSeason = titleSeasonHint ?: safeSeason,
                     remapToSeason = safeSeason,
                 )
-                return@withContext tvMaze
+                return@withContext if (jikan.isNotEmpty()) {
+                    mergeEpisodeMetadata(primary = jikan, enrichment = tvMaze)
+                } else {
+                    tvMaze
+                }
             } else {
                 val tvMaze = fetchFromTvMaze(
                     query = baseTitle.ifBlank { cleanTitle },
-                    fallbackQuery = detail.originalTitle.takeIf { it.isNotBlank() }
-                        ?.let { EpisodeMetadataMatcher.stripSeasonSuffix(EpisodeMetadataMatcher.cleanShowTitle(it)) },
+                    fallbackQuery = fallbackOriginal?.let {
+                        EpisodeMetadataMatcher.stripSeasonSuffix(EpisodeMetadataMatcher.cleanShowTitle(it))
+                    },
                     targetYear = releaseYear,
                     requestedSeason = if (totalSeasons <= 1 && titleSeasonHint != null) titleSeasonHint else safeSeason,
                     remapToSeason = safeSeason,
@@ -115,7 +133,7 @@ class EpisodeMetadataRepository @Inject constructor(
                     }
                     return@withContext fetchFromJikan(
                         query = jikanQuery,
-                        fallbackQuery = if (safeSeason == 1) detail.originalTitle.takeIf { it.isNotBlank() } else null,
+                        fallbackQuery = if (safeSeason == 1) fallbackOriginal else null,
                         targetYear = if (safeSeason > 1) null else releaseYear,
                         seasonNumber = safeSeason,
                         targetEpisodeHint = targetEpisodeHint,
@@ -131,7 +149,25 @@ class EpisodeMetadataRepository @Inject constructor(
         }
     }
 
-    private fun fetchFromTvMaze(
+    private fun mergeEpisodeMetadata(
+        primary: Map<Int, EpisodeMetadata>,
+        enrichment: Map<Int, EpisodeMetadata>,
+    ): Map<Int, EpisodeMetadata> {
+        if (enrichment.isEmpty()) return primary
+        return primary.mapValues { (epNum, ep) ->
+            val extra = enrichment[epNum] ?: return@mapValues ep
+            ep.copy(
+                title = ep.title.ifBlank { extra.title },
+                overview = ep.overview.ifBlank { extra.overview },
+                airDate = ep.airDate.ifBlank { extra.airDate },
+                durationMinutes = if (ep.durationMinutes > 0) ep.durationMinutes else extra.durationMinutes,
+                thumbnailUrl = ep.thumbnailUrl.ifBlank { extra.thumbnailUrl },
+                rating = ep.rating.ifBlank { extra.rating },
+            )
+        }
+    }
+
+    private suspend fun fetchFromTvMaze(
         query: String,
         fallbackQuery: String?,
         targetYear: Int?,
@@ -161,7 +197,7 @@ class EpisodeMetadataRepository @Inject constructor(
         return remapSeasonEntries(parsed[requestedSeason].orEmpty(), remapToSeason)
     }
 
-    private fun findTvMazeShowId(query: String, targetYear: Int?): Int? {
+    private suspend fun findTvMazeShowId(query: String, targetYear: Int?): Int? {
         val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
         val body = httpGetString("https://api.tvmaze.com/search/shows?q=$encoded") ?: return null
         val arr = runCatching { json.parseToJsonElement(body).jsonArray }.getOrNull() ?: return null
@@ -188,30 +224,10 @@ class EpisodeMetadataRepository @Inject constructor(
         return if (bestScore >= EpisodeMetadataMatcher.MIN_MATCH_SCORE) bestId else null
     }
 
-    private fun parseTvMazeEpisodes(rawJson: String): Map<Int, Map<Int, EpisodeMetadata>> {
-        val arr = runCatching { json.parseToJsonElement(rawJson).jsonArray }.getOrNull() ?: return emptyMap()
-        val bySeason = linkedMapOf<Int, MutableMap<Int, EpisodeMetadata>>()
-        for (elem in arr) {
-            val obj = elem as? JsonObject ?: continue
-            val season = obj["season"]?.jsonPrimitive?.intOrNull ?: continue
-            val number = obj["number"]?.jsonPrimitive?.intOrNull ?: continue
-            val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-            if (season <= 0 || number <= 0 || name.isBlank()) continue
-            val airDate = obj["airdate"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val summaryRaw = obj["summary"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val summary = EpisodeMetadataMatcher.stripHtml(summaryRaw)
-            bySeason.getOrPut(season) { linkedMapOf() }[number] = EpisodeMetadata(
-                seasonNumber = season,
-                episodeNumber = number,
-                title = name,
-                overview = summary,
-                airDate = airDate,
-            )
-        }
-        return bySeason
-    }
+    internal fun parseTvMazeEpisodes(rawJson: String): Map<Int, Map<Int, EpisodeMetadata>> =
+        parseTvMazeEpisodes(rawJson, json)
 
-    private fun fetchFromJikan(
+    private suspend fun fetchFromJikan(
         query: String,
         fallbackQuery: String?,
         targetYear: Int?,
@@ -227,12 +243,14 @@ class EpisodeMetadataRepository @Inject constructor(
         }
 
         if (cached == null) {
-            val malId = findJikanAnimeId(query, targetYear)
+            val match = findJikanAnimeMatch(query, targetYear)
                 ?: fallbackQuery?.takeIf { it.isNotBlank() && !it.equals(query, ignoreCase = true) }
-                    ?.let { findJikanAnimeId(it, targetYear) }
-            if (malId == null) {
+                    ?.let { findJikanAnimeMatch(it, targetYear) }
+            if (match == null) {
                 jikanCache[cacheKey] = CachedJikanShow(
                     malId = -1,
+                    defaultDurationMinutes = 0,
+                    showRating = "",
                     episodes = mutableMapOf(),
                     loadedPages = mutableSetOf(),
                     perPage = 100,
@@ -242,7 +260,9 @@ class EpisodeMetadataRepository @Inject constructor(
                 return emptyMap()
             }
             cached = CachedJikanShow(
-                malId = malId,
+                malId = match.malId,
+                defaultDurationMinutes = match.defaultDurationMinutes,
+                showRating = match.showRating,
                 episodes = ConcurrentHashMap(),
                 loadedPages = ConcurrentHashMap.newKeySet(),
                 perPage = 100,
@@ -267,24 +287,25 @@ class EpisodeMetadataRepository @Inject constructor(
         return cached.episodes.toMap()
     }
 
-    private fun findJikanAnimeId(query: String, targetYear: Int?): Int? {
+    private suspend fun findJikanAnimeMatch(query: String, targetYear: Int?): JikanShowMatch? {
         val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
-        val body = httpGetString("https://api.jikan.moe/v4/anime?q=$encoded&limit=6") ?: return null
+        val body = httpGetString("https://api.jikan.moe/v4/anime?q=$encoded&limit=8") ?: return null
         val dataArr = runCatching {
             json.parseToJsonElement(body).jsonObject["data"]?.jsonArray
         }.getOrNull() ?: return null
 
-        var bestId: Int? = null
+        var bestMatch: JikanShowMatch? = null
         var bestScore = -1.0
 
         for (elem in dataArr) {
             val obj = elem as? JsonObject ?: continue
             val malId = obj["mal_id"]?.jsonPrimitive?.intOrNull ?: continue
             val type = obj["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            // Avoid matching movies/music videos when looking up episodic series
-            val typePenalty = when (type.lowercase()) {
+            // Avoid matching music promos/CMs when looking up episodic series
+            val typeBonus = when (type.lowercase()) {
                 "movie", "music", "cm", "pv" -> -0.25
-                "tv", "ona", "ova" -> 0.05
+                "tv", "ona" -> 0.08
+                "ova" -> 0.03
                 else -> 0.0
             }
             val titles = buildList {
@@ -301,17 +322,35 @@ class EpisodeMetadataRepository @Inject constructor(
                 candidateTitles = titles,
                 targetYear = targetYear,
                 candidateYear = year,
-            ) + typePenalty
+            ) + typeBonus
 
             if (score > bestScore) {
                 bestScore = score
-                bestId = malId
+                val durationRaw = obj["duration"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val durationMin = parseJikanDurationMinutes(durationRaw)
+                val malRating = (obj["score"] as? JsonPrimitive)?.doubleOrNull
+                    ?.takeIf { it > 0.0 }
+                    ?.let { String.format(Locale.US, "%.1f", it) }
+                    .orEmpty()
+                bestMatch = JikanShowMatch(
+                    malId = malId,
+                    defaultDurationMinutes = durationMin,
+                    showRating = malRating,
+                )
             }
         }
-        return if (bestScore >= EpisodeMetadataMatcher.MIN_MATCH_SCORE) bestId else null
+        return if (bestScore >= EpisodeMetadataMatcher.MIN_MATCH_SCORE) bestMatch else null
     }
 
-    private fun loadJikanEpisodesPage(
+    private fun parseJikanDurationMinutes(raw: String): Int {
+        if (raw.isBlank()) return 0
+        val lower = raw.lowercase(Locale.ROOT)
+        val hr = Regex("(\\d+)\\s*hr").find(lower)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        val min = Regex("(\\d+)\\s*min").find(lower)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        return (hr * 60 + min).coerceIn(0, 600)
+    }
+
+    private suspend fun loadJikanEpisodesPage(
         cached: CachedJikanShow,
         page: Int,
         seasonNumber: Int,
@@ -336,11 +375,19 @@ class EpisodeMetadataRepository @Inject constructor(
             val aired = obj["aired"]?.jsonPrimitive?.contentOrNull?.take(10).orEmpty()
             val isFiller = obj["filler"]?.jsonPrimitive?.booleanOrNull == true
             val isRecap = obj["recap"]?.jsonPrimitive?.booleanOrNull == true
+            val epScore = (obj["score"] as? JsonPrimitive)?.doubleOrNull
+                ?.takeIf { it > 0.0 }
+                ?.let { String.format(Locale.US, "%.1f", (it * 2.0).coerceAtMost(10.0)) }
+                .orEmpty()
+                .ifBlank { cached.showRating }
+
             cached.episodes[epNum] = EpisodeMetadata(
                 seasonNumber = seasonNumber,
                 episodeNumber = epNum,
                 title = title,
                 airDate = aired,
+                durationMinutes = cached.defaultDurationMinutes,
+                rating = epScore,
                 isFiller = isFiller,
                 isRecap = isRecap,
             )
@@ -358,16 +405,83 @@ class EpisodeMetadataRepository @Inject constructor(
         }
     }
 
-    private fun httpGetString(url: String): String? {
-        val req = Request.Builder()
-            .url(url)
-            .header("Accept", "application/json")
-            .header("User-Agent", "ApertureAndroid/1.0")
-            .get()
-            .build()
-        return okHttpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@use null
-            resp.body?.string()?.takeIf { it.isNotBlank() }
+    private suspend fun httpGetString(url: String): String? {
+        for (attempt in 0..1) {
+            val req = Request.Builder()
+                .url(url)
+                .header("Accept", "application/json")
+                .header("User-Agent", "ApertureAndroid/1.0")
+                .get()
+                .build()
+            val result = okHttpClient.newCall(req).execute().use { resp ->
+                when {
+                    resp.isSuccessful -> HttpGetOutcome(resp.body?.string()?.takeIf { it.isNotBlank() }, false)
+                    resp.code == 429 || resp.code == 503 -> HttpGetOutcome(null, true)
+                    else -> HttpGetOutcome(null, false)
+                }
+            }
+            if (result.body != null) return result.body
+            if (attempt == 0 && result.retryable) {
+                delay(700L)
+            } else {
+                break
+            }
+        }
+        return null
+    }
+
+    private data class HttpGetOutcome(
+        val body: String?,
+        val retryable: Boolean,
+    )
+
+    companion object {
+        internal fun parseTvMazeEpisodes(
+            rawJson: String,
+            json: Json,
+        ): Map<Int, Map<Int, EpisodeMetadata>> {
+            val arr = runCatching { json.parseToJsonElement(rawJson).jsonArray }.getOrNull() ?: return emptyMap()
+            val bySeason = linkedMapOf<Int, MutableMap<Int, EpisodeMetadata>>()
+            for (elem in arr) {
+                val obj = elem as? JsonObject ?: continue
+                val season = obj["season"]?.jsonPrimitive?.intOrNull ?: continue
+                val number = obj["number"]?.jsonPrimitive?.intOrNull ?: continue
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (season <= 0 || number <= 0 || name.isBlank()) continue
+                val airDate = obj["airdate"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val summaryRaw = obj["summary"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val summary = EpisodeMetadataMatcher.stripHtml(summaryRaw)
+                val runtime = (obj["runtime"] as? JsonPrimitive)?.intOrNull?.coerceAtLeast(0) ?: 0
+                val imageObj = obj["image"] as? JsonObject
+                val thumb = (imageObj?.get("original") as? JsonPrimitive)?.contentOrNull
+                    .orEmpty()
+                    .ifBlank { (imageObj?.get("medium") as? JsonPrimitive)?.contentOrNull.orEmpty() }
+                    .let { rawImg ->
+                        when {
+                            rawImg.startsWith("https://", ignoreCase = true) -> rawImg
+                            rawImg.startsWith("http://", ignoreCase = true) -> "https://${rawImg.substringAfter("://")}"
+                            rawImg.startsWith("//") -> "https:$rawImg"
+                            else -> ""
+                        }
+                    }
+                val ratingObj = obj["rating"] as? JsonObject
+                val ratingAvg = (ratingObj?.get("average") as? JsonPrimitive)?.doubleOrNull
+                    ?.takeIf { it > 0.0 }
+                    ?.let { String.format(Locale.US, "%.1f", it) }
+                    .orEmpty()
+
+                bySeason.getOrPut(season) { linkedMapOf() }[number] = EpisodeMetadata(
+                    seasonNumber = season,
+                    episodeNumber = number,
+                    title = name,
+                    overview = summary,
+                    airDate = airDate,
+                    durationMinutes = runtime,
+                    thumbnailUrl = thumb,
+                    rating = ratingAvg,
+                )
+            }
+            return bySeason
         }
     }
 }
@@ -375,9 +489,11 @@ class EpisodeMetadataRepository @Inject constructor(
 object EpisodeMetadataMatcher {
     const val MIN_MATCH_SCORE = 0.55
 
-    private val bracketTagRegex = Regex("""[\(\[][^)\]]*(?:hindi|dub|sub|tamil|telugu|dual|audio|eng|4k|hd|uhd|cam|rip|\d{4})[^)\]]*[\)\]]""", RegexOption.IGNORE_CASE)
-    private val trailingDashLangRegex = Regex("""\s*[-–|]\s*(?:hindi|english|tamil|telugu|dual audio|dubbed|subbed).*$""", RegexOption.IGNORE_CASE)
-    private val seasonSuffixRegex = Regex("""(?:\s*[-–:]?\s*(?:season|part|cour|s)\s*(\d{1,2}))\s*$""", RegexOption.IGNORE_CASE)
+    private val unicodeDashRegex = Regex("""[‐‑‒–—]""")
+    private val bracketTagRegex = Regex("""[\(\[][^)\]]*(?:hindi|dub|sub|tamil|telugu|dual|audio|eng|4k|hd|uhd|cam|rip|tv|\d{4})[^)\]]*[\)\]]""", RegexOption.IGNORE_CASE)
+    private val trailingDashLangRegex = Regex("""\s*[-|]\s*(?:hindi|english|tamil|telugu|dual audio|dubbed|subbed).*$""", RegexOption.IGNORE_CASE)
+    private val seasonSuffixRegex = Regex("""(?:\s*[-:]?\s*(?:season|part|cour|s)\s*(\d{1,2}))\s*$""", RegexOption.IGNORE_CASE)
+    private val ordinalSeasonSuffixRegex = Regex("""(?:\s*[-:]?\s*(\d{1,2})(?:st|nd|rd|th)\s+season)\s*$""", RegexOption.IGNORE_CASE)
     private val htmlTagRegex = Regex("""<[^>]+>""")
     private val nonAlnumRegex = Regex("""[^a-z0-9\s]+""")
     private val whitespaceRegex = Regex("""\s+""")
@@ -388,19 +504,25 @@ object EpisodeMetadataMatcher {
             detail.item.country.contains("Japan", ignoreCase = true)
 
     fun cleanShowTitle(raw: String): String =
-        raw.replace(bracketTagRegex, " ")
+        raw.replace(unicodeDashRegex, "-")
+            .replace(bracketTagRegex, " ")
             .replace(trailingDashLangRegex, "")
             .replace(whitespaceRegex, " ")
             .trim()
 
     fun stripSeasonSuffix(cleaned: String): String =
-        cleaned.replace(seasonSuffixRegex, "").trim().ifBlank { cleaned }
+        cleaned.replace(ordinalSeasonSuffixRegex, "")
+            .replace(seasonSuffixRegex, "")
+            .trim()
+            .ifBlank { cleaned }
 
     fun extractSeasonNumber(cleaned: String): Int? =
-        seasonSuffixRegex.find(cleaned)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        ordinalSeasonSuffixRegex.find(cleaned)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?: seasonSuffixRegex.find(cleaned)?.groupValues?.getOrNull(1)?.toIntOrNull()
 
     fun normalize(text: String): String =
         text.lowercase()
+            .replace(unicodeDashRegex, " ")
             .replace(nonAlnumRegex, " ")
             .replace(whitespaceRegex, " ")
             .trim()
@@ -410,8 +532,14 @@ object EpisodeMetadataMatcher {
             .replace("&amp;", "&")
             .replace("&quot;", "\"")
             .replace("&#39;", "'")
+            .replace("&#039;", "'")
+            .replace("&rsquo;", "'")
+            .replace("&lsquo;", "'")
+            .replace("&ndash;", "–")
+            .replace("&mdash;", "—")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
+            .replace("&nbsp;", " ")
             .trim()
 
     fun scoreCandidate(

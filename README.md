@@ -5,7 +5,6 @@
     <strong>An addon-driven Android &amp; Android TV media player built with Kotlin and Jetpack Compose.</strong>
   </p>
   <p>
-    <a href="https://ayush9942.github.io/Aperture-addons-/"><img src="https://img.shields.io/badge/Addons_Hub-ayush9942.github.io-000000?style=for-the-badge&logo=githubpages&logoColor=white" alt="Official Addons Hub" /></a>
     <img src="https://img.shields.io/badge/Version-2.0.0-111111?style=for-the-badge" alt="Version 2.0.0" />
     <img src="https://img.shields.io/badge/Kotlin-2.1.20-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin 2.1.20" />
     <img src="https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
@@ -22,9 +21,7 @@
 
 > **Zero Built-In Data · Zero Web Scraping · 100% Addon-Driven**
 >
-> Aperture contains **no bundled media, no preloaded catalogs, and no web scrapers**. By itself, the app has no content to browse or watch—**everything runs on addons that the user chooses to install** (via HTTPS URL or local `.json` manifest upload). Aperture only reads the structured JSON responses returned by your installed addons and streams those media URLs in the player.
-
-- **Official Addons Website:** [https://ayush9942.github.io/Aperture-addons-/](https://ayush9942.github.io/Aperture-addons-/)
+> Aperture contains **no bundled media, no preloaded catalogs, and no web scrapers**. By itself, the app has no content to browse or watch—**everything runs on addons that the user chooses to install** (via HTTPS URL, `stremio://` link, pasted JSON, or local `.json` manifest upload). Aperture only reads the structured JSON responses returned by your installed addons and streams those media URLs in the player.
 
 ---
 
@@ -45,12 +42,13 @@
 
 ## How Addons Work (No Scraping)
 
-Aperture does **not** scrape HTML web pages, run JavaScript scraper plugins (such as `.js` providers), or include hidden catalog endpoints. Every catalog, detail lookup, subtitle, and playable stream comes strictly from declarative JSON addons installed by the user:
+Aperture does **not** scrape HTML web pages, run compiled/scripted scraper plugins (`.cs3`, `.apk`, `.dex`, or `.js` bundles), or include hidden catalog endpoints. Every catalog, detail lookup, subtitle, and playable stream comes strictly from user-installed declarative JSON manifests:
 
-- **Supported Manifest Formats:** Validated public HTTPS JSON manifests (`REST_DIRECT`, `REST_EMBED`, and `STREMIO_HTTP` protocol URLs including `stremio://.../manifest.json`) as well as local `.json` manifest file imports in **Settings → Addons**.
-- **Strict Rejection of Scrapers:** `.js` scraper bundles, provider scraper scripts, private/local network targets, and P2P-only torrent hashes without direct HTTPS streams are rejected by `AddonManifestParser`.
-- **Direct In-App Addon Installation:** Install featured addons (**MovieBox Aperture** or **Ani.pm**) from Home's empty state, the **Addons** switcher, **Settings → Addons**, or paste any compatible HTTPS / Stremio manifest URL or upload a `.json` file.
-- **Active Addon Switcher:** Tap the running addon pill at the top of **Home** to switch between installed addons seamlessly.
+- **Multi-Ecosystem JSON Support:** Install and filter addons across **Stremio**, **Nuvio**, **CloudStream**, **Zangetsu**, and **Aperture** using public HTTPS / `stremio://` `manifest.json` URLs, pasted JSON, or local `.json` file upload from **Home** or **Settings → Addons**.
+- **Provider & Source Inspection:** Each installed addon displays its ecosystem badge, enabled/disabled state, listed providers/sources, catalogs, and supported protocols, and plays resolved HTTPS streams clearly labeled by ecosystem and provider.
+- **Strict Rejection of Scrapers & Binaries:** `.js` scraper bundles, compiled `.cs3`/`.apk`/`.dex` plugins, private/local network targets, and P2P-only torrent hashes without direct HTTPS streams are rejected by `AddonManifestParser`.
+- **Active Addon Switcher:** Tap the running addon pill at the top of **Home** to switch between installed catalog addons or inspect active stream providers.
+- **Rich Episode Cards:** Episode lists display episode pictures, runtime duration (`24m`), formatted release dates, star ratings, filler/recap badges, and episode overviews.
 - **Per-Addon Watch History:** **Continue Watching** and **Recently Watched** stay scoped to the addon you watched from, with one-tap removal and Undo.
 - **Hold-to-Hide Categories:** Long-press any Home category row header or filter chip to hide it persistently per profile—or locally on device when signed out—and restore it anytime.
 
@@ -130,7 +128,7 @@ Aperture does **not** scrape HTML web pages, run JavaScript scraper plugins (suc
 Aperture is strictly a **client media player** for user-installed declarative JSON addons:
 
 - **No Media Data Included:** This app and repository contain **zero** movies, TV shows, anime, catalogs, streaming links, or copyrighted files.
-- **No Scraping:** Aperture does **not** scrape HTML websites, extract media from third-party web pages, or execute JavaScript scraper plugins.
+- **No Scraping:** Aperture does **not** scrape HTML websites, extract media from third-party web pages, or execute JavaScript / compiled scraper plugins.
 - **User-Installed Addons Only:** All catalogs and playable streams come solely from external JSON addons manually downloaded/installed by the user; Aperture simply streams the URLs provided by those addons. Users are solely responsible for the addons they install and ensuring compliance with their local laws.
 
 ---
@@ -138,7 +136,6 @@ Aperture is strictly a **client media player** for user-installed declarative JS
 ## Developer
 
 **Ayush Ranjan**
-- Addons Website: [ayush9942.github.io/Aperture-addons-](https://ayush9942.github.io/Aperture-addons-/)
 - GitHub: [github.com/Ayush9942](https://github.com/Ayush9942)
 - Releases &amp; Updates: [@Ayuuu_Release](https://t.me/Ayuuu_Release)
 - Telegram: [@ayush9942](https://t.me/ayush9942)

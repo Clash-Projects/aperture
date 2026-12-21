@@ -122,9 +122,13 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun installAddonFromUrl(url: String, onResult: (Result<InstalledAddon>) -> Unit = {}) {
+    fun installAddonFromUrl(
+        url: String,
+        ecosystemHint: String = "",
+        onResult: (Result<InstalledAddon>) -> Unit = {},
+    ) {
         viewModelScope.launch {
-            val result = addonRepository.installFromUrl(url)
+            val result = addonRepository.installFromUrl(url, ecosystemHint = ecosystemHint)
             result.onSuccess { installed ->
                 addonRepository.setActiveHomeAddonId(installed.manifest.id)
                 if (installed.manifest.isDirectRestCatalog) {
@@ -135,9 +139,30 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun installAddonFromUri(uri: Uri, onResult: (Result<InstalledAddon>) -> Unit = {}) {
+    fun installAddonFromJson(
+        rawJson: String,
+        ecosystemHint: String = "",
+        onResult: (Result<InstalledAddon>) -> Unit = {},
+    ) {
         viewModelScope.launch {
-            val result = addonRepository.installFromUri(uri)
+            val result = addonRepository.installFromJson(rawJson, ecosystemHint = ecosystemHint)
+            result.onSuccess { installed ->
+                addonRepository.setActiveHomeAddonId(installed.manifest.id)
+                if (installed.manifest.isDirectRestCatalog) {
+                    addonRepository.setActiveCatalogAddonId(installed.manifest.id)
+                }
+            }
+            onResult(result)
+        }
+    }
+
+    fun installAddonFromUri(
+        uri: Uri,
+        ecosystemHint: String = "",
+        onResult: (Result<InstalledAddon>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val result = addonRepository.installFromUri(uri, ecosystemHint = ecosystemHint)
             result.onSuccess { installed ->
                 addonRepository.setActiveHomeAddonId(installed.manifest.id)
                 if (installed.manifest.isDirectRestCatalog) {

@@ -21,6 +21,7 @@ object AddonManifestParser {
         rawJson: String,
         sourceUrl: String = "",
         json: Json,
+        ecosystemHint: String = "",
     ): Result<AddonManifest> {
         val trimmed = rawJson.trim()
         if (trimmed.isEmpty() || trimmed.toByteArray(Charsets.UTF_8).size > AddonValidator.MAX_MANIFEST_BYTES) {
@@ -37,11 +38,11 @@ object AddonManifestParser {
             )
         }
 
-        // Reject JSON arrays (common in Nuvio JS provider repository indexes)
+        // Reject JSON arrays (common in Nuvio / CloudStream plugin repository indexes)
         if (rootElement is JsonArray) {
             return Result.failure(
                 IllegalArgumentException(
-                    "Provider repository lists and Nuvio .js scraper plugins are not supported. Install an individual HTTPS manifest.json URL or Aperture .json manifest.",
+                    "Provider repository lists and .js / .cs3 scraper bundles are not supported. Install an individual HTTPS manifest.json URL or Aperture .json manifest.",
                 ),
             )
         }
@@ -49,19 +50,47 @@ object AddonManifestParser {
         val obj = rootElement as? JsonObject
             ?: return Result.failure(IllegalArgumentException("Addon manifest must be a JSON object."))
 
-        // Detect Nuvio / CloudStream JS plugin manifests before falling through
         val rawType = (obj["type"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-        if (rawType.equals("JS_PLUGIN", ignoreCase = true) ||
-            obj.containsKey("scrapers") ||
-            obj.containsKey("bundleUrl") ||
-            obj.containsKey("scriptUrl")
+        val rawUrlField = ((obj["url"] as? JsonPrimitive)?.contentOrNull
+            ?: (obj["downloadUrl"] as? JsonPrimitive)?.contentOrNull
+            ?: (obj["fileUrl"] as? JsonPrimitive)?.contentOrNull).orEmpty().lowercase(Locale.ROOT)
+
+        // Reject CloudStream compiled .cs3 bytecode / APK plugin bundles (Google Play policy compliant)
+        if (obj.containsKey("pluginLists") ||
+            rawUrlField.endsWith(".cs3") ||
+            rawUrlField.endsWith(".apk") ||
+            trimmed.contains(".cs3", ignoreCase = true) && !obj.containsKey("resources") && !obj.containsKey("endpoints")
         ) {
             return Result.failure(
                 IllegalArgumentException(
-                    "JavaScript scraper plugins (like Nuvio .js providers) are not executed in Aperture. Use an HTTPS Stremio HTTP manifest.json or Aperture JSON addon.",
+                    "CloudStream compiled .cs3 bytecode plugins cannot execute directly—install a CloudStream HTTPS / Stremio JSON bridge manifest.json instead.",
                 ),
             )
         }
+
+        // Reject Nuvio / JS scraper bundles
+        if (rawType.equals("JS_PLUGIN", ignoreCase = true) ||
+            obj.containsKey("scrapers") ||
+            obj.containsKey("bundleUrl") ||
+            obj.containsKey("scriptUrl") ||
+            rawUrlField.endsWith(".js")
+        ) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "Nuvio / JavaScript (.js) scraper scripts cannot execute directly—install a Nuvio HTTP / Stremio JSON manifest.json instead.",
+                ),
+            )
+        }
+
+        val explicitEcosystem = ecosystemHint.trim().ifBlank {
+            ((obj["ecosystem"] as? JsonPrimitive)?.contentOrNull
+                ?: (obj["platform"] as? JsonPrimitive)?.contentOrNull
+                ?: (obj["sourceType"] as? JsonPrimitive)?.contentOrNull
+                ?: (obj["client"] as? JsonPrimitive)?.contentOrNull)
+                ?.trim()
+                .orEmpty()
+        }
+        val extraProviders = parseProviderEntries(obj["providers"] ?: obj["sources"])
 
         val isExplicitAperture = obj.containsKey("endpoints") ||
             rawType.equals(AddonManifest.TYPE_REST_EMBED, ignoreCase = true) ||
@@ -76,10 +105,33 @@ object AddonManifestParser {
                     IllegalArgumentException("Invalid manifest JSON: ${err.message?.take(120) ?: "parse error"}"),
                 )
             }
-            return AddonValidator.validateManifest(parsed)
+            val mergedProviders = if (parsed.providers.isNotEmpty()) parsed.providers else extraProviders
+            val detectedEco = AddonEcosystem.detect(
+                explicitEcosystem = explicitEcosystem.ifBlank { parsed.ecosystem },
+                type = parsed.type,
+                id = parsed.id,
+                name = parsed.name,
+                description = parsed.description,
+                baseUrl = parsed.baseUrl,
+                sourceUrl = sourceUrl,
+            )
+            val enrichedCaps = buildList {
+                addAll(parsed.capabilities)
+                if (parsed.endpoints.streamPath.isNotBlank() && none { it.equals("stream", ignoreCase = true) }) {
+                    add("stream")
+                }
+            }
+            return AddonValidator.validateManifest(
+                parsed.copy(
+                    ecosystem = detectedEco.key,
+                    providers = mergedProviders,
+                    capabilities = enrichedCaps,
+                ),
+            )
         }
 
         // Detect Stremio-protocol HTTP JSON manifest (`resources`, `catalogs`, `types`, `idPrefixes`)
+        // Used across Stremio, Nuvio HTTP, CloudStream HTTP bridge, and Zangetsu HTTP manifests
         val looksLikeStremio = obj.containsKey("resources") ||
             obj.containsKey("catalogs") ||
             obj.containsKey("types") ||
@@ -91,11 +143,24 @@ object AddonManifestParser {
             }.getOrElse {
                 return Result.failure(
                     IllegalArgumentException(
-                        "Unrecognized addon JSON. Expected an Aperture JSON manifest or a Stremio HTTP manifest.json.",
+                        "Unrecognized addon JSON. Expected a Stremio, Nuvio, CloudStream, Zangetsu, or Aperture HTTPS manifest.json.",
                     ),
                 )
             }
-            return AddonValidator.validateManifest(parsed)
+            return AddonValidator.validateManifest(
+                parsed.copy(
+                    ecosystem = AddonEcosystem.detect(
+                        explicitEcosystem = explicitEcosystem.ifBlank { parsed.ecosystem },
+                        type = parsed.type,
+                        id = parsed.id,
+                        name = parsed.name,
+                        description = parsed.description,
+                        baseUrl = parsed.baseUrl,
+                        sourceUrl = sourceUrl,
+                    ).key,
+                    providers = if (parsed.providers.isNotEmpty()) parsed.providers else extraProviders,
+                ),
+            )
         }
 
         val id = (obj["id"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
@@ -115,7 +180,7 @@ object AddonManifestParser {
         val resolvedBaseUrl = resolveStremioBaseUrl(obj, sourceUrl)
             ?: return Result.failure(
                 IllegalArgumentException(
-                    "This Stremio manifest has no server baseUrl inside the file. Install it via its HTTPS manifest.json URL, or add \"baseUrl\": \"https://...\" to the JSON.",
+                    "This addon manifest has no server baseUrl inside the file. Install it via its HTTPS manifest.json URL, or add \"baseUrl\": \"https://...\" to the JSON.",
                 ),
             )
 
@@ -124,12 +189,23 @@ object AddonManifestParser {
         val idPrefixes = parseStringArray(obj["idPrefixes"])
         val catalogs = parseStremioCatalogs(obj["catalogs"])
 
+        val detectedEcosystem = AddonEcosystem.detect(
+            explicitEcosystem = explicitEcosystem,
+            type = AddonManifest.TYPE_STREMIO_HTTP,
+            id = id,
+            name = name,
+            description = description,
+            baseUrl = resolvedBaseUrl,
+            sourceUrl = sourceUrl,
+        )
+
         val manifest = AddonManifest(
             id = id,
             name = name,
             version = version,
             description = description,
             type = AddonManifest.TYPE_STREMIO_HTTP,
+            ecosystem = detectedEcosystem.key,
             baseUrl = resolvedBaseUrl,
             websiteUrl = websiteUrl,
             capabilities = buildList {
@@ -138,6 +214,7 @@ object AddonManifestParser {
                 if ("stream" in resources || (resources.isEmpty() && catalogs.isEmpty())) add("stream")
                 if ("subtitles" in resources) add("subtitles")
             },
+            providers = extraProviders,
             supportsDirectDownload = true,
             stremioResources = resources,
             stremioTypes = types,
@@ -147,6 +224,44 @@ object AddonManifestParser {
         )
 
         return AddonValidator.validateManifest(manifest)
+    }
+
+    private fun parseProviderEntries(elem: JsonElement?): List<AddonProviderEntry> {
+        val arr = elem as? JsonArray ?: return emptyList()
+        return arr.mapNotNull { entry ->
+            when (entry) {
+                is JsonPrimitive -> {
+                    val label = entry.contentOrNull?.trim().orEmpty()
+                    if (label.isEmpty()) null else AddonProviderEntry(id = label.lowercase(Locale.ROOT), name = label)
+                }
+                is JsonObject -> {
+                    val pId = (entry["id"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                    val pName = ((entry["name"] as? JsonPrimitive)?.contentOrNull
+                        ?: (entry["title"] as? JsonPrimitive)?.contentOrNull
+                        ?: (entry["label"] as? JsonPrimitive)?.contentOrNull)
+                        ?.trim()
+                        .orEmpty()
+                    val pTypes = (parseStringArray(entry["types"]) + parseStringArray(entry["tvTypes"]))
+                        .map { it.lowercase(Locale.ROOT) }
+                        .distinct()
+                    val pLangs = (parseStringArray(entry["languages"]) +
+                        listOfNotNull((entry["lang"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }))
+                        .map { it.lowercase(Locale.ROOT) }
+                        .distinct()
+                    if (pId.isEmpty() && pName.isEmpty()) {
+                        null
+                    } else {
+                        AddonProviderEntry(
+                            id = pId.ifBlank { pName.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._-]+"), "-") },
+                            name = pName.ifBlank { pId },
+                            types = pTypes,
+                            languages = pLangs,
+                        )
+                    }
+                }
+                else -> null
+            }
+        }.distinctBy { it.id.ifBlank { it.name.lowercase(Locale.ROOT) } }
     }
 
     private fun resolveStremioBaseUrl(obj: JsonObject, sourceUrl: String): String? {

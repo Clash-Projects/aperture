@@ -8,6 +8,7 @@ import com.aperture.app.domain.model.MediaItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -26,23 +27,35 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class AniListStreamingEpisode(
+    val title: String,
+    val thumbnail: String = "",
+    val url: String = "",
+    val site: String = "",
+)
+
 data class AniListMediaMeta(
     val anilistId: Int,
     val malId: Int? = null,
     val title: String,
     val romajiTitle: String = "",
+    val nativeTitle: String = "",
+    val synonyms: List<String> = emptyList(),
     val description: String = "",
     val posterUrl: String = "",
     val backdropUrl: String = "",
     val episodes: Int = 1,
     val airedEpisodes: Int? = null,
+    val durationMinutes: Int = 0,
     val averageScore: Int? = null,
     val season: String = "",
     val seasonYear: Int? = null,
+    val startDate: String = "",
     val format: String = "",
     val status: String = "",
     val genres: List<String> = emptyList(),
     val studios: List<String> = emptyList(),
+    val streamingEpisodes: List<AniListStreamingEpisode> = emptyList(),
     val isAdult: Boolean = false,
 ) {
     fun toMediaItem(): MediaItem {
@@ -111,6 +124,7 @@ class AniListMetadataClient @Inject constructor(
                     page = 1,
                     perPage = 18,
                     sort = SORT_TRENDING,
+                    formatNot = "MUSIC",
                     allowNsfwContent = allowNsfwContent,
                 )
             }
@@ -119,6 +133,7 @@ class AniListMetadataClient @Inject constructor(
                     page = 1,
                     perPage = 18,
                     sort = SORT_POPULAR,
+                    formatNot = "MUSIC",
                     allowNsfwContent = allowNsfwContent,
                 )
             }
@@ -128,6 +143,7 @@ class AniListMetadataClient @Inject constructor(
                     perPage = 18,
                     sort = SORT_NEW_RELEASES,
                     statusIn = listOf("RELEASING", "FINISHED"),
+                    formatNot = "MUSIC",
                     allowNsfwContent = allowNsfwContent,
                 )
             }
@@ -136,6 +152,7 @@ class AniListMetadataClient @Inject constructor(
                     page = 1,
                     perPage = 18,
                     sort = SORT_SCORE,
+                    formatNot = "MUSIC",
                     allowNsfwContent = allowNsfwContent,
                 )
             }
@@ -186,6 +203,7 @@ class AniListMetadataClient @Inject constructor(
             perPage = perPage,
             sort = sort,
             statusIn = statusFilter,
+            formatNot = "MUSIC",
             allowNsfwContent = allowNsfwContent,
         )
     }
@@ -211,6 +229,7 @@ class AniListMetadataClient @Inject constructor(
             sort = sort,
             genre = cleanGenre,
             statusIn = statusFilter,
+            formatNot = "MUSIC",
             allowNsfwContent = allowNsfwContent,
         )
     }
@@ -221,15 +240,44 @@ class AniListMetadataClient @Inject constructor(
         perPage: Int = 30,
         allowNsfwContent: Boolean,
     ): AniListPageResult = withContext(Dispatchers.IO) {
-        val q = query.trim()
-        if (q.isEmpty()) return@withContext AniListPageResult()
-        queryPage(
+        val raw = query.trim()
+        if (raw.isEmpty()) return@withContext AniListPageResult()
+        val sanitized = cleanSearchQuery(raw).ifBlank { raw }
+        val res = queryPage(
             page = page,
             perPage = perPage,
             sort = SORT_SEARCH_MATCH,
-            search = q,
+            search = sanitized,
             allowNsfwContent = allowNsfwContent,
         )
+        if (res.items.size <= 1 || page > 1) {
+            return@withContext res
+        }
+        val rankedItems = res.items.sortedByDescending { item ->
+            val meta = res.metaById[item.id] ?: return@sortedByDescending 0.0
+            scoreAniListCandidate(rawQuery = raw, meta = meta, targetYear = null)
+        }
+        res.copy(items = rankedItems)
+    }
+
+    suspend fun findBestAnimeMatch(
+        query: String,
+        targetYear: Int? = null,
+        allowNsfwContent: Boolean,
+    ): AniListMediaMeta? = withContext(Dispatchers.IO) {
+        val raw = query.trim()
+        if (raw.isEmpty()) return@withContext null
+        val sanitized = cleanSearchQuery(raw).ifBlank { raw }
+        val page = queryPage(
+            page = 1,
+            perPage = 12,
+            sort = SORT_SEARCH_MATCH,
+            search = sanitized,
+            allowNsfwContent = allowNsfwContent,
+        )
+        page.metaById.values
+            .maxByOrNull { scoreAniListCandidate(raw, it, targetYear) }
+            ?.takeIf { scoreAniListCandidate(raw, it, targetYear) >= 0.45 }
     }
 
     suspend fun fetchAnimeDetail(
@@ -251,13 +299,14 @@ class AniListMetadataClient @Inject constructor(
         parseDetailResponse(body, allowNsfwContent, json)
     }
 
-    private fun queryPage(
+    private suspend fun queryPage(
         page: Int,
         perPage: Int,
         sort: String,
         genre: String? = null,
         search: String? = null,
         statusIn: List<String>? = null,
+        formatNot: String? = null,
         allowNsfwContent: Boolean,
     ): AniListPageResult {
         val safePage = page.coerceAtLeast(1)
@@ -266,6 +315,7 @@ class AniListMetadataClient @Inject constructor(
             includeGenre = !genre.isNullOrBlank(),
             includeSearch = !search.isNullOrBlank(),
             includeStatus = !statusIn.isNullOrEmpty(),
+            includeFormatNot = !formatNot.isNullOrBlank(),
             includeAdultFilter = !allowNsfwContent,
         )
 
@@ -278,6 +328,7 @@ class AniListMetadataClient @Inject constructor(
             if (!statusIn.isNullOrEmpty()) {
                 put("statusIn", JsonArray(statusIn.map(::JsonPrimitive)))
             }
+            if (!formatNot.isNullOrBlank()) put("formatNot", formatNot)
             if (!allowNsfwContent) put("isAdult", false)
         }
 
@@ -291,23 +342,55 @@ class AniListMetadataClient @Inject constructor(
         return parsePageResponse(body, allowNsfwContent, json)
     }
 
-    private fun executeGraphQl(jsonBody: String): String? = runCatching {
-        val req = Request.Builder()
-            .url(GRAPHQL_ENDPOINT)
-            .header("Accept", "application/json")
-            .header("Content-Type", "application/json")
-            .post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        okHttpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                appLogger.w(TAG, "AniList GraphQL HTTP ${resp.code}")
-                return@use null
+    private suspend fun executeGraphQl(jsonBody: String): String? {
+        for (attempt in 0..1) {
+            val outcome = runCatching {
+                val req = Request.Builder()
+                    .url(GRAPHQL_ENDPOINT)
+                    .header("Accept", "application/json")
+                    .header("Content-Type", "application/json")
+                    .post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
+                    .build()
+                okHttpClient.newCall(req).execute().use { resp ->
+                    val code = resp.code
+                    val retryAfterSec = resp.header("Retry-After")?.trim()?.toLongOrNull()
+                    if (!resp.isSuccessful) {
+                        appLogger.w(TAG, "AniList GraphQL HTTP $code (attempt ${attempt + 1})")
+                        val retryable = code == 429 || code == 502 || code == 503 || code == 504
+                        return@use GraphQlCallResult(
+                            body = null,
+                            retryDelayMs = if (retryable) {
+                                ((retryAfterSec ?: 1L) * 1000L).coerceIn(450L, 1500L)
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                    val text = resp.body?.string()
+                    if (!text.isNullOrBlank() && text.contains("\"errors\"")) {
+                        appLogger.w(TAG, "AniList GraphQL returned errors payload: ${text.take(200)}")
+                    }
+                    GraphQlCallResult(body = text, retryDelayMs = null)
+                }
+            }.onFailure { err ->
+                appLogger.w(TAG, "AniList GraphQL failed: ${err.javaClass.simpleName}")
+            }.getOrNull()
+
+            if (outcome?.body != null) return outcome.body
+            val waitMs = outcome?.retryDelayMs
+            if (attempt == 0 && waitMs != null) {
+                delay(waitMs)
+            } else {
+                break
             }
-            resp.body?.string()
         }
-    }.onFailure { err ->
-        appLogger.w(TAG, "AniList GraphQL failed: ${err.javaClass.simpleName}")
-    }.getOrNull()
+        return null
+    }
+
+    private data class GraphQlCallResult(
+        val body: String?,
+        val retryDelayMs: Long?,
+    )
 
     companion object {
         private const val TAG = "AniListMetadataClient"
@@ -349,6 +432,9 @@ class AniListMetadataClient @Inject constructor(
         )
 
         private val BLOCKED_GENRES_SAFE = setOf("Hentai", "Ecchi")
+        private val BRACKET_TAG_REGEX = Regex("""[\(\[][^)\]]*(?:sub|dub|hindi|eng|tv|1080p|720p|4k|\d{4})[^)\]]*[\)\]]""", RegexOption.IGNORE_CASE)
+        private val NON_ALNUM_REGEX = Regex("""[^a-z0-9\s]+""")
+        private val WHITESPACE_REGEX = Regex("""\s+""")
 
         private val MEDIA_FIELDS = """
             id
@@ -358,14 +444,21 @@ class AniListMetadataClient @Inject constructor(
               romaji
               native
             }
+            synonyms
             description(asHtml: false)
             episodes
+            duration
             nextAiringEpisode {
               episode
             }
             averageScore
             season
             seasonYear
+            startDate {
+              year
+              month
+              day
+            }
             format
             status
             genres
@@ -374,6 +467,12 @@ class AniListMetadataClient @Inject constructor(
             coverImage {
               extraLarge
               large
+            }
+            streamingEpisodes {
+              title
+              thumbnail
+              url
+              site
             }
             studios(isMain: true) {
               nodes {
@@ -407,10 +506,78 @@ class AniListMetadataClient @Inject constructor(
                 manifest.capabilities.any { it.equals("lookup", ignoreCase = true) }
         }
 
+        internal fun cleanSearchQuery(raw: String): String =
+            raw.replace(BRACKET_TAG_REGEX, " ")
+                .replace(Regex("""[‐‑‒–—]"""), " ")
+                .replace(WHITESPACE_REGEX, " ")
+                .trim()
+
+        internal fun scoreAniListCandidate(
+            rawQuery: String,
+            meta: AniListMediaMeta,
+            targetYear: Int? = null,
+        ): Double {
+            val normQuery = normalizeTitle(cleanSearchQuery(rawQuery))
+            if (normQuery.isBlank()) return 0.0
+            val queryTokens = normQuery.split(' ').filter { it.isNotBlank() }.toSet()
+
+            val candidateTitles = listOf(meta.title, meta.romajiTitle, meta.nativeTitle) + meta.synonyms
+            var bestTitleScore = 0.0
+            for (cand in candidateTitles) {
+                val normCand = normalizeTitle(cand)
+                if (normCand.isBlank()) continue
+                val score = when {
+                    normCand == normQuery -> 1.0
+                    normCand.startsWith(normQuery) || normQuery.startsWith(normCand) -> {
+                        val ratio = minOf(normQuery.length, normCand.length).toDouble() /
+                            maxOf(normQuery.length, normCand.length).toDouble()
+                        0.76 + 0.20 * ratio
+                    }
+                    else -> {
+                        val candTokens = normCand.split(' ').filter { it.isNotBlank() }.toSet()
+                        if (candTokens.isEmpty() || queryTokens.isEmpty()) 0.0
+                        else {
+                            val overlap = queryTokens.intersect(candTokens).size.toDouble()
+                            val union = queryTokens.union(candTokens).size.toDouble()
+                            0.85 * (overlap / union)
+                        }
+                    }
+                }
+                if (score > bestTitleScore) bestTitleScore = score
+            }
+
+            val formatBonus = when (meta.format.uppercase(Locale.ROOT)) {
+                "TV" -> 0.10
+                "MOVIE", "ONA" -> 0.05
+                "OVA" -> 0.02
+                "SPECIAL" -> -0.08
+                "MUSIC" -> -0.25
+                else -> 0.0
+            }
+
+            val yearBonus = when {
+                targetYear == null || meta.seasonYear == null -> 0.0
+                targetYear == meta.seasonYear -> 0.15
+                kotlin.math.abs(targetYear - meta.seasonYear) == 1 -> 0.06
+                kotlin.math.abs(targetYear - meta.seasonYear) >= 4 -> -0.12
+                else -> 0.0
+            }
+
+            val popularityTieBreak = ((meta.averageScore ?: 0).coerceIn(0, 100) / 1000.0)
+            return bestTitleScore + formatBonus + yearBonus + popularityTieBreak
+        }
+
+        private fun normalizeTitle(raw: String): String =
+            raw.lowercase(Locale.ROOT)
+                .replace(NON_ALNUM_REGEX, " ")
+                .replace(WHITESPACE_REGEX, " ")
+                .trim()
+
         private fun buildPageQuery(
             includeGenre: Boolean,
             includeSearch: Boolean,
             includeStatus: Boolean,
+            includeFormatNot: Boolean,
             includeAdultFilter: Boolean,
         ): String {
             val varDefs = mutableListOf(
@@ -437,6 +604,10 @@ class AniListMetadataClient @Inject constructor(
             if (includeStatus) {
                 varDefs.add("\$statusIn: [MediaStatus]")
                 mediaArgs.add("status_in: \$statusIn")
+            }
+            if (includeFormatNot) {
+                varDefs.add("\$formatNot: MediaFormat")
+                mediaArgs.add("format_not: \$formatNot")
             }
             return """
                 query (${varDefs.joinToString(", ")}) {
@@ -517,6 +688,10 @@ class AniListMetadataClient @Inject constructor(
             val displayTitle = english.ifBlank { romaji }.ifBlank { nativeTitle }
             if (displayTitle.isEmpty()) return null
 
+            val synonyms = (obj["synonyms"] as? JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+                ?: emptyList()
+
             val coverObj = obj["coverImage"] as? JsonObject
             val poster = coverObj?.string("extraLarge")
                 .orEmpty()
@@ -528,6 +703,20 @@ class AniListMetadataClient @Inject constructor(
             val airedEps = nextEp?.minus(1)?.takeIf { it > 0 }
             val totalEps = (obj.int("episodes") ?: airedEps ?: 1).coerceAtLeast(1)
 
+            val startDateObj = obj["startDate"] as? JsonObject
+            val startYear = startDateObj?.int("year")?.takeIf { it in 1900..2100 }
+            val startMonth = startDateObj?.int("month")?.takeIf { it in 1..12 }
+            val startDay = startDateObj?.int("day")?.takeIf { it in 1..31 }
+            val startDateFormatted = when {
+                startYear != null && startMonth != null && startDay != null ->
+                    String.format(Locale.US, "%04d-%02d-%02d", startYear, startMonth, startDay)
+                startYear != null && startMonth != null ->
+                    String.format(Locale.US, "%04d-%02d", startYear, startMonth)
+                startYear != null -> startYear.toString()
+                else -> ""
+            }
+            val resolvedYear = obj.int("seasonYear")?.takeIf { it in 1900..2100 } ?: startYear
+
             val genres = (obj["genres"] as? JsonArray)
                 ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
                 ?: emptyList()
@@ -536,23 +725,42 @@ class AniListMetadataClient @Inject constructor(
                 ?.mapNotNull { (it as? JsonObject)?.string("name")?.trim()?.takeIf(String::isNotEmpty) }
                 ?: emptyList()
 
+            val streamingEpisodes = (obj["streamingEpisodes"] as? JsonArray)
+                ?.mapNotNull { el ->
+                    val epObj = el as? JsonObject ?: return@mapNotNull null
+                    val epTitle = epObj.string("title").orEmpty().trim()
+                    if (epTitle.isEmpty()) return@mapNotNull null
+                    AniListStreamingEpisode(
+                        title = epTitle,
+                        thumbnail = epObj.string("thumbnail").orEmpty().normalizeHttps(),
+                        url = epObj.string("url").orEmpty().normalizeHttps(),
+                        site = epObj.string("site").orEmpty().trim(),
+                    )
+                }
+                ?: emptyList()
+
             return AniListMediaMeta(
                 anilistId = id,
                 malId = obj.int("idMal")?.takeIf { it > 0 },
                 title = displayTitle,
                 romajiTitle = romaji,
+                nativeTitle = nativeTitle,
+                synonyms = synonyms,
                 description = stripHtml(obj.string("description").orEmpty()),
                 posterUrl = poster,
                 backdropUrl = backdrop,
                 episodes = totalEps,
                 airedEpisodes = airedEps,
+                durationMinutes = obj.int("duration")?.coerceAtLeast(0) ?: 0,
                 averageScore = obj.int("averageScore"),
                 season = obj.string("season").orEmpty(),
-                seasonYear = obj.int("seasonYear"),
+                seasonYear = resolvedYear,
+                startDate = startDateFormatted,
                 format = obj.string("format").orEmpty(),
                 status = obj.string("status").orEmpty(),
                 genres = genres,
                 studios = studios,
+                streamingEpisodes = streamingEpisodes,
                 isAdult = obj.bool("isAdult") ?: false,
             )
         }
@@ -562,7 +770,7 @@ class AniListMetadataClient @Inject constructor(
 
         internal fun stripHtml(raw: String): String {
             if (raw.isBlank()) return ""
-            return raw
+            var cleaned = raw
                 .replace(Regex("(?i)<br\\s*/?>"), "\n")
                 .replace(Regex("<[^>]+>"), "")
                 .replace("&amp;", "&")
@@ -572,7 +780,21 @@ class AniListMetadataClient @Inject constructor(
                 .replace("&#039;", "'")
                 .replace("&#39;", "'")
                 .replace("&apos;", "'")
+                .replace("&rsquo;", "'")
+                .replace("&lsquo;", "'")
+                .replace("&rdquo;", "\"")
+                .replace("&ldquo;", "\"")
+                .replace("&mdash;", "—")
+                .replace("&ndash;", "–")
+                .replace("&hellip;", "...")
                 .replace("&nbsp;", " ")
+            cleaned = Regex("&#(\\d+);").replace(cleaned) { m ->
+                m.groupValues[1].toIntOrNull()?.takeIf { it in 32..0x10FFFF }?.toChar()?.toString() ?: ""
+            }
+            cleaned = Regex("&#x([0-9a-fA-F]+);").replace(cleaned) { m ->
+                m.groupValues[1].toIntOrNull(16)?.takeIf { it in 32..0x10FFFF }?.toChar()?.toString() ?: ""
+            }
+            return cleaned
                 .replace(Regex("\\n{3,}"), "\n\n")
                 .trim()
         }

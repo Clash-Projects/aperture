@@ -90,6 +90,9 @@ import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.theme.ApertureColors
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -859,7 +862,7 @@ fun DetailsScreen(
                                 } else {
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = 16.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
                                         items(
                                             items = displayedEpisodes,
@@ -869,37 +872,131 @@ fun DetailsScreen(
                                                 it.season == currentSeason.seasonNumber && it.episode == epNum
                                             }
                                             val epMeta = seasonEpisodeMeta[epNum]
-                                            val hasEpTitle = !epMeta?.title.isNullOrBlank()
+                                            val epTitle = epMeta?.title?.takeIf {
+                                                it.isNotBlank() && !it.equals("Episode $epNum", ignoreCase = true)
+                                            } ?: "Episode $epNum"
+                                            val epThumb = epMeta?.thumbnailUrl?.ifBlank { detail.item.backdropUrl }
+                                                ?: detail.item.backdropUrl
+                                            val epDuration = formatEpisodeDurationLabel(epMeta?.durationMinutes ?: 0)
+                                            val epAirDate = formatEpisodeDateLabel(epMeta?.airDate.orEmpty())
+                                            val epRating = epMeta?.rating.orEmpty()
                                             val isSelected = state.selectedEpisode == epNum
                                             GlassPanel(
                                                 shape = RoundedCornerShape(14.dp),
                                                 backgroundColor = if (isSelected) ApertureColors.CharcoalElevated else ApertureColors.Charcoal,
                                                 borderColor = if (isSelected) ApertureColors.AccentWhite else ApertureColors.GlassBorderSubtle,
                                                 modifier = Modifier
-                                                    .width(if (hasEpTitle) 196.dp else 128.dp)
+                                                    .width(248.dp)
                                                     .clip(RoundedCornerShape(14.dp))
                                                     .testTag("episode_card_$epNum")
                                                     .clickable { launchEpisode(epNum) },
                                             ) {
-                                                Column(
-                                                    modifier = Modifier.padding(12.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                                        verticalAlignment = Alignment.CenterVertically,
+                                                Column(modifier = Modifier.fillMaxWidth()) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .aspectRatio(16f / 9f)
+                                                            .background(ApertureColors.CharcoalElevated),
                                                     ) {
-                                                        Row(
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        if (epThumb.isNotBlank()) {
+                                                            AsyncImage(
+                                                                model = epThumb,
+                                                                contentDescription = "Episode $epNum preview",
+                                                                contentScale = ContentScale.Crop,
+                                                                modifier = Modifier.fillMaxSize(),
+                                                            )
+                                                        }
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .fillMaxSize()
+                                                                .background(
+                                                                    Brush.verticalGradient(
+                                                                        0f to Color.Black.copy(alpha = 0.12f),
+                                                                        0.55f to Color.Black.copy(alpha = 0.25f),
+                                                                        1f to Color.Black.copy(alpha = 0.80f),
+                                                                    ),
+                                                                ),
+                                                        )
+                                                        Box(
+                                                            contentAlignment = Alignment.Center,
+                                                            modifier = Modifier
+                                                                .align(Alignment.TopEnd)
+                                                                .padding(8.dp)
+                                                                .size(28.dp)
+                                                                .clip(CircleShape)
+                                                                .background(Color.Black.copy(alpha = 0.56f))
+                                                                .border(0.75.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.PlayArrow,
+                                                                contentDescription = null,
+                                                                tint = ApertureColors.AccentWhite,
+                                                                modifier = Modifier.size(16.dp),
+                                                            )
+                                                        }
+                                                        Surface(
+                                                            shape = RoundedCornerShape(6.dp),
+                                                            color = Color.Black.copy(alpha = 0.72f),
+                                                            modifier = Modifier
+                                                                .align(Alignment.BottomStart)
+                                                                .padding(8.dp),
                                                         ) {
                                                             Text(
                                                                 text = "EP $epNum",
-                                                                style = MaterialTheme.typography.titleMedium,
-                                                                fontWeight = FontWeight.SemiBold,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.Bold,
                                                                 color = ApertureColors.TextPrimary,
+                                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                                             )
+                                                        }
+                                                        if (epDuration != null) {
+                                                            Surface(
+                                                                shape = RoundedCornerShape(6.dp),
+                                                                color = Color.Black.copy(alpha = 0.72f),
+                                                                modifier = Modifier
+                                                                    .align(Alignment.BottomEnd)
+                                                                    .padding(8.dp),
+                                                            ) {
+                                                                Text(
+                                                                    text = epDuration,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = ApertureColors.TextPrimary,
+                                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+
+                                                    Column(
+                                                        modifier = Modifier.padding(12.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = epTitle,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = ApertureColors.TextPrimary,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                        FlowRow(
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                        ) {
+                                                            if (!epAirDate.isNullOrBlank()) {
+                                                                Text(
+                                                                    text = epAirDate,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = ApertureColors.TextSecondary,
+                                                                )
+                                                            }
+                                                            if (epRating.isNotBlank()) {
+                                                                Text(
+                                                                    text = "★ $epRating",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = Color(0xFFFBBF24),
+                                                                )
+                                                            }
                                                             if (epMeta?.isFiller == true || epMeta?.isRecap == true) {
                                                                 Surface(
                                                                     shape = RoundedCornerShape(6.dp),
@@ -913,33 +1010,27 @@ fun DetailsScreen(
                                                                     )
                                                                 }
                                                             }
+                                                            val statusText = when {
+                                                                epProgress == null -> "Not started"
+                                                                epProgress.completed -> "Watched"
+                                                                else -> "In progress"
+                                                            }
+                                                            Text(
+                                                                text = statusText,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = ApertureColors.TextTertiary,
+                                                            )
                                                         }
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.PlayArrow,
-                                                            contentDescription = null,
-                                                            tint = ApertureColors.TextSecondary,
-                                                            modifier = Modifier.size(18.dp),
-                                                        )
+                                                        if (!epMeta?.overview.isNullOrBlank()) {
+                                                            Text(
+                                                                text = epMeta?.overview.orEmpty(),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = ApertureColors.TextTertiary,
+                                                                maxLines = 2,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                            )
+                                                        }
                                                     }
-                                                    if (hasEpTitle) {
-                                                        Text(
-                                                            text = epMeta?.title.orEmpty(),
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = ApertureColors.TextSecondary,
-                                                            maxLines = 2,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                        )
-                                                    }
-                                                    val statusText = when {
-                                                        epProgress == null -> "Not started"
-                                                        epProgress.completed -> "Watched"
-                                                        else -> "In progress"
-                                                    }
-                                                    Text(
-                                                        text = statusText,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = ApertureColors.TextTertiary,
-                                                    )
                                                 }
                                             }
                                         }
@@ -1170,5 +1261,26 @@ private fun deriveSearchQuery(title: String, detailPath: String): String {
         tokens
     }
     return withoutTrailingId.joinToString(" ").trim()
+}
+
+private fun formatEpisodeDurationLabel(minutes: Int): String? {
+    if (minutes <= 0) return null
+    val hrs = minutes / 60
+    val rem = minutes % 60
+    return if (hrs > 0) "${hrs}h ${rem}m" else "${minutes}m"
+}
+
+private fun formatEpisodeDateLabel(raw: String): String? {
+    val clean = raw.trim().take(10)
+    if (clean.isBlank()) return null
+    return runCatching {
+        val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        val date = parser.parse(clean) ?: return@runCatching clean
+        SimpleDateFormat("MMM d, yyyy", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(date)
+    }.getOrDefault(clean)
 }
 

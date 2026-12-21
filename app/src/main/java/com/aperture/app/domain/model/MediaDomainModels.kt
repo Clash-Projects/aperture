@@ -98,6 +98,9 @@ data class EpisodeMetadata(
     val title: String,
     val overview: String = "",
     val airDate: String = "",
+    val durationMinutes: Int = 0,
+    val thumbnailUrl: String = "",
+    val rating: String = "",
     val isFiller: Boolean = false,
     val isRecap: Boolean = false,
 )

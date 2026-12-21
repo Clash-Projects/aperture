@@ -36,10 +36,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -74,7 +72,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -129,7 +126,6 @@ fun AddonBrowserScreen(
     val recentlyWatched by viewModel.recentlyWatched.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val uriHandler = LocalUriHandler.current
     val activeAddonLogoRes = state.addon?.manifest?.let { manifest ->
         when {
             AddonHubConfig.isMovieBoxAddon(manifest.id, manifest.name) -> R.drawable.ic_aperture_logo
@@ -138,10 +134,6 @@ fun AddonBrowserScreen(
         }
     }
     val addonDisplayName = state.addon?.manifest?.let { AddonHubConfig.displayNameFor(it) }.orEmpty()
-
-    val openRepoWebsite = {
-        runCatching { uriHandler.openUri(AddonHubConfig.ADDONS_REPO_URL) }
-    }
 
     Box(
         modifier = Modifier
@@ -164,19 +156,10 @@ fun AddonBrowserScreen(
                     BackHandler(onBack = onBack)
                 }
                 AddonGateScreen(
-                    title = if (viewModel.isAniPmTarget) "Add Ani.pm addon first" else "Add addon first",
-                    message = if (viewModel.isAniPmTarget) {
-                        "Install the Ani.pm JSON manifest from the Aperture addons website to load its content natively inside Aperture."
-                    } else {
-                        "Install this addon's JSON manifest from the addons website before opening it."
-                    },
-                    primaryLabel = "Go to Addons Website",
-                    onPrimaryClick = { openRepoWebsite() },
-                    showQuickInstall = viewModel.isAniPmTarget,
-                    isInstalling = state.isInstalling,
-                    installError = state.installError,
-                    onQuickInstall = viewModel::installDefaultAniPm,
-                    onOpenSettings = onOpenAddonsSettings,
+                    title = "Add an addon first",
+                    message = "Install a declarative JSON addon (Stremio, Nuvio, CloudStream, Zangetsu, or Aperture) in Settings to browse and stream here.",
+                    primaryLabel = "Open Addons Settings",
+                    onPrimaryClick = onOpenAddonsSettings,
                     onBack = onBack,
                 )
             }
@@ -187,24 +170,21 @@ fun AddonBrowserScreen(
                 }
                 AddonGateScreen(
                     title = "${state.addon!!.manifest.name} is turned off",
-                    message = "Enable this addon to load its catalog and episodes inside Aperture.",
+                    message = "Enable this addon to load its catalog, episodes, and stream providers inside Aperture.",
                     primaryLabel = "Enable Addon",
                     onPrimaryClick = viewModel::enableAddon,
-                    showQuickInstall = false,
-                    isInstalling = false,
-                    installError = null,
-                    onQuickInstall = {},
-                    onOpenSettings = onOpenAddonsSettings,
+                    secondaryLabel = "Open Addons Settings",
+                    onSecondaryClick = onOpenAddonsSettings,
                     onBack = onBack,
-                    secondaryExternalLabel = "Go to Addons Website",
-                    onSecondaryExternalClick = { openRepoWebsite() },
                 )
             }
 
             state.selectedItem != null -> {
                 val item = state.selectedItem!!
+                val activeManifest = state.addon!!.manifest
                 AddonDetailView(
-                    addonName = state.addon!!.manifest.name,
+                    addonName = activeManifest.name,
+                    ecosystemLabel = activeManifest.resolvedEcosystem.displayName,
                     item = item,
                     aniListMeta = state.selectedAniListMeta,
                     detail = state.selectedDetail,
@@ -216,6 +196,26 @@ fun AddonBrowserScreen(
                     matchStatus = state.matchStatus,
                     preferredLanguage = state.preferredLanguage,
                     preferredQuality = state.preferredQuality,
+                    episodeMetadataByEp = state.episodeMetadataByEp,
+                    isLoadingEpisodeMeta = state.isLoadingEpisodeMeta,
+                    isResolvingSources = state.isResolvingSources,
+                    showSourcesSheet = state.showSourcesSheet,
+                    sourcesSheetEpisode = state.sourcesSheetEpisode,
+                    availableSourceResults = state.availableSourceResults,
+                    sourcesError = state.sourcesError,
+                    onOpenSourcesForEpisode = { epNum ->
+                        viewModel.openSourcesForEpisode(item, state.selectedDetail, epNum)
+                    },
+                    onDismissSourcesSheet = viewModel::dismissSourcesSheet,
+                    onPlaySourceStream = { stream ->
+                        viewModel.playStreamFromSources(
+                            item = item,
+                            detail = state.selectedDetail,
+                            episode = state.sourcesSheetEpisode,
+                            stream = stream,
+                            onLaunchNativePlayer = onLaunchPlayer,
+                        )
+                    },
                     onSelectLanguage = viewModel::setPreferredLanguage,
                     onSelectQuality = viewModel::setPreferredQuality,
                     isResolvingPlayback = state.isResolvingPlayback,
@@ -1186,14 +1186,9 @@ private fun AddonGateScreen(
     message: String,
     primaryLabel: String,
     onPrimaryClick: () -> Unit,
-    showQuickInstall: Boolean,
-    isInstalling: Boolean,
-    installError: String?,
-    onQuickInstall: () -> Unit,
-    onOpenSettings: () -> Unit,
     onBack: () -> Unit,
-    secondaryExternalLabel: String? = null,
-    onSecondaryExternalClick: (() -> Unit)? = null,
+    secondaryLabel: String? = null,
+    onSecondaryClick: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -1248,35 +1243,15 @@ private fun AddonGateScreen(
                         modifier = Modifier
                             .size(56.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (showQuickInstall) ApertureColors.PureBlack else ApertureColors.AccentWhite)
-                            .then(
-                                if (showQuickInstall) {
-                                    Modifier.border(
-                                        width = 0.85.dp,
-                                        color = Color.White.copy(alpha = 0.30f),
-                                        shape = RoundedCornerShape(16.dp),
-                                    )
-                                } else {
-                                    Modifier
-                                },
-                            ),
+                            .background(ApertureColors.AccentWhite),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (showQuickInstall) {
-                            Image(
-                                painter = painterResource(id = R.drawable.ic_anipm_logo),
-                                contentDescription = AddonHubConfig.ANIPM_ADDON_NAME,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Extension,
-                                contentDescription = null,
-                                tint = ApertureColors.PureBlack,
-                                modifier = Modifier.size(28.dp),
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Extension,
+                            contentDescription = null,
+                            tint = ApertureColors.PureBlack,
+                            modifier = Modifier.size(28.dp),
+                        )
                     }
 
                     Text(
@@ -1304,10 +1279,10 @@ private fun AddonGateScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
-                            .testTag("addon_open_website_button"),
+                            .testTag("addon_open_settings_button"),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.OpenInNew,
+                            imageVector = Icons.Rounded.Settings,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
@@ -1315,41 +1290,9 @@ private fun AddonGateScreen(
                         Text(primaryLabel, fontWeight = FontWeight.SemiBold)
                     }
 
-                    if (showQuickInstall) {
+                    if (secondaryLabel != null && onSecondaryClick != null) {
                         OutlinedButton(
-                            onClick = onQuickInstall,
-                            enabled = !isInstalling,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, ApertureColors.GlassBorder),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = ApertureColors.TextPrimary,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("addon_quick_install_button"),
-                        ) {
-                            if (isInstalling) {
-                                CircularProgressIndicator(
-                                    color = ApertureColors.AccentWhite,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Download,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            Spacer(Modifier.size(8.dp))
-                            Text(if (isInstalling) "Installing..." else "Install Ani.pm JSON")
-                        }
-                    }
-
-                    if (secondaryExternalLabel != null && onSecondaryExternalClick != null) {
-                        OutlinedButton(
-                            onClick = onSecondaryExternalClick,
+                            onClick = onSecondaryClick,
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.dp, ApertureColors.GlassBorder),
                             colors = ButtonDefaults.outlinedButtonColors(
@@ -1359,39 +1302,8 @@ private fun AddonGateScreen(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(Modifier.size(8.dp))
-                            Text(secondaryExternalLabel)
+                            Text(secondaryLabel)
                         }
-                    }
-
-                    if (!installError.isNullOrBlank()) {
-                        Text(
-                            text = installError,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ApertureColors.ErrorRed,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-
-                    TextButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("addon_open_settings_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = null,
-                            tint = ApertureColors.TextSecondary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.size(6.dp))
-                        Text("Open Addons Settings", color = ApertureColors.TextSecondary)
                     }
                 }
             }

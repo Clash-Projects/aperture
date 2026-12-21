@@ -35,6 +35,9 @@ data class StremioEpisodeItem(
     val episode: Int,
     val thumbnail: String = "",
     val overview: String = "",
+    val released: String = "",
+    val durationMinutes: Int = 0,
+    val rating: String = "",
 )
 
 data class StremioMetaDetail(
@@ -271,72 +274,19 @@ class StremioHttpClient @Inject constructor(
         }
     }
 
-    private fun parseMetaDetail(
+    internal fun parseMetaDetail(
         body: String,
         fallbackType: String,
         fallbackId: String,
         allowNsfwContent: Boolean,
-    ): StremioMetaDetail? {
-        val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
-            ?: return null
-        val obj = root["meta"] as? JsonObject ?: root
-        val id = obj.str("id").ifBlank { fallbackId }
-        val rawType = obj.str("type").ifBlank { fallbackType }.lowercase(Locale.ROOT)
-        val title = obj.str("name").ifBlank { obj.str("title") }
-        if (title.isBlank()) return null
-
-        val desc = obj.str("description").ifBlank { obj.str("overview") }
-        if (!allowNsfwContent && !ContentSafetyFilter.isSafeMetadata(title, desc)) {
-            return null
-        }
-
-        val poster = sanitizeImageUrl(obj.str("poster"))
-        val backdrop = sanitizeImageUrl(obj.str("background")).ifBlank { poster }
-        val year = extractYear(obj.str("releaseInfo").ifBlank { obj.str("year") })
-        val rating = obj.str("imdbRating").ifBlank { obj.str("rating") }
-        val genres = obj.strList("genres")
-
-        val episodesBySeason = linkedMapOf<Int, MutableList<StremioEpisodeItem>>()
-        val videos = obj["videos"] as? JsonArray
-        videos?.forEachIndexed { idx, vElem ->
-            val vObj = vElem as? JsonObject ?: return@forEachIndexed
-            val vid = vObj.str("id")
-            if (vid.isBlank()) return@forEachIndexed
-            val season = vObj.intVal("season") ?: 1
-            if (season <= 0) return@forEachIndexed // skip specials season 0 unless needed
-            val epNum = vObj.intVal("episode") ?: vObj.intVal("number") ?: (idx + 1)
-            val epTitle = vObj.str("title").ifBlank { vObj.str("name") }.ifBlank { "Episode $epNum" }
-            val thumb = sanitizeImageUrl(vObj.str("thumbnail"))
-            val overview = vObj.str("overview").ifBlank { vObj.str("description") }
-            episodesBySeason.getOrPut(season) { mutableListOf() }.add(
-                StremioEpisodeItem(
-                    videoId = vid,
-                    title = epTitle,
-                    season = season,
-                    episode = epNum,
-                    thumbnail = thumb,
-                    overview = overview,
-                ),
-            )
-        }
-
-        val sortedSeasons = episodesBySeason.toSortedMap().mapValues { (_, list) ->
-            list.sortedBy { it.episode }
-        }
-
-        return StremioMetaDetail(
-            id = id,
-            type = rawType.ifBlank { "movie" },
-            title = title,
-            description = desc,
-            posterUrl = poster,
-            backdropUrl = backdrop,
-            releaseYear = year,
-            genres = genres,
-            rating = rating,
-            seasons = sortedSeasons,
-        )
-    }
+    ): StremioMetaDetail? = parseMetaDetail(
+        body = body,
+        fallbackType = fallbackType,
+        fallbackId = fallbackId,
+        allowNsfwContent = allowNsfwContent,
+        json = json,
+    )
+    // Parsed via companion.parseMetaDetail / companion.parseDurationMinutes
 
     private fun parseStreams(body: String, manifest: AddonManifest): StremioStreamsResult {
         val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
@@ -347,6 +297,7 @@ class StremioHttpClient @Inject constructor(
         val streams = mutableListOf<StreamSource>()
         val inlineSubs = mutableListOf<SubtitleTrack>()
         var hadTorrentOnly = false
+        val providerLabel = "${manifest.resolvedEcosystem.displayName} • ${manifest.name}"
 
         rawStreams.forEachIndexed { idx, elem ->
             val obj = elem as? JsonObject ?: return@forEachIndexed
@@ -387,7 +338,7 @@ class StremioHttpClient @Inject constructor(
                     resolution = resolution,
                     format = format,
                     providerId = manifest.id,
-                    providerName = manifest.name,
+                    providerName = providerLabel,
                     headers = headers,
                 ),
             )
@@ -450,17 +401,6 @@ class StremioHttpClient @Inject constructor(
     private fun encodeSegment(value: String): String =
         URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
 
-    private fun sanitizeImageUrl(raw: String): String {
-        val trimmed = raw.trim()
-        if (trimmed.isBlank()) return ""
-        return AddonValidator.validateHttpsPublicUrl(trimmed).orEmpty()
-    }
-
-    private fun extractYear(raw: String): String {
-        val match = Regex("\\b(19\\d{2}|20\\d{2})\\b").find(raw)
-        return match?.groupValues?.getOrNull(1).orEmpty()
-    }
-
     private fun detectResolution(text: String): Int {
         val lower = text.lowercase(Locale.ROOT)
         return when {
@@ -504,6 +444,108 @@ class StremioHttpClient @Inject constructor(
 
     companion object {
         private const val TAG = "StremioHttpClient"
+
+        internal fun sanitizeImageUrl(raw: String): String {
+            val trimmed = raw.trim()
+            if (trimmed.isBlank()) return ""
+            return AddonValidator.validateHttpsPublicUrl(trimmed).orEmpty()
+        }
+
+        internal fun extractYear(raw: String): String {
+            val match = Regex("\\b(19\\d{2}|20\\d{2})\\b").find(raw)
+            return match?.groupValues?.getOrNull(1).orEmpty()
+        }
+
+        internal fun parseDurationMinutes(raw: String): Int {
+            if (raw.isBlank()) return 0
+            raw.toIntOrNull()?.let { return it.coerceIn(0, 600) }
+            val hourMatch = Regex("(\\d+)\\s*h").find(raw.lowercase(Locale.ROOT))?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            val minMatch = Regex("(\\d+)\\s*m").find(raw.lowercase(Locale.ROOT))?.groupValues?.getOrNull(1)?.toIntOrNull()
+            if (hourMatch > 0 || minMatch != null) {
+                return (hourMatch * 60 + (minMatch ?: 0)).coerceIn(0, 600)
+            }
+            return Regex("(\\d+)").find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 600) ?: 0
+        }
+
+        internal fun parseMetaDetail(
+            body: String,
+            fallbackType: String,
+            fallbackId: String,
+            allowNsfwContent: Boolean,
+            json: Json,
+        ): StremioMetaDetail? {
+            val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
+                ?: return null
+            val obj = root["meta"] as? JsonObject ?: root
+            val id = obj.str("id").ifBlank { fallbackId }
+            val rawType = obj.str("type").ifBlank { fallbackType }.lowercase(Locale.ROOT)
+            val title = obj.str("name").ifBlank { obj.str("title") }
+            if (title.isBlank()) return null
+
+            val desc = obj.str("description").ifBlank { obj.str("overview") }
+            if (!allowNsfwContent && !ContentSafetyFilter.isSafeMetadata(title, desc)) {
+                return null
+            }
+
+            val poster = sanitizeImageUrl(obj.str("poster"))
+            val backdrop = sanitizeImageUrl(obj.str("background")).ifBlank { poster }
+            val year = extractYear(obj.str("releaseInfo").ifBlank { obj.str("year") })
+            val rating = obj.str("imdbRating").ifBlank { obj.str("rating") }
+            val showRuntime = parseDurationMinutes(obj.str("runtime").ifBlank { obj.str("duration") })
+            val genres = obj.strList("genres")
+
+            val episodesBySeason = linkedMapOf<Int, MutableList<StremioEpisodeItem>>()
+            val videos = obj["videos"] as? JsonArray
+            videos?.forEachIndexed { idx, vElem ->
+                val vObj = vElem as? JsonObject ?: return@forEachIndexed
+                val vid = vObj.str("id")
+                if (vid.isBlank()) return@forEachIndexed
+                val season = vObj.intVal("season") ?: 1
+                if (season <= 0) return@forEachIndexed
+                val epNum = vObj.intVal("episode") ?: vObj.intVal("number") ?: (idx + 1)
+                val epTitle = vObj.str("title").ifBlank { vObj.str("name") }.ifBlank { "Episode $epNum" }
+                val thumb = sanitizeImageUrl(vObj.str("thumbnail"))
+                val overview = vObj.str("overview").ifBlank { vObj.str("description") }
+                val released = vObj.str("released")
+                    .ifBlank { vObj.str("firstAired") }
+                    .ifBlank { vObj.str("airDate") }
+                    .take(10)
+                val epDuration = (vObj.intVal("runtime") ?: vObj.intVal("duration")
+                    ?: parseDurationMinutes(vObj.str("runtime").ifBlank { vObj.str("duration") }))
+                    .takeIf { it > 0 } ?: showRuntime
+                val epRating = vObj.str("rating").ifBlank { vObj.str("imdbRating") }
+                episodesBySeason.getOrPut(season) { mutableListOf() }.add(
+                    StremioEpisodeItem(
+                        videoId = vid,
+                        title = epTitle,
+                        season = season,
+                        episode = epNum,
+                        thumbnail = thumb,
+                        overview = overview,
+                        released = released,
+                        durationMinutes = epDuration,
+                        rating = epRating,
+                    ),
+                )
+            }
+
+            val sortedSeasons = episodesBySeason.toSortedMap().mapValues { (_, list) ->
+                list.sortedBy { it.episode }
+            }
+
+            return StremioMetaDetail(
+                id = id,
+                type = rawType.ifBlank { "movie" },
+                title = title,
+                description = desc,
+                posterUrl = poster,
+                backdropUrl = backdrop,
+                releaseYear = year,
+                genres = genres,
+                rating = rating,
+                seasons = sortedSeasons,
+            )
+        }
 
         fun categoryForStremioType(type: String): MediaCategory = when (type.trim().lowercase(Locale.ROOT)) {
             "movie" -> MediaCategory.MOVIE

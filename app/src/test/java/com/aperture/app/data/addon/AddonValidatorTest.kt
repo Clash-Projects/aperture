@@ -15,48 +15,50 @@ class AddonValidatorTest {
         isLenient = true
     }
 
-    private fun validAniPmManifest(): AddonManifest = AddonManifest(
-        id = "pm.ani.official",
-        name = "Ani.pm Official",
+    private fun validPartnerManifest(): AddonManifest = AddonManifest(
+        id = "com.example.anime.partner",
+        name = "Example Anime Partner",
         version = "1.0.0",
-        description = "Official Ani.pm Partner API + Embed SDK",
+        description = "Declarative JSON partner API + Embed SDK",
+        ecosystem = "aperture",
         type = AddonManifest.TYPE_REST_EMBED,
-        baseUrl = "https://ani.pm/api/partner/v1/",
+        baseUrl = "https://partner.example.com/api/v1/",
         capabilities = listOf("search", "detail", "lookup", "embed_playback"),
         safetyParam = AddonSafetyParam(query = "adult", safeValue = "0"),
         endpoints = AddonEndpoints(
             searchPath = "/titles?q={query}&limit={limit}",
             detailPath = "/series/{id}",
             lookupPath = "/lookup?mal={mal}",
-            embedSdkUrl = "https://ani.pm/embed/sdk/v1.js",
+            embedSdkUrl = "https://partner.example.com/embed/sdk/v1.js",
             embedPageTemplate = "",
         ),
-        allowedEmbedHosts = listOf("ani.pm", "anipm.pk"),
+        allowedEmbedHosts = listOf("partner.example.com", "cdn.example.net"),
         supportsDirectDownload = false,
     )
 
     @Test
-    fun `validateManifest accepts valid AniPm manifest and normalizes baseUrl`() {
-        val result = AddonValidator.validateManifest(validAniPmManifest())
+    fun `validateManifest accepts valid REST_EMBED manifest and normalizes baseUrl`() {
+        val result = AddonValidator.validateManifest(validPartnerManifest())
         assertTrue(result.isSuccess)
         val manifest = result.getOrThrow()
-        assertEquals("https://ani.pm/api/partner/v1", manifest.baseUrl)
+        assertEquals("https://partner.example.com/api/v1", manifest.baseUrl)
         assertEquals("REST_EMBED", manifest.type)
-        assertTrue(manifest.allowedEmbedHosts.contains("ani.pm"))
-        assertTrue(manifest.allowedEmbedHosts.contains("anipm.pk"))
+        assertEquals(AddonEcosystem.APERTURE, manifest.resolvedEcosystem)
+        assertTrue(manifest.allowedEmbedHosts.contains("partner.example.com"))
+        assertTrue(manifest.allowedEmbedHosts.contains("cdn.example.net"))
         assertTrue(manifest.isEmbedOnly)
     }
 
     @Test
     fun `validateManifest rejects invalid id and unsupported type`() {
-        assertTrue(AddonValidator.validateManifest(validAniPmManifest().copy(id = "x")).isFailure)
-        assertTrue(AddonValidator.validateManifest(validAniPmManifest().copy(id = "bad id!")).isFailure)
-        assertTrue(AddonValidator.validateManifest(validAniPmManifest().copy(type = "JS_PLUGIN")).isFailure)
+        assertTrue(AddonValidator.validateManifest(validPartnerManifest().copy(id = "x")).isFailure)
+        assertTrue(AddonValidator.validateManifest(validPartnerManifest().copy(id = "bad id!")).isFailure)
+        assertTrue(AddonValidator.validateManifest(validPartnerManifest().copy(type = "JS_PLUGIN")).isFailure)
     }
 
     @Test
     fun `validateHttpsPublicUrl rejects http, localhost, private IPs, and trackers`() {
-        assertNull(AddonValidator.validateHttpsPublicUrl("http://ani.pm/api/partner/v1"))
+        assertNull(AddonValidator.validateHttpsPublicUrl("http://partner.example.com/api/v1"))
         assertNull(AddonValidator.validateHttpsPublicUrl("https://localhost:8443/api"))
         assertNull(AddonValidator.validateHttpsPublicUrl("https://127.0.0.1/api"))
         assertNull(AddonValidator.validateHttpsPublicUrl("https://10.0.0.5/api"))
@@ -66,28 +68,28 @@ class AddonValidatorTest {
         assertNull(AddonValidator.validateHttpsPublicUrl("https://100.64.0.1/api"))
         assertNull(AddonValidator.validateHttpsPublicUrl("https://doubleclick.net/api"))
         assertNull(AddonValidator.validateHttpsPublicUrl("https://google-analytics.com/collect"))
-        assertNotNull(AddonValidator.validateHttpsPublicUrl("https://ani.pm/api/partner/v1"))
+        assertNotNull(AddonValidator.validateHttpsPublicUrl("https://partner.example.com/api/v1"))
     }
 
     @Test
     fun `applySafetyParam appends adult=0 only when nsfw disallowed and absent`() {
         val sp = AddonSafetyParam(query = "adult", safeValue = "0")
         val added = AddonValidator.applySafetyParam(
-            url = "https://ani.pm/api/partner/v1/titles?q=naruto&limit=20",
+            url = "https://partner.example.com/api/v1/titles?q=naruto&limit=20",
             safetyParam = sp,
             allowNsfwContent = false,
         )
         assertTrue(added.contains("adult=0"))
 
         val alreadyPresent = AddonValidator.applySafetyParam(
-            url = "https://ani.pm/api/partner/v1/titles?q=naruto&adult=0",
+            url = "https://partner.example.com/api/v1/titles?q=naruto&adult=0",
             safetyParam = sp,
             allowNsfwContent = false,
         )
         assertEquals(1, Regex("adult=").findAll(alreadyPresent).count())
 
         val nsfwAllowed = AddonValidator.applySafetyParam(
-            url = "https://ani.pm/api/partner/v1/titles?q=naruto",
+            url = "https://partner.example.com/api/v1/titles?q=naruto",
             safetyParam = sp,
             allowNsfwContent = true,
         )
@@ -96,32 +98,32 @@ class AddonValidatorTest {
 
     @Test
     fun `isHostAllowedForEmbed allows exact and subdomain matches and blocks external or tracker hosts`() {
-        val hosts = listOf("ani.pm", "anipm.pk")
-        assertTrue(AddonValidator.isHostAllowedForEmbed("https://ani.pm/embed/sdk/v1.js", hosts))
-        assertTrue(AddonValidator.isHostAllowedForEmbed("https://cdn.anipm.pk/player", hosts))
-        assertFalse(AddonValidator.isHostAllowedForEmbed("http://ani.pm/embed", hosts))
-        assertFalse(AddonValidator.isHostAllowedForEmbed("https://evil.example.com/embed", hosts))
+        val hosts = listOf("partner.example.com", "cdn.example.net")
+        assertTrue(AddonValidator.isHostAllowedForEmbed("https://partner.example.com/embed/sdk/v1.js", hosts))
+        assertTrue(AddonValidator.isHostAllowedForEmbed("https://stream.cdn.example.net/player", hosts))
+        assertFalse(AddonValidator.isHostAllowedForEmbed("http://partner.example.com/embed", hosts))
+        assertFalse(AddonValidator.isHostAllowedForEmbed("https://evil.example.org/embed", hosts))
         assertFalse(AddonValidator.isHostAllowedForEmbed("https://popads.net/pop", hosts))
-        assertFalse(AddonValidator.isHostAllowedForEmbed("https://ads.ani.pm/banner", hosts))
+        assertFalse(AddonValidator.isHostAllowedForEmbed("https://ads.partner.example.com/banner", hosts))
     }
 
     @Test
     fun `parseSearchResults parses defensive shapes and filters adult titles when safe mode enabled`() {
-        val manifest = AddonValidator.validateManifest(validAniPmManifest()).getOrThrow()
+        val manifest = AddonValidator.validateManifest(validPartnerManifest()).getOrThrow()
         val payload = """
             {
               "titles": [
                 {
                   "id": "101",
                   "title": { "english": "Frieren", "romaji": "Sousou no Frieren" },
-                  "poster": "https://cdn.anipm.pk/frieren.jpg",
+                  "poster": "https://cdn.example.net/frieren.jpg",
                   "year": "2023",
                   "adult": false
                 },
                 {
                   "id": "102",
                   "title": "Adult Sample",
-                  "poster": "https://cdn.anipm.pk/adult.jpg",
+                  "poster": "https://cdn.example.net/adult.jpg",
                   "isAdult": true
                 }
               ]
@@ -131,7 +133,7 @@ class AddonValidatorTest {
         val safeList = RestEmbedAddonClient.parseSearchResults(payload, manifest, allowNsfwContent = false, json = json)
         assertEquals(1, safeList.size)
         assertEquals("Frieren", safeList.first().title)
-        assertEquals("pm.ani.official:101", safeList.first().detailPath)
+        assertEquals("com.example.anime.partner:101", safeList.first().detailPath)
 
         val fullList = RestEmbedAddonClient.parseSearchResults(payload, manifest, allowNsfwContent = true, json = json)
         assertEquals(2, fullList.size)
@@ -139,14 +141,14 @@ class AddonValidatorTest {
 
     @Test
     fun `parseSeriesDetail maps episodes and malId safely`() {
-        val manifest = AddonValidator.validateManifest(validAniPmManifest()).getOrThrow()
+        val manifest = AddonValidator.validateManifest(validPartnerManifest()).getOrThrow()
         val payload = """
             {
               "data": {
                 "id": "52991",
                 "title": { "english": "Frieren: Beyond Journey's End" },
                 "synopsis": "An elf mage reflects on mortality.",
-                "coverImage": { "large": "https://cdn.anipm.pk/frieren-lg.jpg" },
+                "coverImage": { "large": "https://cdn.example.net/frieren-lg.jpg" },
                 "totalEpisodes": 28,
                 "malId": 52991,
                 "adult": false
@@ -163,17 +165,14 @@ class AddonValidatorTest {
     }
 
     @Test
-    fun `validateManifest handles websiteUrl and AddonHubConfig urls are valid HTTPS`() {
-        val withSite = validAniPmManifest().copy(websiteUrl = "https://anipm.pk/")
+    fun `validateManifest handles websiteUrl safely`() {
+        val withSite = validPartnerManifest().copy(websiteUrl = "https://cdn.example.net/")
         val validated = AddonValidator.validateManifest(withSite).getOrThrow()
-        assertEquals("https://anipm.pk/", validated.websiteUrl)
-        assertTrue(AddonValidator.isHostAllowedForEmbed("https://anipm.pk/", validated.allowedEmbedHosts))
+        assertEquals("https://cdn.example.net/", validated.websiteUrl)
+        assertTrue(AddonValidator.isHostAllowedForEmbed("https://cdn.example.net/", validated.allowedEmbedHosts))
 
-        val badSite = validAniPmManifest().copy(websiteUrl = "http://anipm.pk/")
+        val badSite = validPartnerManifest().copy(websiteUrl = "http://cdn.example.net/")
         assertTrue(AddonValidator.validateManifest(badSite).isFailure)
-
-        assertNotNull(AddonValidator.validateHttpsPublicUrl(AddonHubConfig.ANIPM_MANIFEST_URL))
-        assertNotNull(AddonValidator.validateHttpsPublicUrl(AddonHubConfig.ADDONS_REPO_URL))
     }
 
     @Test
@@ -229,6 +228,7 @@ class AddonValidatorTest {
         assertTrue(result.isSuccess)
         val manifest = result.getOrThrow()
         assertEquals(AddonManifest.TYPE_STREMIO_HTTP, manifest.type)
+        assertEquals(AddonEcosystem.STREMIO, manifest.resolvedEcosystem)
         assertEquals("https://v3-cinemeta.strem.io", manifest.baseUrl)
         assertEquals("https://v3-cinemeta.strem.io/logo.png", manifest.logoUrl)
         assertTrue(manifest.isStremioHttp)
@@ -240,7 +240,74 @@ class AddonValidatorTest {
     }
 
     @Test
-    fun `AddonManifestParser rejects Nuvio JS scrapers and local Stremio manifests without baseUrl`() {
+    fun `AddonManifestParser detects Nuvio, CloudStream, and Zangetsu ecosystems with declared providers`() {
+        val nuvioManifestJson = """
+            {
+              "id": "org.nuvio.providers",
+              "name": "Nuvio Providers Hub",
+              "version": "1.2.0",
+              "ecosystem": "nuvio",
+              "baseUrl": "https://nuvio-bridge.example.com/api",
+              "endpoints": {
+                "streamPath": "/streams/{id}?season={season}&episode={episode}"
+              },
+              "providers": [
+                { "id": "hd_mirror", "name": "HD Mirror", "type": "hls", "language": "EN" },
+                { "id": "sub_mirror", "name": "Sub Mirror", "type": "mp4", "language": "JP" }
+              ]
+            }
+        """.trimIndent()
+
+        val nuvioManifest = AddonManifestParser.parse(nuvioManifestJson, json = json).getOrThrow()
+        assertEquals(AddonEcosystem.NUVIO, nuvioManifest.resolvedEcosystem)
+        assertTrue(nuvioManifest.supportsRestStreamBridge)
+        assertTrue(nuvioManifest.supportsStreamResolution)
+        assertEquals(2, nuvioManifest.resolvedProviders.size)
+        assertEquals("HD Mirror", nuvioManifest.resolvedProviders.first().name)
+
+        val cloudStreamJson = """
+            {
+              "id": "com.cloudstream.bridge",
+              "name": "CloudStream JSON Bridge",
+              "version": "2.0.0",
+              "resources": ["stream"],
+              "types": ["movie", "series"],
+              "catalogs": []
+            }
+        """.trimIndent()
+        val csManifest = AddonManifestParser.parse(
+            rawJson = cloudStreamJson,
+            sourceUrl = "https://cs-bridge.example.org/manifest.json",
+            ecosystemHint = "cloudstream",
+            json = json,
+        ).getOrThrow()
+        assertEquals(AddonEcosystem.CLOUDSTREAM, csManifest.resolvedEcosystem)
+        assertTrue(csManifest.supportsStremioStream)
+
+        val zangetsuJson = """
+            {
+              "id": "org.zangetsu.anime",
+              "name": "Zangetsu Anime Bridge",
+              "version": "1.0.0",
+              "baseUrl": "https://zangetsu.example.org/v1",
+              "endpoints": {
+                "streamPath": "/watch?id={id}&ep={episode}"
+              }
+            }
+        """.trimIndent()
+        val zangetsuManifest = AddonManifestParser.parse(zangetsuJson, json = json).getOrThrow()
+        assertEquals(AddonEcosystem.ZANGETSU, zangetsuManifest.resolvedEcosystem)
+        assertTrue(zangetsuManifest.supportsRestStreamBridge)
+    }
+
+    @Test
+    fun `AddonManifestParser rejects compiled CloudStream cs3, Nuvio JS scrapers, and local Stremio manifests without baseUrl`() {
+        val cs3Repo = """{"name":"CS3 Repo","pluginLists":["https://example.com/plugins.json"]}"""
+        assertTrue(AddonManifestParser.parse(cs3Repo, json = json).isFailure)
+
+        val cs3Url = """{"id":"bad.cs3","name":"Plugin","baseUrl":"https://example.com/plugin.cs3"}"""
+        assertTrue(AddonManifestParser.parse(cs3Url, json = json).isFailure)
+
         val nuvioArray = """[{"id":"nuvio.test","scriptUrl":"https://example.com/a.js"}]"""
         assertTrue(AddonManifestParser.parse(nuvioArray, json = json).isFailure)
 
@@ -277,5 +344,106 @@ class AddonValidatorTest {
         assertTrue(parsedLocal.isSuccess)
         assertEquals("https://example.com/addon", parsedLocal.getOrThrow().baseUrl)
         assertTrue(parsedLocal.getOrThrow().supportsStremioStream)
+    }
+
+    @Test
+    fun `RestEmbedAddonClient parseBridgeStreams parses streams, quality, format, and subtitles`() {
+        val manifest = AddonManifest(
+            id = "org.nuvio.bridge",
+            name = "Nuvio Bridge",
+            ecosystem = "nuvio",
+            type = AddonManifest.TYPE_REST_DIRECT,
+            baseUrl = "https://nuvio-bridge.example.com",
+            endpoints = AddonEndpoints(streamPath = "/streams/{id}"),
+        )
+        val payload = """
+            {
+              "streams": [
+                { "url": "https://cdn.example.net/v1/720.mp4", "quality": "720p", "provider": "MirrorA" },
+                { "url": "https://cdn.example.net/v1/1080/master.m3u8", "quality": "1080p", "provider": "MirrorB" }
+              ],
+              "subtitles": [
+                { "url": "https://cdn.example.net/subs/en.vtt", "lang": "en", "label": "English" }
+              ]
+            }
+        """.trimIndent()
+
+        val result = RestEmbedAddonClient.parseBridgeStreams(
+            rawJson = payload,
+            manifest = manifest,
+            providerLabel = "Nuvio • Nuvio Bridge",
+            json = json,
+        )
+        assertEquals("Nuvio • Nuvio Bridge", result.providerName)
+        assertEquals(2, result.streams.size)
+        assertEquals(1080, result.streams.first().resolution)
+        assertEquals("HLS", result.streams.first().format)
+        assertEquals(1, result.subtitles.size)
+        assertEquals("English", result.subtitles.first().languageName)
+    }
+
+    @Test
+    fun `StremioHttpClient parseMetaDetail extracts episode released date, duration, and rating`() {
+        val payload = """
+            {
+              "meta": {
+                "id": "tt0944947",
+                "type": "series",
+                "name": "Example Series",
+                "runtime": "55 min",
+                "imdbRating": "9.1",
+                "videos": [
+                  {
+                    "id": "tt0944947:1:1",
+                    "season": 1,
+                    "episode": 1,
+                    "title": "Pilot Episode",
+                    "thumbnail": "https://cdn.example.net/ep1.jpg",
+                    "overview": "First episode overview.",
+                    "released": "2024-02-01T00:00:00.000Z",
+                    "runtime": "1h 05m",
+                    "rating": "9.3"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val detail = StremioHttpClient.parseMetaDetail(
+            body = payload,
+            fallbackType = "series",
+            fallbackId = "tt0944947",
+            allowNsfwContent = false,
+            json = json,
+        )
+        assertNotNull(detail)
+        val ep = detail!!.seasons[1]?.firstOrNull()
+        assertNotNull(ep)
+        assertEquals("Pilot Episode", ep!!.title)
+        assertEquals("2024-02-01", ep.released)
+        assertEquals(65, ep.durationMinutes)
+        assertEquals("9.3", ep.rating)
+        assertEquals("https://cdn.example.net/ep1.jpg", ep.thumbnail)
+    }
+
+    @Test
+    fun `AniListMetadataClient candidate scoring prefers exact TV show over music PV and decodes entities`() {
+        val tvMatch = AniListMediaMeta(
+            anilistId = 154587,
+            title = "Frieren: Beyond Journey's End",
+            romajiTitle = "Sousou no Frieren",
+            seasonYear = 2023,
+            format = "TV",
+        )
+        val musicPv = AniListMediaMeta(
+            anilistId = 999999,
+            title = "Frieren: Beyond Journey's End PV",
+            seasonYear = 2023,
+            format = "MUSIC",
+        )
+        val tvScore = AniListMetadataClient.scoreAniListCandidate("Frieren [Dub]", tvMatch, targetYear = 2023)
+        val pvScore = AniListMetadataClient.scoreAniListCandidate("Frieren [Dub]", musicPv, targetYear = 2023)
+        assertTrue(tvScore > pvScore)
+        assertEquals("It's — fine...", AniListMetadataClient.stripHtml("<p>It&rsquo;s &mdash; fine&hellip;</p>"))
     }
 }

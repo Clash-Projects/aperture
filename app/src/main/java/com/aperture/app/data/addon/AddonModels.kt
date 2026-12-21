@@ -14,6 +14,82 @@ data class AddonSafetyParam(
     val safeValue: String = "0",
 )
 
+enum class AddonEcosystem(
+    val key: String,
+    val displayName: String,
+    val summary: String,
+) {
+    STREMIO(
+        key = "stremio",
+        displayName = "Stremio",
+        summary = "HTTPS catalog, meta, stream & subtitle JSON addons",
+    ),
+    NUVIO(
+        key = "nuvio",
+        displayName = "Nuvio",
+        summary = "Nuvio-compatible HTTPS manifest & stream providers",
+    ),
+    CLOUDSTREAM(
+        key = "cloudstream",
+        displayName = "CloudStream",
+        summary = "CloudStream HTTP/Stremio JSON bridge sources",
+    ),
+    ZANGETSU(
+        key = "zangetsu",
+        displayName = "Zangetsu",
+        summary = "Zangetsu anime/series HTTPS provider bridges",
+    ),
+    APERTURE(
+        key = "aperture",
+        displayName = "Aperture",
+        summary = "Native REST catalog & direct/embed JSON addons",
+    );
+
+    companion object {
+        fun fromKey(raw: String?): AddonEcosystem? {
+            val clean = raw?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            if (clean.isEmpty()) return null
+            return when {
+                clean.contains("nuvio") -> NUVIO
+                clean.contains("cloudstream") || clean == "cs" || clean == "cs3" -> CLOUDSTREAM
+                clean.contains("zangetsu") -> ZANGETSU
+                clean.contains("stremio") -> STREMIO
+                clean.contains("aperture") -> APERTURE
+                else -> entries.firstOrNull { it.key == clean }
+            }
+        }
+
+        fun detect(
+            explicitEcosystem: String = "",
+            type: String = "",
+            id: String = "",
+            name: String = "",
+            description: String = "",
+            baseUrl: String = "",
+            sourceUrl: String = "",
+        ): AddonEcosystem {
+            fromKey(explicitEcosystem)?.let { return it }
+            val combined = "$id $name $description $baseUrl $sourceUrl".lowercase(Locale.ROOT)
+            return when {
+                combined.contains("nuvio") -> NUVIO
+                combined.contains("cloudstream") -> CLOUDSTREAM
+                combined.contains("zangetsu") -> ZANGETSU
+                type.equals(AddonManifest.TYPE_STREMIO_HTTP, ignoreCase = true) ||
+                    combined.contains("stremio") -> STREMIO
+                else -> APERTURE
+            }
+        }
+    }
+}
+
+@Serializable
+data class AddonProviderEntry(
+    val id: String = "",
+    val name: String = "",
+    val types: List<String> = emptyList(),
+    val languages: List<String> = emptyList(),
+)
+
 @Serializable
 data class AddonEndpoints(
     val searchPath: String = "",
@@ -23,6 +99,7 @@ data class AddonEndpoints(
     val trendingPath: String = "",
     val popularPath: String = "",
     val latestPath: String = "",
+    val streamPath: String = "",
     val embedSdkUrl: String = "",
     val embedPageTemplate: String = "",
 )
@@ -42,9 +119,11 @@ data class AddonManifest(
     val version: String = "1.0.0",
     val description: String = "",
     val type: String = TYPE_REST_EMBED,
+    val ecosystem: String = "",
     val baseUrl: String,
     val websiteUrl: String = "",
     val capabilities: List<String> = emptyList(),
+    val providers: List<AddonProviderEntry> = emptyList(),
     val safetyParam: AddonSafetyParam? = null,
     val endpoints: AddonEndpoints = AddonEndpoints(),
     val allowedEmbedHosts: List<String> = emptyList(),
@@ -77,6 +156,47 @@ data class AddonManifest(
     val supportsStremioSubtitles: Boolean
         get() = isStremioHttp && stremioResources.any { it.equals("subtitles", ignoreCase = true) }
 
+    val supportsRestStreamBridge: Boolean
+        get() = !isStremioHttp && endpoints.streamPath.isNotBlank()
+
+    val supportsStreamResolution: Boolean
+        get() = supportsStremioStream || supportsRestStreamBridge || isDirectRestCatalog
+
+    val resolvedEcosystem: AddonEcosystem
+        get() = AddonEcosystem.detect(
+            explicitEcosystem = ecosystem,
+            type = type,
+            id = id,
+            name = name,
+            description = description,
+            baseUrl = baseUrl,
+            sourceUrl = websiteUrl,
+        )
+
+    val resolvedProviders: List<AddonProviderEntry>
+        get() {
+            if (providers.isNotEmpty()) return providers
+            val inferredTypes = (stremioTypes + stremioCatalogs.map { it.type })
+                .map { it.trim().lowercase(Locale.ROOT) }
+                .filter { it.isNotEmpty() }
+                .distinct()
+            val derivedCatalogs = stremioCatalogs.map { cat ->
+                AddonProviderEntry(
+                    id = "${cat.type}:${cat.id}",
+                    name = cat.name.ifBlank { "${cat.type.replaceFirstChar { c -> c.uppercase() }} (${cat.id})" },
+                    types = listOf(cat.type),
+                )
+            }
+            if (derivedCatalogs.isNotEmpty()) return derivedCatalogs
+            return listOf(
+                AddonProviderEntry(
+                    id = id,
+                    name = AddonHubConfig.displayNameFor(this),
+                    types = inferredTypes,
+                ),
+            )
+        }
+
     companion object {
         const val TYPE_REST_EMBED = "REST_EMBED"
         const val TYPE_REST_DIRECT = "REST_DIRECT"
@@ -84,44 +204,11 @@ data class AddonManifest(
     }
 }
 
-data class FeaturedAddon(
-    val id: String,
-    val name: String,
-    val description: String,
-    val manifestUrl: String,
-    val typeBadge: String,
-    val isMovieBox: Boolean,
-)
-
 object AddonHubConfig {
     const val ANIPM_ADDON_ID = "pm.ani.official"
     const val ANIPM_ADDON_NAME = "Ani.pm"
-    const val ANIPM_MANIFEST_URL =
-        "https://raw.githubusercontent.com/Ayush9942/Aperture-addons-/main/addons/anipm/manifest.json"
     const val MOVIEBOX_ADDON_ID = "ph.moviebox.aperture"
     const val MOVIEBOX_DISPLAY_NAME = "MovieBox Aperture"
-    const val MOVIEBOX_MANIFEST_URL =
-        "https://raw.githubusercontent.com/Ayush9942/Aperture-addons-/main/addons/moviebox/manifest.json"
-    const val ADDONS_REPO_URL = "https://ayush9942.github.io/Aperture-addons-/"
-
-    val featuredAddons: List<FeaturedAddon> = listOf(
-        FeaturedAddon(
-            id = MOVIEBOX_ADDON_ID,
-            name = MOVIEBOX_DISPLAY_NAME,
-            description = "Movies, TV shows, anime & direct downloads",
-            manifestUrl = MOVIEBOX_MANIFEST_URL,
-            typeBadge = "Catalog",
-            isMovieBox = true,
-        ),
-        FeaturedAddon(
-            id = ANIPM_ADDON_ID,
-            name = ANIPM_ADDON_NAME,
-            description = "Anime catalog with AniList UI & playback",
-            manifestUrl = ANIPM_MANIFEST_URL,
-            typeBadge = "Anime",
-            isMovieBox = false,
-        ),
-    )
 
     fun isAniPmAddon(id: String, name: String): Boolean =
         id == ANIPM_ADDON_ID ||
@@ -280,6 +367,33 @@ object AddonValidator {
             }
             .distinctBy { "${it.type}:${it.id}" }
 
+        val cleanProviders = manifest.providers
+            .mapNotNull { entry ->
+                val cleanEntryName = entry.name.trim().take(64)
+                val cleanEntryId = entry.id.trim().take(64)
+                if (cleanEntryName.isEmpty() && cleanEntryId.isEmpty()) {
+                    null
+                } else {
+                    AddonProviderEntry(
+                        id = cleanEntryId.ifBlank { cleanEntryName.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._-]+"), "-") },
+                        name = cleanEntryName.ifBlank { cleanEntryId },
+                        types = entry.types.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.distinct(),
+                        languages = entry.languages.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.distinct(),
+                    )
+                }
+            }
+            .distinctBy { it.id.ifBlank { it.name.lowercase(Locale.ROOT) } }
+
+        val resolvedEcosystemKey = AddonEcosystem.detect(
+            explicitEcosystem = manifest.ecosystem,
+            type = normalizedType,
+            id = cleanId,
+            name = cleanName,
+            description = manifest.description,
+            baseUrl = validBaseUrl,
+            sourceUrl = validWebsiteUrl,
+        ).key
+
         return Result.success(
             manifest.copy(
                 id = cleanId,
@@ -287,9 +401,11 @@ object AddonValidator {
                 version = manifest.version.trim().ifBlank { "1.0.0" }.take(32),
                 description = manifest.description.trim().take(240),
                 type = normalizedType,
+                ecosystem = resolvedEcosystemKey,
                 baseUrl = validBaseUrl,
                 websiteUrl = validWebsiteUrl,
                 capabilities = manifest.capabilities.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.distinct(),
+                providers = cleanProviders,
                 safetyParam = cleanSafety,
                 endpoints = manifest.endpoints.copy(
                     searchPath = manifest.endpoints.searchPath.trim(),
@@ -299,6 +415,7 @@ object AddonValidator {
                     trendingPath = manifest.endpoints.trendingPath.trim(),
                     popularPath = manifest.endpoints.popularPath.trim(),
                     latestPath = manifest.endpoints.latestPath.trim(),
+                    streamPath = manifest.endpoints.streamPath.trim(),
                     embedSdkUrl = validSdkUrl,
                     embedPageTemplate = pageTemplate,
                 ),

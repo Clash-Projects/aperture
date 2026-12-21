@@ -249,16 +249,28 @@ class SettingsViewModel @Inject constructor(
         providerManager.removeProvider(id)
     }
 
-    fun installAddonFromUrl(url: String, onResult: (Result<InstalledAddon>) -> Unit = {}) = viewModelScope.launch {
-        onResult(addonRepository.installFromUrl(url))
+    fun installAddonFromUrl(
+        url: String,
+        ecosystemHint: String = "",
+        onResult: (Result<InstalledAddon>) -> Unit = {},
+    ) = viewModelScope.launch {
+        onResult(addonRepository.installFromUrl(url, ecosystemHint = ecosystemHint))
     }
 
-    fun installAddonFromJson(rawJson: String, onResult: (Result<InstalledAddon>) -> Unit = {}) = viewModelScope.launch {
-        onResult(addonRepository.installFromJson(rawJson))
+    fun installAddonFromJson(
+        rawJson: String,
+        ecosystemHint: String = "",
+        onResult: (Result<InstalledAddon>) -> Unit = {},
+    ) = viewModelScope.launch {
+        onResult(addonRepository.installFromJson(rawJson, ecosystemHint = ecosystemHint))
     }
 
-    fun installAddonFromUri(uri: Uri, onResult: (Result<InstalledAddon>) -> Unit = {}) = viewModelScope.launch {
-        onResult(addonRepository.installFromUri(uri))
+    fun installAddonFromUri(
+        uri: Uri,
+        ecosystemHint: String = "",
+        onResult: (Result<InstalledAddon>) -> Unit = {},
+    ) = viewModelScope.launch {
+        onResult(addonRepository.installFromUri(uri, ecosystemHint = ecosystemHint))
     }
 
     fun refreshAddon(addonId: String, onResult: (Result<InstalledAddon>) -> Unit = {}) = viewModelScope.launch {

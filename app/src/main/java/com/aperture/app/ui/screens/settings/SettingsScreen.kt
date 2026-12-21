@@ -291,9 +291,10 @@ fun SettingsScreen(
                         SettingsHubBoxCard(
                             title = "Addons",
                             summary = if (installedAddons.isEmpty()) {
-                                "Download MovieBox, Ani.pm, or install Stremio HTTP addons"
+                                "Stremio, Nuvio, CloudStream, Zangetsu & Aperture JSON"
                             } else {
-                                "$enabledCount of ${installedAddons.size} active • URL & .json upload"
+                                val ecoCount = installedAddons.map { it.manifest.resolvedEcosystem }.distinct().size
+                                "$enabledCount of ${installedAddons.size} active • $ecoCount ecosystem${if (ecoCount == 1) "" else "s"}"
                             },
                             icon = Icons.Rounded.Extension,
                             badge = "${installedAddons.size}",
@@ -430,9 +431,9 @@ fun SettingsScreen(
                             SettingsSubMenu.ADDONS -> {
                                 AddonsSection(
                                     addons = installedAddons,
-                                    onInstallUrl = viewModel::installAddonFromUrl,
-                                    onInstallJson = viewModel::installAddonFromJson,
-                                    onInstallUri = viewModel::installAddonFromUri,
+                                    onInstallUrl = { url, eco, cb -> viewModel.installAddonFromUrl(url, eco, cb) },
+                                    onInstallJson = { json, eco, cb -> viewModel.installAddonFromJson(json, eco, cb) },
+                                    onInstallUri = { uri, eco, cb -> viewModel.installAddonFromUri(uri, eco, cb) },
                                     onRefresh = viewModel::refreshAddon,
                                     onToggle = viewModel::setAddonEnabled,
                                     onRemove = viewModel::removeAddon,

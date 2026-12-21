@@ -2,6 +2,7 @@ package com.aperture.app.data.provider
 
 import com.aperture.app.data.addon.AddonManifest
 import com.aperture.app.data.addon.AddonRepository
+import com.aperture.app.data.addon.RestEmbedAddonClient
 import com.aperture.app.data.addon.StremioHttpClient
 import com.aperture.app.data.local.ProviderDao
 import com.aperture.app.data.local.ProviderEntity
@@ -331,7 +332,7 @@ class StremioAddonPlaybackProvider(
     private val resolvedImdbPair: Pair<String, String>?,
 ) : PlaybackProvider {
     override val id: String = manifest.id
-    override val name: String = manifest.name
+    override val name: String = "${manifest.resolvedEcosystem.displayName} • ${manifest.name}"
 
     override suspend fun resolveStreams(
         subjectId: String,
@@ -404,6 +405,34 @@ class StremioAddonPlaybackProvider(
     }
 }
 
+class RestBridgePlaybackProvider(
+    private val manifest: AddonManifest,
+    private val restEmbedAddonClient: RestEmbedAddonClient,
+) : PlaybackProvider {
+    override val id: String = manifest.id
+    override val name: String = "${manifest.resolvedEcosystem.displayName} • ${manifest.name}"
+
+    override suspend fun resolveStreams(
+        subjectId: String,
+        detailPath: String,
+        season: Int,
+        episode: Int,
+        title: String,
+    ): ProviderResolutionResult = restEmbedAddonClient.fetchBridgeStreams(
+        manifest = manifest,
+        subjectId = subjectId,
+        season = season,
+        episode = episode,
+        title = title,
+    ) ?: ProviderResolutionResult(
+        providerId = id,
+        providerName = name,
+        streams = emptyList(),
+        subtitles = emptyList(),
+        error = "No stream endpoint configured on ${manifest.name}",
+    )
+}
+
 @Singleton
 class PlaybackProviderManager @Inject constructor(
     private val providerDao: ProviderDao,
@@ -412,6 +441,7 @@ class PlaybackProviderManager @Inject constructor(
     private val json: Json,
     private val addonRepository: AddonRepository,
     private val stremioHttpClient: StremioHttpClient,
+    private val restEmbedAddonClient: RestEmbedAddonClient,
 ) {
     fun observeProviders(): Flow<List<ProviderEntity>> = providerDao.observeProviders()
 
@@ -455,7 +485,7 @@ class PlaybackProviderManager @Inject constructor(
         val addonProviders = listOfNotNull(activeCatalog).map { installed ->
             BuiltInMediaProvider(
                 id = installed.manifest.id,
-                name = installed.manifest.name,
+                name = "${installed.manifest.resolvedEcosystem.displayName} • ${installed.manifest.name}",
                 httpClient = httpClient,
             )
         }
@@ -492,6 +522,15 @@ class PlaybackProviderManager @Inject constructor(
             )
         }
 
+        val bridgeProviders = enabledAddons
+            .filter { it.manifest.supportsRestStreamBridge && it.manifest.id != activeCatalog?.manifest?.id }
+            .map { addon ->
+                RestBridgePlaybackProvider(
+                    manifest = addon.manifest,
+                    restEmbedAddonClient = restEmbedAddonClient,
+                )
+            }
+
         val customProviders = providerDao.getEnabledProviders()
             .filterNot { it.id == "builtin_primary" || it.type == "BUILTIN_PRIMARY" }
             .map { entity ->
@@ -511,7 +550,7 @@ class PlaybackProviderManager @Inject constructor(
                 }
             }
 
-        val allProviders = addonProviders + stremioProviders + customProviders
+        val allProviders = addonProviders + stremioProviders + bridgeProviders + customProviders
         if (allProviders.isEmpty()) {
             return@coroutineScope listOf(
                 ProviderResolutionResult(
@@ -519,7 +558,7 @@ class PlaybackProviderManager @Inject constructor(
                     providerName = "No streaming addon",
                     streams = emptyList(),
                     subtitles = emptyList(),
-                    error = "No streaming addon enabled. Install MovieBox or a Stremio HTTP addon in Settings → Addons.",
+                    error = "No streaming addon enabled. Install a Stremio, Nuvio, CloudStream, Zangetsu, or Aperture HTTPS manifest in Settings → Addons.",
                 )
             )
         }

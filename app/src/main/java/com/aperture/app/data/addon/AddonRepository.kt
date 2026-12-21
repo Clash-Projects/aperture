@@ -90,7 +90,10 @@ class AddonRepository @Inject constructor(
     suspend fun getAddonById(id: String): InstalledAddon? =
         addons.first().firstOrNull { it.manifest.id == id }
 
-    suspend fun installFromUrl(rawUrl: String): Result<InstalledAddon> = withContext(Dispatchers.IO) {
+    suspend fun installFromUrl(
+        rawUrl: String,
+        ecosystemHint: String = "",
+    ): Result<InstalledAddon> = withContext(Dispatchers.IO) {
         val validUrl = AddonValidator.validateHttpsPublicUrl(rawUrl)
             ?: return@withContext Result.failure(
                 IllegalArgumentException("Enter a valid public HTTPS or stremio:// manifest URL (no trackers or local IPs)."),
@@ -111,7 +114,11 @@ class AddonRepository @Inject constructor(
             if (rawJson == null) {
                 lastError = fetchRes.exceptionOrNull()
             } else {
-                val parsed = installFromJson(rawJson = rawJson, sourceUrl = targetUrl)
+                val parsed = installFromJson(
+                    rawJson = rawJson,
+                    sourceUrl = targetUrl,
+                    ecosystemHint = ecosystemHint,
+                )
                 if (parsed.isSuccess || targetUrl == candidateUrls.last()) {
                     return@withContext parsed
                 }
@@ -170,7 +177,10 @@ class AddonRepository @Inject constructor(
         }
     }
 
-    suspend fun installFromUri(uri: Uri): Result<InstalledAddon> = withContext(Dispatchers.IO) {
+    suspend fun installFromUri(
+        uri: Uri,
+        ecosystemHint: String = "",
+    ): Result<InstalledAddon> = withContext(Dispatchers.IO) {
         val bytes = try {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 val buffer = java.io.ByteArrayOutputStream()
@@ -209,22 +219,24 @@ class AddonRepository @Inject constructor(
         if (!trimmedStart.startsWith("{") && !trimmedStart.startsWith("[")) {
             return@withContext Result.failure(
                 IllegalArgumentException(
-                    "Unsupported file. JavaScript (.js) scraper plugins are not supported—upload an Aperture or Stremio .json manifest.",
+                    "Unsupported file. Script/binary plugins (.js / .cs3 / .apk) are not supported—upload a .json manifest for Stremio, Nuvio, CloudStream, Zangetsu, or Aperture.",
                 ),
             )
         }
 
-        installFromJson(rawJson = rawText, sourceUrl = "")
+        installFromJson(rawJson = rawText, sourceUrl = "", ecosystemHint = ecosystemHint)
     }
 
     suspend fun installFromJson(
         rawJson: String,
         sourceUrl: String = "",
+        ecosystemHint: String = "",
     ): Result<InstalledAddon> = withContext(Dispatchers.IO) {
         val validated = AddonManifestParser.parse(
             rawJson = rawJson,
             sourceUrl = sourceUrl,
             json = json,
+            ecosystemHint = ecosystemHint,
         ).getOrElse { err ->
             return@withContext Result.failure(err)
         }
@@ -239,7 +251,7 @@ class AddonRepository @Inject constructor(
         )
 
         upsertAddon(entry)
-        appLogger.i(TAG, "Installed addon '${validated.id}' v${validated.version} (${validated.type})")
+        appLogger.i(TAG, "Installed addon '${validated.id}' v${validated.version} (${validated.resolvedEcosystem.displayName} / ${validated.type})")
         Result.success(entry)
     }
 
@@ -249,7 +261,10 @@ class AddonRepository @Inject constructor(
         if (existing.sourceUrl.isBlank()) {
             return Result.failure(IllegalArgumentException("This addon was imported locally and has no remote URL to refresh."))
         }
-        return installFromUrl(existing.sourceUrl).map { updated ->
+        return installFromUrl(
+            rawUrl = existing.sourceUrl,
+            ecosystemHint = existing.manifest.ecosystem,
+        ).map { updated ->
             val merged = updated.copy(
                 isEnabled = existing.isEnabled,
                 installedAtMs = existing.installedAtMs,

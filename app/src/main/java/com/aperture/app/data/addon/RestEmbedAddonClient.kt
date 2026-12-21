@@ -1,8 +1,12 @@
 package com.aperture.app.data.addon
 
 import com.aperture.app.data.logging.AppLogger
+import com.aperture.app.data.repository.EpisodeMetadataMatcher
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
+import com.aperture.app.domain.model.ProviderResolutionResult
+import com.aperture.app.domain.model.StreamSource
+import com.aperture.app.domain.model.SubtitleTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -15,6 +19,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -35,7 +40,7 @@ data class AddonSeriesDetail(
 )
 
 /**
- * Generic REST client for declarative JSON addons (including Ani.pm's official Partner API).
+ * Generic REST client for declarative JSON addons (Aperture, Nuvio/CloudStream/Zangetsu HTTPS bridges).
  *
  * Uses Aperture's singleton OkHttpClient so every request automatically inherits
  * TrackerBlockInterceptor and DNT / Sec-GPC headers.
@@ -131,7 +136,7 @@ class RestEmbedAddonClient @Inject constructor(
 
     /**
      * Resolves a playable addon series entry for an AniList metadata record.
-     * Tries direct AniList ID first (Ani.pm native IDs), then MAL lookup, then title search.
+     * Tries direct AniList ID first, then MAL lookup, then scored search across title & romajiTitle.
      */
     suspend fun resolvePlayableSeries(
         manifest: AddonManifest,
@@ -139,6 +144,8 @@ class RestEmbedAddonClient @Inject constructor(
         malId: Int?,
         title: String,
         allowNsfwContent: Boolean,
+        romajiTitle: String? = null,
+        seasonYear: Int? = null,
     ): AddonSeriesDetail? = withContext(Dispatchers.IO) {
         if (anilistId != null && anilistId > 0) {
             getSeriesDetail(manifest, anilistId.toString(), allowNsfwContent)?.let { return@withContext it }
@@ -146,33 +153,98 @@ class RestEmbedAddonClient @Inject constructor(
         if (malId != null && malId > 0) {
             lookupByMalId(manifest, malId, allowNsfwContent)?.let { return@withContext it }
         }
-        val cleanTitle = title.trim()
-        if (cleanTitle.isNotEmpty()) {
-            val candidates = searchTitles(manifest, cleanTitle, limit = 6, allowNsfwContent = allowNsfwContent)
-            if (candidates.isNotEmpty()) {
-                val best = candidates.firstOrNull {
-                    it.title.equals(cleanTitle, ignoreCase = true)
-                } ?: candidates.firstOrNull {
-                    it.title.contains(cleanTitle, ignoreCase = true) ||
-                        cleanTitle.contains(it.title, ignoreCase = true)
-                } ?: candidates.first()
-                return@withContext getSeriesDetail(manifest, best.id, allowNsfwContent)
-                    ?: AddonSeriesDetail(
-                        animeId = best.id,
-                        title = best.title,
-                        description = best.description,
-                        posterUrl = best.posterUrl,
-                        backdropUrl = best.backdropUrl,
-                        totalEpisodes = 1,
-                        isAdult = false,
-                        malId = malId,
-                        anilistId = anilistId,
-                        addonId = manifest.id,
-                        addonName = manifest.name,
-                    )
+        val searchQueries = listOfNotNull(
+            title.trim().takeIf { it.isNotEmpty() },
+            romajiTitle?.trim()?.takeIf { it.isNotEmpty() && !it.equals(title.trim(), ignoreCase = true) },
+        )
+        var bestMatch: MediaItem? = null
+        var bestScore = -1.0
+        for (q in searchQueries) {
+            val candidates = searchTitles(manifest, q, limit = 8, allowNsfwContent = allowNsfwContent)
+            for (cand in candidates) {
+                val candYear = cand.releaseYear.trim().toIntOrNull()
+                val score = EpisodeMetadataMatcher.scoreCandidate(
+                    query = q,
+                    candidateTitles = listOf(cand.title),
+                    targetYear = seasonYear,
+                    candidateYear = candYear,
+                )
+                if (score > bestScore) {
+                    bestScore = score
+                    bestMatch = cand
+                }
             }
+            if (bestScore >= 0.90) break
         }
-        null
+        val chosen = bestMatch?.takeIf { bestScore >= EpisodeMetadataMatcher.MIN_MATCH_SCORE }
+            ?: return@withContext null
+
+        getSeriesDetail(manifest, chosen.id, allowNsfwContent)
+            ?: AddonSeriesDetail(
+                animeId = chosen.id,
+                title = chosen.title,
+                description = chosen.description,
+                posterUrl = chosen.posterUrl,
+                backdropUrl = chosen.backdropUrl,
+                totalEpisodes = 1,
+                isAdult = false,
+                malId = malId,
+                anilistId = anilistId,
+                addonId = manifest.id,
+                addonName = manifest.name,
+            )
+    }
+
+    /**
+     * Resolves playable streams from REST bridge addons (such as Nuvio, CloudStream, Zangetsu,
+     * or Aperture HTTPS manifests) that declare `endpoints.streamPath`.
+     */
+    suspend fun fetchBridgeStreams(
+        manifest: AddonManifest,
+        subjectId: String,
+        season: Int,
+        episode: Int,
+        title: String,
+    ): ProviderResolutionResult? = withContext(Dispatchers.IO) {
+        val template = manifest.endpoints.streamPath
+        if (template.isBlank()) return@withContext null
+        val displayProviderName = "${manifest.resolvedEcosystem.displayName} • ${manifest.name}"
+        val rawUrl = buildFullUrl(
+            baseUrl = manifest.baseUrl,
+            pathTemplate = template,
+            params = mapOf(
+                "id" to subjectId.trim(),
+                "subjectId" to subjectId.trim(),
+                "anime" to subjectId.trim(),
+                "season" to season.coerceAtLeast(0).toString(),
+                "episode" to episode.coerceAtLeast(0).toString(),
+                "title" to title.trim(),
+            ),
+        )
+        val safeUrl = AddonValidator.validateHttpsPublicUrl(rawUrl)
+            ?: return@withContext ProviderResolutionResult(
+                providerId = manifest.id,
+                providerName = displayProviderName,
+                streams = emptyList(),
+                subtitles = emptyList(),
+                error = "Invalid stream endpoint on ${manifest.name}",
+            )
+
+        val body = executeGet(safeUrl)
+            ?: return@withContext ProviderResolutionResult(
+                providerId = manifest.id,
+                providerName = displayProviderName,
+                streams = emptyList(),
+                subtitles = emptyList(),
+                error = "No response from ${manifest.name}",
+            )
+
+        val parsed = parseBridgeStreams(body, manifest, displayProviderName, json)
+        if (parsed.streams.isEmpty() && parsed.error == null) {
+            parsed.copy(error = "No playable streams returned by ${manifest.name}")
+        } else {
+            parsed
+        }
     }
 
     private fun executeGet(url: String): String? = runCatching {
@@ -384,6 +456,113 @@ class RestEmbedAddonClient @Inject constructor(
             startsWith("//") -> "https:$this"
             startsWith("https://", ignoreCase = true) -> this
             else -> ""
+        }
+
+        fun parseBridgeStreams(
+            rawJson: String,
+            manifest: AddonManifest,
+            providerLabel: String,
+            json: Json,
+        ): ProviderResolutionResult {
+            val root = runCatching { json.parseToJsonElement(rawJson) }.getOrNull()
+                ?: return ProviderResolutionResult(
+                    providerId = manifest.id,
+                    providerName = providerLabel,
+                    streams = emptyList(),
+                    subtitles = emptyList(),
+                    error = "Invalid JSON returned by ${manifest.name}",
+                )
+
+            val rootObj = root as? JsonObject
+            val rawStreamList: List<JsonObject> = when (root) {
+                is JsonArray -> root.mapNotNull { it as? JsonObject }
+                is JsonObject -> {
+                    val direct = (root["streams"] as? JsonArray)
+                        ?: (root["sources"] as? JsonArray)
+                        ?: (root["links"] as? JsonArray)
+                        ?: (root["data"] as? JsonArray)
+                        ?: ((root["data"] as? JsonObject)?.let { dataObj ->
+                            (dataObj["streams"] as? JsonArray)
+                                ?: (dataObj["sources"] as? JsonArray)
+                                ?: (dataObj["links"] as? JsonArray)
+                        })
+                    direct?.mapNotNull { it as? JsonObject }.orEmpty()
+                }
+                else -> emptyList()
+            }
+
+            val streams = mutableListOf<StreamSource>()
+            rawStreamList.forEachIndexed { idx, obj ->
+                val rawUrl = obj.stringAny("url", "file", "src", "streamUrl", "link").orEmpty()
+                val safeUrl = AddonValidator.validateHttpsPublicUrl(rawUrl) ?: return@forEachIndexed
+                val rawQuality = obj.stringAny("quality", "label", "name", "title", "resolution").orEmpty()
+                val providerTag = obj.stringAny("provider", "server", "source").orEmpty()
+                val res = Regex("(\\d{3,4})").find(rawQuality)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    ?: when {
+                        rawQuality.contains("4k", ignoreCase = true) || rawQuality.contains("uhd", ignoreCase = true) -> 2160
+                        else -> 720
+                    }
+                val qualityText = buildString {
+                    append(rawQuality.ifBlank { if (res >= 2160) "4K" else "${res}p" })
+                    if (providerTag.isNotBlank() && !rawQuality.contains(providerTag, ignoreCase = true)) {
+                        append(" ($providerTag)")
+                    }
+                }.take(40)
+                val lowerUrl = safeUrl.lowercase(Locale.ROOT)
+                val format = obj.stringAny("format", "type")?.uppercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
+                    ?: when {
+                        lowerUrl.contains(".m3u8") -> "HLS"
+                        lowerUrl.contains(".mpd") -> "DASH"
+                        lowerUrl.contains(".mkv") -> "MKV"
+                        else -> "MP4"
+                    }
+
+                val headers = mutableMapOf<String, String>()
+                (obj["headers"] as? JsonObject)?.forEach { (k, v) ->
+                    val valStr = (v as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                    if (k.isNotBlank() && valStr.isNotEmpty() && !k.equals("Host", ignoreCase = true)) {
+                        headers[k] = valStr
+                    }
+                }
+
+                streams.add(
+                    StreamSource(
+                        id = "${manifest.id}_bridge_$idx",
+                        url = safeUrl,
+                        qualityLabel = qualityText,
+                        resolution = res,
+                        format = format,
+                        providerId = manifest.id,
+                        providerName = providerLabel,
+                        headers = headers,
+                    ),
+                )
+            }
+
+            val subArr = (rootObj?.get("subtitles") as? JsonArray)
+                ?: (rootObj?.get("captions") as? JsonArray)
+                ?: ((rootObj?.get("data") as? JsonObject)?.get("subtitles") as? JsonArray)
+            val subtitles = subArr?.mapIndexedNotNull { idx, elem ->
+                val obj = elem as? JsonObject ?: return@mapIndexedNotNull null
+                val subUrl = AddonValidator.validateHttpsPublicUrl(
+                    obj.stringAny("url", "file", "src").orEmpty(),
+                ) ?: return@mapIndexedNotNull null
+                val lang = obj.stringAny("lang", "language", "code").orEmpty().ifBlank { "en" }
+                val label = obj.stringAny("label", "name").orEmpty().ifBlank { lang.uppercase(Locale.ROOT) }
+                SubtitleTrack(
+                    id = "${manifest.id}_bsub_$idx",
+                    languageCode = lang,
+                    languageName = label,
+                    url = subUrl,
+                )
+            }.orEmpty()
+
+            return ProviderResolutionResult(
+                providerId = manifest.id,
+                providerName = providerLabel,
+                streams = streams.distinctBy { it.url }.sortedByDescending { it.resolution },
+                subtitles = subtitles.distinctBy { it.url },
+            )
         }
     }
 }
