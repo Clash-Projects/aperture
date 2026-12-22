@@ -109,6 +109,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aperture.app.data.addon.AddonValidator
 import com.aperture.app.data.network.TrackerBlocker
 import com.aperture.app.ui.theme.ApertureColors
@@ -157,6 +160,7 @@ fun EmbedPlayerScreen(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val lifecycleOwner = LocalLifecycleOwner.current
     val viewConfig = LocalViewConfiguration.current
     val audioManager = remember(context) {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -241,6 +245,7 @@ fun EmbedPlayerScreen(
 
     val enterPip: () -> Unit = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null && pipSupported) {
+            resetWindowBrightness(activity)
             runCatching {
                 val params = PictureInPictureParams.Builder()
                     .setAspectRatio(Rational(16, 9))
@@ -274,6 +279,7 @@ fun EmbedPlayerScreen(
         insetsController?.hide(WindowInsetsCompat.Type.systemBars())
 
         onDispose {
+            resetWindowBrightness(activity)
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
             activity?.requestedOrientation = previousOrientation
@@ -285,6 +291,16 @@ fun EmbedPlayerScreen(
             }
             webViewRef = null
         }
+    }
+
+    DisposableEffect(lifecycleOwner, activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                resetWindowBrightness(activity)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(isLandscape) {

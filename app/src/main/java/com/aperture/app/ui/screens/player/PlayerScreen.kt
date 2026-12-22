@@ -281,10 +281,20 @@ fun PlayerScreen(
     DisposableEffect(componentActivity) {
         val listener = Consumer<PictureInPictureModeChangedInfo> { info ->
             inPipMode = info.isInPictureInPictureMode
+            if (info.isInPictureInPictureMode) {
+                resetWindowBrightness(activity)
+            }
         }
         componentActivity?.addOnPictureInPictureModeChangedListener(listener)
         onDispose {
             componentActivity?.removeOnPictureInPictureModeChangedListener(listener)
+        }
+    }
+
+    // Always restore device-controlled brightness when leaving the player
+    DisposableEffect(activity) {
+        onDispose {
+            resetWindowBrightness(activity)
         }
     }
 
@@ -484,16 +494,19 @@ fun PlayerScreen(
         }
     }
 
-    // Lifecycle ON_PAUSE handling (keep playing if entering or currently inside PiP)
+    // Lifecycle ON_PAUSE handling (keep playing if entering or currently inside PiP, always restore brightness)
     DisposableEffect(lifecycleOwner, exoPlayer, inPipMode, activity) {
         val observer = LifecycleEventObserver { _, event ->
             val currentlyInPip = inPipMode || (
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
                     activity?.isInPictureInPictureMode == true
                 )
-            if (event == Lifecycle.Event.ON_PAUSE && !currentlyInPip) {
-                viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration)
-                exoPlayer.pause()
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                resetWindowBrightness(activity)
+                if (!currentlyInPip) {
+                    viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration)
+                    exoPlayer.pause()
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -1977,6 +1990,15 @@ fun PlayerScreen(
             },
             onDismiss = { showMoreSheet = false },
         )
+    }
+}
+
+internal fun resetWindowBrightness(activity: Activity?) {
+    val window = activity?.window ?: return
+    val lp = window.attributes
+    if (lp.screenBrightness != WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) {
+        lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        window.attributes = lp
     }
 }
 
