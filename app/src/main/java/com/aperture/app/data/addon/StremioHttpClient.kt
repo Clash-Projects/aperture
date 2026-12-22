@@ -5,6 +5,8 @@ import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.HomeSection
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
+import com.aperture.app.domain.model.SkipSegment
+import com.aperture.app.domain.model.SkipSegmentParser
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +40,7 @@ data class StremioEpisodeItem(
     val released: String = "",
     val durationMinutes: Int = 0,
     val rating: String = "",
+    val skipSegments: List<SkipSegment> = emptyList(),
 )
 
 data class StremioMetaDetail(
@@ -51,12 +54,14 @@ data class StremioMetaDetail(
     val genres: List<String>,
     val rating: String,
     val seasons: Map<Int, List<StremioEpisodeItem>>,
+    val skipSegments: List<SkipSegment> = emptyList(),
 )
 
 data class StremioStreamsResult(
     val streams: List<StreamSource>,
     val subtitles: List<SubtitleTrack>,
     val hadTorrentOnlyStreams: Boolean = false,
+    val skipSegments: List<SkipSegment> = emptyList(),
 )
 
 /**
@@ -290,97 +295,8 @@ class StremioHttpClient @Inject constructor(
     )
     // Parsed via companion.parseMetaDetail / companion.parseDurationMinutes
 
-    private fun parseStreams(body: String, manifest: AddonManifest): StremioStreamsResult {
-        val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
-            ?: return StremioStreamsResult(emptyList(), emptyList())
-        val rawStreams = root["streams"] as? JsonArray
-            ?: return StremioStreamsResult(emptyList(), emptyList())
-
-        val streams = mutableListOf<StreamSource>()
-        val inlineSubs = mutableListOf<SubtitleTrack>()
-        var hadTorrentOnly = false
-        val providerLabel = "${manifest.resolvedEcosystem.displayName} • ${manifest.name}"
-
-        rawStreams.forEachIndexed { idx, elem ->
-            val obj = elem as? JsonObject ?: return@forEachIndexed
-            val directUrl = obj.str("url")
-            val externalUrl = obj.str("externalUrl")
-            val infoHash = obj.str("infoHash").trim()
-            val rawUrl = when {
-                directUrl.isNotBlank() -> directUrl
-                infoHash.isNotBlank() -> buildMagnetUri(infoHash, obj.str("name").ifBlank { obj.str("title") }, obj.strList("sources"))
-                externalUrl.isNotBlank() -> externalUrl
-                else -> ""
-            }
-            if (rawUrl.isBlank()) {
-                return@forEachIndexed
-            }
-            if (directUrl.isBlank() && infoHash.isNotBlank()) {
-                hadTorrentOnly = true
-            }
-            val safeStreamUrl = AddonValidator.validateStreamUrl(rawUrl) ?: return@forEachIndexed
-
-            val nameText = obj.str("name")
-            val titleText = obj.str("title").ifBlank { obj.str("description") }
-            val combinedLabel = listOf(nameText, titleText)
-                .filter { it.isNotBlank() }
-                .joinToString(" • ")
-                .replace('\n', ' ')
-                .trim()
-            val resolution = detectResolution(combinedLabel)
-            val qualityBadge = buildQualityLabel(nameText, titleText, resolution)
-            val format = when {
-                safeStreamUrl.startsWith("magnet:", ignoreCase = true) -> "MAGNET"
-                directUrl.isBlank() && externalUrl.isNotBlank() -> "EXTERNAL"
-                else -> detectStreamFormat(safeStreamUrl, combinedLabel)
-            }
-
-            val headers = mutableMapOf<String, String>()
-            val hints = obj["behaviorHints"] as? JsonObject
-            val proxyHeaders = hints?.get("proxyHeaders") as? JsonObject
-            val requestHeaders = proxyHeaders?.get("request") as? JsonObject
-            requestHeaders?.forEach { (k, v) ->
-                val valueStr = (v as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-                if (k.isNotBlank() && valueStr.isNotEmpty() && !k.equals("Host", ignoreCase = true)) {
-                    headers[k] = valueStr
-                }
-            }
-
-            streams.add(
-                StreamSource(
-                    id = "${manifest.id}_stremio_$idx",
-                    url = safeStreamUrl,
-                    qualityLabel = qualityBadge,
-                    resolution = resolution,
-                    format = format,
-                    providerId = manifest.id,
-                    providerName = providerLabel,
-                    headers = headers,
-                ),
-            )
-
-            val subArr = obj["subtitles"] as? JsonArray
-            subArr?.forEachIndexed { sIdx, sElem ->
-                val sObj = sElem as? JsonObject ?: return@forEachIndexed
-                val subUrl = AddonValidator.validateAddonEndpointUrl(sObj.str("url")) ?: return@forEachIndexed
-                val lang = sObj.str("lang").ifBlank { "en" }
-                inlineSubs.add(
-                    SubtitleTrack(
-                        id = "${manifest.id}_sub_${idx}_$sIdx",
-                        languageCode = lang,
-                        languageName = sObj.str("label").ifBlank { lang.uppercase(Locale.ROOT) },
-                        url = subUrl,
-                    ),
-                )
-            }
-        }
-
-        return StremioStreamsResult(
-            streams = streams.distinctBy { it.url }.sortedByDescending { it.resolution },
-            subtitles = inlineSubs.distinctBy { it.url },
-            hadTorrentOnlyStreams = hadTorrentOnly && streams.isEmpty(),
-        )
-    }
+    internal fun parseStreams(body: String, manifest: AddonManifest): StremioStreamsResult =
+        parseStreams(body = body, manifest = manifest, json = json)
 
     private fun parseSubtitleArray(body: String, addonId: String): List<SubtitleTrack> {
         val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
@@ -417,49 +333,161 @@ class StremioHttpClient @Inject constructor(
     private fun encodeSegment(value: String): String =
         URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
 
-    private fun detectResolution(text: String): Int {
-        val lower = text.lowercase(Locale.ROOT)
-        return when {
-            lower.contains("2160") || lower.contains("4k") || lower.contains("uhd") -> 2160
-            lower.contains("1080") || lower.contains("fhd") -> 1080
-            lower.contains("720") -> 720
-            lower.contains("480") -> 480
-            lower.contains("360") -> 360
-            else -> 720
-        }
-    }
-
-    private fun buildQualityLabel(nameText: String, titleText: String, resolution: Int): String {
-        val resPrefix = if (resolution >= 2160) "4K" else "${resolution}p"
-        val cleanName = nameText.replace('\n', ' ').trim()
-        val cleanTitle = titleText.replace('\n', ' ').trim()
-        val tag = when {
-            cleanName.isNotBlank() && !cleanName.equals(resPrefix, ignoreCase = true) -> cleanName.take(28)
-            cleanTitle.isNotBlank() -> cleanTitle.take(28)
-            else -> ""
-        }
-        return if (tag.isNotBlank() && !tag.contains(resPrefix, ignoreCase = true)) {
-            "$resPrefix ($tag)"
-        } else if (tag.isNotBlank()) {
-            tag
-        } else {
-            resPrefix
-        }
-    }
-
-    private fun detectStreamFormat(url: String, label: String): String {
-        val lowerUrl = url.lowercase(Locale.ROOT)
-        val lowerLabel = label.lowercase(Locale.ROOT)
-        return when {
-            lowerUrl.contains(".m3u8") || lowerLabel.contains("hls") -> "HLS"
-            lowerUrl.contains(".mpd") || lowerLabel.contains("dash") -> "DASH"
-            lowerUrl.contains(".mkv") || lowerLabel.contains("mkv") -> "MKV"
-            else -> "MP4"
-        }
-    }
-
     companion object {
         private const val TAG = "StremioHttpClient"
+
+        internal fun parseStreams(
+            body: String,
+            manifest: AddonManifest,
+            json: Json,
+        ): StremioStreamsResult {
+            val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
+                ?: return StremioStreamsResult(emptyList(), emptyList())
+            val rootSkipSegments = SkipSegmentParser.parseFromJsonObject(root)
+            val rawStreams = root["streams"] as? JsonArray
+                ?: return StremioStreamsResult(
+                    streams = emptyList(),
+                    subtitles = emptyList(),
+                    skipSegments = rootSkipSegments,
+                )
+
+            val streams = mutableListOf<StreamSource>()
+            val inlineSubs = mutableListOf<SubtitleTrack>()
+            var hadTorrentOnly = false
+            val providerLabel = "${manifest.resolvedEcosystem.displayName} • ${manifest.name}"
+
+            rawStreams.forEachIndexed { idx, elem ->
+                val obj = elem as? JsonObject ?: return@forEachIndexed
+                val directUrl = obj.str("url")
+                val externalUrl = obj.str("externalUrl")
+                val infoHash = obj.str("infoHash").trim()
+                val rawUrl = when {
+                    directUrl.isNotBlank() -> directUrl
+                    infoHash.isNotBlank() -> buildMagnetUri(infoHash, obj.str("name").ifBlank { obj.str("title") }, obj.strList("sources"))
+                    externalUrl.isNotBlank() -> externalUrl
+                    else -> ""
+                }
+                if (rawUrl.isBlank()) {
+                    return@forEachIndexed
+                }
+                if (directUrl.isBlank() && infoHash.isNotBlank()) {
+                    hadTorrentOnly = true
+                }
+                val safeStreamUrl = AddonValidator.validateStreamUrl(rawUrl) ?: return@forEachIndexed
+
+                val nameText = obj.str("name")
+                val titleText = obj.str("title").ifBlank { obj.str("description") }
+                val combinedLabel = listOf(nameText, titleText)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" • ")
+                    .replace('\n', ' ')
+                    .trim()
+                val resolution = detectResolution(combinedLabel)
+                val qualityBadge = buildQualityLabel(nameText, titleText, resolution)
+                val format = when {
+                    safeStreamUrl.startsWith("magnet:", ignoreCase = true) -> "MAGNET"
+                    directUrl.isBlank() && externalUrl.isNotBlank() -> "EXTERNAL"
+                    else -> detectStreamFormat(safeStreamUrl, combinedLabel)
+                }
+
+                val headers = mutableMapOf<String, String>()
+                val hints = obj["behaviorHints"] as? JsonObject
+                val proxyHeaders = hints?.get("proxyHeaders") as? JsonObject
+                val requestHeaders = proxyHeaders?.get("request") as? JsonObject
+                requestHeaders?.forEach { (k, v) ->
+                    val valueStr = (v as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                    if (k.isNotBlank() && valueStr.isNotEmpty() && !k.equals("Host", ignoreCase = true)) {
+                        headers[k] = valueStr
+                    }
+                }
+                val streamSkipSegments = SkipSegmentParser.merge(
+                    SkipSegmentParser.parseFromJsonObject(obj),
+                    rootSkipSegments,
+                )
+
+                streams.add(
+                    StreamSource(
+                        id = "${manifest.id}_stremio_$idx",
+                        url = safeStreamUrl,
+                        qualityLabel = qualityBadge,
+                        resolution = resolution,
+                        format = format,
+                        providerId = manifest.id,
+                        providerName = providerLabel,
+                        headers = headers,
+                        skipSegments = streamSkipSegments,
+                    ),
+                )
+
+                val subArr = obj["subtitles"] as? JsonArray
+                subArr?.forEachIndexed { sIdx, sElem ->
+                    val sObj = sElem as? JsonObject ?: return@forEachIndexed
+                    val subUrl = AddonValidator.validateAddonEndpointUrl(sObj.str("url")) ?: return@forEachIndexed
+                    val lang = sObj.str("lang").ifBlank { "en" }
+                    inlineSubs.add(
+                        SubtitleTrack(
+                            id = "${manifest.id}_sub_${idx}_$sIdx",
+                            languageCode = lang,
+                            languageName = sObj.str("label").ifBlank { lang.uppercase(Locale.ROOT) },
+                            url = subUrl,
+                        ),
+                    )
+                }
+            }
+
+            val mergedSkipSegments = SkipSegmentParser.merge(
+                rootSkipSegments,
+                streams.flatMap { it.skipSegments },
+            )
+
+            return StremioStreamsResult(
+                streams = streams.distinctBy { it.url }.sortedByDescending { it.resolution },
+                subtitles = inlineSubs.distinctBy { it.url },
+                hadTorrentOnlyStreams = hadTorrentOnly && streams.isEmpty(),
+                skipSegments = mergedSkipSegments,
+            )
+        }
+
+        private fun detectResolution(text: String): Int {
+            val lower = text.lowercase(Locale.ROOT)
+            return when {
+                lower.contains("2160") || lower.contains("4k") || lower.contains("uhd") -> 2160
+                lower.contains("1080") || lower.contains("fhd") -> 1080
+                lower.contains("720") -> 720
+                lower.contains("480") -> 480
+                lower.contains("360") -> 360
+                else -> 720
+            }
+        }
+
+        private fun buildQualityLabel(nameText: String, titleText: String, resolution: Int): String {
+            val resPrefix = if (resolution >= 2160) "4K" else "${resolution}p"
+            val cleanName = nameText.replace('\n', ' ').trim()
+            val cleanTitle = titleText.replace('\n', ' ').trim()
+            val tag = when {
+                cleanName.isNotBlank() && !cleanName.equals(resPrefix, ignoreCase = true) -> cleanName.take(28)
+                cleanTitle.isNotBlank() -> cleanTitle.take(28)
+                else -> ""
+            }
+            return if (tag.isNotBlank() && !tag.contains(resPrefix, ignoreCase = true)) {
+                "$resPrefix ($tag)"
+            } else if (tag.isNotBlank()) {
+                tag
+            } else {
+                resPrefix
+            }
+        }
+
+        private fun detectStreamFormat(url: String, label: String): String {
+            val lowerUrl = url.lowercase(Locale.ROOT)
+            val lowerLabel = label.lowercase(Locale.ROOT)
+            return when {
+                lowerUrl.contains(".m3u8") || lowerLabel.contains("hls") -> "HLS"
+                lowerUrl.contains(".mpd") || lowerLabel.contains("dash") -> "DASH"
+                lowerUrl.contains(".mkv") || lowerLabel.contains("mkv") -> "MKV"
+                else -> "MP4"
+            }
+        }
 
         internal fun buildCatalogUrl(
             baseUrl: String,
@@ -581,6 +609,7 @@ class StremioHttpClient @Inject constructor(
                     ?: parseDurationMinutes(vObj.str("runtime").ifBlank { vObj.str("duration") }))
                     .takeIf { it > 0 } ?: showRuntime
                 val epRating = vObj.str("rating").ifBlank { vObj.str("imdbRating") }
+                val epSkipSegments = SkipSegmentParser.parseFromJsonObject(vObj)
                 episodesBySeason.getOrPut(season) { mutableListOf() }.add(
                     StremioEpisodeItem(
                         videoId = vid,
@@ -592,6 +621,7 @@ class StremioHttpClient @Inject constructor(
                         released = released,
                         durationMinutes = epDuration,
                         rating = epRating,
+                        skipSegments = epSkipSegments,
                     ),
                 )
             }
@@ -599,6 +629,7 @@ class StremioHttpClient @Inject constructor(
             val sortedSeasons = episodesBySeason.toSortedMap().mapValues { (_, list) ->
                 list.sortedBy { it.episode }
             }
+            val metaSkipSegments = SkipSegmentParser.parseFromJsonObject(obj)
 
             return StremioMetaDetail(
                 id = id,
@@ -611,6 +642,7 @@ class StremioHttpClient @Inject constructor(
                 genres = genres,
                 rating = rating,
                 seasons = sortedSeasons,
+                skipSegments = metaSkipSegments,
             )
         }
 

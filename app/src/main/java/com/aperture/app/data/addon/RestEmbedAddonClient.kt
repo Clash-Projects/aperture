@@ -5,6 +5,7 @@ import com.aperture.app.data.repository.EpisodeMetadataMatcher
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.domain.model.ProviderResolutionResult
+import com.aperture.app.domain.model.SkipSegmentParser
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
 import kotlinx.coroutines.Dispatchers
@@ -476,6 +477,7 @@ class RestEmbedAddonClient @Inject constructor(
                 )
 
             val rootObj = root as? JsonObject
+            val rootSkipSegments = SkipSegmentParser.parseFromJsonElement(root)
             val rawStreamList: List<JsonObject> = when (root) {
                 is JsonArray -> root.mapNotNull { it as? JsonObject }
                 is JsonObject -> {
@@ -527,6 +529,10 @@ class RestEmbedAddonClient @Inject constructor(
                         headers[k] = valStr
                     }
                 }
+                val streamSkipSegments = SkipSegmentParser.merge(
+                    SkipSegmentParser.parseFromJsonObject(obj),
+                    rootSkipSegments,
+                )
 
                 streams.add(
                     StreamSource(
@@ -538,6 +544,7 @@ class RestEmbedAddonClient @Inject constructor(
                         providerId = manifest.id,
                         providerName = providerLabel,
                         headers = headers,
+                        skipSegments = streamSkipSegments,
                     ),
                 )
             }
@@ -560,11 +567,17 @@ class RestEmbedAddonClient @Inject constructor(
                 )
             }.orEmpty()
 
+            val mergedSkipSegments = SkipSegmentParser.merge(
+                rootSkipSegments,
+                streams.flatMap { it.skipSegments },
+            )
+
             return ProviderResolutionResult(
                 providerId = manifest.id,
                 providerName = providerLabel,
                 streams = streams.distinctBy { it.url }.sortedByDescending { it.resolution },
                 subtitles = subtitles.distinctBy { it.url },
+                skipSegments = mergedSkipSegments,
             )
         }
     }

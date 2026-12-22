@@ -8,12 +8,15 @@ import com.aperture.app.data.addon.AddonRepository
 import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.preferences.AddonWatchHistoryRepository
 import com.aperture.app.data.preferences.UserPreferencesRepository
+import com.aperture.app.data.provider.IntroDbClient
 import com.aperture.app.data.provider.PlaybackProviderManager
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.DubTrack
 import com.aperture.app.domain.model.PlaybackPreferenceResolver
+import com.aperture.app.domain.model.SkipSegment
+import com.aperture.app.domain.model.SkipSegmentParser
 import com.aperture.app.domain.model.SubtitleTrack
 import com.aperture.app.domain.model.UserPreferences
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
@@ -43,6 +46,7 @@ class PlayerViewModel @Inject constructor(
     private val providerManager: PlaybackProviderManager,
     private val addonRepository: AddonRepository,
     private val addonWatchHistoryRepository: AddonWatchHistoryRepository,
+    private val introDbClient: IntroDbClient,
     private val appLogger: AppLogger,
 ) : ViewModel() {
 
@@ -70,8 +74,48 @@ class PlayerViewModel @Inject constructor(
     private val _isLoadingSubtitle = MutableStateFlow(false)
     val isLoadingSubtitle: StateFlow<Boolean> = _isLoadingSubtitle.asStateFlow()
 
+    private val _introDbSkipSegments = MutableStateFlow<List<SkipSegment>>(emptyList())
+    val introDbSkipSegments: StateFlow<List<SkipSegment>> = _introDbSkipSegments.asStateFlow()
+
     private val subtitleCueCache = LinkedHashMap<String, List<SubtitleCue>>(8)
     private var subtitleLoadJob: Job? = null
+    private var introDbLoadJob: Job? = null
+    private var activeIntroDbKey: String? = null
+
+    fun loadIntroDbFallbackIfNeeded(
+        payload: PlaybackLaunchPayload,
+        hasAddonSegments: Boolean,
+    ) {
+        val key = "${payload.subjectId}|${payload.sourceItemId}|${payload.season}|${payload.episode}"
+        if (hasAddonSegments) {
+            introDbLoadJob?.cancel()
+            activeIntroDbKey = null
+            _introDbSkipSegments.value = emptyList()
+            return
+        }
+        if (activeIntroDbKey == key && (introDbLoadJob?.isActive == true || _introDbSkipSegments.value.isNotEmpty())) {
+            return
+        }
+        introDbLoadJob?.cancel()
+        activeIntroDbKey = key
+        _introDbSkipSegments.value = emptyList()
+        introDbLoadJob = viewModelScope.launch {
+            val fetched = runCatching {
+                introDbClient.fetchFallbackSkipSegments(
+                    subjectId = payload.subjectId,
+                    sourceItemId = payload.sourceItemId,
+                    detailPath = payload.detailPath,
+                    title = payload.title,
+                    categoryValue = payload.categoryValue,
+                    season = payload.season,
+                    episode = payload.episode,
+                )
+            }.getOrDefault(emptyList())
+            if (activeIntroDbKey == key) {
+                _introDbSkipSegments.value = fetched
+            }
+        }
+    }
 
     fun loadResumePosition(payload: PlaybackLaunchPayload, resumeEnabled: Boolean) {
         _resumeLoaded.value = false
@@ -214,8 +258,10 @@ class PlayerViewModel @Inject constructor(
                 )
                 val allStreams = results.flatMap { it.streams }
                 val allSubtitles = results.flatMap { it.subtitles }.distinctBy { it.url }
-                val allSkipSegments = results.flatMap { it.skipSegments }
-                    .distinctBy { "${it.type}_${it.startMs}_${it.endMs}" }
+                val allSkipSegments = SkipSegmentParser.merge(
+                    results.flatMap { it.skipSegments },
+                    allStreams.flatMap { it.skipSegments },
+                )
                 if (allStreams.isEmpty()) {
                     throw IllegalStateException("No playable streams found for Episode $targetEpisode")
                 }
@@ -287,8 +333,10 @@ class PlayerViewModel @Inject constructor(
                 }
                 val allStreams = results.flatMap { it.streams }
                 val allSubtitles = results.flatMap { it.subtitles }.distinctBy { it.url }
-                val allSkipSegments = results.flatMap { it.skipSegments }
-                    .distinctBy { "${it.type}_${it.startMs}_${it.endMs}" }
+                val allSkipSegments = SkipSegmentParser.merge(
+                    results.flatMap { it.skipSegments },
+                    allStreams.flatMap { it.skipSegments },
+                )
                 if (allStreams.isEmpty()) {
                     throw IllegalStateException("No playable streams found for ${dub.languageName}")
                 }

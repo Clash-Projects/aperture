@@ -34,6 +34,7 @@ class ApiException(message: String, cause: Throwable? = null) : Exception(messag
 data class ResolvedPlayResult(
     val data: H5PlayDataModel,
     val referer: String,
+    val rawJson: String = "",
 )
 
 @Singleton
@@ -457,7 +458,7 @@ class MediaHttpClient @Inject constructor(
                 val dataJson = unwrapEnvelope(raw)
                 val data = json.decodeFromString(H5PlayDataModel.serializer(), dataJson)
                 recordHostSuccess(cleanHost)
-                val result = ResolvedPlayResult(data = data, referer = referer)
+                val result = ResolvedPlayResult(data = data, referer = referer, rawJson = dataJson)
                 streamCache[cacheKey] = PlayCacheEntry(result, System.currentTimeMillis() + streamCacheTtlMs)
                 return@withContext result
             } catch (e: IOException) {

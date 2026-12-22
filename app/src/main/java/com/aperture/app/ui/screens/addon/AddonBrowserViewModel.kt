@@ -46,6 +46,7 @@ import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.domain.model.ProviderResolutionResult
 import com.aperture.app.domain.model.SeasonInfo
 import com.aperture.app.domain.model.SkipSegment
+import com.aperture.app.domain.model.SkipSegmentParser
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
@@ -1751,6 +1752,7 @@ class AddonBrowserViewModel @Inject constructor(
                     } else null
                 }
 
+            val metaSkips = extractStremioMetaSkips(stremioMeta, season, epNumber, isSeries)
             if (stremioVideoId != null && stremioStreamAddons.isNotEmpty()) {
                 val stremioRes = coroutineScope {
                     stremioStreamAddons.map { streamManifest ->
@@ -1761,6 +1763,7 @@ class AddonBrowserViewModel @Inject constructor(
                                 providerName = "${streamManifest.resolvedEcosystem.displayName} • ${streamManifest.name}",
                                 streams = res.streams,
                                 subtitles = res.subtitles,
+                                skipSegments = SkipSegmentParser.merge(res.skipSegments, metaSkips),
                                 error = when {
                                     res.streams.isNotEmpty() -> null
                                     res.hadTorrentOnlyStreams -> "Returned P2P torrent-only results (HTTPS required)"
@@ -1852,7 +1855,6 @@ class AddonBrowserViewModel @Inject constructor(
         val results = snap.availableSourceResults
         val allStreams = results.flatMap { it.streams }.distinctBy { it.url }
         val allSubs = results.flatMap { it.subtitles }.distinctBy { it.url }
-        val allSkips = results.flatMap { it.skipSegments }.distinctBy { "${it.type}_${it.startMs}_${it.endMs}" }
         val chosenIdx = allStreams.indexOfFirst { it.id == stream.id || it.url == stream.url }.coerceAtLeast(0)
         val stremioMeta = snap.stremioMeta
         val meta = snap.selectedAniListMeta ?: aniListMetaCache[item.id]
@@ -1864,6 +1866,12 @@ class AddonBrowserViewModel @Inject constructor(
             if (snap.addon?.manifest?.isStremioHttp == true) snap.stremioSelectedSeason else 1
         } else 0
         val epNumber = if (isSeries) episode.coerceAtLeast(1) else 0
+        val metaSkips = extractStremioMetaSkips(stremioMeta, season, epNumber, isSeries)
+        val allSkips = SkipSegmentParser.merge(
+            results.flatMap { it.skipSegments },
+            allStreams.flatMap { it.skipSegments },
+            metaSkips,
+        )
         val totalEps = maxOf(
             stremioMeta?.seasons?.get(season)?.size ?: 0,
             detail?.totalEpisodes ?: 0,
@@ -2007,7 +2015,16 @@ class AddonBrowserViewModel @Inject constructor(
                                 audioLabel = prov?.name ?: activeManifest.name,
                                 streams = jsRes.streams,
                                 subtitles = jsRes.subtitles,
-                                skipSegments = jsRes.skipSegments,
+                                skipSegments = SkipSegmentParser.merge(
+                                    jsRes.skipSegments,
+                                    jsRes.streams.flatMap { it.skipSegments },
+                                    extractStremioMetaSkips(
+                                        stremioMeta = stateSnapshot.stremioMeta,
+                                        season = epItem?.season ?: stateSnapshot.stremioSelectedSeason,
+                                        epNumber = epItem?.number ?: epNumber,
+                                        isSeries = (item.category != MediaCategory.MOVIE),
+                                    ),
+                                ),
                             ),
                         )
                     } else {
@@ -2324,6 +2341,14 @@ class AddonBrowserViewModel @Inject constructor(
             externalSubs)
             .distinctBy { it.url }
         val hadTorrentOnly = stremioResults.any { it.hadTorrentOnlyStreams }
+        val metaSkips = extractStremioMetaSkips(stremioMeta, season, epNumber, hasSeasons)
+        val skipSegments = SkipSegmentParser.merge(
+            stremioResults.flatMap { it.skipSegments },
+            bridgeResults.flatMap { it.skipSegments },
+            repoResults.flatMap { it.skipSegments },
+            streams.flatMap { it.skipSegments },
+            metaSkips,
+        )
 
         if (streams.isNotEmpty()) {
             val effectiveSeason = if (hasSeasons) season else 0
@@ -2341,7 +2366,7 @@ class AddonBrowserViewModel @Inject constructor(
                     audioLabel = manifest?.name ?: "Aperture",
                     streams = streams,
                     subtitles = subtitles,
-                    skipSegments = emptyList(),
+                    skipSegments = skipSegments,
                 ),
             )
         }
@@ -2485,8 +2510,10 @@ class AddonBrowserViewModel @Inject constructor(
 
         val allStreams = resolvedResults.flatMap { it.streams }
         val allSubtitles = resolvedResults.flatMap { it.subtitles }.distinctBy { it.url }
-        val allSkipSegments = resolvedResults.flatMap { it.skipSegments }
-            .distinctBy { "${it.type}_${it.startMs}_${it.endMs}" }
+        val allSkipSegments = SkipSegmentParser.merge(
+            resolvedResults.flatMap { it.skipSegments },
+            allStreams.flatMap { it.skipSegments },
+        )
 
         if (allStreams.isEmpty()) {
             return Result.failure(
@@ -2667,6 +2694,20 @@ class AddonBrowserViewModel @Inject constructor(
         items
             .let { list -> if (allowNsfw) list else list.filter { ContentSafetyFilter.isSafe(it) } }
             .distinctBy { it.id }
+
+    private fun extractStremioMetaSkips(
+        stremioMeta: StremioMetaDetail?,
+        season: Int,
+        epNumber: Int,
+        isSeries: Boolean,
+    ): List<SkipSegment> {
+        val epSkips = stremioMeta?.seasons?.get(season)
+            ?.firstOrNull { it.episode == epNumber }
+            ?.skipSegments
+            .orEmpty()
+        val rootSkips = if (!isSeries) stremioMeta?.skipSegments.orEmpty() else emptyList()
+        return SkipSegmentParser.merge(epSkips, rootSkips)
+    }
 
     private fun normalizeQualityPref(raw: String): String = when (raw.trim().lowercase()) {
         "2160p", "4k" -> "1080p"

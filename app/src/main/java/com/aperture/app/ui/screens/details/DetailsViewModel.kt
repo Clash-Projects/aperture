@@ -19,6 +19,7 @@ import com.aperture.app.domain.model.MediaDetail
 import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.domain.model.ProviderResolutionResult
 import com.aperture.app.domain.model.SkipSegment
+import com.aperture.app.domain.model.SkipSegmentParser
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -561,8 +562,10 @@ class DetailsViewModel @Inject constructor(
 
             val allStreams = results.flatMap { it.streams }
             val allSubtitles = results.flatMap { it.subtitles }.distinctBy { it.url }
-            val allSkipSegments = results.flatMap { it.skipSegments }
-                .distinctBy { "${it.type}_${it.startMs}_${it.endMs}" }
+            val allSkipSegments = SkipSegmentParser.merge(
+                results.flatMap { it.skipSegments },
+                allStreams.flatMap { it.skipSegments },
+            )
             val initialStreamIdx = PlaybackPreferenceResolver.selectPreferredStreamIndex(
                 streams = allStreams,
                 preferredQuality = prefs.preferredQuality,
@@ -616,8 +619,10 @@ class DetailsViewModel @Inject constructor(
         val results = _uiState.value.providerResults
         val allStreams = results.flatMap { it.streams }
         val allSubtitles = results.flatMap { it.subtitles }.distinctBy { it.url }
-        val allSkipSegments = results.flatMap { it.skipSegments }
-            .distinctBy { "${it.type}_${it.startMs}_${it.endMs}" }
+        val allSkipSegments = SkipSegmentParser.merge(
+            results.flatMap { it.skipSegments },
+            allStreams.flatMap { it.skipSegments },
+        )
         val idx = allStreams.indexOfFirst { it.id == stream.id }.coerceAtLeast(0)
         val isSeries = detail.seasons.isNotEmpty() || detail.totalSeasons > 0
         val effectiveSeason = _uiState.value.selectedSeason

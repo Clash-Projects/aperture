@@ -114,6 +114,7 @@ import androidx.media3.ui.PlayerView
 import com.aperture.app.R
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.PlaybackPreferenceResolver
+import com.aperture.app.domain.model.SkipSegmentParser
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.theme.ApertureColors
@@ -149,6 +150,7 @@ fun PlayerScreen(
     val isSwitchingDub by viewModel.isSwitchingDub.collectAsStateWithLifecycle()
     val subtitleCues by viewModel.subtitleCues.collectAsStateWithLifecycle()
     val useExoFallbackSubtitle by viewModel.useExoFallbackSubtitle.collectAsStateWithLifecycle()
+    val introDbSkipSegments by viewModel.introDbSkipSegments.collectAsStateWithLifecycle()
 
     var activePayload by remember { mutableStateOf(payload) }
     var currentStreamIndex by remember {
@@ -1023,11 +1025,63 @@ fun PlayerScreen(
         }
     }
 
-    // Active Skip Segment (only when real metadata timestamps exist and position falls inside)
-    val activeSkipSegment by remember(activePayload.skipSegments, currentPosMs) {
+    // Active Skip Segment: prefer addon timings (per-stream -> provider/meta), fall back to IntroDB if absent
+    val addonSkipSegments = remember(currentStream?.skipSegments, activePayload.skipSegments) {
+        SkipSegmentParser.mergePreferringPrimary(
+            primary = currentStream?.skipSegments.orEmpty(),
+            fallback = activePayload.skipSegments,
+        )
+    }
+
+    LaunchedEffect(
+        activePayload.subjectId,
+        activePayload.sourceItemId,
+        activePayload.season,
+        activePayload.episode,
+        addonSkipSegments,
+    ) {
+        viewModel.loadIntroDbFallbackIfNeeded(
+            payload = activePayload,
+            hasAddonSegments = addonSkipSegments.isNotEmpty(),
+        )
+    }
+
+    val effectiveSkipSegments = remember(addonSkipSegments, introDbSkipSegments) {
+        if (addonSkipSegments.isNotEmpty()) addonSkipSegments else introDbSkipSegments
+    }
+
+    var skippedSegmentKeys by remember(
+        activePayload.subjectId,
+        activePayload.season,
+        activePayload.episode,
+        currentStreamIndex,
+    ) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+
+    LaunchedEffect(currentPosMs, effectiveSkipSegments) {
+        if (skippedSegmentKeys.isNotEmpty()) {
+            val stillInRange = skippedSegmentKeys.filter { key ->
+                val seg = effectiveSkipSegments.firstOrNull { "${it.type}_${it.startMs}_${it.endMs}" == key }
+                seg != null && currentPosMs >= seg.startMs && currentPosMs < seg.endMs
+            }.toSet()
+            if (stillInRange.size != skippedSegmentKeys.size) {
+                skippedSegmentKeys = stillInRange
+            }
+        }
+    }
+
+    val activeSkipSegment by remember(effectiveSkipSegments, currentPosMs, durationMs, skippedSegmentKeys) {
         derivedStateOf {
-            activePayload.skipSegments.firstOrNull { seg ->
-                currentPosMs in seg.startMs until seg.endMs
+            effectiveSkipSegments.firstOrNull { seg ->
+                val key = "${seg.type}_${seg.startMs}_${seg.endMs}"
+                if (key in skippedSegmentKeys) return@firstOrNull false
+                if (seg.endMs == Long.MAX_VALUE) {
+                    durationMs > seg.startMs && currentPosMs in seg.startMs until durationMs
+                } else {
+                    val clampedEnd = if (durationMs > 0L) seg.endMs.coerceAtMost(durationMs) else seg.endMs
+                    clampedEnd > seg.startMs && currentPosMs in seg.startMs until clampedEnd
+                }
             }
         }
     }
@@ -1483,15 +1537,25 @@ fun PlayerScreen(
             }
         }
 
-        // Skip Intro / Recap / Outro / Credits Pill (only when real metadata matches current position)
+        // Skip Intro / Recap / Outro / Credits Pill (from addons or IntroDB fallback)
         if (!inPipMode && !isLocked && nextEpisodeCountdown == 0) {
             SkipSegmentOverlay(
                 segment = activeSkipSegment,
                 controlsVisible = controlsVisible,
                 onSkip = { seg ->
-                    exoPlayer.seekTo(seg.endMs)
-                    currentPosMs = seg.endMs
-                    toastMessage = "Skipped ${seg.type.name.lowercase().replaceFirstChar { it.uppercase() }}"
+                    val rawTarget = if (seg.endMs == Long.MAX_VALUE) {
+                        durationMs.coerceAtLeast(seg.startMs)
+                    } else {
+                        seg.endMs
+                    }
+                    val targetMs = if (durationMs > 0L) rawTarget.coerceIn(0L, durationMs) else rawTarget
+                    skippedSegmentKeys = skippedSegmentKeys + "${seg.type}_${seg.startMs}_${seg.endMs}"
+                    exoPlayer.seekTo(targetMs)
+                    currentPosMs = targetMs
+                    val suffix = seg.label.removePrefix("Skip ").trim().ifBlank {
+                        seg.type.name.lowercase().replaceFirstChar { it.uppercase() }
+                    }
+                    toastMessage = "Skipped $suffix"
                 },
                 modifier = Modifier.align(Alignment.BottomEnd),
             )

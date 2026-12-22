@@ -19,6 +19,8 @@ import androidx.annotation.Keep
 import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.network.TrackerBlocker
 import com.aperture.app.domain.model.ProviderResolutionResult
+import com.aperture.app.domain.model.SkipSegment
+import com.aperture.app.domain.model.SkipSegmentParser
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -201,6 +203,11 @@ class NuvioJsRunner @Inject constructor(
             providerId = "${manifest.id}:${provider.id}",
             json = json,
         )
+        val skipSegments = parseJsSkipSegments(
+            rawResultJson = rawResultJson,
+            streams = streams,
+            json = json,
+        )
 
         val hasOnlyMagnets = streams.isNotEmpty() && streams.all { it.format.equals("MAGNET", ignoreCase = true) }
         val reason = when {
@@ -215,6 +222,7 @@ class NuvioJsRunner @Inject constructor(
             providerName = providerLabel,
             streams = streams,
             subtitles = subtitles,
+            skipSegments = skipSegments,
             error = if (streams.isNotEmpty()) null else (errorMsg ?: "No streams found on ${provider.name}"),
             failureReason = reason,
         )
@@ -451,12 +459,18 @@ class NuvioJsRunner @Inject constructor(
             providerId = "${manifest.id}:${provider.id}",
             json = json,
         )
+        val skipSegments = parseJsSkipSegments(
+            rawResultJson = rawResultJson,
+            streams = streams,
+            json = json,
+        )
         val hasOnlyMagnets = streams.isNotEmpty() && streams.all { it.format.equals("MAGNET", ignoreCase = true) }
         return ProviderResolutionResult(
             providerId = "${manifest.id}:${provider.id}",
             providerName = providerLabel,
             streams = streams,
             subtitles = subtitles,
+            skipSegments = skipSegments,
             error = if (streams.isNotEmpty()) null else (errorMsg ?: "No streams returned by ${provider.name}"),
             failureReason = when {
                 streams.isNotEmpty() && !hasOnlyMagnets -> ProviderFailureReason.NONE
@@ -1371,6 +1385,29 @@ class NuvioJsRunner @Inject constructor(
                   return;
                 }
 
+                function __extractSkipFields(obj, target) {
+                  if (!obj || typeof obj !== "object") return;
+                  var keys = [
+                    "skipTimings", "skip_timings", "skipSegments", "skip_segments",
+                    "skipTimes", "skip_times", "skips", "segments", "timestamps",
+                    "timeStamps", "chapters", "intros", "introOutro", "intro_outro",
+                    "intro", "op", "opening", "outro", "ed", "ending",
+                    "recap", "credits", "endCredits", "end_credits", "post_credits",
+                    "introStart", "intro_start", "introEnd", "intro_end",
+                    "outroStart", "outro_start", "outroEnd", "outro_end",
+                    "opStart", "op_start", "opEnd", "op_end",
+                    "edStart", "ed_start", "edEnd", "ed_end"
+                  ];
+                  keys.forEach(function(k) {
+                    if (obj[k] !== undefined && obj[k] !== null && target[k] === undefined) {
+                      target[k] = obj[k];
+                    }
+                  });
+                  if (obj.data && typeof obj.data === "object") {
+                    __extractSkipFields(obj.data, target);
+                  }
+                }
+
                 if (__inv.mode === "episodeStreams") {
                   const epUrl = String(__inv.episodeUrl || __inv.subjectId || __inv.id || "");
                   const fnGetVideo = __pickFn("getVideoSources");
@@ -1392,18 +1429,24 @@ class NuvioJsRunner @Inject constructor(
                       } catch (_) {}
                     }
                     const collected = [];
+                    const srvSkipCarry = {};
                     const epObj = { id: epUrl, url: epUrl, number: __inv.episode || 1, title: __inv.title || "", provider: __inv.providerId || "" };
                     for (let i = 0; i < serverNames.length; i++) {
                       try {
                         const srv = await fnFindServer(epObj, serverNames[i]);
+                        if (srv && typeof srv === "object") {
+                          __extractSkipFields(srv, srvSkipCarry);
+                        }
                         if (srv && Array.isArray(srv.videoSources)) {
                           srv.videoSources.forEach(function(vs) {
-                            collected.push(Object.assign({ headers: srv.headers || {} }, vs));
+                            const merged = Object.assign({ headers: srv.headers || {} }, vs);
+                            __extractSkipFields(srv, merged);
+                            collected.push(merged);
                           });
                         }
                       } catch (_) {}
                     }
-                    rawResult = { streams: collected };
+                    rawResult = Object.assign({ streams: collected }, srvSkipCarry);
                   } else if (fnGetStreams) {
                     rawResult = await fnGetStreams(epUrl, "tv", 1, __inv.episode || 1);
                   } else {
@@ -1437,7 +1480,9 @@ class NuvioJsRunner @Inject constructor(
                     }
                     if (Array.isArray(rawResult.subtitles)) resolvedSubtitles = rawResult.subtitles;
                   }
-                  window.ApertureBridge.submitResult(JSON.stringify({ streams: resolvedStreams, subtitles: resolvedSubtitles }));
+                  const epOut = { streams: resolvedStreams, subtitles: resolvedSubtitles };
+                  __extractSkipFields(rawResult, epOut);
+                  window.ApertureBridge.submitResult(JSON.stringify(epOut));
                   return;
                 }
 
@@ -1537,7 +1582,9 @@ class NuvioJsRunner @Inject constructor(
                     }
                   });
                 }
-                window.ApertureBridge.submitResult(JSON.stringify({ streams: resolvedStreams, subtitles: resolvedSubtitles }));
+                const streamOut = { streams: resolvedStreams, subtitles: resolvedSubtitles };
+                __extractSkipFields(rawResult, streamOut);
+                window.ApertureBridge.submitResult(JSON.stringify(streamOut));
               } catch (e) {
                 window.ApertureBridge.submitResult(JSON.stringify({ error: String((e && e.message) || e || "Script execution error") }));
               }
@@ -1887,6 +1934,7 @@ class NuvioJsRunner @Inject constructor(
             val root = runCatching { json.parseToJsonElement(rawResultJson) as? JsonObject }.getOrNull()
                 ?: return emptyList<StreamSource>() to "Invalid response from JS provider."
             val errMsg = (root["error"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            val rootSkipSegments = SkipSegmentParser.parseFromJsonObject(root)
             val streamsArr = root["streams"] as? JsonArray
                 ?: return emptyList<StreamSource>() to errMsg
 
@@ -1918,6 +1966,10 @@ class NuvioJsRunner @Inject constructor(
                         val valStr = (v as? JsonPrimitive)?.contentOrNull?.trim() ?: return@mapNotNull null
                         if (valStr.isEmpty()) null else k to valStr
                     }?.toMap().orEmpty()
+                val streamSkipSegments = SkipSegmentParser.merge(
+                    SkipSegmentParser.parseFromJsonObject(obj),
+                    rootSkipSegments,
+                )
                 val format = when {
                     safeUrl.startsWith("magnet:", ignoreCase = true) -> "MAGNET"
                     safeUrl.contains(".m3u8", ignoreCase = true) -> "HLS"
@@ -1941,10 +1993,23 @@ class NuvioJsRunner @Inject constructor(
                         providerId = providerId,
                         providerName = providerName,
                         headers = headers,
+                        skipSegments = streamSkipSegments,
                     ),
                 )
             }
             return streams.distinctBy { it.url } to errMsg
+        }
+
+        internal fun parseJsSkipSegments(
+            rawResultJson: String,
+            streams: List<StreamSource>,
+            json: Json,
+        ): List<SkipSegment> {
+            val root = runCatching { json.parseToJsonElement(rawResultJson) as? JsonObject }.getOrNull()
+            return SkipSegmentParser.merge(
+                SkipSegmentParser.parseFromJsonObject(root),
+                streams.flatMap { it.skipSegments },
+            )
         }
 
         internal fun parseJsHomeSections(

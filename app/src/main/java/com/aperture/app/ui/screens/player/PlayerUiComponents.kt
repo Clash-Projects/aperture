@@ -1058,6 +1058,7 @@ fun SkipSegmentOverlay(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(50))
+                    .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
                     .clickable { onSkip(seg) }
                     .testTag("player_skip_segment_button"),
             ) {

@@ -18,6 +18,7 @@ import com.aperture.app.data.remote.MediaHttpClient
 import com.aperture.app.data.remote.model.H5CaptionDataModel
 import com.aperture.app.domain.model.ProviderResolutionResult
 import com.aperture.app.domain.model.SkipSegment
+import com.aperture.app.domain.model.SkipSegmentParser
 import com.aperture.app.domain.model.SkipSegmentType
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
@@ -179,9 +180,11 @@ class BuiltInMediaProvider(
             .distinctBy { it.url }
             .sortedByDescending { it.resolution }
 
-        val parsedSkipSegments = data?.skipSegments.orEmpty().mapNotNull { seg ->
+        val typedSkipSegments = data?.skipSegments.orEmpty().mapNotNull { seg ->
             parseSkipSegment(seg.type, seg.startMs, seg.endMs, seg.startSec, seg.endSec, seg.label)
         }
+        val rawParsedSkipSegments = SkipSegmentParser.parseFromJsonString(playResult?.rawJson.orEmpty())
+        val parsedSkipSegments = SkipSegmentParser.merge(typedSkipSegments, rawParsedSkipSegments)
 
         ProviderResolutionResult(
             providerId = id,
@@ -316,9 +319,13 @@ class CustomJsonProvider(
                         url = sub.url,
                     )
                 }
-                val skipSegs = parsed.skipSegments.mapNotNull { seg ->
+                val typedSkips = parsed.skipSegments.mapNotNull { seg ->
                     parseSkipSegment(seg.type, seg.startMs, seg.endMs, seg.startSec, seg.endSec, seg.label)
                 }
+                val skipSegs = SkipSegmentParser.merge(
+                    typedSkips,
+                    SkipSegmentParser.parseFromJsonString(body, json),
+                )
                 ProviderResolutionResult(
                     providerId = id,
                     providerName = name,
@@ -434,6 +441,7 @@ class StremioAddonPlaybackProvider(
             providerName = name,
             streams = streamsResult.streams,
             subtitles = allSubs,
+            skipSegments = streamsResult.skipSegments,
             error = when {
                 streamsResult.streams.isNotEmpty() -> null
                 streamsResult.hadTorrentOnlyStreams -> "$name returned P2P torrent-only results (HTTP/HTTPS streams required)"
@@ -877,6 +885,7 @@ class PlaybackProviderManager @Inject constructor(
                                         providerName = entryLabel,
                                         streams = res.streams,
                                         subtitles = (res.subtitles + extraSubs).distinctBy { it.url },
+                                        skipSegments = res.skipSegments,
                                         error = when {
                                             res.streams.isNotEmpty() -> null
                                             res.hadTorrentOnlyStreams -> "${entry.name} returned P2P torrent-only results"
