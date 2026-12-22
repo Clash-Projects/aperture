@@ -129,7 +129,7 @@ class NuvioJsRunner @Inject constructor(
             scriptCode = scriptCode,
             extractorScriptsByHost = extractorMap,
             invocationJson = invocationJson,
-            settings = settings,
+            pluginSettings = settings,
             timeoutMs = timeoutMs,
         )
 
@@ -203,7 +203,7 @@ class NuvioJsRunner @Inject constructor(
             scriptCode = scriptCode,
             extractorScriptsByHost = extractorMap,
             invocationJson = invocationJson,
-            settings = settings,
+            pluginSettings = settings,
             timeoutMs = timeoutMs,
         ) ?: return Result.failure(IllegalStateException("${provider.name}.$methodName() timed out"))
 
@@ -318,14 +318,14 @@ class NuvioJsRunner @Inject constructor(
         scriptCode: String,
         extractorScriptsByHost: Map<String, String>,
         invocationJson: String,
-        settings: Map<String, String>,
+        pluginSettings: Map<String, String>,
         timeoutMs: Long,
     ): String? {
         val deferred = CompletableDeferred<String?>()
         val htmlPayload = buildSandboxHtml(
             scriptCode = scriptCode,
             invocationJson = invocationJson,
-            settingsJson = JSONObject(settings).toString(),
+            settingsJson = JSONObject(pluginSettings).toString(),
             extractorHostsJson = JSONObject().apply {
                 extractorScriptsByHost.forEach { (k, v) -> put(k, v) }
             }.toString(),
@@ -335,12 +335,12 @@ class NuvioJsRunner @Inject constructor(
         return try {
             withContext(Dispatchers.Main) {
                 val wv = WebView(context).apply {
-                    settings.javaScriptEnabled = true
-                    settings.allowFileAccess = false
-                    settings.allowContentAccess = false
-                    settings.domStorageEnabled = false
-                    settings.databaseEnabled = false
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    this.settings.javaScriptEnabled = true
+                    this.settings.allowFileAccess = false
+                    this.settings.allowContentAccess = false
+                    this.settings.domStorageEnabled = false
+                    this.settings.databaseEnabled = false
+                    this.settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     webViewClient = object : WebViewClient() {
                         override fun shouldInterceptRequest(
                             view: WebView?,

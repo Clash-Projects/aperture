@@ -260,9 +260,19 @@ object AddonManifestParser {
             val obj = elem as? JsonObject ?: return@any false
             obj.containsKey("pkg") && (obj.containsKey("apk") || obj.containsKey("sources"))
         }
+        val looksLikeMangayomi = !looksLikeLegado && !looksLikeKeiyoushiOrAniyomi && array.any { elem ->
+            val obj = elem as? JsonObject ?: return@any false
+            obj.containsKey("sourceCodeUrl") && (
+                obj.containsKey("typeCode") ||
+                    obj.containsKey("itemType") ||
+                    obj.containsKey("apiUrl") ||
+                    obj.containsKey("lang")
+                )
+        }
         val parsedProviders = when {
             looksLikeLegado -> parseLegadoBookSourceEntries(array, repoMaintainer)
             looksLikeKeiyoushiOrAniyomi -> parseKeiyoushiAniyomiEntries(array, baseFromSource.orEmpty(), sourceUrl, repoMaintainer)
+            looksLikeMangayomi -> parseMangayomiEntries(array, baseFromSource.orEmpty(), repoMaintainer)
             else -> parseProviderEntries(array, baseFromSource.orEmpty(), repoMaintainer)
         }
         if (parsedProviders.isEmpty()) {
@@ -280,7 +290,7 @@ object AddonManifestParser {
         val detectedEco = AddonEcosystem.detect(
             explicitEcosystem = ecosystemHint.ifBlank {
                 when {
-                    hasApk -> AddonEcosystem.ANIYOMI.key
+                    hasApk || looksLikeMangayomi -> AddonEcosystem.ANIYOMI.key
                     hasCs3 -> AddonEcosystem.CLOUDSTREAM.key
                     hasJs -> AddonEcosystem.NUVIO.key
                     else -> ""
@@ -642,6 +652,85 @@ object AddonManifestParser {
                 description = group.ifBlank { "Legado book source descriptor" }.take(240),
                 isEnabled = enabled,
                 maintainer = defaultMaintainer,
+                isNsfw = isNsfw,
+            )
+        }.distinctBy { it.id }
+    }
+
+    private fun parseMangayomiEntries(
+        arr: JsonArray,
+        fallbackBaseUrl: String,
+        defaultMaintainer: String,
+    ): List<AddonProviderEntry> {
+        return arr.mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val rawName = (obj["name"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val rawId = (obj["id"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val rawSourceCodeUrl = (obj["sourceCodeUrl"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val rawBaseUrl = ((obj["baseUrl"] as? JsonPrimitive)?.contentOrNull
+                ?: (obj["apiUrl"] as? JsonPrimitive)?.contentOrNull)
+                ?.trim()
+                .orEmpty()
+            if (rawName.isEmpty() && rawSourceCodeUrl.isEmpty() && rawBaseUrl.isEmpty()) return@mapNotNull null
+
+            val resolvedCodeUrl = resolveRelativeOrAbsoluteUrl(rawSourceCodeUrl, fallbackBaseUrl).orEmpty()
+            val resolvedSiteUrl = AddonValidator.validateAddonEndpointUrl(rawBaseUrl).orEmpty()
+            val finalSourceUrl = resolvedCodeUrl.ifBlank { resolvedSiteUrl }.ifBlank { fallbackBaseUrl }
+            val lang = (obj["lang"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val version = (obj["version"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val iconUrl = (obj["iconUrl"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val isNsfw = extractNsfwFlag(obj)
+            val isEnabled = (obj["enabled"] as? JsonPrimitive)?.booleanOrNull ?: true
+
+            val typeCodeInt = (obj["typeCode"] as? JsonPrimitive)?.intOrNull
+                ?: (obj["itemType"] as? JsonPrimitive)?.intOrNull
+            val typeCodeStr = ((obj["typeCode"] as? JsonPrimitive)?.contentOrNull
+                ?: (obj["itemType"] as? JsonPrimitive)?.contentOrNull)
+                ?.trim()
+                ?.lowercase(Locale.ROOT)
+                .orEmpty()
+
+            val inferredTypes = when {
+                typeCodeInt == 0 || typeCodeStr == "manga" || typeCodeStr == "manhwa" ||
+                    typeCodeStr == "manhua" || typeCodeStr == "comic" -> listOf("manga")
+                typeCodeInt == 2 || typeCodeStr == "novel" || typeCodeStr == "lightnovel" ||
+                    typeCodeStr == "webnovel" -> listOf("novel")
+                typeCodeStr.contains("movie") || typeCodeStr.contains("series") || typeCodeStr == "tv" ->
+                    listOf("movie", "series")
+                typeCodeInt == 1 || typeCodeStr == "anime" -> listOf("anime")
+                else -> listOf("manga")
+            }
+
+            val entryFormat = if (resolvedCodeUrl.substringBefore('?').endsWith(".js", ignoreCase = true)) {
+                "js"
+            } else {
+                "mangayomi"
+            }
+            val descText = buildString {
+                if (version.isNotBlank()) append("v$version")
+                if (resolvedSiteUrl.isNotBlank()) {
+                    if (isNotEmpty()) append(" • ")
+                    append(resolvedSiteUrl.removePrefix("https://").removePrefix("http://"))
+                }
+                if (isEmpty()) append("Mangayomi extension descriptor")
+            }
+
+            val stableId = sanitizeIdToken(rawId).ifBlank {
+                buildStableId(resolvedCodeUrl.ifBlank { rawBaseUrl }.ifBlank { rawName }, prefix = "mangayomi")
+            }
+
+            AddonProviderEntry(
+                id = stableId,
+                name = rawName.ifBlank { stableId }.take(64),
+                types = inferredTypes,
+                languages = if (lang.isNotBlank()) listOf(lang) else emptyList(),
+                sourceUrl = finalSourceUrl,
+                format = entryFormat,
+                scriptFormat = "mangayomi",
+                logoUrl = iconUrl,
+                description = descText.take(240),
+                isEnabled = isEnabled,
+                maintainer = extractMaintainer(obj, finalSourceUrl).ifBlank { defaultMaintainer },
                 isNsfw = isNsfw,
             )
         }.distinctBy { it.id }

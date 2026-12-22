@@ -48,6 +48,24 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
+-keep @kotlinx.serialization.Serializable class com.aperture.app.data.debrid.** { *; }
+-keep,includedescriptorclasses class com.aperture.app.data.debrid.**$$serializer { *; }
+-keepclassmembers class com.aperture.app.data.debrid.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.aperture.app.data.debrid.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+-keep @kotlinx.serialization.Serializable class com.aperture.app.data.preferences.** { *; }
+-keep,includedescriptorclasses class com.aperture.app.data.preferences.**$$serializer { *; }
+-keepclassmembers class com.aperture.app.data.preferences.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.aperture.app.data.preferences.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
 # OkHttp / Conscrypt optional warnings
 -dontwarn okhttp3.**
 -dontwarn okio.**

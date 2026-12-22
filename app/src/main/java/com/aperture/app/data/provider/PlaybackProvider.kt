@@ -10,6 +10,7 @@ import com.aperture.app.data.addon.ProviderFailureReason
 import com.aperture.app.data.addon.RestEmbedAddonClient
 import com.aperture.app.data.addon.SourceHealthStore
 import com.aperture.app.data.addon.StremioHttpClient
+import com.aperture.app.data.debrid.DebridResolver
 import com.aperture.app.data.local.ProviderDao
 import com.aperture.app.data.local.ProviderEntity
 import com.aperture.app.data.remote.MediaApiConfig
@@ -26,6 +27,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -490,6 +492,7 @@ class PlaybackProviderManager @Inject constructor(
     private val restEmbedAddonClient: RestEmbedAddonClient,
     private val nuvioJsRunner: NuvioJsRunner,
     private val healthStore: SourceHealthStore,
+    private val debridResolver: DebridResolver,
 ) {
     fun observeProviders(): Flow<List<ProviderEntity>> = providerDao.observeProviders()
 
@@ -713,7 +716,51 @@ class PlaybackProviderManager @Inject constructor(
         } else {
             healthStore.recordFailure(providerKey, result.failureReason)
         }
-        return result
+        return maybeResolveMagnets(result)
+    }
+
+    private suspend fun maybeResolveMagnets(result: ProviderResolutionResult): ProviderResolutionResult {
+        if (result.streams.none { it.format.equals("MAGNET", ignoreCase = true) }) {
+            return result
+        }
+        val cfg = debridResolver.config.first()
+        if (!cfg.isConfigured) {
+            return result
+        }
+        var attempts = 0
+        val updatedStreams = result.streams.map { stream ->
+            if (stream.format.equals("MAGNET", ignoreCase = true) && attempts < MAX_DEBRID_ATTEMPTS) {
+                attempts++
+                val resolvedUrl = debridResolver.resolveMagnetToHttps(stream.url, stream.codec).getOrNull()
+                if (!resolvedUrl.isNullOrBlank()) {
+                    val lower = resolvedUrl.lowercase()
+                    val format = when {
+                        lower.contains(".m3u8") -> "HLS"
+                        lower.contains(".mpd") -> "DASH"
+                        else -> "MP4"
+                    }
+                    stream.copy(
+                        url = resolvedUrl,
+                        format = format,
+                        qualityLabel = if (stream.qualityLabel.isNotBlank()) {
+                            "${stream.qualityLabel} (${cfg.provider.displayName})"
+                        } else {
+                            cfg.provider.displayName
+                        },
+                        providerName = "${stream.providerName} • ${cfg.provider.displayName}",
+                    )
+                } else {
+                    stream
+                }
+            } else {
+                stream
+            }
+        }
+        return result.copy(streams = updatedStreams)
+    }
+
+    companion object {
+        private const val MAX_DEBRID_ATTEMPTS = 2
     }
 
     suspend fun resolveProviderRepoAddons(

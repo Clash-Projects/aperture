@@ -111,6 +111,7 @@ dependencies {
 
     implementation(libs.okhttp.core)
     implementation(libs.okhttp.logging)
+    implementation(libs.jsoup)
 
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)

@@ -108,6 +108,8 @@ import com.aperture.app.ui.screens.player.EmbedPlayerScreen
 import com.aperture.app.ui.screens.player.ExternalQualityPickerDialog
 import com.aperture.app.ui.screens.player.PlayerScreen
 import com.aperture.app.ui.screens.player.launchExternalPlayer
+import com.aperture.app.ui.screens.reader.MangaReaderScreen
+import com.aperture.app.ui.screens.reader.NovelReaderScreen
 import com.aperture.app.ui.screens.search.SearchScreen
 import com.aperture.app.ui.screens.settings.SettingsScreen
 import com.aperture.app.ui.theme.ApertureColors
@@ -396,6 +398,26 @@ fun ApertureNavHost(
                         if (embedPayload != null) {
                             EmbedPlayerScreen(
                                 payload = embedPayload,
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
+                    }
+
+                    composable("manga_reader") {
+                        val mangaPayload = playbackSessionHolder.currentMangaPayload
+                        if (mangaPayload != null) {
+                            MangaReaderScreen(
+                                payload = mangaPayload,
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
+                    }
+
+                    composable("novel_reader") {
+                        val novelPayload = playbackSessionHolder.currentNovelPayload
+                        if (novelPayload != null) {
+                            NovelReaderScreen(
+                                payload = novelPayload,
                                 onBack = { navController.popBackStack() },
                             )
                         }
