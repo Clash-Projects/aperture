@@ -150,6 +150,12 @@ fun AddonBrowserScreen(
             else -> null
         }
     }
+    val activeAddonLogoUrl = state.addon?.manifest?.let { manifest ->
+        manifest.logoUrl.ifBlank {
+            manifest.resolvedProviders.firstOrNull { it.isEnabled && it.logoUrl.isNotBlank() }?.logoUrl
+                ?: manifest.resolvedProviders.firstOrNull { it.logoUrl.isNotBlank() }?.logoUrl.orEmpty()
+        }
+    }.orEmpty()
     val addonDisplayName = when {
         state.addon != null -> {
             val manifest = state.addon!!.manifest
@@ -320,6 +326,7 @@ fun AddonBrowserScreen(
                 NativeAddonHomeContent(
                     addonName = addonDisplayName.ifBlank { state.addon?.manifest?.name ?: "Catalog" },
                     activeAddonLogoRes = activeAddonLogoRes,
+                    activeAddonLogoUrl = activeAddonLogoUrl,
                     isHostedInHome = isHostedInHome,
                     onActiveAddonClick = onActiveAddonClick,
                     loadedProviders = loadedAddonBarProviders,
@@ -485,6 +492,7 @@ fun AddonBrowserScreen(
 private fun NativeAddonHomeContent(
     addonName: String,
     activeAddonLogoRes: Int?,
+    activeAddonLogoUrl: String = "",
     isHostedInHome: Boolean,
     onActiveAddonClick: (() -> Unit)?,
     loadedProviders: List<Pair<InstalledAddon, AddonProviderEntry>>,
@@ -541,6 +549,7 @@ private fun NativeAddonHomeContent(
                     AddonHeroBannerPager(
                         addonName = addonName,
                         activeAddonLogoRes = activeAddonLogoRes,
+                        activeAddonLogoUrl = activeAddonLogoUrl,
                         isHostedInHome = isHostedInHome,
                         isMangaCatalog = state.isMangaCatalog,
                         onActiveAddonClick = onActiveAddonClick,
@@ -575,6 +584,7 @@ private fun NativeAddonHomeContent(
                                 ActiveAddonPill(
                                     addonName = addonName,
                                     logoRes = activeAddonLogoRes,
+                                    logoUrl = activeAddonLogoUrl,
                                     onClick = { onActiveAddonClick?.invoke() },
                                 )
                             }
@@ -982,6 +992,22 @@ private fun NativeAddonHomeContent(
                                     onRetry = onRefresh,
                                 )
                             }
+                            val activeAddon = state.addon
+                            if (activeAddon != null && activeAddon.manifest.isProviderRepo) {
+                                val packProviders = activeAddon.manifest.resolvedProviders
+                                if (packProviders.isNotEmpty()) {
+                                    item(key = "addon_provider_pack_overview") {
+                                        ProviderPackOverview(
+                                            addon = activeAddon,
+                                            providers = packProviders,
+                                            activeJsProviderId = state.activeJsProviderId,
+                                            onSelectOrToggle = { prov ->
+                                                onToggleProvider(activeAddon.manifest.id, prov)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -989,6 +1015,121 @@ private fun NativeAddonHomeContent(
         }
     }
 }
+}
+
+@Composable
+private fun ProviderPackOverview(
+    addon: InstalledAddon,
+    providers: List<AddonProviderEntry>,
+    activeJsProviderId: String,
+    onSelectOrToggle: (AddonProviderEntry) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = "Providers (${providers.count { it.isEnabled }}/${providers.size})",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = ApertureColors.TextPrimary,
+        )
+        providers.take(40).forEach { prov ->
+            val isActiveJs = prov.id == activeJsProviderId && prov.isEnabled
+            val cardShape = RoundedCornerShape(14.dp)
+            GlassPanel(
+                shape = cardShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (isActiveJs) {
+                            Modifier.border(1.dp, Color(0xFF4ADE80).copy(alpha = 0.65f), cardShape)
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 56.dp)
+                        .apertureFocusRing(shape = cardShape, borderWidth = 2.dp)
+                        .clickable { onSelectOrToggle(prov) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (prov.logoUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = prov.logoUrl,
+                            contentDescription = prov.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(9.dp)),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(ApertureColors.CharcoalElevated),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = prov.name.take(2).uppercase(),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = ApertureColors.TextPrimary,
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = prov.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (prov.isEnabled) ApertureColors.TextPrimary else ApertureColors.TextTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val metaLine = buildList {
+                            if (prov.format.isNotBlank()) add(prov.format.uppercase())
+                            if (prov.types.isNotEmpty()) add(prov.types.joinToString(" • ") { it.replaceFirstChar { c -> c.uppercase() } })
+                            if (prov.languages.isNotEmpty()) add(prov.languages.joinToString(", ").uppercase())
+                        }.joinToString(" · ")
+                        if (metaLine.isNotBlank()) {
+                            Text(
+                                text = metaLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ApertureColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = if (prov.isEnabled) Color(0xFF4ADE80).copy(alpha = 0.16f) else ApertureColors.CharcoalElevated,
+                    ) {
+                        Text(
+                            text = when {
+                                isActiveJs -> "Active"
+                                prov.isEnabled -> "Ready"
+                                else -> "Off"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (prov.isEnabled) Color(0xFF4ADE80) else ApertureColors.TextTertiary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1064,6 +1205,7 @@ private fun PosterGridRow(
 private fun AddonHeroBannerPager(
     addonName: String,
     activeAddonLogoRes: Int?,
+    activeAddonLogoUrl: String = "",
     isHostedInHome: Boolean,
     isMangaCatalog: Boolean = false,
     onActiveAddonClick: (() -> Unit)?,
@@ -1230,6 +1372,7 @@ private fun AddonHeroBannerPager(
                     ActiveAddonPill(
                         addonName = addonName,
                         logoRes = activeAddonLogoRes,
+                        logoUrl = activeAddonLogoUrl,
                         onClick = { onActiveAddonClick?.invoke() },
                     )
                 }

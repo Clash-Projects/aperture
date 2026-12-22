@@ -603,6 +603,44 @@ class AddonBrowserViewModel @Inject constructor(
             val safe = allowNsfwContent
             if (isStremio) {
                 if (manifest.stremioCatalogs.isEmpty()) {
+                    // Stream-only Stremio addon: load discovery catalog from another enabled catalog addon or AniList cleanly.
+                    val fallbackCatalog = addonRepository.getEnabledAddons()
+                        .firstOrNull { it.manifest.id != manifest.id && it.manifest.isStremioHttp && it.manifest.stremioCatalogs.isNotEmpty() }
+                    if (fallbackCatalog != null) {
+                        val (banners, sections) = runCatching {
+                            stremioHttpClient.fetchHomeFeed(fallbackCatalog.manifest, allowNsfwContent = safe)
+                        }.getOrDefault(emptyList<MediaItem>() to emptyList())
+                        if (sections.isNotEmpty()) {
+                            _uiState.update {
+                                it.copy(
+                                    isLoadingFeed = false,
+                                    isRefreshing = false,
+                                    featuredBanners = banners,
+                                    sections = sections,
+                                    feedError = null,
+                                )
+                            }
+                            return@launch
+                        }
+                    }
+                    val aniFeed = aniListMetadataClient.fetchHomeFeed(
+                        mediaType = aniListType,
+                        allowNsfwContent = safe,
+                    )
+                    if (aniFeed.sections.isNotEmpty()) {
+                        aniListMetaCache.putAll(aniFeed.metaById)
+                        _uiState.update {
+                            it.copy(
+                                useAniListCatalog = true,
+                                isLoadingFeed = false,
+                                isRefreshing = false,
+                                featuredBanners = aniFeed.banners,
+                                sections = aniFeed.sections,
+                                feedError = null,
+                            )
+                        }
+                        return@launch
+                    }
                     _uiState.update {
                         it.copy(
                             isLoadingFeed = false,
@@ -705,15 +743,24 @@ class AddonBrowserViewModel @Inject constructor(
                         return@launch
                     }
                 }
+                val hasAnyNonJsDescriptors = manifest.resolvedProviders.any { p ->
+                    val fmt = p.format.lowercase()
+                    fmt in setOf("cs3", "apk", "mangayomi", "legado")
+                }
                 val isAnimeFocused = manifest.resolvedProviders.any { p ->
                     p.types.any { it.contains("anime", ignoreCase = true) }
                 } || manifest.resolvedEcosystem == com.aperture.app.data.addon.AddonEcosystem.ZANGETSU
-                if (isAnimeFocused) {
-                    val feed = aniListMetadataClient.fetchHomeFeed(allowNsfwContent = safe)
+                if (isAnimeFocused || (hasAnyNonJsDescriptors && jsHomeError == null)) {
+                    val fallbackType = if (isManga) AniListMediaType.MANGA else AniListMediaType.ANIME
+                    val feed = aniListMetadataClient.fetchHomeFeed(
+                        mediaType = fallbackType,
+                        allowNsfwContent = safe,
+                    )
                     if (feed.sections.isNotEmpty()) {
                         aniListMetaCache.putAll(feed.metaById)
                         _uiState.update {
                             it.copy(
+                                useAniListCatalog = true,
                                 isLoadingFeed = false,
                                 isRefreshing = false,
                                 featuredBanners = feed.banners,
@@ -732,10 +779,10 @@ class AddonBrowserViewModel @Inject constructor(
                         isRefreshing = false,
                         featuredBanners = emptyList(),
                         sections = emptyList(),
-                        feedError = if (!jsHomeError.isNullOrBlank()) {
-                            "${manifest.name} failed to load catalog: $jsHomeError"
-                        } else {
-                            "${manifest.name} (${manifest.resolvedEcosystem.displayName}) has $enabledProviderCount/$totalProviderCount providers active in the addon bar. Search or switch to a catalog addon—enabled providers resolve streams automatically when playing."
+                        feedError = when {
+                            !jsHomeError.isNullOrBlank() -> "${manifest.name} failed to load catalog: $jsHomeError"
+                            hasAnyNonJsDescriptors -> "${manifest.name}: $enabledProviderCount/$totalProviderCount extension descriptors loaded. Install an HTTP, Stremio, or JS provider to browse and stream directly."
+                            else -> "${manifest.name} (${manifest.resolvedEcosystem.displayName}) has $enabledProviderCount/$totalProviderCount providers active in the addon bar. Search or switch to a catalog addon—enabled providers resolve streams automatically when playing."
                         },
                     )
                 }

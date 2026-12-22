@@ -354,10 +354,12 @@ class AddonRepository @Inject constructor(
     private suspend fun saveInstalledManifest(
         validated: AddonManifest,
         sourceUrl: String,
+        overwriteCachedScripts: Boolean = false,
     ): Result<InstalledAddon> {
         val now = System.currentTimeMillis()
+        var prefetchedCount = 0
         val compactedProviders = validated.providers.map { prov ->
-            if (prov.inlineScript.isNotBlank()) {
+            val savedInline = if (prov.inlineScript.isNotBlank()) {
                 runCatching {
                     scriptStore.saveScript(validated.id, prov.id, prov.inlineScript)
                     prov.copy(inlineScript = "")
@@ -365,9 +367,27 @@ class AddonRepository @Inject constructor(
             } else {
                 prov
             }
+            val shouldPrefetch = prefetchedCount < MAX_PREFETCH_SCRIPTS &&
+                savedInline.isEnabled &&
+                (savedInline.format.equals("js", ignoreCase = true) ||
+                    savedInline.scriptFormat in setOf("zangetsu", "nuvio", "sora", "seanime", "lnreader")) &&
+                savedInline.sourceUrl.isNotBlank() &&
+                (overwriteCachedScripts || scriptStore.readScript(validated.id, savedInline.id).isNullOrBlank())
+            if (shouldPrefetch) {
+                prefetchedCount++
+                val safeUrl = AddonValidator.validateAddonEndpointUrl(savedInline.sourceUrl)
+                if (safeUrl != null) {
+                    val bytes = fetchAddonPayload(safeUrl, maxBytes = AddonValidator.MAX_INLINE_SCRIPT_CHARS).getOrNull()
+                    val code = bytes?.toString(Charsets.UTF_8)
+                    if (!code.isNullOrBlank() && code.length <= AddonValidator.MAX_INLINE_SCRIPT_CHARS) {
+                        runCatching { scriptStore.saveScript(validated.id, savedInline.id, code) }
+                    }
+                }
+            }
+            savedInline
         }
         val compactedExtractors = validated.extractors.map { ext ->
-            if (ext.inlineScript.isNotBlank()) {
+            val savedInline = if (ext.inlineScript.isNotBlank()) {
                 runCatching {
                     scriptStore.saveExtractorScript(validated.id, ext.id, ext.inlineScript)
                     ext.copy(inlineScript = "")
@@ -375,6 +395,21 @@ class AddonRepository @Inject constructor(
             } else {
                 ext
             }
+            val shouldPrefetch = prefetchedCount < MAX_PREFETCH_SCRIPTS &&
+                savedInline.sourceUrl.isNotBlank() &&
+                (overwriteCachedScripts || scriptStore.readExtractorScript(validated.id, savedInline.id).isNullOrBlank())
+            if (shouldPrefetch) {
+                prefetchedCount++
+                val safeUrl = AddonValidator.validateAddonEndpointUrl(savedInline.sourceUrl)
+                if (safeUrl != null) {
+                    val bytes = fetchAddonPayload(safeUrl, maxBytes = AddonValidator.MAX_INLINE_SCRIPT_CHARS).getOrNull()
+                    val code = bytes?.toString(Charsets.UTF_8)
+                    if (!code.isNullOrBlank() && code.length <= AddonValidator.MAX_INLINE_SCRIPT_CHARS) {
+                        runCatching { scriptStore.saveExtractorScript(validated.id, savedInline.id, code) }
+                    }
+                }
+            }
+            savedInline
         }
         val compactedManifest = validated.copy(
             providers = compactedProviders,
@@ -391,7 +426,7 @@ class AddonRepository @Inject constructor(
         upsertAddon(entry)
         appLogger.i(
             TAG,
-            "Installed addon '${validated.id}' v${validated.version} (${validated.resolvedEcosystem.displayName} / ${validated.type}, ${validated.resolvedProviders.size} providers)",
+            "Installed addon '${validated.id}' v${validated.version} (${validated.resolvedEcosystem.displayName} / ${validated.type}, ${validated.resolvedProviders.size} providers, prefetched $prefetchedCount scripts)",
         )
         return Result.success(entry)
     }
@@ -418,6 +453,8 @@ class AddonRepository @Inject constructor(
                 isEnabled = existing.isEnabled,
                 installedAtMs = existing.installedAtMs,
             )
+            // Force overwrite cached remote JS scripts so updates on GitHub take effect immediately.
+            saveInstalledManifest(merged.manifest, merged.sourceUrl, overwriteCachedScripts = true)
             upsertAddon(merged)
             merged
         }
@@ -1385,6 +1422,7 @@ class AddonRepository @Inject constructor(
         private const val TAG = "AddonRepository"
         private const val MAX_CS3_ARCHIVE_BYTES = 16 * 1024 * 1024 // 16 MB
         private const val MAX_PLUGIN_LISTS = 6
+        private const val MAX_PREFETCH_SCRIPTS = 24
 
         internal fun isZipArchive(bytes: ByteArray): Boolean =
             bytes.size >= 4 &&

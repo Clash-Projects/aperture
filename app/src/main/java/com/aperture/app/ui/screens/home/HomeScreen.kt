@@ -321,12 +321,7 @@ fun HomeScreen(
                 )
             }
 
-            !activeHomeAddon!!.manifest.isDirectRestCatalog &&
-                (activeHomeAddon!!.manifest.isProviderRepo ||
-                    (activeHomeAddon!!.manifest.isStremioHttp &&
-                        activeHomeAddon!!.manifest.stremioResources.any { it.equals("catalog", ignoreCase = true) }) ||
-                    activeHomeAddon!!.manifest.stremioCatalogs.isNotEmpty() ||
-                    activeHomeAddon!!.manifest.endpoints.searchPath.isNotBlank()) -> {
+            !activeHomeAddon!!.manifest.isDirectRestCatalog -> {
                 AddonBrowserScreen(
                     addonIdOverride = activeHomeAddon!!.manifest.id,
                     isHostedInHome = true,
@@ -1197,12 +1192,14 @@ private fun NoAddonHomeEmptyState(
 internal fun ActiveAddonPill(
     addonName: String,
     logoRes: Int?,
+    logoUrl: String = "",
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val useGlassUi = LocalUseGlassUi.current
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val pillShape = if (isExpressive) RoundedCornerShape(18.dp) else RoundedCornerShape(50)
+    val hasLogo = logoUrl.isNotBlank() || logoRes != null
     Surface(
         onClick = onClick,
         shape = pillShape,
@@ -1221,27 +1218,41 @@ internal fun ActiveAddonPill(
             .testTag("home_active_addon_pill"),
     ) {
         Row(
-            modifier = Modifier.padding(start = if (logoRes != null) 7.dp else 11.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = if (hasLogo) 7.dp else 11.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (logoRes != null) {
-                Image(
-                    painter = painterResource(id = logoRes),
-                    contentDescription = addonName,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .border(0.5.dp, Color.White.copy(alpha = 0.25f), CircleShape),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF4ADE80)),
-                )
+            when {
+                logoUrl.isNotBlank() -> {
+                    AsyncImage(
+                        model = logoUrl,
+                        contentDescription = addonName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .border(0.5.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                    )
+                }
+                logoRes != null -> {
+                    Image(
+                        painter = painterResource(id = logoRes),
+                        contentDescription = addonName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .border(0.5.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                    )
+                }
+                else -> {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF4ADE80)),
+                    )
+                }
             }
             Text(
                 text = "$addonName running",
@@ -1393,14 +1404,26 @@ internal fun AddonProvidersBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (provider.isEnabled) Color(0xFF4ADE80) else ApertureColors.TextTertiary.copy(alpha = 0.45f),
-                                ),
-                        )
+                        if (provider.logoUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = provider.logoUrl,
+                                contentDescription = provider.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .border(0.5.dp, Color.White.copy(alpha = if (provider.isEnabled) 0.3f else 0.1f), RoundedCornerShape(5.dp)),
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (provider.isEnabled) Color(0xFF4ADE80) else ApertureColors.TextTertiary.copy(alpha = 0.45f),
+                                    ),
+                            )
+                        }
                         Text(
                             text = provider.name,
                             style = MaterialTheme.typography.labelMedium,
