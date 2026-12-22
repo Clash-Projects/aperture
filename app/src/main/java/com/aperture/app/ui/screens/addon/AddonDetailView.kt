@@ -69,6 +69,7 @@ import coil.compose.AsyncImage
 import com.aperture.app.data.addon.AddonSeriesDetail
 import com.aperture.app.data.addon.AniListMediaMeta
 import com.aperture.app.data.addon.AniListMediaType
+import com.aperture.app.data.addon.JsMediaDetail
 import com.aperture.app.data.addon.StremioEpisodeItem
 import com.aperture.app.data.addon.StremioMetaDetail
 import com.aperture.app.domain.model.ApertureUiStyle
@@ -100,6 +101,7 @@ fun AddonDetailView(
     aniListMeta: AniListMediaMeta?,
     detail: AddonSeriesDetail?,
     stremioMeta: StremioMetaDetail? = null,
+    jsDetail: JsMediaDetail? = null,
     selectedSeason: Int = 1,
     onSelectSeason: (Int) -> Unit = {},
     isStremioAddon: Boolean = false,
@@ -141,30 +143,37 @@ fun AddonDetailView(
     val useGlassUi = LocalUseGlassUi.current
 
     val title = stremioMeta?.title?.ifBlank { item.title }
+        ?: jsDetail?.title?.ifBlank { item.title }
         ?: aniListMeta?.title?.ifBlank { item.title }
         ?: detail?.title?.ifBlank { item.title }
         ?: item.title
     val backdrop = stremioMeta?.backdropUrl?.ifBlank { item.backdropUrl }?.ifBlank { item.posterUrl }
+        ?: jsDetail?.backdrop?.ifBlank { item.backdropUrl }?.ifBlank { item.posterUrl }
         ?: aniListMeta?.backdropUrl?.ifBlank { detail?.backdropUrl.orEmpty() }?.ifBlank { item.backdropUrl }?.ifBlank { item.posterUrl }
         ?: detail?.backdropUrl?.ifBlank { item.backdropUrl }?.ifBlank { item.posterUrl }
         ?: item.backdropUrl.ifBlank { item.posterUrl }
     val poster = stremioMeta?.posterUrl?.ifBlank { item.posterUrl }
+        ?: jsDetail?.cover?.ifBlank { item.posterUrl }
         ?: aniListMeta?.posterUrl?.ifBlank { detail?.posterUrl.orEmpty() }?.ifBlank { item.posterUrl }
         ?: detail?.posterUrl?.ifBlank { item.posterUrl }
         ?: item.posterUrl
     val description = stremioMeta?.description?.ifBlank { item.description }
+        ?: jsDetail?.description?.ifBlank { item.description }
         ?: aniListMeta?.description?.ifBlank { detail?.description.orEmpty() }?.ifBlank { item.description }
         ?: detail?.description?.ifBlank { item.description }
         ?: item.description
     val stremioSeasons = stremioMeta?.seasons.orEmpty()
     val stremioEpisodes: List<StremioEpisodeItem> = stremioSeasons[selectedSeason].orEmpty()
     val isStremioMovie = isStremioAddon && stremioSeasons.isEmpty() && item.category == MediaCategory.MOVIE
+    val jsEpisodes = jsDetail?.episodes.orEmpty()
     val totalEpisodes = when {
         stremioEpisodes.isNotEmpty() -> stremioEpisodes.size
+        jsEpisodes.isNotEmpty() -> jsEpisodes.size
         isStremioMovie -> 1
         else -> maxOf(detail?.totalEpisodes ?: 1, aniListMeta?.episodes ?: 1).coerceAtLeast(1)
     }
     val genres = stremioMeta?.genres?.takeIf { it.isNotEmpty() }
+        ?: jsDetail?.genres?.takeIf { it.isNotEmpty() }
         ?: aniListMeta?.genres?.takeIf { it.isNotEmpty() }
         ?: item.genres
     val ratingLabel = stremioMeta?.rating?.takeIf { it.isNotBlank() }
@@ -803,11 +812,11 @@ fun AddonDetailView(
         if (!isStremioMovie) {
             item(key = "addon_detail_episodes") {
                 val stremioByEp = remember(stremioEpisodes) { stremioEpisodes.associateBy { it.episode } }
-                val episodeNumbers: List<Int> = remember(stremioEpisodes, totalEpisodes) {
-                    if (stremioEpisodes.isNotEmpty()) {
-                        stremioEpisodes.map { it.episode }.distinct()
-                    } else {
-                        (1..totalEpisodes.coerceAtMost(200)).toList()
+                val episodeNumbers: List<Int> = remember(stremioEpisodes, jsEpisodes, totalEpisodes) {
+                    when {
+                        stremioEpisodes.isNotEmpty() -> stremioEpisodes.map { it.episode }.distinct()
+                        jsEpisodes.isNotEmpty() -> jsEpisodes.map { it.number }.distinct()
+                        else -> (1..totalEpisodes.coerceAtMost(200)).toList()
                     }
                 }
                 val displayedEpisodes = if (showAllEpisodes || episodeNumbers.size <= 24) {

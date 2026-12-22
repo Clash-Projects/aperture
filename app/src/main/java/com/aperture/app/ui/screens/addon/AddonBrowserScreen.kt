@@ -89,7 +89,10 @@ import com.aperture.app.data.addon.AddonProviderEntry
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
+import com.aperture.app.ui.navigation.MangaReaderPayload
+import com.aperture.app.ui.navigation.NovelReaderPayload
 import com.aperture.app.ui.components.ApertureBrandMark
 import com.aperture.app.ui.components.ApertureExpressivePullToRefreshIndicator
 import com.aperture.app.ui.components.ApertureLoadingIndicator
@@ -119,6 +122,8 @@ fun AddonBrowserScreen(
     onOpenAddonsSettings: () -> Unit,
     onLaunchPlayer: (PlaybackLaunchPayload) -> Unit,
     onLaunchEmbedPlayer: (EmbedPlaybackPayload) -> Unit,
+    onLaunchMangaReader: (MangaReaderPayload) -> Unit = {},
+    onLaunchNovelReader: (NovelReaderPayload) -> Unit = {},
     addonIdOverride: String? = null,
     isHostedInHome: Boolean = false,
     onActiveAddonClick: (() -> Unit)? = null,
@@ -226,6 +231,7 @@ fun AddonBrowserScreen(
                     aniListMeta = state.selectedAniListMeta,
                     detail = state.selectedDetail,
                     stremioMeta = state.stremioMeta,
+                    jsDetail = state.jsDetail,
                     selectedSeason = state.stremioSelectedSeason,
                     onSelectSeason = viewModel::selectStremioSeason,
                     isStremioAddon = state.isStremioAddon,
@@ -280,13 +286,24 @@ fun AddonBrowserScreen(
                         )
                     },
                     onPlayEpisode = { epNum ->
-                        viewModel.playEpisodeInNativePlayer(
-                            item = item,
-                            detail = state.selectedDetail,
-                            episode = epNum,
-                            meta = state.selectedAniListMeta,
-                            onLaunchNativePlayer = onLaunchPlayer,
-                        )
+                        val isReadingJs = state.jsDetail != null &&
+                            (item.category == MediaCategory.MANGA || item.category == MediaCategory.NOVEL)
+                        if (isReadingJs) {
+                            viewModel.openChapterInReader(
+                                item = item,
+                                chapterNumber = epNum,
+                                onLaunchMangaReader = onLaunchMangaReader,
+                                onLaunchNovelReader = onLaunchNovelReader,
+                            )
+                        } else {
+                            viewModel.playEpisodeInNativePlayer(
+                                item = item,
+                                detail = state.selectedDetail,
+                                episode = epNum,
+                                meta = state.selectedAniListMeta,
+                                onLaunchNativePlayer = onLaunchPlayer,
+                            )
+                        }
                     },
                     onBack = viewModel::closeItemDetail,
                     bottomContentPadding = if (isHostedInHome) 110.dp else 44.dp,
@@ -305,7 +322,16 @@ fun AddonBrowserScreen(
                     onActiveAddonClick = onActiveAddonClick,
                     loadedProviders = loadedAddonBarProviders,
                     onToggleProvider = { aid, provider ->
-                        viewModel.setProviderEnabled(aid, provider.id, !provider.isEnabled)
+                        val currentManifest = state.addon?.manifest
+                        val isJsRepoProvider = currentManifest != null &&
+                            currentManifest.id == aid &&
+                            currentManifest.isProviderRepo &&
+                            (provider.format.equals("js", true) || provider.scriptFormat in setOf("zangetsu", "sora", "seanime", "lnreader"))
+                        if (isJsRepoProvider && provider.isEnabled && state.activeJsProviderId != provider.id) {
+                            viewModel.selectJsProvider(provider.id)
+                        } else {
+                            viewModel.setProviderEnabled(aid, provider.id, !provider.isEnabled)
+                        }
                     },
                     onOpenAddonBar = {
                         onActiveAddonClick?.invoke() ?: onOpenAddonsSettings()

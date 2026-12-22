@@ -261,4 +261,97 @@ class AddonProtocolAndHealthTest {
         assertEquals(listOf("movie"), movie.types)
         assertEquals(listOf("hi"), movie.languages)
     }
+
+    @Test
+    fun `AddonManifestParser resolves extractor file field and keeps REST_EMBED intact`() {
+        val repoJson = """
+            {
+              "name": "Repo With Extractors",
+              "sources": [{ "id": "s1", "name": "Src", "file": "providers/s1.js", "type": "anime" }],
+              "extractors": [{ "id": "mp4up", "name": "Mp4upload", "hosts": ["mp4upload.com"], "file": "extractors/mp4upload.js" }]
+            }
+        """.trimIndent()
+        val repo = AddonManifestParser.parse(
+            rawJson = repoJson,
+            sourceUrl = "https://raw.example.com/o/r/main/index.json",
+            json = json,
+        ).getOrThrow()
+        assertEquals(1, repo.extractors.size)
+        assertEquals("https://raw.example.com/o/r/main/extractors/mp4upload.js", repo.extractors[0].sourceUrl)
+
+        val embedJson = """
+            {
+              "id": "pm.ani.official",
+              "name": "Ani.pm",
+              "version": "1.0.0",
+              "type": "REST_EMBED",
+              "baseUrl": "https://api.example.org",
+              "sources": ["sub", "dub"],
+              "endpoints": {
+                "searchPath": "/search?q={query}",
+                "detailPath": "/anime/{id}"
+              }
+            }
+        """.trimIndent()
+        val embed = AddonManifestParser.parse(rawJson = embedJson, json = json).getOrThrow()
+        assertEquals(AddonManifest.TYPE_REST_EMBED, embed.type)
+        assertTrue(!embed.isProviderRepo)
+    }
+
+    @Test
+    fun `NuvioJsRunner parses Zangetsu home rows and detail episodes or chapters`() {
+        val homeJson = """
+            {
+              "sections": [
+                {
+                  "title": "Trending Now",
+                  "items": [
+                    { "id": "abc", "title": "Show One", "url": "abc", "cover": "https://img.example.com/1.jpg", "type": "anime" }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val sections = NuvioJsRunner.parseJsHomeSections(homeJson, "Fallback", json).getOrThrow()
+        assertEquals(1, sections.size)
+        assertEquals("Trending Now", sections[0].title)
+        assertEquals("Show One", sections[0].items[0].title)
+
+        val detailJson = """
+            {
+              "detail": {
+                "id": "abc",
+                "title": "Show One",
+                "url": "abc",
+                "cover": "https://img.example.com/1.jpg",
+                "description": "Synopsis",
+                "genres": ["Action", "Fantasy"],
+                "episodes": [
+                  { "id": "ep1", "title": "Episode 1", "number": 1, "url": "proto://abc/sub/1" },
+                  { "id": "ep2", "title": "Episode 2", "number": 2, "url": "proto://abc/sub/2" }
+                ]
+              }
+            }
+        """.trimIndent()
+        val detail = NuvioJsRunner.parseJsDetail(detailJson, "abc", "Fallback", json).getOrThrow()
+        assertEquals("Show One", detail.title)
+        assertEquals(2, detail.episodes.size)
+        assertEquals("proto://abc/sub/2", detail.episodes[1].url)
+
+        val novelJson = """
+            {
+              "detail": {
+                "name": "Sample Novel",
+                "path": "novels/sample",
+                "chapters": [
+                  { "name": "Chapter 1", "path": "novels/sample/ch1", "chapterNumber": 1 }
+                ]
+              }
+            }
+        """.trimIndent()
+        val novel = NuvioJsRunner.parseJsDetail(novelJson, "novels/sample", "Fallback", json).getOrThrow()
+        assertEquals("Sample Novel", novel.title)
+        assertEquals(1, novel.episodes.size)
+        assertEquals("novels/sample/ch1", novel.episodes[0].url)
+    }
 }

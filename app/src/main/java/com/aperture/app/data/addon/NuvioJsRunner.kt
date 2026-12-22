@@ -24,9 +24,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
@@ -49,6 +52,41 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 import javax.inject.Inject
 import javax.inject.Singleton
+
+data class JsCatalogItem(
+    val id: String,
+    val title: String,
+    val url: String,
+    val cover: String = "",
+    val type: String = "",
+    val description: String = "",
+)
+
+data class JsHomeSection(
+    val title: String,
+    val items: List<JsCatalogItem>,
+)
+
+data class JsEpisodeItem(
+    val id: String,
+    val title: String,
+    val number: Int,
+    val url: String,
+    val season: Int = 1,
+)
+
+data class JsMediaDetail(
+    val id: String,
+    val title: String,
+    val url: String,
+    val cover: String = "",
+    val backdrop: String = "",
+    val description: String = "",
+    val status: String = "",
+    val genres: List<String> = emptyList(),
+    val type: String = "",
+    val episodes: List<JsEpisodeItem> = emptyList(),
+)
 
 /**
  * Evaluates user-installed declarative JavaScript plugins inside an isolated,
@@ -216,6 +254,218 @@ class NuvioJsRunner @Inject constructor(
         }
         return Result.success(raw)
     }
+
+    /**
+     * Loads home/popular catalog rows from a user-installed JS provider across Zangetsu
+     * (`getHome` / `popular`), Sora (`searchResults`), Seanime (`search`), and LNReader (`popularNovels`).
+     */
+    suspend fun fetchJsHomeSections(
+        manifest: AddonManifest,
+        provider: AddonProviderEntry,
+        page: Int = 1,
+        settings: Map<String, String> = emptyMap(),
+        timeoutMs: Long = DEFAULT_EXECUTION_TIMEOUT_MS,
+    ): Result<List<JsHomeSection>> {
+        val scriptCode = loadProviderScript(manifest.id, provider).getOrElse {
+            return Result.failure(it)
+        }
+        val extractorMap = loadExtractorScripts(manifest)
+        val effectiveFormat = provider.scriptFormat.ifBlank {
+            AddonManifestParser.detectJsScriptFormat(scriptCode, manifest.ecosystem)
+        }
+        val invocationJson = JSONObject().apply {
+            put("mode", "home")
+            put("format", effectiveFormat)
+            put("page", page.coerceAtLeast(1))
+        }.toString()
+
+        val raw = evaluateInSandbox(
+            addonId = manifest.id,
+            providerId = provider.id,
+            scriptCode = scriptCode,
+            extractorScriptsByHost = extractorMap,
+            invocationJson = invocationJson,
+            pluginSettings = settings,
+            timeoutMs = timeoutMs,
+        ) ?: return Result.failure(IllegalStateException("${provider.name} home catalog timed out"))
+
+        return parseJsHomeSections(raw, provider.name, json)
+    }
+
+    /**
+     * Searches a user-installed JS provider across Zangetsu (`search`), Sora (`searchResults`),
+     * Seanime (`search`), and LNReader (`searchNovels`).
+     */
+    suspend fun fetchJsSearch(
+        manifest: AddonManifest,
+        provider: AddonProviderEntry,
+        query: String,
+        page: Int = 1,
+        settings: Map<String, String> = emptyMap(),
+        timeoutMs: Long = DEFAULT_EXECUTION_TIMEOUT_MS,
+    ): Result<List<JsCatalogItem>> {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isEmpty()) return Result.success(emptyList())
+        val scriptCode = loadProviderScript(manifest.id, provider).getOrElse {
+            return Result.failure(it)
+        }
+        val extractorMap = loadExtractorScripts(manifest)
+        val effectiveFormat = provider.scriptFormat.ifBlank {
+            AddonManifestParser.detectJsScriptFormat(scriptCode, manifest.ecosystem)
+        }
+        val invocationJson = JSONObject().apply {
+            put("mode", "search")
+            put("format", effectiveFormat)
+            put("query", cleanQuery)
+            put("page", page.coerceAtLeast(1))
+        }.toString()
+
+        val raw = evaluateInSandbox(
+            addonId = manifest.id,
+            providerId = provider.id,
+            scriptCode = scriptCode,
+            extractorScriptsByHost = extractorMap,
+            invocationJson = invocationJson,
+            pluginSettings = settings,
+            timeoutMs = timeoutMs,
+        ) ?: return Result.failure(IllegalStateException("${provider.name} search timed out"))
+
+        return parseJsCatalogItems(raw, json)
+    }
+
+    /**
+     * Fetches title metadata and episodes/chapters from a user-installed JS provider using
+     * that provider's own item URL/ID (`getDetail` + `getEpisodes`, `extractDetails` +
+     * `extractEpisodes`/`extractChapters`, `findEpisodes`/`findChapters`, or `parseNovel`).
+     */
+    suspend fun fetchJsDetail(
+        manifest: AddonManifest,
+        provider: AddonProviderEntry,
+        itemUrl: String,
+        fallbackTitle: String = "",
+        category: String = "sub",
+        settings: Map<String, String> = emptyMap(),
+        timeoutMs: Long = DEFAULT_EXECUTION_TIMEOUT_MS,
+    ): Result<JsMediaDetail> {
+        val scriptCode = loadProviderScript(manifest.id, provider).getOrElse {
+            return Result.failure(it)
+        }
+        val extractorMap = loadExtractorScripts(manifest)
+        val effectiveFormat = provider.scriptFormat.ifBlank {
+            AddonManifestParser.detectJsScriptFormat(scriptCode, manifest.ecosystem)
+        }
+        val invocationJson = JSONObject().apply {
+            put("mode", "detail")
+            put("format", effectiveFormat)
+            put("url", itemUrl)
+            put("category", category)
+            put("title", fallbackTitle)
+        }.toString()
+
+        val raw = evaluateInSandbox(
+            addonId = manifest.id,
+            providerId = provider.id,
+            scriptCode = scriptCode,
+            extractorScriptsByHost = extractorMap,
+            invocationJson = invocationJson,
+            pluginSettings = settings,
+            timeoutMs = timeoutMs,
+        ) ?: return Result.failure(IllegalStateException("${provider.name} detail timed out"))
+
+        return parseJsDetail(raw, itemUrl, fallbackTitle, json)
+    }
+
+    /**
+     * Resolves playable video streams from a JS provider using its OWN episode URL/ID
+     * returned by [fetchJsDetail] (e.g. Zangetsu `getVideoSources(episodeUrl)`, Sora
+     * `extractStreamUrl(episodeUrl)`, Seanime `findEpisodeServer(ep, server)`).
+     */
+    suspend fun resolveJsEpisodeStreams(
+        manifest: AddonManifest,
+        provider: AddonProviderEntry,
+        episodeUrl: String,
+        episodeNumber: Int,
+        title: String,
+        settings: Map<String, String> = emptyMap(),
+        timeoutMs: Long = DEFAULT_EXECUTION_TIMEOUT_MS,
+    ): ProviderResolutionResult {
+        val providerLabel = "${manifest.resolvedEcosystem.displayName} • ${provider.name}"
+        val scriptCode = loadProviderScript(manifest.id, provider).getOrElse { err ->
+            return ProviderResolutionResult(
+                providerId = "${manifest.id}:${provider.id}",
+                providerName = providerLabel,
+                streams = emptyList(),
+                subtitles = emptyList(),
+                error = err.message ?: "Could not load ${provider.name} script",
+                failureReason = ProviderFailureReason.NETWORK_ERROR,
+            )
+        }
+        val extractorMap = loadExtractorScripts(manifest)
+        val effectiveFormat = provider.scriptFormat.ifBlank {
+            AddonManifestParser.detectJsScriptFormat(scriptCode, manifest.ecosystem)
+        }
+        val invocationJson = JSONObject().apply {
+            put("mode", "episodeStreams")
+            put("format", effectiveFormat)
+            put("episodeUrl", episodeUrl)
+            put("subjectId", episodeUrl)
+            put("id", episodeUrl)
+            put("episode", episodeNumber.coerceAtLeast(1))
+            put("title", title)
+            put("providerId", provider.id)
+        }.toString()
+
+        val rawResultJson = evaluateInSandbox(
+            addonId = manifest.id,
+            providerId = provider.id,
+            scriptCode = scriptCode,
+            extractorScriptsByHost = extractorMap,
+            invocationJson = invocationJson,
+            pluginSettings = settings,
+            timeoutMs = timeoutMs,
+        ) ?: return ProviderResolutionResult(
+            providerId = "${manifest.id}:${provider.id}",
+            providerName = providerLabel,
+            streams = emptyList(),
+            subtitles = emptyList(),
+            error = "${provider.name} timed out after ${timeoutMs / 1000}s",
+            failureReason = ProviderFailureReason.TIMED_OUT,
+        )
+
+        val (streams, errorMsg) = parseJsResult(
+            rawResultJson = rawResultJson,
+            providerId = "${manifest.id}:${provider.id}",
+            providerName = providerLabel,
+            json = json,
+        )
+        val subtitles = parseJsSubtitles(
+            rawResultJson = rawResultJson,
+            providerId = "${manifest.id}:${provider.id}",
+            json = json,
+        )
+        val hasOnlyMagnets = streams.isNotEmpty() && streams.all { it.format.equals("MAGNET", ignoreCase = true) }
+        return ProviderResolutionResult(
+            providerId = "${manifest.id}:${provider.id}",
+            providerName = providerLabel,
+            streams = streams,
+            subtitles = subtitles,
+            error = if (streams.isNotEmpty()) null else (errorMsg ?: "No streams returned by ${provider.name}"),
+            failureReason = when {
+                streams.isNotEmpty() && !hasOnlyMagnets -> ProviderFailureReason.NONE
+                hasOnlyMagnets -> ProviderFailureReason.TORRENT_ONLY
+                errorMsg != null -> ProviderFailureReason.NETWORK_ERROR
+                else -> ProviderFailureReason.NO_STREAMS
+            },
+        )
+    }
+
+    /**
+     * Checks whether a JS provider script is reachable/cached and detects its supported exports.
+     */
+    suspend fun inspectProviderScript(
+        manifest: AddonManifest,
+        provider: AddonProviderEntry,
+    ): Result<String> = loadProviderScript(manifest.id, provider)
 
     private suspend fun loadProviderScript(
         addonId: String,
@@ -429,6 +679,12 @@ class NuvioJsRunner @Inject constructor(
                   entries: function() { return Object.entries(hdrMap); },
                   forEach: function(cb) { Object.keys(hdrMap).forEach(function(k) { cb(hdrMap[k], k, headersApi); }); }
                 };
+                // Also expose plain lowercase header keys for Zangetsu providers (`res.headers['set-cookie']`).
+                Object.keys(hdrMap).forEach(function(k) {
+                  if (!Object.prototype.hasOwnProperty.call(headersApi, k)) {
+                    headersApi[k] = hdrMap[k];
+                  }
+                });
                 const rawStr = text || "";
                 const b64Str = base64Body || "";
                 entry.resolve({
@@ -438,6 +694,7 @@ class NuvioJsRunner @Inject constructor(
                   url: finalUrl || "",
                   redirected: Boolean(finalUrl),
                   headers: headersApi,
+                  body: rawStr,
                   text: function() { return Promise.resolve(rawStr); },
                   json: function() {
                     try { return Promise.resolve(JSON.parse(rawStr || "null")); }
@@ -518,6 +775,94 @@ class NuvioJsRunner @Inject constructor(
               };
               window.console.error = function() {
                 try { window.ApertureBridge.log("E", Array.from(arguments).map(String).join(" ").slice(0, 400)); } catch (_) {}
+              };
+              window.console.info = window.console.log;
+              window.console.debug = window.console.log;
+
+              // Zangetsu crypto / byte / JS-unpack helpers (matches Zangetsu js_bootstrap.dart)
+              window.base64ToBytes = function(b64) {
+                const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+                const lookup = {};
+                for (let i = 0; i < chars.length; i++) lookup[chars.charAt(i)] = i;
+                const s = String(b64 || "").replace(/[^A-Za-z0-9+/]/g, "");
+                const out = [];
+                for (let j = 0; j < s.length; j += 4) {
+                  const e1 = lookup[s.charAt(j)], e2 = lookup[s.charAt(j + 1)];
+                  const e3 = lookup[s.charAt(j + 2)], e4 = lookup[s.charAt(j + 3)];
+                  out.push((e1 << 2) | (e2 >> 4));
+                  if (j + 2 < s.length) out.push(((e2 & 15) << 4) | (e3 >> 2));
+                  if (j + 3 < s.length) out.push(((e3 & 3) << 6) | e4);
+                }
+                return out;
+              };
+              window.bytesToHex = function(bytes) {
+                let h = "";
+                for (let i = 0; i < bytes.length; i++) {
+                  const x = (bytes[i] & 255).toString(16);
+                  h += x.length === 1 ? "0" + x : x;
+                }
+                return h;
+              };
+              window.bytesToB64 = function(bytes) {
+                const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+                let out = "", i = 0;
+                while (i < bytes.length) {
+                  const c1 = bytes[i++] & 255;
+                  const c2 = i < bytes.length ? bytes[i++] & 255 : NaN;
+                  const c3 = i < bytes.length ? bytes[i++] & 255 : NaN;
+                  out += chars.charAt(c1 >> 2)
+                    + chars.charAt(((c1 & 3) << 4) | (c2 >> 4))
+                    + (isNaN(c2) ? "=" : chars.charAt(((c2 & 15) << 2) | (c3 >> 6)))
+                    + (isNaN(c3) ? "=" : chars.charAt(c3 & 63));
+                }
+                return out;
+              };
+              window.sha256Hex = function(message) {
+                return Promise.resolve(window.ApertureBridge.digestHex("SHA-256", window.ApertureBridge.utf8ToHex(String(message || ""))));
+              };
+              window.aesCtrDecrypt = function(opts) {
+                try {
+                  const o = opts || {};
+                  const dataHex = window.ApertureBridge.base64ToHex(String(o.dataB64 || ""));
+                  const outHex = window.ApertureBridge.aesDecryptHex("CTR", String(o.keyHex || ""), String(o.counterHex || ""), dataHex);
+                  return Promise.resolve(window.ApertureBridge.hexToUtf8(outHex));
+                } catch (e) {
+                  return Promise.reject(e);
+                }
+              };
+              window.unpackJs = function(source) {
+                const s = String(source || "");
+                const open = s.indexOf("}('");
+                const close = s.indexOf(".split('|'),0,{}))");
+                if (open === -1 || close <= open) return s;
+                const body = s.slice(open + 3, close);
+                let end = 0;
+                while (end < body.length && body.charAt(end) !== "'") {
+                  end += (body.charAt(end) === "\\") ? 2 : 1;
+                }
+                if (body.charAt(end + 1) !== ",") return s;
+                const payload = body.slice(0, end).replace(/\\'/g, "'");
+                const tail = body.slice(end + 2);
+                let radix = parseInt(tail, 10);
+                if (!(radix >= 2 && radix <= 62)) radix = 62;
+                const dictStart = tail.indexOf("'");
+                const dictEnd = tail.lastIndexOf("'");
+                if (dictStart === -1 || dictEnd <= dictStart) return s;
+                const dict = tail.slice(dictStart + 1, dictEnd).split("|");
+                function unbase(t) {
+                  let a = 0;
+                  for (let i = 0; i < t.length; i++) {
+                    const c = t.charCodeAt(i);
+                    const d = c <= 57 ? c - 48 : c >= 97 ? c - 87 : c - 29;
+                    if (d >= radix) return -1;
+                    a = a * radix + d;
+                  }
+                  return a;
+                }
+                return payload.replace(/[0-9A-Za-z]+/g, function(k) {
+                  const i = unbase(k);
+                  return (i >= 0 && i < dict.length && dict[i] !== "") ? dict[i] : k;
+                });
               };
 
               if (typeof window.AbortController === "undefined") {
@@ -679,27 +1024,56 @@ class NuvioJsRunner @Inject constructor(
                 }
               };
               window.cheerio = __cheerio;
-              window.absUrl = function(base, rel) {
-                try { return new URL(String(rel || ""), String(base || "")).href; } catch (_) { return String(rel || ""); }
+              // Zangetsu signature: absUrl(href, base)
+              window.absUrl = function(href, base) {
+                const h = String(href || "");
+                if (!h) return "";
+                if (/^https?:\/\//i.test(h)) return h;
+                if (h.startsWith("//")) return "https:" + h;
+                const b = String(base || "");
+                if (!b) return h;
+                try { return new URL(h, b).href; } catch (_) {
+                  if (h.startsWith("/")) {
+                    const m = b.match(/^(https?:\/\/[^\/]+)/i);
+                    return m ? m[1] + h : h;
+                  }
+                  return b.replace(/\/$/, "") + "/" + h;
+                }
               };
               window.htmlText = function(html) {
-                const doc = __domParser.parseFromString(String(html || ""), "text/html");
-                return (doc.body && doc.body.textContent) || "";
+                if (!html) return "";
+                return String(html)
+                  .replace(/<[^>]*>/g, "")
+                  .replace(/&#x([0-9a-fA-F]+);/g, function(_, h) { return String.fromCodePoint(parseInt(h, 16)); })
+                  .replace(/&#(\d+);/g, function(_, d) { return String.fromCodePoint(parseInt(d, 10)); })
+                  .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<")
+                  .replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'")
+                  .replace(/&apos;/g, "'")
+                  .replace(/\s+/g, " ")
+                  .trim();
               };
               window.extractVideo = async function(embedUrl, opts) {
                 try {
                   const u = new URL(String(embedUrl || ""));
-                  const host = u.hostname.toLowerCase();
+                  const host = u.hostname.toLowerCase().replace(/^www\./, "");
                   let matchedCode = null;
                   Object.keys(__extractorsByHost).forEach(function(h) {
-                    if (!matchedCode && (host === h || host.endsWith("." + h))) {
+                    const cleanH = String(h).toLowerCase().replace(/^www\./, "");
+                    if (!matchedCode && (host === cleanH || host.endsWith("." + cleanH))) {
                       matchedCode = __extractorsByHost[h];
                     }
                   });
                   if (!matchedCode) return [];
                   const mod = { exports: {} };
-                  const fn = new Function("module", "exports", "fetch", "cheerio", "CryptoJS", matchedCode + "\nreturn (module.exports && module.exports.extract) || (typeof extract === 'function' ? extract : null);");
-                  const extractFn = fn(mod, mod.exports, window.fetch, __cheerio, __cryptoJs);
+                  const fn = new Function(
+                    "module", "exports", "fetch", "cheerio", "CryptoJS", "unpackJs", "htmlText", "absUrl",
+                    "sha256Hex", "aesCtrDecrypt", "base64ToBytes", "bytesToHex", "bytesToB64", "console",
+                    matchedCode + "\nreturn (module.exports && module.exports.extract) || (typeof extract === 'function' ? extract : null);"
+                  );
+                  const extractFn = fn(
+                    mod, mod.exports, window.fetch, __cheerio, __cryptoJs, window.unpackJs, window.htmlText, window.absUrl,
+                    window.sha256Hex, window.aesCtrDecrypt, window.base64ToBytes, window.bytesToHex, window.bytesToB64, window.console
+                  );
                   if (typeof extractFn !== "function") return [];
                   const out = await extractFn(String(embedUrl || ""), opts || {});
                   return Array.isArray(out) ? out : [];
@@ -743,16 +1117,199 @@ class NuvioJsRunner @Inject constructor(
                 $escapedCode
 
                 const extObj = (module && module.exports && (module.exports.default || module.exports)) || exports || {};
+                function __pickFn(name) {
+                  if (typeof extObj[name] === "function") return extObj[name].bind(extObj);
+                  if (typeof window[name] === "function") return window[name];
+                  try { if (typeof eval(name) === "function") return eval(name); } catch (_) {}
+                  return null;
+                }
+
                 if (__inv.mode === "call") {
-                  const target = (typeof extObj[__inv.method] === "function")
-                    ? extObj[__inv.method].bind(extObj)
-                    : (typeof window[__inv.method] === "function" ? window[__inv.method] : null);
+                  const target = __pickFn(__inv.method);
                   if (!target) {
                     window.ApertureBridge.submitResult(JSON.stringify({ error: "Method " + __inv.method + " not found in plugin." }));
                     return;
                   }
                   const res = await target.apply(extObj, __inv.args || []);
                   window.ApertureBridge.submitResult(JSON.stringify({ data: res }));
+                  return;
+                }
+
+                if (__inv.mode === "home") {
+                  const pg = __inv.page || 1;
+                  const fnHome = __pickFn("getHome");
+                  const fnPopular = __pickFn("popular");
+                  const fnPopNovels = __pickFn("popularNovels");
+                  const fnSearchRes = __pickFn("searchResults");
+                  const fnSearch = __pickFn("search");
+                  let out = null;
+                  if (fnHome) {
+                    out = await fnHome({ page: pg });
+                  } else if (fnPopular) {
+                    const items = await fnPopular({ page: pg });
+                    out = [{ title: "Popular", items: Array.isArray(items) ? items : [] }];
+                  } else if (fnPopNovels) {
+                    const items = await fnPopNovels(pg, { filters: {} });
+                    out = [{ title: "Popular Novels", items: Array.isArray(items) ? items : [] }];
+                  } else if (fnSearchRes) {
+                    const items = await fnSearchRes("a", pg, []);
+                    out = [{ title: "Featured", items: Array.isArray(items) ? items : [] }];
+                  } else if (fnSearch) {
+                    const items = await fnSearch("a", pg, {});
+                    out = [{ title: "Featured", items: Array.isArray(items) ? items : [] }];
+                  } else {
+                    window.ApertureBridge.submitResult(JSON.stringify({ error: "No catalog method found (getHome, popular, popularNovels, searchResults, or search)." }));
+                    return;
+                  }
+                  window.ApertureBridge.submitResult(JSON.stringify({ sections: out }));
+                  return;
+                }
+
+                if (__inv.mode === "search") {
+                  const q = String(__inv.query || "");
+                  const pg = __inv.page || 1;
+                  const fnSearch = __pickFn("search");
+                  const fnSearchRes = __pickFn("searchResults");
+                  const fnSearchNovels = __pickFn("searchNovels");
+                  let out = null;
+                  if (fnSearchNovels && (__inv.format === "lnreader" || !fnSearch)) {
+                    out = await fnSearchNovels(q, pg);
+                  } else if (fnSearchRes && (__inv.format === "sora" || !fnSearch)) {
+                    out = await fnSearchRes(q, pg, []);
+                  } else if (fnSearch) {
+                    out = await fnSearch(q, pg, {});
+                  } else if (fnSearchRes) {
+                    out = await fnSearchRes(q, pg, []);
+                  } else if (fnSearchNovels) {
+                    out = await fnSearchNovels(q, pg);
+                  } else {
+                    window.ApertureBridge.submitResult(JSON.stringify({ error: "No search method found in plugin." }));
+                    return;
+                  }
+                  window.ApertureBridge.submitResult(JSON.stringify({ items: out }));
+                  return;
+                }
+
+                if (__inv.mode === "detail") {
+                  const targetUrl = String(__inv.url || "");
+                  const cat = String(__inv.category || "sub");
+                  const fnGetDetail = __pickFn("getDetail");
+                  const fnGetEpisodes = __pickFn("getEpisodes");
+                  const fnExtractDetails = __pickFn("extractDetails");
+                  const fnExtractEpisodes = __pickFn("extractEpisodes");
+                  const fnExtractChapters = __pickFn("extractChapters");
+                  const fnFindEpisodes = __pickFn("findEpisodes");
+                  const fnFindChapters = __pickFn("findChapters");
+                  const fnParseNovel = __pickFn("parseNovel");
+                  const fnParsePage = __pickFn("parsePage");
+
+                  if (fnParseNovel && (__inv.format === "lnreader" || !fnGetDetail)) {
+                    let novel = await fnParseNovel(targetUrl);
+                    if (novel && (!Array.isArray(novel.chapters) || novel.chapters.length === 0) && fnParsePage) {
+                      try {
+                        const pgRes = await fnParsePage(novel.path || targetUrl, "1");
+                        if (pgRes && Array.isArray(pgRes.chapters)) novel.chapters = pgRes.chapters;
+                      } catch (_) {}
+                    }
+                    window.ApertureBridge.submitResult(JSON.stringify({ detail: novel }));
+                    return;
+                  }
+                  if (fnGetDetail) {
+                    let det = await fnGetDetail(targetUrl, { category: cat });
+                    if (det && (!Array.isArray(det.episodes) || det.episodes.length === 0) && fnGetEpisodes) {
+                      try { det.episodes = await fnGetEpisodes(targetUrl, { category: cat }); } catch (_) {}
+                    }
+                    window.ApertureBridge.submitResult(JSON.stringify({ detail: det }));
+                    return;
+                  }
+                  if (fnExtractDetails || fnExtractEpisodes || fnExtractChapters) {
+                    let det = fnExtractDetails ? await fnExtractDetails(targetUrl) : null;
+                    if (Array.isArray(det)) det = det[0] || {};
+                    det = det && typeof det === "object" ? Object.assign({}, det) : { title: __inv.title || "", url: targetUrl };
+                    if (fnExtractEpisodes) {
+                      try { det.episodes = await fnExtractEpisodes(targetUrl); } catch (_) {}
+                    } else if (fnExtractChapters) {
+                      try { det.chapters = await fnExtractChapters(targetUrl); } catch (_) {}
+                    }
+                    window.ApertureBridge.submitResult(JSON.stringify({ detail: det }));
+                    return;
+                  }
+                  if (fnFindEpisodes || fnFindChapters) {
+                    const list = fnFindEpisodes ? await fnFindEpisodes(targetUrl) : await fnFindChapters(targetUrl);
+                    window.ApertureBridge.submitResult(JSON.stringify({ detail: { title: __inv.title || "", url: targetUrl, episodes: Array.isArray(list) ? list : [] } }));
+                    return;
+                  }
+                  window.ApertureBridge.submitResult(JSON.stringify({ error: "No detail/episodes method found in plugin." }));
+                  return;
+                }
+
+                if (__inv.mode === "episodeStreams") {
+                  const epUrl = String(__inv.episodeUrl || __inv.subjectId || __inv.id || "");
+                  const fnGetVideo = __pickFn("getVideoSources");
+                  const fnExtractStream = __pickFn("extractStreamUrl");
+                  const fnFindServer = __pickFn("findEpisodeServer");
+                  const fnGetSettings = __pickFn("getSettings");
+                  const fnGetStreams = __pickFn("getStreams");
+                  let rawResult = null;
+                  if (fnGetVideo) {
+                    rawResult = await fnGetVideo(epUrl);
+                  } else if (fnExtractStream) {
+                    rawResult = await fnExtractStream(epUrl);
+                  } else if (fnFindServer) {
+                    let serverNames = ["default"];
+                    if (fnGetSettings) {
+                      try {
+                        const s = await fnGetSettings();
+                        if (s && Array.isArray(s.episodeServers) && s.episodeServers.length > 0) serverNames = s.episodeServers;
+                      } catch (_) {}
+                    }
+                    const collected = [];
+                    const epObj = { id: epUrl, url: epUrl, number: __inv.episode || 1, title: __inv.title || "", provider: __inv.providerId || "" };
+                    for (let i = 0; i < serverNames.length; i++) {
+                      try {
+                        const srv = await fnFindServer(epObj, serverNames[i]);
+                        if (srv && Array.isArray(srv.videoSources)) {
+                          srv.videoSources.forEach(function(vs) {
+                            collected.push(Object.assign({ headers: srv.headers || {} }, vs));
+                          });
+                        }
+                      } catch (_) {}
+                    }
+                    rawResult = { streams: collected };
+                  } else if (fnGetStreams) {
+                    rawResult = await fnGetStreams(epUrl, "tv", 1, __inv.episode || 1);
+                  } else {
+                    window.ApertureBridge.submitResult(JSON.stringify({ error: "No episode stream method found in plugin." }));
+                    return;
+                  }
+                  let resolvedStreams = [];
+                  let resolvedSubtitles = [];
+                  if (typeof rawResult === "string") {
+                    try {
+                      const maybeJson = JSON.parse(rawResult);
+                      rawResult = maybeJson;
+                    } catch (_) {
+                      resolvedStreams = [{ url: rawResult, quality: "Auto" }];
+                    }
+                  }
+                  if (Array.isArray(rawResult)) {
+                    resolvedStreams = rawResult;
+                  } else if (rawResult && typeof rawResult === "object") {
+                    if (Array.isArray(rawResult.streams)) resolvedStreams = rawResult.streams;
+                    else if (Array.isArray(rawResult.videoSources)) {
+                      resolvedStreams = rawResult.videoSources.map(function(vs) {
+                        return Object.assign({ headers: rawResult.headers || {} }, vs);
+                      });
+                    } else if (rawResult.streams && typeof rawResult.streams === "object") {
+                      Object.keys(rawResult.streams).forEach(function(k) {
+                        if (rawResult.streams[k]) resolvedStreams.push({ url: rawResult.streams[k], quality: k });
+                      });
+                    } else if (rawResult.stream) {
+                      resolvedStreams = [{ url: rawResult.stream, quality: "Auto", headers: rawResult.headers || {} }];
+                    }
+                    if (Array.isArray(rawResult.subtitles)) resolvedSubtitles = rawResult.subtitles;
+                  }
+                  window.ApertureBridge.submitResult(JSON.stringify({ streams: resolvedStreams, subtitles: resolvedSubtitles }));
                   return;
                 }
 
@@ -855,7 +1412,17 @@ class NuvioJsRunner @Inject constructor(
                     } else {
                         reqBuilder.get()
                     }
-                    httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    val followRedirects = opts?.optBoolean("followRedirects", true) ?: true
+                    val reqTimeoutMs = opts?.optLong("timeoutMs", 0L) ?: 0L
+                    val callClient = if (!followRedirects || reqTimeoutMs > 0L) {
+                        httpClient.newBuilder().apply {
+                            if (!followRedirects) followRedirects(false)
+                            if (reqTimeoutMs in 500L..30_000L) readTimeout(reqTimeoutMs, TimeUnit.MILLISECONDS)
+                        }.build()
+                    } else {
+                        httpClient
+                    }
+                    callClient.newCall(reqBuilder.build()).execute().use { resp ->
                         val rawBytes = resp.body?.bytes() ?: ByteArray(0)
                         val cappedBytes = if (rawBytes.size > MAX_FETCH_BYTES) {
                             rawBytes.copyOf(MAX_FETCH_BYTES)
@@ -1111,6 +1678,167 @@ class NuvioJsRunner @Inject constructor(
                 )
             }
             return streams.distinctBy { it.url } to errMsg
+        }
+
+        internal fun parseJsHomeSections(
+            rawResultJson: String,
+            fallbackSectionTitle: String,
+            json: Json,
+        ): Result<List<JsHomeSection>> {
+            val root = runCatching { json.parseToJsonElement(rawResultJson) as? JsonObject }.getOrNull()
+                ?: return Result.failure(IllegalStateException("Invalid home response from JS provider."))
+            val errMsg = (root["error"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            if (errMsg != null) return Result.failure(IllegalStateException(errMsg))
+
+            val rawSections = root["sections"] ?: return Result.success(emptyList())
+            val result = mutableListOf<JsHomeSection>()
+            when (rawSections) {
+                is JsonArray -> {
+                    val hasRowObjects = rawSections.any { el ->
+                        val o = el as? JsonObject
+                        o != null && (o["items"] is JsonArray || o["list"] is JsonArray)
+                    }
+                    if (hasRowObjects) {
+                        rawSections.forEach { el ->
+                            val rowObj = el as? JsonObject ?: return@forEach
+                            val rowTitle = rowObj.str("title", "name", "heading").ifBlank { fallbackSectionTitle }
+                            val items = parseCatalogArray(
+                                (rowObj["items"] as? JsonArray) ?: (rowObj["list"] as? JsonArray),
+                            )
+                            if (items.isNotEmpty()) result.add(JsHomeSection(rowTitle, items))
+                        }
+                    } else {
+                        val items = parseCatalogArray(rawSections)
+                        if (items.isNotEmpty()) result.add(JsHomeSection(fallbackSectionTitle.ifBlank { "Featured" }, items))
+                    }
+                }
+                is JsonObject -> {
+                    val arr = (rawSections["items"] as? JsonArray)
+                        ?: (rawSections["results"] as? JsonArray)
+                        ?: (rawSections["data"] as? JsonArray)
+                    val items = parseCatalogArray(arr)
+                    if (items.isNotEmpty()) result.add(JsHomeSection(fallbackSectionTitle.ifBlank { "Featured" }, items))
+                }
+                else -> Unit
+            }
+            return Result.success(result)
+        }
+
+        internal fun parseJsCatalogItems(
+            rawResultJson: String,
+            json: Json,
+        ): Result<List<JsCatalogItem>> {
+            val root = runCatching { json.parseToJsonElement(rawResultJson) as? JsonObject }.getOrNull()
+                ?: return Result.failure(IllegalStateException("Invalid search response from JS provider."))
+            val errMsg = (root["error"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            if (errMsg != null) return Result.failure(IllegalStateException(errMsg))
+
+            val rawItems = root["items"]
+            val arr = when (rawItems) {
+                is JsonArray -> rawItems
+                is JsonObject -> (rawItems["items"] as? JsonArray)
+                    ?: (rawItems["results"] as? JsonArray)
+                    ?: (rawItems["data"] as? JsonArray)
+                else -> null
+            }
+            return Result.success(parseCatalogArray(arr))
+        }
+
+        internal fun parseJsDetail(
+            rawResultJson: String,
+            fallbackUrl: String,
+            fallbackTitle: String,
+            json: Json,
+        ): Result<JsMediaDetail> {
+            val root = runCatching { json.parseToJsonElement(rawResultJson) as? JsonObject }.getOrNull()
+                ?: return Result.failure(IllegalStateException("Invalid detail response from JS provider."))
+            val errMsg = (root["error"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+            if (errMsg != null) return Result.failure(IllegalStateException(errMsg))
+
+            val obj = (root["detail"] as? JsonObject)
+                ?: return Result.failure(IllegalStateException("JS provider returned empty detail."))
+            val title = obj.str("title", "name", "englishTitle").ifBlank { fallbackTitle }.ifBlank { fallbackUrl }
+            val url = obj.str("url", "path", "href", "id").ifBlank { fallbackUrl }
+            val id = obj.str("id", "url", "path", "href").ifBlank { url }
+            val cover = obj.str("cover", "image", "imageURL", "poster", "thumbnail")
+            val backdrop = obj.str("backdrop", "banner", "cover").ifBlank { cover }
+            val desc = obj.str("description", "summary", "synopsis", "intro")
+            val status = obj.str("status")
+            val type = obj.str("type")
+            val genres = when (val g = obj["genres"] ?: obj["genre"]) {
+                is JsonArray -> g.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() } }
+                is JsonPrimitive -> g.contentOrNull.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                else -> emptyList()
+            }
+
+            val rawEps = (obj["episodes"] as? JsonArray)
+                ?: (obj["chapters"] as? JsonArray)
+                ?: (obj["data"] as? JsonArray)
+            val episodes = rawEps?.mapIndexedNotNull { idx, elem ->
+                val epObj = elem as? JsonObject ?: return@mapIndexedNotNull null
+                val epUrl = epObj.str("url", "href", "path", "id")
+                if (epUrl.isBlank()) return@mapIndexedNotNull null
+                val rawNum = (epObj["number"] as? JsonPrimitive)?.doubleOrNull?.toInt()
+                    ?: (epObj["episodeNumber"] as? JsonPrimitive)?.intOrNull
+                    ?: (epObj["chapterNumber"] as? JsonPrimitive)?.doubleOrNull?.toInt()
+                    ?: Regex("""(\d+)""").find(epObj.str("title", "name"))?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    ?: (idx + 1)
+                val epTitle = epObj.str("title", "name").ifBlank { "Episode $rawNum" }
+                val epId = epObj.str("id", "url", "href", "path").ifBlank { epUrl }
+                val epSeason = (epObj["season"] as? JsonPrimitive)?.intOrNull ?: 1
+                JsEpisodeItem(
+                    id = epId,
+                    title = epTitle,
+                    number = rawNum.coerceAtLeast(1),
+                    url = epUrl,
+                    season = epSeason.coerceAtLeast(1),
+                )
+            }.orEmpty()
+
+            return Result.success(
+                JsMediaDetail(
+                    id = id,
+                    title = title,
+                    url = url,
+                    cover = cover,
+                    backdrop = backdrop,
+                    description = desc,
+                    status = status,
+                    genres = genres,
+                    type = type,
+                    episodes = episodes,
+                ),
+            )
+        }
+
+        private fun parseCatalogArray(arr: JsonArray?): List<JsCatalogItem> {
+            if (arr == null) return emptyList()
+            return arr.mapNotNull { elem ->
+                val obj = elem as? JsonObject ?: return@mapNotNull null
+                val title = obj.str("title", "name", "englishTitle").trim()
+                val url = obj.str("url", "href", "path", "id").trim()
+                if (title.isEmpty() || url.isEmpty()) return@mapNotNull null
+                val id = obj.str("id", "url", "href", "path").ifBlank { url }
+                val cover = obj.str("cover", "image", "imageURL", "poster", "thumbnail")
+                val type = obj.str("type")
+                val desc = obj.str("description", "summary", "intro")
+                JsCatalogItem(
+                    id = id,
+                    title = title,
+                    url = url,
+                    cover = cover,
+                    type = type,
+                    description = desc,
+                )
+            }.distinctBy { it.url.ifBlank { it.id } }
+        }
+
+        private fun JsonObject.str(vararg keys: String): String {
+            for (k in keys) {
+                val v = (this[k] as? JsonPrimitive)?.contentOrNull?.trim()
+                if (!v.isNullOrBlank()) return v
+            }
+            return ""
         }
 
         internal fun parseJsSubtitles(

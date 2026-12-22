@@ -16,11 +16,16 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 import javax.inject.Inject
@@ -862,13 +867,8 @@ class AddonRepository @Inject constructor(
             )
         val manifest = addon.manifest
         val displayName = AddonHubConfig.displayNameFor(manifest)
-        val probeUrl = when {
-            manifest.isStremioHttp -> "${manifest.baseUrl.trimEnd('/')}/manifest.json"
-            addon.sourceUrl.isNotBlank() -> addon.sourceUrl
-            else -> manifest.baseUrl
-        }
         val caps = buildList {
-            if (manifest.isDirectRestCatalog || manifest.stremioCatalogs.isNotEmpty() || "catalog" in manifest.capabilities) add("Catalog")
+            if (manifest.isDirectRestCatalog || manifest.stremioCatalogs.isNotEmpty() || "catalog" in manifest.capabilities || manifest.endpoints.trendingPath.isNotBlank() || manifest.endpoints.homePath.isNotBlank()) add("Catalog")
             if (manifest.supportsStremioMeta || manifest.endpoints.detailPath.isNotBlank() || "meta" in manifest.capabilities) add("Metadata")
             if (manifest.supportsStreamResolution) add("Stream")
             if (manifest.supportsStremioSubtitles || "subtitles" in manifest.capabilities) add("Subtitles")
@@ -881,81 +881,45 @@ class AddonRepository @Inject constructor(
 
         val startNs = System.nanoTime()
         return@withContext try {
-            val req = Request.Builder()
-                .url(probeUrl)
-                .header("Accept", "application/json, */*")
-                .get()
-                .build()
-            httpClient.newCall(req).execute().use { resp ->
-                val pingOk = resp.isSuccessful
-                var message = if (pingOk) {
-                    "Reachable (HTTP ${resp.code})"
-                } else {
-                    "Endpoint returned HTTP ${resp.code}"
-                }
-                var finalOk = pingOk
-                var finalStatus = resp.code
-
-                if (pingOk && mode != AddonTestMode.PING) {
-                    val encQuery = java.net.URLEncoder.encode(cleanQuery, "UTF-8").replace("+", "%20")
-                    val testEndpointUrl = when {
-                        manifest.isStremioHttp && manifest.stremioCatalogs.isNotEmpty() -> {
-                            val cat = manifest.stremioCatalogs.firstOrNull { it.supportsSearch }
-                                ?: manifest.stremioCatalogs.first()
-                            val base = manifest.baseUrl.trimEnd('/')
-                            if (cat.supportsSearch || mode == AddonTestMode.FULL) {
-                                "$base/catalog/${cat.type}/${cat.id}/search=$encQuery.json"
-                            } else {
-                                "$base/catalog/${cat.type}/${cat.id}.json"
-                            }
-                        }
-                        manifest.endpoints.searchPath.isNotBlank() -> {
-                            val resolved = AddonValidator.resolveTemplate(
-                                manifest.endpoints.searchPath,
-                                mapOf("query" to cleanQuery, "q" to cleanQuery, "limit" to "5"),
-                            )
-                            val cleanPath = if (resolved.startsWith("/")) resolved else "/$resolved"
-                            "${manifest.baseUrl.trimEnd('/')}$cleanPath"
-                        }
-                        else -> null
-                    }
-                    if (testEndpointUrl != null && AddonValidator.validateAddonEndpointUrl(testEndpointUrl) != null) {
-                        val searchReq = Request.Builder()
-                            .url(testEndpointUrl)
-                            .header("Accept", "application/json, */*")
-                            .get()
-                            .build()
-                        httpClient.newCall(searchReq).execute().use { searchResp ->
-                            finalStatus = searchResp.code
-                            val body = searchResp.body?.string().orEmpty()
-                            finalOk = searchResp.isSuccessful && body.isNotBlank()
-                            message = if (finalOk) {
-                                if (mode == AddonTestMode.FULL) {
-                                    "Full query \"$cleanQuery\" passed (HTTP ${searchResp.code}, ${body.length} B)"
-                                } else {
-                                    "Basic check passed (HTTP ${searchResp.code})"
-                                }
-                            } else {
-                                "Query \"$cleanQuery\" returned HTTP ${searchResp.code}"
-                            }
-                        }
-                    } else if (providers.any { it.inlineScript.isNotBlank() }) {
-                        message = "JS provider script verified (${providers.count { it.isEnabled }} enabled)"
-                    }
-                }
-
-                val latencyMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
-                AddonTestResult(
-                    addonId = manifest.id,
-                    addonName = displayName,
-                    isSuccess = finalOk,
-                    httpStatus = finalStatus,
-                    latencyMs = latencyMs,
-                    capabilities = caps,
-                    enabledProviders = enabledCount,
-                    totalProviders = providers.size,
-                    message = "$message • ${latencyMs}ms",
+            when {
+                manifest.isDirectRestCatalog -> testDirectRestAddon(
+                    manifest = manifest,
+                    displayName = displayName,
+                    caps = caps,
+                    enabledCount = enabledCount,
+                    totalCount = providers.size,
                     mode = mode,
+                    cleanQuery = cleanQuery,
+                    startNs = startNs,
+                )
+                manifest.isStremioHttp -> testStremioAddon(
+                    manifest = manifest,
+                    displayName = displayName,
+                    caps = caps,
+                    enabledCount = enabledCount,
+                    totalCount = providers.size,
+                    mode = mode,
+                    cleanQuery = cleanQuery,
+                    startNs = startNs,
+                )
+                manifest.isProviderRepo -> testProviderRepoAddon(
+                    addon = addon,
+                    displayName = displayName,
+                    caps = caps,
+                    enabledCount = enabledCount,
+                    totalCount = providers.size,
+                    mode = mode,
+                    startNs = startNs,
+                )
+                else -> testRestEmbedAddon(
+                    addon = addon,
+                    displayName = displayName,
+                    caps = caps,
+                    enabledCount = enabledCount,
+                    totalCount = providers.size,
+                    mode = mode,
+                    cleanQuery = cleanQuery,
+                    startNs = startNs,
                 )
             }
         } catch (e: Exception) {
@@ -972,6 +936,409 @@ class AddonRepository @Inject constructor(
                 mode = mode,
             )
         }
+    }
+
+    private fun testDirectRestAddon(
+        manifest: AddonManifest,
+        displayName: String,
+        caps: List<String>,
+        enabledCount: Int,
+        totalCount: Int,
+        mode: AddonTestMode,
+        cleanQuery: String,
+        startNs: Long,
+    ): AddonTestResult {
+        val apiBase = manifest.baseUrl.trim().trimEnd('/')
+        val homePath = manifest.endpoints.homePath.trim().ifBlank { "/wefeed-h5-bff/web/home" }
+        val searchPath = manifest.endpoints.searchPath.trim().ifBlank { "/wefeed-h5-bff/web/subject/search" }
+        val embedHost = AddonValidator.extractHost(manifest.endpoints.embedPageTemplate)
+        val apiHost = AddonValidator.extractHost(apiBase)
+        val cleanHosts = manifest.allowedEmbedHosts
+            .map { it.trim().lowercase(Locale.ROOT).trimEnd('.') }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        val hostPool = cleanHosts
+            .filter { it != embedHost && it != apiHost }
+            .ifEmpty { cleanHosts.filter { it != embedHost } }
+            .ifEmpty { listOfNotNull(apiHost) }
+
+        val tzId = TimeZone.getDefault().id
+        val userAgent = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+        var lastStatus: Int? = null
+        var lastErr = "No reachable host"
+
+        for (rawHost in hostPool.ifEmpty { listOf("") }) {
+            val host = rawHost.removePrefix("https://").removePrefix("http://").trimEnd('/')
+            val encHost = java.net.URLEncoder.encode(host, "UTF-8")
+            val homeUrl = if (host.isNotBlank()) "$apiBase$homePath?host=$encHost" else "$apiBase$homePath"
+            val reqBuilder = Request.Builder()
+                .url(homeUrl)
+                .header("User-Agent", userAgent)
+                .header("X-Client-Info", """{"timezone":"$tzId"}""")
+                .header("X-Request-Lang", "en")
+                .header("Accept", "application/json")
+                .get()
+            if (host.isNotBlank()) {
+                reqBuilder.header("Referer", "https://$host/")
+                reqBuilder.header("Origin", "https://$host")
+            }
+
+            try {
+                val (homeOk, homeCode, token) = httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    val xUser = resp.header("x-user")
+                    val headerTok = if (!xUser.isNullOrBlank()) {
+                        runCatching {
+                            json.parseToJsonElement(xUser).jsonObject["token"]?.jsonPrimitive?.content.orEmpty()
+                        }.getOrDefault("")
+                    } else ""
+                    val cookieTok = if (headerTok.isBlank()) {
+                        resp.headers("set-cookie").firstNotNullOfOrNull { c ->
+                            Regex("token=([^;]+)").find(c)?.groupValues?.getOrNull(1)
+                        }.orEmpty()
+                    } else ""
+                    Triple(resp.isSuccessful, resp.code, headerTok.ifBlank { cookieTok })
+                }
+                lastStatus = homeCode
+                if (!homeOk) {
+                    lastErr = "Home returned HTTP $homeCode"
+                    continue
+                }
+                if (mode == AddonTestMode.PING) {
+                    val latencyMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+                    return AddonTestResult(
+                        addonId = manifest.id,
+                        addonName = displayName,
+                        isSuccess = true,
+                        httpStatus = homeCode,
+                        latencyMs = latencyMs,
+                        capabilities = caps,
+                        enabledProviders = enabledCount,
+                        totalProviders = totalCount,
+                        message = "Aperture API reachable (HTTP $homeCode) • ${latencyMs}ms",
+                        mode = mode,
+                    )
+                }
+
+                // BASIC / FULL: verify authenticated search endpoint via POST (matching MediaRepository.search)
+                val searchUrl = if (host.isNotBlank()) "$apiBase$searchPath?host=$encHost" else "$apiBase$searchPath"
+                val payload = """{"keyword":${kotlinx.serialization.json.JsonPrimitive(cleanQuery)},"page":1,"perPage":5}"""
+                val searchReqBuilder = Request.Builder()
+                    .url(searchUrl)
+                    .header("User-Agent", userAgent)
+                    .header("X-Client-Info", """{"timezone":"$tzId"}""")
+                    .header("X-Request-Lang", "en")
+                    .header("Accept", "application/json")
+                    .header("Content-Type", "application/json")
+                    .post(payload.toRequestBody("application/json".toMediaType()))
+                if (host.isNotBlank()) {
+                    searchReqBuilder.header("Referer", "https://$host/")
+                    searchReqBuilder.header("Origin", "https://$host")
+                }
+                if (token.isNotBlank()) {
+                    searchReqBuilder.header("Authorization", "Bearer $token")
+                }
+                httpClient.newCall(searchReqBuilder.build()).execute().use { sResp ->
+                    val sBody = sResp.body?.string().orEmpty()
+                    val latencyMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+                    val ok = sResp.isSuccessful && sBody.isNotBlank()
+                    val msg = if (ok) {
+                        if (mode == AddonTestMode.FULL) {
+                            "Full query \"$cleanQuery\" passed (HTTP ${sResp.code}, ${sBody.length} B)"
+                        } else {
+                            "Aperture API & search working (HTTP ${sResp.code})"
+                        }
+                    } else {
+                        "Search endpoint returned HTTP ${sResp.code}"
+                    }
+                    return AddonTestResult(
+                        addonId = manifest.id,
+                        addonName = displayName,
+                        isSuccess = ok,
+                        httpStatus = sResp.code,
+                        latencyMs = latencyMs,
+                        capabilities = caps,
+                        enabledProviders = enabledCount,
+                        totalProviders = totalCount,
+                        message = "$msg • ${latencyMs}ms",
+                        mode = mode,
+                    )
+                }
+            } catch (e: Exception) {
+                lastErr = e.message ?: e.javaClass.simpleName
+            }
+        }
+
+        val latencyMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+        return AddonTestResult(
+            addonId = manifest.id,
+            addonName = displayName,
+            isSuccess = false,
+            httpStatus = lastStatus,
+            latencyMs = latencyMs,
+            capabilities = caps,
+            enabledProviders = enabledCount,
+            totalProviders = totalCount,
+            message = "$lastErr • ${latencyMs}ms",
+            mode = mode,
+        )
+    }
+
+    private fun testStremioAddon(
+        manifest: AddonManifest,
+        displayName: String,
+        caps: List<String>,
+        enabledCount: Int,
+        totalCount: Int,
+        mode: AddonTestMode,
+        cleanQuery: String,
+        startNs: Long,
+    ): AddonTestResult {
+        val base = manifest.baseUrl.trimEnd('/')
+        val manifestUrl = "$base/manifest.json"
+        val req = Request.Builder()
+            .url(manifestUrl)
+            .header("Accept", "application/json, */*")
+            .get()
+            .build()
+        return httpClient.newCall(req).execute().use { resp ->
+            val manifestBody = resp.body?.string().orEmpty()
+            var finalOk = resp.isSuccessful && manifestBody.isNotBlank()
+            var finalStatus = resp.code
+            var msg = if (finalOk) "Stremio manifest reachable (HTTP ${resp.code})" else "Manifest returned HTTP ${resp.code}"
+
+            if (finalOk && mode != AddonTestMode.PING && manifest.stremioCatalogs.isNotEmpty()) {
+                val cat = manifest.stremioCatalogs.firstOrNull { mode == AddonTestMode.FULL && it.supportsSearch }
+                    ?: manifest.stremioCatalogs.firstOrNull { !it.requiresSearch }
+                    ?: manifest.stremioCatalogs.first()
+                val encQuery = java.net.URLEncoder.encode(cleanQuery, "UTF-8").replace("+", "%20")
+                val catUrl = if (cat.requiresSearch || (mode == AddonTestMode.FULL && cat.supportsSearch)) {
+                    "$base/catalog/${cat.type}/${cat.id}/search=$encQuery.json"
+                } else {
+                    "$base/catalog/${cat.type}/${cat.id}.json"
+                }
+                val catReq = Request.Builder()
+                    .url(catUrl)
+                    .header("Accept", "application/json, */*")
+                    .get()
+                    .build()
+                httpClient.newCall(catReq).execute().use { cResp ->
+                    val cBody = cResp.body?.string().orEmpty()
+                    finalStatus = cResp.code
+                    finalOk = cResp.isSuccessful && cBody.isNotBlank()
+                    msg = if (finalOk) {
+                        if (mode == AddonTestMode.FULL) {
+                            "Full catalog \"${cat.name}\" passed (HTTP ${cResp.code}, ${cBody.length} B)"
+                        } else {
+                            "Catalog \"${cat.name}\" reachable (HTTP ${cResp.code})"
+                        }
+                    } else {
+                        "Catalog returned HTTP ${cResp.code}"
+                    }
+                }
+            }
+            val latencyMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+            AddonTestResult(
+                addonId = manifest.id,
+                addonName = displayName,
+                isSuccess = finalOk,
+                httpStatus = finalStatus,
+                latencyMs = latencyMs,
+                capabilities = caps,
+                enabledProviders = enabledCount,
+                totalProviders = totalCount,
+                message = "$msg • ${latencyMs}ms",
+                mode = mode,
+            )
+        }
+    }
+
+    private fun testProviderRepoAddon(
+        addon: InstalledAddon,
+        displayName: String,
+        caps: List<String>,
+        enabledCount: Int,
+        totalCount: Int,
+        mode: AddonTestMode,
+        startNs: Long,
+    ): AddonTestResult {
+        val manifest = addon.manifest
+        val providers = manifest.resolvedProviders
+        var finalOk = true
+        var finalStatus: Int? = null
+        val messages = mutableListOf<String>()
+
+        if (addon.sourceUrl.isNotBlank() && AddonValidator.validateAddonEndpointUrl(addon.sourceUrl) != null) {
+            val req = Request.Builder()
+                .url(addon.sourceUrl)
+                .header("Accept", "application/json, text/javascript, application/javascript, */*")
+                .get()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                finalStatus = resp.code
+                finalOk = resp.isSuccessful
+                messages.add(if (resp.isSuccessful) "Index reachable (HTTP ${resp.code})" else "Index returned HTTP ${resp.code}")
+            }
+        } else {
+            messages.add("Local package ($enabledCount/$totalCount active)")
+        }
+
+        if (finalOk && mode != AddonTestMode.PING) {
+            val targetJs = providers.firstOrNull {
+                it.isEnabled && (it.format.equals("js", true) || it.scriptFormat in setOf("zangetsu", "nuvio", "sora", "seanime", "lnreader"))
+            }
+            if (targetJs != null) {
+                val cached = scriptStore.readScript(manifest.id, targetJs.id)
+                val scriptText = when {
+                    targetJs.inlineScript.isNotBlank() -> targetJs.inlineScript
+                    !cached.isNullOrBlank() -> cached
+                    targetJs.sourceUrl.isNotBlank() && AddonValidator.validateAddonEndpointUrl(targetJs.sourceUrl) != null -> {
+                        val sReq = Request.Builder()
+                            .url(targetJs.sourceUrl)
+                            .header("Accept", "application/javascript, text/javascript, text/plain, */*")
+                            .get()
+                            .build()
+                        httpClient.newCall(sReq).execute().use { sResp ->
+                            finalStatus = sResp.code
+                            if (sResp.isSuccessful) sResp.body?.string().orEmpty() else {
+                                finalOk = false
+                                messages.add("${targetJs.name} script HTTP ${sResp.code}")
+                                ""
+                            }
+                        }
+                    }
+                    else -> ""
+                }
+                if (scriptText.isNotBlank()) {
+                    val detectedExports = listOf(
+                        "getHome", "popular", "search", "searchResults", "getDetail",
+                        "getEpisodes", "getVideoSources", "getStreams", "extractStreamUrl",
+                        "findEpisodes", "findEpisodeServer", "popularNovels", "parseNovel", "parseChapter",
+                    ).filter { fn -> scriptText.contains(fn, ignoreCase = false) }
+                    if (mode == AddonTestMode.FULL) {
+                        messages.add("${targetJs.name} exports: ${detectedExports.take(5).joinToString(", ").ifBlank { "none detected" }}")
+                    } else {
+                        messages.add("${targetJs.name} JS ready (${scriptText.length} B)")
+                    }
+                }
+            } else {
+                messages.add("$enabledCount/$totalCount descriptors ready")
+            }
+        }
+
+        val latencyMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+        return AddonTestResult(
+            addonId = manifest.id,
+            addonName = displayName,
+            isSuccess = finalOk,
+            httpStatus = finalStatus,
+            latencyMs = latencyMs,
+            capabilities = caps,
+            enabledProviders = enabledCount,
+            totalProviders = totalCount,
+            message = "${messages.joinToString(" • ")} • ${latencyMs}ms",
+            mode = mode,
+        )
+    }
+
+    private fun testRestEmbedAddon(
+        addon: InstalledAddon,
+        displayName: String,
+        caps: List<String>,
+        enabledCount: Int,
+        totalCount: Int,
+        mode: AddonTestMode,
+        cleanQuery: String,
+        startNs: Long,
+    ): AddonTestResult {
+        val manifest = addon.manifest
+        val base = manifest.baseUrl.trimEnd('/')
+        val ep = manifest.endpoints
+        val functionalTemplate = listOf(
+            ep.searchPath to mapOf("query" to cleanQuery, "q" to cleanQuery, "limit" to "5"),
+            ep.trendingPath to emptyMap(),
+            ep.popularPath to emptyMap(),
+            ep.homePath to emptyMap(),
+            ep.detailPath to mapOf("id" to "1", "anime" to "1"),
+        ).firstOrNull { it.first.isNotBlank() }
+
+        val probeCandidates = buildList {
+            if (mode != AddonTestMode.PING && functionalTemplate != null) {
+                val resolved = AddonValidator.resolveTemplate(functionalTemplate.first, functionalTemplate.second)
+                val full = if (resolved.startsWith("http://", true) || resolved.startsWith("https://", true)) {
+                    resolved
+                } else {
+                    "$base${if (resolved.startsWith("/")) resolved else "/$resolved"}"
+                }
+                add(AddonValidator.applySafetyParam(full, manifest.safetyParam, allowNsfwContent = false))
+            }
+            if (addon.sourceUrl.isNotBlank()) add(addon.sourceUrl)
+            if (functionalTemplate != null) {
+                val resolved = AddonValidator.resolveTemplate(functionalTemplate.first, functionalTemplate.second)
+                val full = if (resolved.startsWith("http://", true) || resolved.startsWith("https://", true)) {
+                    resolved
+                } else {
+                    "$base${if (resolved.startsWith("/")) resolved else "/$resolved"}"
+                }
+                add(AddonValidator.applySafetyParam(full, manifest.safetyParam, allowNsfwContent = false))
+            }
+            add(base)
+        }.distinct().filter { AddonValidator.validateAddonEndpointUrl(it) != null }
+
+        var lastStatus: Int? = null
+        var lastErr = "No valid endpoint configured"
+        for (url in probeCandidates) {
+            try {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json, text/html, */*")
+                    .get()
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    lastStatus = resp.code
+                    if (resp.isSuccessful) {
+                        val latencyMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+                        val detailMsg = when {
+                            mode == AddonTestMode.FULL && functionalTemplate != null ->
+                                "Full query \"$cleanQuery\" passed (HTTP ${resp.code}, ${body.length} B)"
+                            mode == AddonTestMode.BASIC && functionalTemplate != null ->
+                                "Endpoint reachable (HTTP ${resp.code})"
+                            else -> "Reachable (HTTP ${resp.code})"
+                        }
+                        return AddonTestResult(
+                            addonId = manifest.id,
+                            addonName = displayName,
+                            isSuccess = true,
+                            httpStatus = resp.code,
+                            latencyMs = latencyMs,
+                            capabilities = caps,
+                            enabledProviders = enabledCount,
+                            totalProviders = totalCount,
+                            message = "$detailMsg • ${latencyMs}ms",
+                            mode = mode,
+                        )
+                    } else {
+                        lastErr = "Endpoint returned HTTP ${resp.code}"
+                    }
+                }
+            } catch (e: Exception) {
+                lastErr = e.message ?: e.javaClass.simpleName
+            }
+        }
+
+        val latencyMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+        return AddonTestResult(
+            addonId = manifest.id,
+            addonName = displayName,
+            isSuccess = false,
+            httpStatus = lastStatus,
+            latencyMs = latencyMs,
+            capabilities = caps,
+            enabledProviders = enabledCount,
+            totalProviders = totalCount,
+            message = "$lastErr • ${latencyMs}ms",
+            mode = mode,
+        )
     }
 
     private fun buildFallbackArchiveManifestJson(

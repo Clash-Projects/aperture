@@ -6,12 +6,17 @@ import androidx.lifecycle.viewModelScope
 import com.aperture.app.data.addon.AddonContentCategory
 import com.aperture.app.data.addon.AddonHubConfig
 import com.aperture.app.data.addon.AddonManifest
+import com.aperture.app.data.addon.AddonProviderEntry
 import com.aperture.app.data.addon.AddonRepository
 import com.aperture.app.data.addon.AddonSeriesDetail
 import com.aperture.app.data.addon.AniListMediaMeta
 import com.aperture.app.data.addon.AniListMediaType
 import com.aperture.app.data.addon.AniListMetadataClient
 import com.aperture.app.data.addon.InstalledAddon
+import com.aperture.app.data.addon.JsCatalogItem
+import com.aperture.app.data.addon.JsMediaDetail
+import com.aperture.app.data.addon.LegadoRuleEngine
+import com.aperture.app.data.addon.NuvioJsRunner
 import com.aperture.app.data.addon.RestEmbedAddonClient
 import com.aperture.app.data.addon.StremioEpisodeItem
 import com.aperture.app.data.addon.StremioHttpClient
@@ -22,7 +27,10 @@ import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.preferences.AddonWatchAttribution
 import com.aperture.app.data.preferences.AddonWatchHistoryRepository
 import com.aperture.app.data.preferences.UserPreferencesRepository
+import com.aperture.app.data.provider.JsReadingBridge
 import com.aperture.app.data.provider.PlaybackProviderManager
+import com.aperture.app.ui.navigation.MangaReaderPayload
+import com.aperture.app.ui.navigation.NovelReaderPayload
 import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.data.repository.EpisodeMetadataRepository
 import com.aperture.app.data.repository.LibraryRepository
@@ -71,6 +79,8 @@ data class AddonBrowserUiState(
     val addonId: String = "",
     val hasLoadedAddons: Boolean = false,
     val addon: InstalledAddon? = null,
+    val activeJsProviderId: String = "",
+    val isJsCatalog: Boolean = false,
     val useAniListCatalog: Boolean = false,
     val isStremioAddon: Boolean = false,
     val isVirtualAniListCatalog: Boolean = false,
@@ -108,6 +118,7 @@ data class AddonBrowserUiState(
     val selectedItem: MediaItem? = null,
     val selectedAniListMeta: AniListMediaMeta? = null,
     val selectedDetail: AddonSeriesDetail? = null,
+    val jsDetail: JsMediaDetail? = null,
     val stremioMeta: StremioMetaDetail? = null,
     val stremioSelectedSeason: Int = 1,
     val episodeMetadataByEp: Map<Int, EpisodeMetadata> = emptyMap(),
@@ -164,6 +175,9 @@ class AddonBrowserViewModel @Inject constructor(
     private val addonWatchHistoryRepository: AddonWatchHistoryRepository,
     private val providerManager: PlaybackProviderManager,
     private val mediaDownloadManager: MediaDownloadManager,
+    private val nuvioJsRunner: NuvioJsRunner,
+    private val jsReadingBridge: JsReadingBridge,
+    private val legadoRuleEngine: LegadoRuleEngine,
     preferencesRepository: UserPreferencesRepository,
 ) : ViewModel() {
 
@@ -453,6 +467,76 @@ class AddonBrowserViewModel @Inject constructor(
         }
     }
 
+    fun selectJsProvider(providerId: String) {
+        val state = _uiState.value
+        val manifest = state.addon?.manifest ?: return
+        if (!manifest.isProviderRepo) return
+        val clean = providerId.trim()
+        if (clean.isEmpty() || clean == state.activeJsProviderId) return
+        _uiState.update {
+            it.copy(
+                activeJsProviderId = clean,
+                featuredBanners = emptyList(),
+                sections = emptyList(),
+                feedError = null,
+                searchResults = emptyList(),
+                hasSearched = false,
+            )
+        }
+        loadFeed(manifest, forceRefresh = true)
+    }
+
+    private fun pickActiveJsProvider(manifest: AddonManifest, preferredId: String = _uiState.value.activeJsProviderId): AddonProviderEntry? {
+        val eligible = manifest.resolvedProviders.filter { entry ->
+            entry.isEnabled && (
+                entry.format.equals("js", ignoreCase = true) ||
+                    entry.scriptFormat in setOf("zangetsu", "sora", "seanime", "lnreader")
+                )
+        }
+        if (eligible.isEmpty()) return null
+        return eligible.firstOrNull { it.id == preferredId }
+            ?: eligible.firstOrNull { it.scriptFormat in setOf("zangetsu", "sora", "seanime", "lnreader") }
+            ?: eligible.first()
+    }
+
+    private fun encodeJsDetailPath(addonId: String, providerId: String, rawUrl: String): String =
+        "js::$addonId::$providerId::$rawUrl"
+
+    private fun decodeJsDetailPath(detailPath: String): Triple<String, String, String>? {
+        if (!detailPath.startsWith("js::")) return null
+        val rest = detailPath.removePrefix("js::")
+        val firstSep = rest.indexOf("::")
+        if (firstSep <= 0) return null
+        val addonId = rest.substring(0, firstSep)
+        val afterAddon = rest.substring(firstSep + 2)
+        val secondSep = afterAddon.indexOf("::")
+        if (secondSep <= 0) return null
+        val providerId = afterAddon.substring(0, secondSep)
+        val rawUrl = afterAddon.substring(secondSep + 2)
+        if (rawUrl.isBlank()) return null
+        return Triple(addonId, providerId, rawUrl)
+    }
+
+    private fun JsCatalogItem.toMediaItem(manifest: AddonManifest, provider: AddonProviderEntry): MediaItem {
+        val lowerType = type.lowercase()
+        val category = when {
+            lowerType.contains("manga") || "manga" in provider.types -> MediaCategory.MANGA
+            lowerType.contains("novel") || "novel" in provider.types || provider.scriptFormat == "lnreader" -> MediaCategory.NOVEL
+            lowerType.contains("anime") || "anime" in provider.types -> MediaCategory.ANIME
+            lowerType.contains("movie") -> MediaCategory.MOVIE
+            else -> MediaCategory.TV_SERIES
+        }
+        return MediaItem(
+            id = id.ifBlank { url },
+            detailPath = encodeJsDetailPath(manifest.id, provider.id, url),
+            title = title,
+            posterUrl = cover,
+            backdropUrl = cover,
+            description = description,
+            category = category,
+        )
+    }
+
     fun refreshFeed() {
         val state = _uiState.value
         if (state.isVirtualAniListCatalog) {
@@ -548,6 +632,35 @@ class AddonBrowserViewModel @Inject constructor(
             }
 
             if (manifest.isProviderRepo) {
+                val activeJsProv = pickActiveJsProvider(manifest)
+                val shouldTryJsHome = activeJsProv != null && activeJsProv.scriptFormat != "nuvio"
+                if (shouldTryJsHome && activeJsProv != null) {
+                    _uiState.update { it.copy(activeJsProviderId = activeJsProv.id, isJsCatalog = true) }
+                    val jsSections = nuvioJsRunner.fetchJsHomeSections(manifest, activeJsProv)
+                        .getOrDefault(emptyList())
+                        .mapNotNull { sec ->
+                            val mapped = sanitize(sec.items.map { it.toMediaItem(manifest, activeJsProv) }, safe)
+                            if (mapped.isEmpty()) null else HomeSection(sec.title, mapped)
+                        }
+                    if (jsSections.isNotEmpty()) {
+                        val banners = jsSections.flatMap { it.items }
+                            .distinctBy { it.id }
+                            .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
+                            .take(5)
+                        _uiState.update {
+                            it.copy(
+                                isLoadingFeed = false,
+                                isRefreshing = false,
+                                isJsCatalog = true,
+                                useAniListCatalog = false,
+                                featuredBanners = banners,
+                                sections = jsSections,
+                                feedError = null,
+                            )
+                        }
+                        return@launch
+                    }
+                }
                 if (isManga) {
                     val feed = aniListMetadataClient.fetchHomeFeed(
                         mediaType = AniListMediaType.MANGA,
@@ -993,6 +1106,27 @@ class AddonBrowserViewModel @Inject constructor(
                     )
                 }
             } else if (manifest != null && manifest.isProviderRepo) {
+                val activeJsProv = pickActiveJsProvider(manifest)
+                if (activeJsProv != null && activeJsProv.scriptFormat != "nuvio") {
+                    val jsItems = nuvioJsRunner.fetchJsSearch(manifest, activeJsProv, query, page)
+                        .getOrDefault(emptyList())
+                        .map { it.toMediaItem(manifest, activeJsProv) }
+                    val sanitizedJs = sanitize(jsItems, safe)
+                    if (sanitizedJs.isNotEmpty()) {
+                        _uiState.update {
+                            it.copy(
+                                isSearching = false,
+                                isLoadingMoreSearch = false,
+                                isJsCatalog = true,
+                                activeJsProviderId = activeJsProv.id,
+                                searchResults = sanitizedJs,
+                                searchHasNextPage = false,
+                                searchError = null,
+                            )
+                        }
+                        return@launch
+                    }
+                }
                 val catalogAddons = addonRepository.getEnabledAddons()
                     .filter { it.manifest.isStremioHttp && it.manifest.stremioCatalogs.isNotEmpty() }
                 if (catalogAddons.isNotEmpty()) {
@@ -1112,9 +1246,10 @@ class AddonBrowserViewModel @Inject constructor(
             item.category == MediaCategory.MANGA ||
             cachedMeta?.mediaType == AniListMediaType.MANGA
         val mediaType = if (isManga) AniListMediaType.MANGA else AniListMediaType.ANIME
-        val isStremio = manifest != null && (manifest.isStremioHttp ||
+        val isJsItem = item.detailPath.startsWith("js::")
+        val isStremio = !isJsItem && manifest != null && (manifest.isStremioHttp ||
             (manifest.isProviderRepo && (item.id.startsWith("tt", ignoreCase = true) || item.detailPath in setOf("movie", "series", "anime"))))
-        val useAniList = isVirtual || (!isStremio && manifest != null && (AniListMetadataClient.isAnimeAddon(manifest) || isManga))
+        val useAniList = !isJsItem && (isVirtual || (!isStremio && manifest != null && (AniListMetadataClient.isAnimeAddon(manifest) || isManga)))
         val safe = allowNsfwContent
 
         _uiState.update {
@@ -1122,6 +1257,7 @@ class AddonBrowserViewModel @Inject constructor(
                 selectedItem = item,
                 selectedAniListMeta = cachedMeta,
                 selectedDetail = null,
+                jsDetail = null,
                 stremioMeta = null,
                 stremioSelectedSeason = 1,
                 episodeMetadataByEp = emptyMap(),
@@ -1135,6 +1271,42 @@ class AddonBrowserViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            if (isJsItem && manifest != null) {
+                val decoded = decodeJsDetailPath(item.detailPath)
+                val targetProv = decoded?.let { (_, pid, _) ->
+                    manifest.resolvedProviders.firstOrNull { it.id == pid }
+                } ?: pickActiveJsProvider(manifest)
+                val rawUrl = decoded?.third ?: item.id
+                if (targetProv != null) {
+                    val fetchedJs = nuvioJsRunner.fetchJsDetail(
+                        manifest = manifest,
+                        provider = targetProv,
+                        itemUrl = rawUrl,
+                        fallbackTitle = item.title,
+                        category = _uiState.value.preferredLanguage,
+                    ).getOrNull()
+                    if (_uiState.value.selectedItem?.id == item.id) {
+                        val jsEpMeta = fetchedJs?.episodes.orEmpty().associate { ep ->
+                            ep.number to EpisodeMetadata(
+                                seasonNumber = ep.season,
+                                episodeNumber = ep.number,
+                                title = ep.title,
+                            )
+                        }
+                        _uiState.update {
+                            it.copy(
+                                jsDetail = fetchedJs,
+                                episodeMetadataByEp = jsEpMeta,
+                                isLoadingDetail = false,
+                                matchStatus = if (fetchedJs != null) AddonMatchStatus.MATCHED else AddonMatchStatus.FALLBACK,
+                            )
+                        }
+                    }
+                } else {
+                    _uiState.update { it.copy(isLoadingDetail = false, matchStatus = AddonMatchStatus.FALLBACK) }
+                }
+                return@launch
+            }
             if (isStremio && manifest != null) {
                 val itemType = item.detailPath.ifBlank {
                     StremioHttpClient.stremioTypeForCategory(item.category)
@@ -1404,6 +1576,7 @@ class AddonBrowserViewModel @Inject constructor(
                 selectedItem = null,
                 selectedAniListMeta = null,
                 selectedDetail = null,
+                jsDetail = null,
                 stremioMeta = null,
                 stremioSelectedSeason = 1,
                 episodeMetadataByEp = emptyMap(),
@@ -1464,6 +1637,28 @@ class AddonBrowserViewModel @Inject constructor(
 
             val enabledAddons = addonRepository.getEnabledAddons()
             val results = mutableListOf<ProviderResolutionResult>()
+
+            // 0. Active JS provider episode stream (Zangetsu / Sora / Seanime own episode URL)
+            val jsDecodedSrc = decodeJsDetailPath(item.detailPath)
+            val jsDetailSrc = stateSnap.jsDetail
+            if (activeManifest != null && (jsDecodedSrc != null || jsDetailSrc != null)) {
+                val prov = jsDecodedSrc?.let { (_, pid, _) ->
+                    activeManifest.resolvedProviders.firstOrNull { it.id == pid }
+                } ?: pickActiveJsProvider(activeManifest)
+                val epJs = jsDetailSrc?.episodes?.firstOrNull { it.number == epNumber }
+                    ?: jsDetailSrc?.episodes?.getOrNull(epNumber - 1)
+                if (prov != null && epJs != null) {
+                    results.add(
+                        nuvioJsRunner.resolveJsEpisodeStreams(
+                            manifest = activeManifest,
+                            provider = prov,
+                            episodeUrl = epJs.url,
+                            episodeNumber = epJs.number,
+                            title = jsDetailSrc?.title?.ifBlank { item.title } ?: item.title,
+                        ),
+                    )
+                }
+            }
 
             // 1. Stremio-protocol addons
             val stremioStreamAddons = enabledAddons.map { it.manifest }.filter { it.supportsStremioStream }
@@ -1708,9 +1903,56 @@ class AddonBrowserViewModel @Inject constructor(
 
         viewModelScope.launch {
             val activeManifest = stateSnapshot.addon?.manifest
+            val jsDecoded = decodeJsDetailPath(item.detailPath)
+            val jsDetailSnap = stateSnapshot.jsDetail
+            val isJsItem = activeManifest != null && (jsDecoded != null || jsDetailSnap != null)
             val useMultiStream = activeManifest == null || activeManifest.isStremioHttp || activeManifest.isProviderRepo
-            val resolvedResult = if (useMultiStream) {
-                resolveStremioEpisode(
+            val resolvedResult = when {
+                isJsItem && activeManifest != null -> {
+                    val prov = jsDecoded?.let { (_, pid, _) ->
+                        activeManifest.resolvedProviders.firstOrNull { it.id == pid }
+                    } ?: pickActiveJsProvider(activeManifest)
+                    val epItem = jsDetailSnap?.episodes?.firstOrNull { it.number == epNumber }
+                        ?: jsDetailSnap?.episodes?.getOrNull(epNumber - 1)
+                    val jsRes = if (prov != null && epItem != null) {
+                        nuvioJsRunner.resolveJsEpisodeStreams(
+                            manifest = activeManifest,
+                            provider = prov,
+                            episodeUrl = epItem.url,
+                            episodeNumber = epItem.number,
+                            title = jsDetailSnap?.title?.ifBlank { item.title } ?: item.title,
+                        )
+                    } else null
+                    if (jsRes != null && jsRes.streams.isNotEmpty()) {
+                        Result.success(
+                            ResolvedNativeEpisode(
+                                bestMatch = item,
+                                nativeDetail = null,
+                                effectiveSubjectId = item.id,
+                                effectiveSlug = item.detailPath,
+                                resolvedTitle = jsDetailSnap?.title?.ifBlank { item.title } ?: item.title,
+                                effectiveSeason = epItem?.season ?: 1,
+                                effectiveEpisode = epItem?.number ?: epNumber,
+                                totalEpisodes = jsDetailSnap?.episodes?.size ?: epNumber,
+                                audioLabel = prov?.name ?: activeManifest.name,
+                                streams = jsRes.streams,
+                                subtitles = jsRes.subtitles,
+                                skipSegments = jsRes.skipSegments,
+                            ),
+                        )
+                    } else {
+                        // Fall back to cross-addon Stremio / Bridge / Aperture direct resolution
+                        resolveStremioEpisode(
+                            manifest = activeManifest,
+                            item = item,
+                            stremioMeta = stateSnapshot.stremioMeta,
+                            season = stateSnapshot.stremioSelectedSeason,
+                            epNumber = epNumber,
+                            allowNsfw = safe,
+                        )
+                    }
+                }
+                useMultiStream -> resolveStremioEpisode(
                     manifest = activeManifest,
                     item = item,
                     stremioMeta = stateSnapshot.stremioMeta,
@@ -1718,15 +1960,31 @@ class AddonBrowserViewModel @Inject constructor(
                     epNumber = epNumber,
                     allowNsfw = safe,
                 )
-            } else {
-                resolveNativeEpisode(
-                    item = item,
-                    detail = detail,
-                    epNumber = epNumber,
-                    meta = meta,
-                    preferredLang = preferredLang,
-                    allowNsfw = safe,
-                )
+                else -> {
+                    val primaryNative = resolveNativeEpisode(
+                        item = item,
+                        detail = detail,
+                        epNumber = epNumber,
+                        meta = meta,
+                        preferredLang = preferredLang,
+                        allowNsfw = safe,
+                    )
+                    if (primaryNative.isSuccess) {
+                        primaryNative
+                    } else {
+                        // Restore Ani.pm / REST_EMBED playing in Aperture's normal PlayerScreen
+                        // by checking ALL enabled bridge, Stremio, and JS addons before giving up.
+                        val crossFallback = resolveStremioEpisode(
+                            manifest = activeManifest,
+                            item = item,
+                            stremioMeta = stateSnapshot.stremioMeta,
+                            season = 1,
+                            epNumber = epNumber,
+                            allowNsfw = safe,
+                        )
+                        if (crossFallback.isSuccess) crossFallback else primaryNative
+                    }
+                }
             }
 
             val resolved = resolvedResult.getOrElse { err ->
@@ -2231,6 +2489,58 @@ class AddonBrowserViewModel @Inject constructor(
         raw.lowercase()
             .replace(Regex("[^a-z0-9]+"), " ")
             .trim()
+
+    fun openChapterInReader(
+        item: MediaItem,
+        chapterNumber: Int,
+        onLaunchMangaReader: (MangaReaderPayload) -> Unit,
+        onLaunchNovelReader: (NovelReaderPayload) -> Unit,
+    ) {
+        val snap = _uiState.value
+        val manifest = snap.addon?.manifest ?: return
+        val jsDecoded = decodeJsDetailPath(item.detailPath)
+        val prov = jsDecoded?.let { (_, pid, _) ->
+            manifest.resolvedProviders.firstOrNull { it.id == pid }
+        } ?: pickActiveJsProvider(manifest) ?: return
+        val jsDetail = snap.jsDetail ?: return
+        val chapter = jsDetail.episodes.firstOrNull { it.number == chapterNumber }
+            ?: jsDetail.episodes.getOrNull(chapterNumber - 1)
+            ?: return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isResolvingPlayback = true, resolvingEpisode = chapterNumber, playbackError = null) }
+            val isNovel = item.category == MediaCategory.NOVEL || prov.scriptFormat == "lnreader" || prov.scriptFormat == "legado"
+            if (isNovel) {
+                val res = jsReadingBridge.fetchNovelChapter(manifest, prov, chapter.title, chapter.url)
+                _uiState.update { it.copy(isResolvingPlayback = false, resolvingEpisode = 0) }
+                onLaunchNovelReader(
+                    NovelReaderPayload(
+                        title = jsDetail.title.ifBlank { item.title },
+                        chapterTitle = chapter.title,
+                        content = res.getOrNull(),
+                        error = res.exceptionOrNull()?.message,
+                    ),
+                )
+            } else {
+                val res = jsReadingBridge.fetchMangaPages(manifest, prov, chapter.url)
+                _uiState.update { it.copy(isResolvingPlayback = false, resolvingEpisode = 0) }
+                val pages = res.getOrNull().orEmpty()
+                if (pages.isNotEmpty()) {
+                    onLaunchMangaReader(
+                        MangaReaderPayload(
+                            title = jsDetail.title.ifBlank { item.title },
+                            chapterTitle = chapter.title,
+                            pages = pages,
+                        ),
+                    )
+                } else {
+                    _uiState.update {
+                        it.copy(playbackError = res.exceptionOrNull()?.message ?: "Could not load manga pages.")
+                    }
+                }
+            }
+        }
+    }
 
     fun setPreferredLanguage(lang: String) {
         val clean = lang.lowercase().let { if (it == "dub" || it == "raw") it else "sub" }

@@ -328,6 +328,14 @@ fun ApertureNavHost(
                                             playbackSessionHolder.currentEmbedPayload = payload
                                             navController.navigate("embed_player")
                                         },
+                                        onLaunchMangaReader = { payload ->
+                                            playbackSessionHolder.currentMangaPayload = payload
+                                            navController.navigate("manga_reader")
+                                        },
+                                        onLaunchNovelReader = { payload ->
+                                            playbackSessionHolder.currentNovelPayload = payload
+                                            navController.navigate("novel_reader")
+                                        },
                                     )
                                 }
 
@@ -436,6 +444,14 @@ fun ApertureNavHost(
                             onLaunchEmbedPlayer = { payload ->
                                 playbackSessionHolder.currentEmbedPayload = payload
                                 navController.navigate("embed_player")
+                            },
+                            onLaunchMangaReader = { payload ->
+                                playbackSessionHolder.currentMangaPayload = payload
+                                navController.navigate("manga_reader")
+                            },
+                            onLaunchNovelReader = { payload ->
+                                playbackSessionHolder.currentNovelPayload = payload
+                                navController.navigate("novel_reader")
                             },
                         )
                     }

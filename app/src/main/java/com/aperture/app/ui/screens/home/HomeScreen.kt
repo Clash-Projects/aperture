@@ -145,6 +145,8 @@ import com.aperture.app.ui.components.SkeletonStructuredRow
 import com.aperture.app.ui.components.adaptivePosterColumns
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.aperturePressScale
+import com.aperture.app.ui.navigation.MangaReaderPayload
+import com.aperture.app.ui.navigation.NovelReaderPayload
 import com.aperture.app.ui.screens.addon.AddonBrowserScreen
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
@@ -163,6 +165,8 @@ fun HomeScreen(
     onOpenSettings: () -> Unit = {},
     onLaunchPlayer: (PlaybackLaunchPayload) -> Unit = {},
     onLaunchEmbedPlayer: (EmbedPlaybackPayload) -> Unit = {},
+    onLaunchMangaReader: (MangaReaderPayload) -> Unit = {},
+    onLaunchNovelReader: (NovelReaderPayload) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.stateForTab(tabId).collectAsStateWithLifecycle()
@@ -294,6 +298,8 @@ fun HomeScreen(
                     onOpenAddonsSettings = onOpenSettings,
                     onLaunchPlayer = onLaunchPlayer,
                     onLaunchEmbedPlayer = onLaunchEmbedPlayer,
+                    onLaunchMangaReader = onLaunchMangaReader,
+                    onLaunchNovelReader = onLaunchNovelReader,
                 )
             }
 
@@ -312,8 +318,9 @@ fun HomeScreen(
             }
 
             !activeHomeAddon!!.manifest.isDirectRestCatalog &&
-                ((activeHomeAddon!!.manifest.isStremioHttp &&
-                    activeHomeAddon!!.manifest.stremioResources.any { it.equals("catalog", ignoreCase = true) }) ||
+                (activeHomeAddon!!.manifest.isProviderRepo ||
+                    (activeHomeAddon!!.manifest.isStremioHttp &&
+                        activeHomeAddon!!.manifest.stremioResources.any { it.equals("catalog", ignoreCase = true) }) ||
                     activeHomeAddon!!.manifest.stremioCatalogs.isNotEmpty() ||
                     activeHomeAddon!!.manifest.endpoints.searchPath.isNotBlank()) -> {
                 AddonBrowserScreen(
@@ -324,6 +331,8 @@ fun HomeScreen(
                     onOpenAddonsSettings = onOpenSettings,
                     onLaunchPlayer = onLaunchPlayer,
                     onLaunchEmbedPlayer = onLaunchEmbedPlayer,
+                    onLaunchMangaReader = onLaunchMangaReader,
+                    onLaunchNovelReader = onLaunchNovelReader,
                 )
             }
 

@@ -1077,6 +1077,7 @@ object AddonManifestParser {
             val obj = entry as? JsonObject ?: return@mapNotNull null
             val rawUrl = ((obj["url"] as? JsonPrimitive)?.contentOrNull
                 ?: (obj["scriptUrl"] as? JsonPrimitive)?.contentOrNull
+                ?: (obj["file"] as? JsonPrimitive)?.contentOrNull
                 ?: (obj["filename"] as? JsonPrimitive)?.contentOrNull)
                 ?.trim()
                 .orEmpty()
