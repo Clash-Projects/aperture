@@ -9,7 +9,7 @@
     <img src="https://img.shields.io/badge/Kotlin-2.1.20-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin 2.1.20" />
     <img src="https://img.shields.io/badge/Jetpack_Compose-M3_Expressive-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose Material 3 Expressive" />
     <img src="https://img.shields.io/badge/Android-8.0%2B_%7C_Tablet_%7C_TV-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android 8.0+, Tablet, and Android TV" />
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-222222?style=for-the-badge" alt="MIT License" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-222222?style=for-the-badge" alt="GPL-3.0 License" /></a>
   </p>
 </div>
 
@@ -115,4 +115,4 @@ Aperture is a standalone client player and reader application and does not bundl
 - Releases &amp; Updates: [@Ayuuu_Release](https://t.me/Ayuuu_Release)
 - Telegram: [@ayush9942](https://t.me/ayush9942)
 
-Released under the [MIT License](LICENSE).
+Released under the [GNU General Public License v3.0](LICENSE).
