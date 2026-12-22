@@ -1,5 +1,7 @@
 package com.aperture.app.ui.screens.library
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -92,6 +94,7 @@ import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.aperturePressScale
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 
 @Composable
 fun LibraryScreen(
@@ -145,15 +148,16 @@ fun LibraryScreen(
                     fontWeight = FontWeight.Bold,
                     color = ApertureColors.TextPrimary,
                 )
+                val isExpressiveHeader = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
                 if (!activeProfileLabel.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = ApertureColors.CharcoalElevated,
+                        shape = RoundedCornerShape(if (isExpressiveHeader) 14.dp else 999.dp),
+                        color = if (isExpressiveHeader) ApertureColors.SecondaryContainer else ApertureColors.CharcoalElevated,
                     ) {
                         Text(
                             text = activeProfileLabel.orEmpty(),
                             style = MaterialTheme.typography.labelMedium,
-                            color = ApertureColors.AccentWhite,
+                            color = if (isExpressiveHeader) ApertureColors.OnSecondaryContainer else ApertureColors.AccentWhite,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -190,23 +194,43 @@ fun LibraryScreen(
             ) {
                 lazyRowItemsIndexed(tabs, key = { _, title -> "saved_tab_$title" }) { index, title ->
                     val selected = selectedTab == index
-                    val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(22.dp)
+                    val tabCorner by animateDpAsState(
+                        targetValue = when {
+                            isExpressive && selected -> 16.dp
+                            isExpressive -> 24.dp
+                            else -> 22.dp
+                        },
+                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                        label = "saved_tab_corner",
+                    )
+                    val chipShape = RoundedCornerShape(tabCorner)
+                    val tabBg by animateColorAsState(
+                        targetValue = when {
+                            selected && isExpressive -> ApertureColors.AccentContainer
+                            selected -> ApertureColors.AccentWhite
+                            isExpressive -> ApertureColors.ExpressiveSurface
+                            else -> ApertureColors.CardSurfaceTranslucent
+                        },
+                        animationSpec = ApertureMotion.effectsDefault(),
+                        label = "saved_tab_bg",
+                    )
+                    val tabContentColor = when {
+                        selected && isExpressive -> ApertureColors.OnAccentContainer
+                        selected -> ApertureColors.OnAccent
+                        else -> ApertureColors.TextSecondary
+                    }
                     val interaction = remember { MutableInteractionSource() }
                     Surface(
                         onClick = { selectedTab = index },
                         interactionSource = interaction,
                         shape = chipShape,
-                        color = when {
-                            selected -> ApertureColors.AccentWhite
-                            isExpressive -> ApertureColors.ExpressiveSurface
-                            else -> ApertureColors.CardSurfaceTranslucent
-                        },
+                        color = tabBg,
                         border = if (selected) {
-                            null
+                            if (isExpressive) BorderStroke(1.dp, ApertureColors.AccentWhite.copy(alpha = 0.5f)) else null
                         } else {
                             BorderStroke(
-                                if (isExpressive) 0.85.dp else 0.75.dp,
-                                Color.White.copy(alpha = if (isExpressive) 0.22f else 0.16f),
+                                if (isExpressive) 0.9.dp else 0.75.dp,
+                                if (isExpressive) ApertureColors.GlassBorderSubtle else Color.White.copy(alpha = 0.16f),
                             )
                         },
                         modifier = Modifier
@@ -222,8 +246,8 @@ fun LibraryScreen(
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = tabContentColor,
                                 maxLines = 1,
                             )
                         }
@@ -550,18 +574,19 @@ private fun DownloadCompactCard(
             }
 
             if (item.isActive) {
+                val trackBg = if (isExpressive) ApertureColors.AccentContainer.copy(alpha = 0.55f) else ApertureColors.CharcoalElevated
                 if (item.totalBytes > 0L) {
                     ApertureWavyProgressBar(
                         progress = (item.progressPercent / 100f).coerceIn(0f, 1f),
                         color = ApertureColors.AccentWhite,
-                        trackColor = ApertureColors.CharcoalElevated,
+                        trackColor = trackBg,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
                     ApertureWavyProgressBar(
                         progress = null,
                         color = ApertureColors.AccentWhite,
-                        trackColor = ApertureColors.CharcoalElevated,
+                        trackColor = trackBg,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -624,13 +649,13 @@ private fun DownloadCompactCard(
 private fun DownloadBadge(text: String) {
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     Surface(
-        shape = if (isExpressive) CircleShape else RoundedCornerShape(6.dp),
-        color = ApertureColors.CharcoalElevated,
+        shape = if (isExpressive) RoundedCornerShape(10.dp) else RoundedCornerShape(6.dp),
+        color = if (isExpressive) ApertureColors.TertiaryContainer else ApertureColors.CharcoalElevated,
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
-            color = ApertureColors.TextSecondary,
+            color = if (isExpressive) ApertureColors.OnTertiaryContainer else ApertureColors.TextSecondary,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = if (isExpressive) 8.dp else 6.dp, vertical = 2.dp),
         )

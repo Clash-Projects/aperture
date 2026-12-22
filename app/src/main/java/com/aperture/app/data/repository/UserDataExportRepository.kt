@@ -118,7 +118,7 @@ data class ExportedDownloadEntry(
 @Serializable
 data class ExportedPreferences(
     val uiStyle: String,
-    val expressiveColorTheme: String = ExpressiveColorTheme.BLACK.key,
+    val expressiveColorTheme: String = ExpressiveColorTheme.DYNAMIC.key,
     val amoledBlackMode: Boolean,
     val preferredQuality: String,
     val preferredAudioLanguage: String,

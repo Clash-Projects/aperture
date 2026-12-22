@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -120,37 +121,46 @@ internal fun SettingsSubMenuHeader(
     title: String,
     subtitle: String,
     onBack: () -> Unit,
+    showBackButton: Boolean = true,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier
-                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
-                .testTag("settings_submenu_back_button"),
-        ) {
-            Box(
+        if (showBackButton) {
+            val backShape = if (isExpressive) RoundedCornerShape(14.dp) else CircleShape
+            IconButton(
+                onClick = onBack,
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (LocalUseGlassUi.current) Color.White.copy(alpha = 0.08f) else ApertureColors.CharcoalElevated,
-                    )
-                    .border(0.75.dp, ApertureColors.GlassBorder, CircleShape),
-                contentAlignment = Alignment.Center,
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .apertureFocusRing(shape = backShape, borderWidth = 2.dp)
+                    .testTag("settings_submenu_back_button"),
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back to Settings",
-                    tint = ApertureColors.TextPrimary,
-                    modifier = Modifier.size(18.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(backShape)
+                        .background(
+                            when {
+                                isExpressive -> ApertureColors.SecondaryContainer
+                                LocalUseGlassUi.current -> Color.White.copy(alpha = 0.08f)
+                                else -> ApertureColors.CharcoalElevated
+                            },
+                        )
+                        .border(0.75.dp, ApertureColors.GlassBorder, backShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back to Settings",
+                        tint = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -165,7 +175,7 @@ internal fun SettingsSubMenuHeader(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = ApertureColors.TextTertiary,
+                color = if (isExpressive) ApertureColors.TextSecondary else ApertureColors.TextTertiary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -186,83 +196,129 @@ internal fun AppearanceSubMenu(
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SettingsSection(title = "UI Style") {
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = "Choose how cards, loaders, player controls, navigation bar, and glass depth behave across Aperture",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ApertureColors.TextTertiary,
-                )
-                UiStyleOptionCard(
-                    style = ApertureUiStyle.EXPRESSIVE,
-                    selected = selectedStyle == ApertureUiStyle.EXPRESSIVE,
-                    expressiveColorTheme = selectedColorTheme,
-                    onClick = { onSelectUiStyle(ApertureUiStyle.EXPRESSIVE) },
-                    isFeatured = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_ui_style_expressive"),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    UiStyleOptionCard(
-                        style = ApertureUiStyle.GLASS,
-                        selected = selectedStyle == ApertureUiStyle.GLASS,
-                        expressiveColorTheme = selectedColorTheme,
-                        onClick = { onSelectUiStyle(ApertureUiStyle.GLASS) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("settings_ui_style_glass"),
+                val isWideRow = maxWidth >= 560.dp
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Choose how cards, loaders, player controls, navigation bar, and glass depth behave across Aperture",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ApertureColors.TextTertiary,
                     )
-                    UiStyleOptionCard(
-                        style = ApertureUiStyle.CLASSIC,
-                        selected = selectedStyle == ApertureUiStyle.CLASSIC,
-                        expressiveColorTheme = selectedColorTheme,
-                        onClick = { onSelectUiStyle(ApertureUiStyle.CLASSIC) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("settings_ui_style_classic"),
-                    )
+                    if (isWideRow) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            UiStyleOptionCard(
+                                style = ApertureUiStyle.EXPRESSIVE,
+                                selected = selectedStyle == ApertureUiStyle.EXPRESSIVE,
+                                expressiveColorTheme = selectedColorTheme,
+                                onClick = { onSelectUiStyle(ApertureUiStyle.EXPRESSIVE) },
+                                isFeatured = false,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_ui_style_expressive"),
+                            )
+                            UiStyleOptionCard(
+                                style = ApertureUiStyle.GLASS,
+                                selected = selectedStyle == ApertureUiStyle.GLASS,
+                                expressiveColorTheme = selectedColorTheme,
+                                onClick = { onSelectUiStyle(ApertureUiStyle.GLASS) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_ui_style_glass"),
+                            )
+                            UiStyleOptionCard(
+                                style = ApertureUiStyle.CLASSIC,
+                                selected = selectedStyle == ApertureUiStyle.CLASSIC,
+                                expressiveColorTheme = selectedColorTheme,
+                                onClick = { onSelectUiStyle(ApertureUiStyle.CLASSIC) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_ui_style_classic"),
+                            )
+                        }
+                    } else {
+                        UiStyleOptionCard(
+                            style = ApertureUiStyle.EXPRESSIVE,
+                            selected = selectedStyle == ApertureUiStyle.EXPRESSIVE,
+                            expressiveColorTheme = selectedColorTheme,
+                            onClick = { onSelectUiStyle(ApertureUiStyle.EXPRESSIVE) },
+                            isFeatured = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_ui_style_expressive"),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            UiStyleOptionCard(
+                                style = ApertureUiStyle.GLASS,
+                                selected = selectedStyle == ApertureUiStyle.GLASS,
+                                expressiveColorTheme = selectedColorTheme,
+                                onClick = { onSelectUiStyle(ApertureUiStyle.GLASS) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_ui_style_glass"),
+                            )
+                            UiStyleOptionCard(
+                                style = ApertureUiStyle.CLASSIC,
+                                selected = selectedStyle == ApertureUiStyle.CLASSIC,
+                                expressiveColorTheme = selectedColorTheme,
+                                onClick = { onSelectUiStyle(ApertureUiStyle.CLASSIC) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_ui_style_classic"),
+                            )
+                        }
+                    }
                 }
             }
         }
 
         SettingsSection(title = "M3 Expressive Color Palette") {
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = if (selectedStyle == ApertureUiStyle.EXPRESSIVE) {
-                        "Pick a surface and tonal accent palette for Material 3 Expressive"
-                    } else {
-                        "Tap any palette below to activate M3 Expressive with that color theme"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ApertureColors.TextTertiary,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    ExpressiveColorTheme.entries.forEach { colorTheme ->
-                        ExpressiveColorOptionCard(
-                            colorTheme = colorTheme,
-                            selected = selectedStyle == ApertureUiStyle.EXPRESSIVE &&
-                                selectedColorTheme == colorTheme,
-                            onClick = { onSelectExpressiveColor(colorTheme) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("settings_expressive_color_${colorTheme.key}"),
-                        )
+                val columns = if (maxWidth >= 540.dp) 4 else 2
+                val rows = ExpressiveColorTheme.entries.chunked(columns)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (selectedStyle == ApertureUiStyle.EXPRESSIVE) {
+                            "Dynamic adapts to your Android 12+ Material You wallpaper colors, or choose a curated M3 palette"
+                        } else {
+                            "Tap any palette below to activate M3 Expressive with that color theme"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ApertureColors.TextTertiary,
+                    )
+                    rows.forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            rowItems.forEach { colorTheme ->
+                                ExpressiveColorOptionCard(
+                                    colorTheme = colorTheme,
+                                    selected = selectedStyle == ApertureUiStyle.EXPRESSIVE &&
+                                        selectedColorTheme == colorTheme,
+                                    onClick = { onSelectExpressiveColor(colorTheme) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("settings_expressive_color_${colorTheme.key}"),
+                                )
+                            }
+                            repeat(columns - rowItems.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
             }
@@ -272,7 +328,7 @@ internal fun AppearanceSubMenu(
             SettingsToggleRow(
                 icon = Icons.Rounded.Contrast,
                 title = "AMOLED Pure Black",
-                subtitle = "Use true #000000 canvas on Black theme, Glass, and Classic UI",
+                subtitle = "Use deep pure-black backgrounds with Dynamic/Black palettes, Glass & Classic",
                 checked = prefs.amoledBlackMode,
                 onCheckedChange = onSetAmoledBlack,
                 modifier = Modifier.testTag("settings_amoled_black"),
@@ -281,7 +337,7 @@ internal fun AppearanceSubMenu(
             SettingsToggleRow(
                 icon = Icons.Rounded.BlurOn,
                 title = "Subtle Glass Highlights",
-                subtitle = "Soft top-edge specular sheen on frosted panels and curved bar",
+                subtitle = "Soft top-edge specular sheen on frosted panels and floating toolbar",
                 checked = prefs.subtleBlurEnabled,
                 onCheckedChange = onSetSubtleBlur,
                 modifier = Modifier.testTag("settings_subtle_blur"),
@@ -297,7 +353,10 @@ private fun ExpressiveColorOptionCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val palette = remember(colorTheme) { expressivePaletteFor(colorTheme, amoledBlack = true) }
+    val context = LocalContext.current
+    val palette = remember(colorTheme, context) {
+        expressivePaletteFor(colorTheme, amoledBlack = true, context = context)
+    }
     val shape = RoundedCornerShape(18.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val borderColor by animateColorAsState(
@@ -328,11 +387,11 @@ private fun ExpressiveColorOptionCard(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Mini color preview showing canvas + elevated container + M3 primary pill
+        // Mini color preview showing canvas + primary/secondary/tertiary swatches + M3 CTA pill
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(42.dp)
+                .height(44.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(palette.pureBlack)
                 .border(0.5.dp, palette.glassBorder, RoundedCornerShape(12.dp))
@@ -359,7 +418,7 @@ private fun ExpressiveColorOptionCard(
                     modifier = Modifier
                         .size(10.dp)
                         .clip(CircleShape)
-                        .background(palette.charcoalElevated),
+                        .background(palette.accentContainer),
                 )
             }
             Box(
@@ -407,11 +466,12 @@ private fun UiStyleOptionCard(
     modifier: Modifier = Modifier,
     isFeatured: Boolean = false,
 ) {
+    val context = LocalContext.current
     val isExpressiveOption = style == ApertureUiStyle.EXPRESSIVE
     val isGlassLike = style == ApertureUiStyle.EXPRESSIVE || style == ApertureUiStyle.GLASS
-    val previewPalette = remember(style, expressiveColorTheme) {
+    val previewPalette = remember(style, expressiveColorTheme, context) {
         if (isExpressiveOption) {
-            expressivePaletteFor(expressiveColorTheme, amoledBlack = true)
+            expressivePaletteFor(expressiveColorTheme, amoledBlack = true, context = context)
         } else {
             expressivePaletteFor(ExpressiveColorTheme.BLACK, amoledBlack = true)
         }
@@ -588,14 +648,14 @@ private fun UiStyleOptionCard(
                 if (isExpressiveOption) {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = Color.White.copy(alpha = 0.14f),
-                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.24f)),
+                        color = previewPalette.accentContainer,
+                        border = BorderStroke(0.5.dp, previewPalette.accentWhite.copy(alpha = 0.35f)),
                     ) {
                         Text(
                             text = "Default",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = ApertureColors.AccentWhite,
+                            color = previewPalette.onAccentContainer,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                         )
                     }
@@ -1324,11 +1384,11 @@ internal fun SettingsSection(
         Text(
             text = title,
             style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = ApertureColors.TextSecondary,
-            modifier = Modifier.padding(start = 4.dp),
+            fontWeight = if (isExpressive) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (isExpressive) ApertureColors.AccentWhite else ApertureColors.TextSecondary,
+            modifier = Modifier.padding(start = 6.dp),
         )
-        GlassPanel(shape = RoundedCornerShape(if (isExpressive) 24.dp else 20.dp)) {
+        GlassPanel(shape = RoundedCornerShape(if (isExpressive) 26.dp else 20.dp)) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 content()
             }
@@ -1351,16 +1411,26 @@ internal fun SettingsLeadingIcon(icon: ImageVector) {
     val iconShape = RoundedCornerShape(if (isExpressive) 12.dp else 10.dp)
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(36.dp)
             .clip(iconShape)
-            .background(if (useGlass) Color.White.copy(alpha = if (isExpressive) 0.11f else 0.08f) else ApertureColors.CharcoalElevated)
-            .border(0.5.dp, ApertureColors.GlassBorderSubtle, iconShape),
+            .background(
+                when {
+                    isExpressive -> ApertureColors.SecondaryContainer
+                    useGlass -> Color.White.copy(alpha = 0.08f)
+                    else -> ApertureColors.CharcoalElevated
+                },
+            )
+            .border(
+                0.65.dp,
+                if (isExpressive) ApertureColors.GlassBorder else ApertureColors.GlassBorderSubtle,
+                iconShape,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = ApertureColors.TextPrimary,
+            tint = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
             modifier = Modifier.size(18.dp),
         )
     }
@@ -1424,8 +1494,12 @@ internal fun SettingsValueRow(
     subtitle: String? = null,
     valueColor: Color = Color.Unspecified,
 ) {
-    val resolvedValueColor = if (valueColor == Color.Unspecified) ApertureColors.TextSecondary else valueColor
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val resolvedValueColor = when {
+        valueColor != Color.Unspecified -> valueColor
+        isExpressive -> ApertureColors.OnSecondaryContainer
+        else -> ApertureColors.TextSecondary
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1445,14 +1519,18 @@ internal fun SettingsValueRow(
         }
         Surface(
             shape = RoundedCornerShape(if (isExpressive) 50 else 10),
-            color = if (LocalUseGlassUi.current) Color.White.copy(alpha = 0.09f) else ApertureColors.CharcoalElevated,
+            color = when {
+                isExpressive -> ApertureColors.SecondaryContainer
+                LocalUseGlassUi.current -> Color.White.copy(alpha = 0.09f)
+                else -> ApertureColors.CharcoalElevated
+            },
             border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
         ) {
             Text(
                 text = value,
                 style = MaterialTheme.typography.labelMedium,
                 color = resolvedValueColor,
-                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
             )
         }
     }
@@ -1471,6 +1549,7 @@ internal fun SettingsDropdownRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     Box(modifier = modifier.fillMaxWidth()) {
         SettingsValueRow(
             icon = icon,
@@ -1482,7 +1561,7 @@ internal fun SettingsDropdownRow(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = onDismiss,
-            containerColor = ApertureColors.CharcoalElevated,
+            containerColor = if (isExpressive) ApertureColors.ModalSurface else ApertureColors.CharcoalElevated,
         ) {
             options.forEach { option ->
                 DropdownMenuItem(

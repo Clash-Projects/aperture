@@ -213,25 +213,30 @@ enum class ExpressiveColorTheme(
     val label: String,
     val description: String,
 ) {
-    BLACK(
-        key = "black",
-        label = "Black",
-        description = "Deep OLED black canvas with frosted silver glass",
+    DYNAMIC(
+        key = "dynamic",
+        label = "Dynamic",
+        description = "Material You wallpaper colors on Android 12+ with M3 Expressive surfaces",
+    ),
+    GOOGLE_DEFAULT(
+        key = "google_default",
+        label = "Google Default",
+        description = "Official Material 3 baseline lavender & plum tonal palette",
     ),
     GRAY(
         key = "gray",
         label = "Gray",
         description = "Neutral smoky graphite surfaces & platinum accents",
     ),
-    GOOGLE_DEFAULT(
-        key = "google_default",
-        label = "Google Default",
-        description = "Official Material 3 baseline lavender & plum tonal palette",
+    BLACK(
+        key = "black",
+        label = "Black",
+        description = "Deep OLED black canvas with frosted silver glass",
     );
 
     companion object {
         fun fromKey(key: String?): ExpressiveColorTheme =
-            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: BLACK
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: DYNAMIC
     }
 }
 
@@ -264,7 +269,7 @@ data class UserPreferences(
     val subtleBlurEnabled: Boolean = true,
     val allowNsfwContent: Boolean = false,
     val uiStyle: String = ApertureUiStyle.EXPRESSIVE.key,
-    val expressiveColorTheme: String = ExpressiveColorTheme.BLACK.key,
+    val expressiveColorTheme: String = ExpressiveColorTheme.DYNAMIC.key,
     val playerTarget: String = PlayerTarget.APERTURE,
     val playerTargetName: String = "Aperture Player",
     val autoCheckUpdates: Boolean = true,

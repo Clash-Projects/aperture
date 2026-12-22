@@ -1,6 +1,7 @@
 package com.aperture.app.ui.screens.addon
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -113,6 +114,7 @@ import com.aperture.app.ui.screens.home.ActiveAddonPill
 import com.aperture.app.ui.screens.home.AddonProvidersBar
 import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -765,22 +767,28 @@ private fun NativeAddonHomeContent(
                     ) {
                         items(filterChips, key = { "addon_chip_$it" }) { chip ->
                             val selected = state.selectedFilter == chip
-                            val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(if (useGlassUi) 24.dp else 8.dp)
+                            val chipCorner by animateDpAsState(
+                                targetValue = if (isExpressive && selected) 14.dp else 24.dp,
+                                animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                                label = "addon_filter_corner",
+                            )
+                            val chipShape = if (isExpressive) RoundedCornerShape(chipCorner) else RoundedCornerShape(if (useGlassUi) 24.dp else 8.dp)
                             FilterChip(
                                 selected = selected,
                                 onClick = { onSelectFilter(chip) },
                                 label = { Text(chip) },
                                 shape = chipShape,
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ApertureColors.AccentWhite,
-                                    selectedLabelColor = ApertureColors.OnAccent,
+                                    selectedContainerColor = if (isExpressive) ApertureColors.AccentContainer else ApertureColors.AccentWhite,
+                                    selectedLabelColor = if (isExpressive) ApertureColors.OnAccentContainer else ApertureColors.OnAccent,
                                     containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else if (useGlassUi) ApertureColors.CardSurfaceTranslucent else ApertureColors.Charcoal,
                                     labelColor = ApertureColors.TextSecondary,
                                 ),
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = true,
                                     selected = selected,
-                                    borderColor = if (useGlassUi) Color.White.copy(alpha = if (isExpressive) 0.22f else 0.16f) else ApertureColors.GlassBorderSubtle,
+                                    borderColor = if (isExpressive) ApertureColors.GlassBorderSubtle else if (useGlassUi) Color.White.copy(alpha = 0.16f) else ApertureColors.GlassBorderSubtle,
+                                    selectedBorderColor = if (isExpressive) ApertureColors.AccentWhite.copy(alpha = 0.55f) else Color.Transparent,
                                 ),
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
@@ -810,15 +818,20 @@ private fun NativeAddonHomeContent(
                         ) {
                             items(sortOptions, key = { "sort_${it.first}" }) { (sortKey, label) ->
                                 val selected = state.selectedFilter != "All" && state.selectedSort == sortKey
-                                val sortChipShape = if (isExpressive) CircleShape else RoundedCornerShape(8.dp)
+                                val sortCorner by animateDpAsState(
+                                    targetValue = if (isExpressive && selected) 12.dp else 24.dp,
+                                    animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                                    label = "addon_sort_corner",
+                                )
+                                val sortChipShape = if (isExpressive) RoundedCornerShape(sortCorner) else RoundedCornerShape(8.dp)
                                 FilterChip(
                                     selected = selected,
                                     onClick = { onSelectSort(sortKey) },
                                     label = { Text(label) },
                                     shape = sortChipShape,
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = ApertureColors.CharcoalElevated,
-                                        selectedLabelColor = ApertureColors.AccentWhite,
+                                        selectedContainerColor = if (isExpressive) ApertureColors.SecondaryContainer else ApertureColors.CharcoalElevated,
+                                        selectedLabelColor = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.AccentWhite,
                                         containerColor = if (isExpressive) ApertureColors.ExpressiveSurface.copy(alpha = 0.55f) else Color.Transparent,
                                         labelColor = ApertureColors.TextTertiary,
                                     ),
@@ -999,8 +1012,8 @@ private fun LoadMoreButton(
             shape = btnShape,
             border = BorderStroke(1.dp, ApertureColors.GlassBorder),
             colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
-                contentColor = ApertureColors.TextPrimary,
+                containerColor = if (isExpressive) ApertureColors.SecondaryContainer else ApertureColors.Charcoal,
+                contentColor = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -1061,11 +1074,18 @@ private fun AddonHeroBannerPager(
     onDetailsClick: (MediaItem) -> Unit,
 ) {
     val pagerState = rememberPagerState(pageCount = { banners.size })
+    val isExpressiveHero = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val heroShape = if (isExpressiveHero) {
+        RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
+    } else {
+        RoundedCornerShape(0.dp)
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(440.dp),
+            .height(440.dp)
+            .clip(heroShape),
     ) {
         HorizontalPager(
             state = pagerState,
@@ -1131,7 +1151,6 @@ private fun AddonHeroBannerPager(
                         overflow = TextOverflow.Ellipsis,
                     )
 
-                    val isExpressiveHero = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
                     val heroCtaShape = if (isExpressiveHero) CircleShape else RoundedCornerShape(12.dp)
                     val watchInteraction = remember { MutableInteractionSource() }
                     val detailsInteraction = remember { MutableInteractionSource() }
@@ -1168,8 +1187,8 @@ private fun AddonHeroBannerPager(
                             shape = heroCtaShape,
                             border = BorderStroke(1.dp, ApertureColors.GlassBorder),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (isExpressiveHero) ApertureColors.CardSurfaceTranslucent else Color.Black.copy(alpha = 0.45f),
-                                contentColor = ApertureColors.TextPrimary,
+                                containerColor = if (isExpressiveHero) ApertureColors.SecondaryContainer.copy(alpha = 0.88f) else Color.Black.copy(alpha = 0.45f),
+                                contentColor = if (isExpressiveHero) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
                             ),
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
@@ -1232,29 +1251,30 @@ private fun AddonHeroBannerPager(
                         )
                     }
                     Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color.Black.copy(alpha = 0.58f),
+                        shape = if (isExpressiveHero) RoundedCornerShape(18.dp) else RoundedCornerShape(50),
+                        color = if (isExpressiveHero) ApertureColors.SecondaryContainer.copy(alpha = 0.90f) else Color.Black.copy(alpha = 0.58f),
                         border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
                     ) {
                         Text(
                             text = addonName,
                             style = MaterialTheme.typography.labelLarge,
-                            color = ApertureColors.TextPrimary,
+                            color = if (isExpressiveHero) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
                 }
             }
 
+            val searchPillShape = if (isExpressiveHero) RoundedCornerShape(18.dp) else RoundedCornerShape(50)
             Surface(
                 onClick = onSearchClick,
-                shape = RoundedCornerShape(50),
-                color = Color.Black.copy(alpha = 0.58f),
+                shape = searchPillShape,
+                color = if (isExpressiveHero) ApertureColors.DockSurface else Color.Black.copy(alpha = 0.58f),
                 modifier = Modifier
                     .defaultMinSize(minHeight = 48.dp)
                     .padding(end = if (isHostedInHome) 0.dp else 8.dp)
-                    .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
-                    .border(0.75.dp, ApertureColors.GlassBorder, RoundedCornerShape(50))
+                    .apertureFocusRing(shape = searchPillShape, borderWidth = 2.dp)
+                    .border(0.75.dp, ApertureColors.GlassBorder, searchPillShape)
                     .testTag("addon_search_open_button"),
             ) {
                 Row(
@@ -1286,12 +1306,25 @@ private fun AddonHeroBannerPager(
             ) {
                 repeat(banners.size.coerceAtMost(8)) { idx ->
                     val selected = pagerState.currentPage == idx
+                    val dotWidth by animateDpAsState(
+                        targetValue = if (selected) {
+                            if (isExpressiveHero) 24.dp else 16.dp
+                        } else {
+                            if (isExpressiveHero) 8.dp else 6.dp
+                        },
+                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                        label = "addon_hero_dot_width",
+                    )
                     Box(
                         modifier = Modifier
-                            .size(width = if (selected) 16.dp else 6.dp, height = 6.dp)
+                            .size(width = dotWidth, height = if (isExpressiveHero) 8.dp else 6.dp)
                             .clip(CircleShape)
                             .background(
-                                if (selected) ApertureColors.AccentWhite else Color.White.copy(alpha = 0.3f),
+                                when {
+                                    selected -> ApertureColors.AccentWhite
+                                    isExpressiveHero -> ApertureColors.SecondaryContainer.copy(alpha = 0.85f)
+                                    else -> Color.White.copy(alpha = 0.3f)
+                                },
                             ),
                     )
                 }

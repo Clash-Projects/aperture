@@ -167,12 +167,18 @@ fun ExpressivePlayerIconButton(
                 .then(
                     if (showGlassCircle) {
                         Modifier
-                            .background(Color.White.copy(alpha = if (isExpressive) 0.14f else 0.12f))
+                            .background(
+                                if (isExpressive) {
+                                    ApertureColors.SecondaryContainer.copy(alpha = 0.45f)
+                                } else {
+                                    Color.White.copy(alpha = 0.12f)
+                                },
+                            )
                             .border(
                                 if (isExpressive) 0.85.dp else 0.75.dp,
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color.White.copy(alpha = if (isExpressive) 0.34f else 0.28f),
+                                        (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (isExpressive) 0.42f else 0.28f),
                                         Color.White.copy(alpha = 0.08f),
                                     )
                                 ),
@@ -216,18 +222,21 @@ fun ExpressiveGlassPill(
         animated
     }
 
+    val pillShape = if (isExpressive && active) RoundedCornerShape(14.dp) else RoundedCornerShape(50)
+    val contentTint = if (active && isExpressive) ApertureColors.OnAccentContainer else Color.White
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .minimumInteractiveComponentSize()
             .then(if (isTv) Modifier else Modifier.scale(scale))
-            .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.5.dp)
-            .clip(RoundedCornerShape(50))
+            .apertureFocusRing(shape = pillShape, borderWidth = 2.5.dp)
+            .clip(pillShape)
             .background(
                 when {
-                    active && isExpressive -> ApertureColors.AccentWhite.copy(alpha = 0.26f)
+                    active && isExpressive -> ApertureColors.AccentContainer.copy(alpha = 0.92f)
                     active -> Color.White.copy(alpha = 0.22f)
-                    isExpressive -> ApertureColors.DockSurface.copy(alpha = 0.78f)
+                    isExpressive -> ApertureColors.DockSurface.copy(alpha = 0.84f)
                     else -> Color(0x99121318)
                 }
             )
@@ -235,11 +244,11 @@ fun ExpressiveGlassPill(
                 if (isExpressive) 0.85.dp else 0.75.dp,
                 Brush.verticalGradient(
                     listOf(
-                        (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (active) 0.46f else 0.28f),
+                        (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (active) 0.56f else 0.28f),
                         Color.White.copy(alpha = 0.08f),
                     )
                 ),
-                RoundedCornerShape(50),
+                pillShape,
             )
             .clickable(
                 interactionSource = interactionSource,
@@ -256,7 +265,7 @@ fun ExpressiveGlassPill(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = contentTint,
                     modifier = Modifier.size(15.dp),
                 )
             }
@@ -264,7 +273,7 @@ fun ExpressiveGlassPill(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = contentTint,
                 maxLines = 1,
             )
         }
@@ -448,17 +457,24 @@ fun PlayerCenterControls(
                 .clip(playButtonShape)
                 .background(
                     Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = if (isExpressive) 0.28f else 0.20f),
-                            Color.White.copy(alpha = if (isExpressive) 0.14f else 0.20f),
-                        ),
+                        if (isExpressive) {
+                            listOf(
+                                ApertureColors.AccentContainer.copy(alpha = 0.84f),
+                                ApertureColors.SecondaryContainer.copy(alpha = 0.72f),
+                            )
+                        } else {
+                            listOf(
+                                Color.White.copy(alpha = 0.20f),
+                                Color.White.copy(alpha = 0.20f),
+                            )
+                        },
                     ),
                 )
                 .border(
                     1.dp,
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = if (isExpressive) 0.50f else 0.45f),
+                            (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (isExpressive) 0.65f else 0.45f),
                             Color.White.copy(alpha = 0.14f),
                         )
                     ),
@@ -469,7 +485,7 @@ fun PlayerCenterControls(
             Icon(
                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = if (isPlaying) "Pause" else "Play",
-                tint = Color.White,
+                tint = if (isExpressive) ApertureColors.OnAccentContainer else Color.White,
                 modifier = Modifier.size(38.dp),
             )
         }
@@ -630,7 +646,7 @@ fun PlayerBottomBar(
                     strokeWidth = if (isScrubbing) 4.dp else 3.2.dp,
                     waveAmplitude = if (isScrubbing) 1.4.dp else 2.5.dp,
                     wavelength = 24.dp,
-                    color = Color.White,
+                    color = ApertureColors.AccentWhite,
                     trackColor = Color.Transparent,
                     modifier = Modifier
                         .fillMaxWidth()

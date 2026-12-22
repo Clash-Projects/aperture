@@ -64,7 +64,11 @@ fun ApertureLoadingIndicator(
 ) {
     val uiStyle = LocalUiStyle.current
     val resolvedColor = if (color == Color.Unspecified) ApertureColors.AccentWhite else color
-    val resolvedContainer = if (containerColor == Color.Unspecified) ApertureColors.ExpressiveSurface else containerColor
+    val resolvedContainer = if (containerColor == Color.Unspecified) {
+        if (uiStyle == ApertureUiStyle.EXPRESSIVE) ApertureColors.SecondaryContainer else ApertureColors.ExpressiveSurface
+    } else {
+        containerColor
+    }
     if (uiStyle != ApertureUiStyle.EXPRESSIVE) {
         if (contained) {
             Box(
@@ -199,7 +203,7 @@ fun ApertureWavyProgressBar(
     progress: Float? = null,
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
-    trackColor: Color = Color.White.copy(alpha = 0.18f),
+    trackColor: Color = Color.Unspecified,
     height: Dp = 10.dp,
     strokeWidth: Dp = 3.2.dp,
     waveAmplitude: Dp = 2.6.dp,
@@ -208,12 +212,17 @@ fun ApertureWavyProgressBar(
 ) {
     val uiStyle = LocalUiStyle.current
     val resolvedColor = if (color == Color.Unspecified) ApertureColors.AccentWhite else color
+    val resolvedTrackColor = if (trackColor == Color.Unspecified) {
+        if (uiStyle == ApertureUiStyle.EXPRESSIVE) ApertureColors.AccentContainer.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.18f)
+    } else {
+        trackColor
+    }
     if (uiStyle != ApertureUiStyle.EXPRESSIVE) {
         if (progress != null) {
             LinearProgressIndicator(
                 progress = { progress.coerceIn(0f, 1f) },
                 color = resolvedColor,
-                trackColor = trackColor,
+                trackColor = resolvedTrackColor,
                 modifier = modifier
                     .fillMaxWidth()
                     .height(4.dp)
@@ -222,7 +231,7 @@ fun ApertureWavyProgressBar(
         } else {
             LinearProgressIndicator(
                 color = resolvedColor,
-                trackColor = trackColor,
+                trackColor = resolvedTrackColor,
                 modifier = modifier
                     .fillMaxWidth()
                     .height(4.dp)
@@ -289,7 +298,7 @@ fun ApertureWavyProgressBar(
             val trackStart = (activeEndX + strokePx * 1.4f).coerceAtMost(size.width - pad)
             if (trackStart < size.width - pad) {
                 drawLine(
-                    color = trackColor,
+                    color = resolvedTrackColor,
                     start = Offset(trackStart, cy),
                     end = Offset(size.width - pad, cy),
                     strokeWidth = strokePx,
@@ -306,7 +315,7 @@ fun ApertureWavyProgressBar(
             }
         } else {
             drawLine(
-                color = trackColor,
+                color = resolvedTrackColor,
                 start = Offset(pad, cy),
                 end = Offset(size.width - pad, cy),
                 strokeWidth = strokePx,

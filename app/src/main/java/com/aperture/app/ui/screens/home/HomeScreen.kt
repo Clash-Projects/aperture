@@ -3,7 +3,9 @@ package com.aperture.app.ui.screens.home
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -50,6 +52,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Book
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -152,6 +155,7 @@ import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
 import com.aperture.app.ui.screens.settings.ecosystemAccentColor
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -431,7 +435,33 @@ fun HomeScreen(
                                 items(visibleFilterChips, key = { "${tabId.value}_chip_$it" }) { chip ->
                                     val selected = uiState.selectedFilter == chip
                                     val canHide = chip != "All"
-                                    val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(if (useGlassUi) 24.dp else 10.dp)
+                                    val chipCorner by animateDpAsState(
+                                        targetValue = when {
+                                            isExpressive && selected -> 14.dp
+                                            isExpressive -> 24.dp
+                                            useGlassUi -> 24.dp
+                                            else -> 10.dp
+                                        },
+                                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                                        label = "home_chip_corner",
+                                    )
+                                    val chipShape = RoundedCornerShape(chipCorner)
+                                    val chipBg by animateColorAsState(
+                                        targetValue = when {
+                                            selected && isExpressive -> ApertureColors.AccentContainer
+                                            selected -> ApertureColors.AccentWhite
+                                            isExpressive -> ApertureColors.ExpressiveSurface
+                                            useGlassUi -> ApertureColors.CardSurfaceTranslucent
+                                            else -> ApertureColors.Charcoal
+                                        },
+                                        animationSpec = ApertureMotion.effectsDefault(),
+                                        label = "home_chip_bg",
+                                    )
+                                    val chipContentColor = when {
+                                        selected && isExpressive -> ApertureColors.OnAccentContainer
+                                        selected -> ApertureColors.OnAccent
+                                        else -> ApertureColors.TextSecondary
+                                    }
                                     val chipInteraction = remember { MutableInteractionSource() }
                                     Box(
                                         contentAlignment = Alignment.Center,
@@ -458,35 +488,43 @@ fun HomeScreen(
                                     ) {
                                         Surface(
                                             shape = chipShape,
-                                            color = when {
-                                                selected -> ApertureColors.AccentWhite
-                                                isExpressive -> ApertureColors.ExpressiveSurface
-                                                useGlassUi -> ApertureColors.CardSurfaceTranslucent
-                                                else -> ApertureColors.Charcoal
-                                            },
+                                            color = chipBg,
                                             border = if (selected) {
-                                                null
+                                                if (isExpressive) BorderStroke(1.dp, ApertureColors.AccentWhite.copy(alpha = 0.55f)) else null
                                             } else {
                                                 BorderStroke(
-                                                    if (isExpressive) 0.85.dp else 0.75.dp,
-                                                    if (useGlassUi) Color.White.copy(alpha = if (isExpressive) 0.22f else 0.16f) else ApertureColors.GlassBorderSubtle,
+                                                    if (isExpressive) 0.9.dp else 0.75.dp,
+                                                    if (isExpressive) ApertureColors.GlassBorderSubtle else if (useGlassUi) Color.White.copy(alpha = 0.16f) else ApertureColors.GlassBorderSubtle,
                                                 )
                                             },
                                         ) {
-                                            Text(
-                                                text = chip,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                color = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
-                                                maxLines = 1,
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                            )
+                                            ) {
+                                                if (isExpressive && selected) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Check,
+                                                        contentDescription = null,
+                                                        tint = chipContentColor,
+                                                        modifier = Modifier.size(15.dp),
+                                                    )
+                                                }
+                                                Text(
+                                                    text = chip,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = chipContentColor,
+                                                    maxLines = 1,
+                                                )
+                                            }
                                         }
                                     }
                                 }
                                 if (hiddenCategories.isNotEmpty()) {
                                     item(key = "${tabId.value}_chip_manage_hidden") {
-                                        val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(10.dp)
+                                        val chipShape = if (isExpressive) RoundedCornerShape(16.dp) else RoundedCornerShape(10.dp)
                                         Box(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
@@ -498,7 +536,7 @@ fun HomeScreen(
                                         ) {
                                             Surface(
                                                 shape = chipShape,
-                                                color = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.CharcoalElevated,
+                                                color = if (isExpressive) ApertureColors.SecondaryContainer else ApertureColors.CharcoalElevated,
                                                 border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
                                             ) {
                                                 Row(
@@ -509,13 +547,13 @@ fun HomeScreen(
                                                     Icon(
                                                         imageVector = Icons.Rounded.Restore,
                                                         contentDescription = "Manage hidden categories",
-                                                        tint = ApertureColors.TextSecondary,
+                                                        tint = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.TextSecondary,
                                                         modifier = Modifier.size(14.dp),
                                                     )
                                                     Text(
                                                         text = "Hidden (${hiddenCategories.size})",
                                                         style = MaterialTheme.typography.labelMedium,
-                                                        color = ApertureColors.TextSecondary,
+                                                        color = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.TextSecondary,
                                                         maxLines = 1,
                                                     )
                                                 }
@@ -607,12 +645,25 @@ fun HomeScreen(
                             if (tabId == MediaApiConfig.TabId.ALL && continueWatching.isNotEmpty()) {
                                 item(key = "continue_watching") {
                                     Column(modifier = Modifier.fillMaxWidth()) {
-                                        Text(
-                                            text = "Continue Watching",
-                                            style = MaterialTheme.typography.titleLarge,
-                                            color = ApertureColors.TextPrimary,
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                        )
+                                        ) {
+                                            if (isExpressive) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(width = 4.dp, height = 18.dp)
+                                                        .clip(CircleShape)
+                                                        .background(ApertureColors.AccentWhite),
+                                                )
+                                            }
+                                            Text(
+                                                text = "Continue Watching",
+                                                style = MaterialTheme.typography.titleLarge,
+                                                color = ApertureColors.TextPrimary,
+                                            )
+                                        }
                                         LazyRow(
                                             contentPadding = PaddingValues(horizontal = 16.dp),
                                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1150,17 +1201,23 @@ internal fun ActiveAddonPill(
     modifier: Modifier = Modifier,
 ) {
     val useGlassUi = LocalUseGlassUi.current
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val pillShape = if (isExpressive) RoundedCornerShape(18.dp) else RoundedCornerShape(50)
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = if (useGlassUi) Color(0x9416161C) else Color.Black.copy(alpha = 0.62f),
+        shape = pillShape,
+        color = when {
+            isExpressive -> ApertureColors.SecondaryContainer.copy(alpha = 0.90f)
+            useGlassUi -> Color(0x9416161C)
+            else -> Color.Black.copy(alpha = 0.62f)
+        },
         border = BorderStroke(
             width = if (useGlassUi) 0.9.dp else 0.75.dp,
-            color = if (useGlassUi) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.26f),
+            color = if (isExpressive) ApertureColors.GlassBorder else if (useGlassUi) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.26f),
         ),
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
-            .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
+            .apertureFocusRing(shape = pillShape, borderWidth = 2.dp)
             .testTag("home_active_addon_pill"),
     ) {
         Row(
@@ -1276,11 +1333,12 @@ internal fun AddonProvidersBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             item(key = "providers_bar_header") {
-                val shape = RoundedCornerShape(50)
+                val isExpressiveBar = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+                val shape = if (isExpressiveBar) RoundedCornerShape(16.dp) else RoundedCornerShape(50)
                 Surface(
                     onClick = onOpenAddonBar,
                     shape = shape,
-                    color = ApertureColors.AccentWhite.copy(alpha = 0.14f),
+                    color = if (isExpressiveBar) ApertureColors.SecondaryContainer else ApertureColors.AccentWhite.copy(alpha = 0.14f),
                     border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
@@ -1295,14 +1353,14 @@ internal fun AddonProvidersBar(
                         Icon(
                             imageVector = Icons.Rounded.Extension,
                             contentDescription = "Manage providers",
-                            tint = ApertureColors.AccentWhite,
+                            tint = if (isExpressiveBar) ApertureColors.OnSecondaryContainer else ApertureColors.AccentWhite,
                             modifier = Modifier.size(15.dp),
                         )
                         Text(
                             text = "Providers ($activeCount/${entries.size})",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = ApertureColors.TextPrimary,
+                            color = if (isExpressiveBar) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
                         )
                     }
                 }
@@ -1450,17 +1508,27 @@ private fun ActiveAddonSwitcherDialog(
                             AddonContentCategory.MANGA -> Icons.AutoMirrored.Rounded.MenuBook
                             AddonContentCategory.NOVELS -> Icons.Rounded.Book
                         }
+                        val catShape = when {
+                            isExpressiveDialog && isSelected -> RoundedCornerShape(14.dp)
+                            isExpressiveDialog -> CircleShape
+                            else -> RoundedCornerShape(50)
+                        }
                         Surface(
                             onClick = { selectedCategory = category },
-                            shape = RoundedCornerShape(50),
-                            color = if (isSelected) ApertureColors.AccentWhite else ApertureColors.Charcoal,
+                            shape = catShape,
+                            color = when {
+                                isSelected && isExpressiveDialog -> ApertureColors.AccentContainer
+                                isSelected -> ApertureColors.AccentWhite
+                                isExpressiveDialog -> ApertureColors.ExpressiveSurface
+                                else -> ApertureColors.Charcoal
+                            },
                             border = BorderStroke(
                                 0.75.dp,
-                                if (isSelected) ApertureColors.AccentWhite else ApertureColors.GlassBorderSubtle,
+                                if (isSelected) ApertureColors.AccentWhite.copy(alpha = 0.65f) else ApertureColors.GlassBorderSubtle,
                             ),
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
-                                .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
+                                .apertureFocusRing(shape = catShape, borderWidth = 2.dp)
                                 .testTag("catalog_loader_tab_${category.key}"),
                         ) {
                             Row(
@@ -1468,17 +1536,22 @@ private fun ActiveAddonSwitcherDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
+                                val catTint = when {
+                                    isSelected && isExpressiveDialog -> ApertureColors.OnAccentContainer
+                                    isSelected -> ApertureColors.OnAccent
+                                    else -> ApertureColors.TextSecondary
+                                }
                                 Icon(
                                     imageVector = icon,
                                     contentDescription = null,
-                                    tint = if (isSelected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
+                                    tint = catTint,
                                     modifier = Modifier.size(15.dp),
                                 )
                                 Text(
                                     text = category.shortLabel,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (isSelected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
+                                    color = catTint,
                                 )
                             }
                         }
@@ -1959,25 +2032,29 @@ private fun HomeQuickAddAddonDialog(
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item(key = "home_add_eco_auto") {
+                        val isAutoSelected = selectedEcosystem == null
                         FilterChip(
-                            selected = selectedEcosystem == null,
+                            selected = isAutoSelected,
                             onClick = { selectedEcosystem = null },
                             label = { Text("Auto") },
+                            shape = if (isExpressiveDialog) RoundedCornerShape(if (isAutoSelected) 14.dp else 24.dp) else FilterChipDefaults.shape,
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ApertureColors.AccentWhite,
-                                selectedLabelColor = ApertureColors.OnAccent,
+                                selectedContainerColor = if (isExpressiveDialog) ApertureColors.AccentContainer else ApertureColors.AccentWhite,
+                                selectedLabelColor = if (isExpressiveDialog) ApertureColors.OnAccentContainer else ApertureColors.OnAccent,
                             ),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         )
                     }
                     items(AddonEcosystem.entries, key = { "home_add_eco_${it.key}" }) { eco ->
+                        val isEcoSelected = selectedEcosystem == eco
                         FilterChip(
-                            selected = selectedEcosystem == eco,
+                            selected = isEcoSelected,
                             onClick = { selectedEcosystem = eco },
                             label = { Text(eco.displayName) },
+                            shape = if (isExpressiveDialog) RoundedCornerShape(if (isEcoSelected) 14.dp else 24.dp) else FilterChipDefaults.shape,
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ApertureColors.AccentWhite,
-                                selectedLabelColor = ApertureColors.OnAccent,
+                                selectedContainerColor = if (isExpressiveDialog) ApertureColors.AccentContainer else ApertureColors.AccentWhite,
+                                selectedLabelColor = if (isExpressiveDialog) ApertureColors.OnAccentContainer else ApertureColors.OnAccent,
                             ),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         )
@@ -1985,13 +2062,15 @@ private fun HomeQuickAddAddonDialog(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("URL", "JSON").forEach { option ->
+                        val isModeSelected = mode == option
                         FilterChip(
-                            selected = mode == option,
+                            selected = isModeSelected,
                             onClick = { mode = option },
                             label = { Text(option) },
+                            shape = if (isExpressiveDialog) RoundedCornerShape(if (isModeSelected) 14.dp else 24.dp) else FilterChipDefaults.shape,
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ApertureColors.AccentWhite,
-                                selectedLabelColor = ApertureColors.OnAccent,
+                                selectedContainerColor = if (isExpressiveDialog) ApertureColors.AccentContainer else ApertureColors.AccentWhite,
+                                selectedLabelColor = if (isExpressiveDialog) ApertureColors.OnAccentContainer else ApertureColors.OnAccent,
                             ),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         )
@@ -2087,10 +2166,18 @@ private fun FeaturedBannerPager(
     if (safeBanners.isEmpty()) return
     val pagerState = rememberPagerState(pageCount = { safeBanners.size })
 
+    val isExpressiveHero = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val heroShape = if (isExpressiveHero) {
+        RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
+    } else {
+        RoundedCornerShape(0.dp)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(440.dp),
+            .height(440.dp)
+            .clip(heroShape),
     ) {
         HorizontalPager(
             state = pagerState,
@@ -2145,7 +2232,6 @@ private fun FeaturedBannerPager(
                         overflow = TextOverflow.Ellipsis,
                     )
 
-                    val isExpressiveHero = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
                     val heroCtaShape = if (isExpressiveHero) CircleShape else RoundedCornerShape(12.dp)
                     val watchInteraction = remember { MutableInteractionSource() }
                     val detailsInteraction = remember { MutableInteractionSource() }
@@ -2180,10 +2266,10 @@ private fun FeaturedBannerPager(
                             onClick = { onItemClick(item) },
                             interactionSource = detailsInteraction,
                             shape = heroCtaShape,
-                            border = BorderStroke(if (isExpressiveHero) 1.dp else 1.dp, ApertureColors.GlassBorder),
+                            border = BorderStroke(1.dp, ApertureColors.GlassBorder),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (isExpressiveHero) ApertureColors.CardSurfaceTranslucent else Color.Black.copy(alpha = 0.45f),
-                                contentColor = ApertureColors.TextPrimary,
+                                containerColor = if (isExpressiveHero) ApertureColors.SecondaryContainer.copy(alpha = 0.88f) else Color.Black.copy(alpha = 0.45f),
+                                contentColor = if (isExpressiveHero) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
                             ),
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
@@ -2222,12 +2308,25 @@ private fun FeaturedBannerPager(
             ) {
                 repeat(banners.size.coerceAtMost(8)) { idx ->
                     val selected = pagerState.currentPage == idx
+                    val dotWidth by animateDpAsState(
+                        targetValue = if (selected) {
+                            if (isExpressiveHero) 24.dp else 16.dp
+                        } else {
+                            if (isExpressiveHero) 8.dp else 6.dp
+                        },
+                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                        label = "hero_dot_width",
+                    )
                     Box(
                         modifier = Modifier
-                            .size(width = if (selected) 16.dp else 6.dp, height = 6.dp)
+                            .size(width = dotWidth, height = if (isExpressiveHero) 8.dp else 6.dp)
                             .clip(CircleShape)
                             .background(
-                                if (selected) ApertureColors.AccentWhite else Color.White.copy(alpha = 0.3f)
+                                when {
+                                    selected -> ApertureColors.AccentWhite
+                                    isExpressiveHero -> ApertureColors.SecondaryContainer.copy(alpha = 0.85f)
+                                    else -> Color.White.copy(alpha = 0.3f)
+                                },
                             ),
                     )
                 }
@@ -2329,14 +2428,16 @@ private fun HeroBannerSkeleton(
 private fun HomeSearchPillButton(
     onClick: () -> Unit,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val pillShape = if (isExpressive) RoundedCornerShape(18.dp) else RoundedCornerShape(50)
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = Color.Black.copy(alpha = 0.58f),
+        shape = pillShape,
+        color = if (isExpressive) ApertureColors.DockSurface else Color.Black.copy(alpha = 0.58f),
         modifier = Modifier
             .defaultMinSize(minHeight = 48.dp)
-            .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
-            .border(0.75.dp, ApertureColors.GlassBorder, RoundedCornerShape(50))
+            .apertureFocusRing(shape = pillShape, borderWidth = 2.dp)
+            .border(0.75.dp, ApertureColors.GlassBorder, pillShape)
             .testTag("home_search_button"),
     ) {
         Row(

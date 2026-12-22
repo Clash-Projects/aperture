@@ -23,20 +23,22 @@ class ApertureUiStyleTest {
     }
 
     @Test
-    fun userPreferences_defaultsToBlackExpressiveColorTheme() {
+    fun userPreferences_defaultsToDynamicExpressiveColorTheme() {
         val prefs = UserPreferences()
-        assertEquals(ExpressiveColorTheme.BLACK.key, prefs.expressiveColorTheme)
+        assertEquals(ExpressiveColorTheme.DYNAMIC.key, prefs.expressiveColorTheme)
         assertEquals(
-            ExpressiveColorTheme.BLACK,
+            ExpressiveColorTheme.DYNAMIC,
             ExpressiveColorTheme.fromKey(prefs.expressiveColorTheme),
         )
     }
 
     @Test
-    fun expressiveColorTheme_fromKeyResolvesBlackGrayAndGoogleDefault() {
-        assertEquals(ExpressiveColorTheme.BLACK, ExpressiveColorTheme.fromKey(null))
-        assertEquals(ExpressiveColorTheme.BLACK, ExpressiveColorTheme.fromKey(""))
-        assertEquals(ExpressiveColorTheme.BLACK, ExpressiveColorTheme.fromKey("unknown"))
+    fun expressiveColorTheme_fromKeyResolvesDynamicBlackGrayAndGoogleDefault() {
+        assertEquals(ExpressiveColorTheme.DYNAMIC, ExpressiveColorTheme.fromKey(null))
+        assertEquals(ExpressiveColorTheme.DYNAMIC, ExpressiveColorTheme.fromKey(""))
+        assertEquals(ExpressiveColorTheme.DYNAMIC, ExpressiveColorTheme.fromKey("unknown"))
+        assertEquals(ExpressiveColorTheme.DYNAMIC, ExpressiveColorTheme.fromKey("dynamic"))
+        assertEquals(ExpressiveColorTheme.DYNAMIC, ExpressiveColorTheme.fromKey("DYNAMIC"))
         assertEquals(ExpressiveColorTheme.BLACK, ExpressiveColorTheme.fromKey("black"))
         assertEquals(ExpressiveColorTheme.GRAY, ExpressiveColorTheme.fromKey("gray"))
         assertEquals(ExpressiveColorTheme.GOOGLE_DEFAULT, ExpressiveColorTheme.fromKey("google_default"))

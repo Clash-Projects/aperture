@@ -1,6 +1,7 @@
 package com.aperture.app.ui.screens.details
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -95,6 +96,7 @@ import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.aperturePressScale
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -308,10 +310,13 @@ fun DetailsScreen(
                 ) {
                     // Backdrop + Poster Header
                     item {
+                        val heroShape = if (isExpressive) RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp) else RoundedCornerShape(0.dp)
+                        val backShape = if (isExpressive) RoundedCornerShape(16.dp) else CircleShape
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(390.dp),
+                                .height(390.dp)
+                                .clip(heroShape),
                         ) {
                             AsyncImage(
                                 model = item.backdropUrl.ifBlank { item.posterUrl },
@@ -337,14 +342,14 @@ fun DetailsScreen(
                                 modifier = Modifier
                                     .statusBarsPadding()
                                     .padding(12.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.55f))
-                                    .border(0.75.dp, ApertureColors.GlassBorder, CircleShape),
+                                    .clip(backShape)
+                                    .background(if (isExpressive) ApertureColors.SecondaryContainer.copy(alpha = 0.90f) else Color.Black.copy(alpha = 0.55f))
+                                    .border(0.75.dp, ApertureColors.GlassBorder, backShape),
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                     contentDescription = "Back",
-                                    tint = ApertureColors.TextPrimary,
+                                    tint = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
                                 )
                             }
 
@@ -469,7 +474,8 @@ fun DetailsScreen(
                             val playInteraction = remember { MutableInteractionSource() }
                             val ctaShape = if (isExpressive) CircleShape else RoundedCornerShape(14.dp)
                             val secondaryActionShape = if (isExpressive) CircleShape else RoundedCornerShape(12.dp)
-                            val secondaryContainerColor = if (isExpressive) ApertureColors.ExpressiveSurface else if (useGlassUi) ApertureColors.GlassSurface else ApertureColors.Charcoal
+                            val secondaryContainerColor = if (isExpressive) ApertureColors.SecondaryContainer else if (useGlassUi) ApertureColors.GlassSurface else ApertureColors.Charcoal
+                            val secondaryContentColor = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -524,7 +530,7 @@ fun DetailsScreen(
                                     },
                                     enabled = !state.isResolvingSources,
                                     shape = RoundedCornerShape(if (isExpressive) 18.dp else 14.dp),
-                                    color = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.CharcoalElevated,
+                                    color = if (isExpressive) ApertureColors.SecondaryContainer else ApertureColors.CharcoalElevated,
                                     border = BorderStroke(1.dp, ApertureColors.GlassBorder),
                                     modifier = Modifier
                                         .size(50.dp)
@@ -534,7 +540,7 @@ fun DetailsScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.Download,
                                             contentDescription = "Download",
-                                            tint = ApertureColors.AccentWhite,
+                                            tint = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.AccentWhite,
                                             modifier = Modifier.size(22.dp),
                                         )
                                     }
@@ -567,7 +573,7 @@ fun DetailsScreen(
                                     border = BorderStroke(1.dp, ApertureColors.GlassBorder),
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         containerColor = secondaryContainerColor,
-                                        contentColor = ApertureColors.TextPrimary,
+                                        contentColor = secondaryContentColor,
                                     ),
                                     modifier = Modifier.weight(1f),
                                 ) {
@@ -586,14 +592,14 @@ fun DetailsScreen(
                                     border = BorderStroke(1.dp, ApertureColors.GlassBorder),
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         containerColor = secondaryContainerColor,
-                                        contentColor = ApertureColors.TextPrimary,
+                                        contentColor = secondaryContentColor,
                                     ),
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Icon(
                                         imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                         contentDescription = null,
-                                        tint = if (isFav) ApertureColors.ErrorRed else ApertureColors.TextPrimary,
+                                        tint = if (isFav) ApertureColors.ErrorRed else secondaryContentColor,
                                         modifier = Modifier.size(18.dp),
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -613,7 +619,7 @@ fun DetailsScreen(
                                     border = BorderStroke(1.dp, ApertureColors.GlassBorder),
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         containerColor = secondaryContainerColor,
-                                        contentColor = ApertureColors.TextPrimary,
+                                        contentColor = secondaryContentColor,
                                     ),
                                 ) {
                                     Icon(
@@ -640,19 +646,20 @@ fun DetailsScreen(
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     item.genres.forEach { g ->
+                                        val genreShape = if (isExpressive) RoundedCornerShape(12.dp) else RoundedCornerShape(50)
                                         Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = ApertureColors.Charcoal,
+                                            shape = genreShape,
+                                            color = if (isExpressive) ApertureColors.TertiaryContainer else ApertureColors.Charcoal,
                                             modifier = Modifier.border(
                                                 0.75.dp,
                                                 ApertureColors.GlassBorderSubtle,
-                                                RoundedCornerShape(50),
+                                                genreShape,
                                             ),
                                         ) {
                                             Text(
                                                 text = g,
                                                 style = MaterialTheme.typography.labelMedium,
-                                                color = ApertureColors.TextSecondary,
+                                                color = if (isExpressive) ApertureColors.OnTertiaryContainer else ApertureColors.TextSecondary,
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                                             )
                                         }
@@ -860,14 +867,19 @@ fun DetailsScreen(
                                 ) {
                                     items(detail.seasons, key = { it.seasonNumber }) { season ->
                                         val selected = season.seasonNumber == state.selectedSeason
+                                        val seasonCorner by animateDpAsState(
+                                            targetValue = if (isExpressive && selected) 14.dp else 24.dp,
+                                            animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                                            label = "details_season_corner",
+                                        )
                                         FilterChip(
                                             selected = selected,
                                             onClick = { viewModel.selectSeason(season.seasonNumber) },
                                             label = { Text("Season ${season.seasonNumber}") },
-                                            shape = if (isExpressive) CircleShape else FilterChipDefaults.shape,
+                                            shape = if (isExpressive) RoundedCornerShape(seasonCorner) else FilterChipDefaults.shape,
                                             colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = ApertureColors.AccentWhite,
-                                                selectedLabelColor = ApertureColors.OnAccent,
+                                                selectedContainerColor = if (isExpressive) ApertureColors.AccentContainer else ApertureColors.AccentWhite,
+                                                selectedLabelColor = if (isExpressive) ApertureColors.OnAccentContainer else ApertureColors.OnAccent,
                                                 containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
                                                 labelColor = ApertureColors.TextSecondary,
                                             ),
@@ -1103,7 +1115,7 @@ fun DetailsScreen(
                             topStart = if (isExpressive) 28.dp else 20.dp,
                             topEnd = if (isExpressive) 28.dp else 20.dp,
                         ),
-                        containerColor = if (isExpressive) ApertureColors.ExpressiveContainer else ApertureColors.SurfaceDark,
+                        containerColor = if (isExpressive) ApertureColors.ModalSurface else ApertureColors.SurfaceDark,
                         contentColor = ApertureColors.TextPrimary,
                     ) {
                         Column(

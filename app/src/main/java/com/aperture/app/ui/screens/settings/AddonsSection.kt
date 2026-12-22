@@ -177,6 +177,7 @@ fun AddonsSection(
     onTestAddon: (String, AddonTestMode, String) -> Unit = { _, _, _ -> },
     onTestAllAddons: (List<String>, AddonTestMode, String) -> Unit = { _, _, _ -> },
     onStatusMessage: (String) -> Unit,
+    showBackButton: Boolean = true,
 ) {
     val isTv = LocalIsTv.current
     var workspace by remember { mutableStateOf(AddonWorkspace.EXTENSIONS) }
@@ -197,6 +198,7 @@ fun AddonsSection(
             workspace = workspace,
             installedCount = addons.size,
             statusMessage = statusMessage,
+            showBackButton = showBackButton,
             onBackClick = {
                 if (workspace != AddonWorkspace.EXTENSIONS) {
                     workspace = AddonWorkspace.EXTENSIONS
@@ -376,6 +378,7 @@ private fun ExtensionsWorkspaceTopBar(
     workspace: AddonWorkspace,
     installedCount: Int,
     statusMessage: String?,
+    showBackButton: Boolean = true,
     onBackClick: () -> Unit,
     onSwitchWorkspace: (AddonWorkspace) -> Unit,
     onOpenAddRepo: () -> Unit,
@@ -392,30 +395,37 @@ private fun ExtensionsWorkspaceTopBar(
             modifier = Modifier.weight(1f, fill = false),
         ) {
             Row(
-                modifier = Modifier.padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+                modifier = Modifier.padding(
+                    start = if (showBackButton || workspace != AddonWorkspace.EXTENSIONS) 4.dp else 14.dp,
+                    end = 16.dp,
+                    top = 6.dp,
+                    bottom = 6.dp,
+                ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                IconButton(
-                    onClick = onBackClick,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .apertureFocusRing(shape = CircleShape)
-                        .testTag("addons_back_button"),
-                ) {
-                    Box(
+                if (showBackButton || workspace != AddonWorkspace.EXTENSIONS) {
+                    IconButton(
+                        onClick = onBackClick,
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f)),
-                        contentAlignment = Alignment.Center,
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .apertureFocusRing(shape = CircleShape)
+                            .testTag("addons_back_button"),
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                            tint = ApertureColors.AccentWhite,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(ApertureColors.SecondaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                tint = ApertureColors.OnSecondaryContainer,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
 

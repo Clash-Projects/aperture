@@ -1,5 +1,6 @@
 package com.aperture.app.ui.screens.search
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sort
@@ -70,6 +72,7 @@ import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.aperturePressScale
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -151,9 +154,9 @@ fun SearchScreen(
                 }),
                 shape = if (isExpressive) CircleShape else RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = if (isExpressive) ApertureColors.ExpressiveSurface else if (useGlassUi) ApertureColors.GlassSurface else ApertureColors.Charcoal,
+                    focusedContainerColor = if (isExpressive) ApertureColors.ExpressiveContainer else if (useGlassUi) ApertureColors.GlassSurface else ApertureColors.Charcoal,
                     unfocusedContainerColor = if (isExpressive) ApertureColors.ExpressiveSurface else if (useGlassUi) ApertureColors.GlassSurface else ApertureColors.Charcoal,
-                    focusedBorderColor = ApertureColors.GlassBorder,
+                    focusedBorderColor = if (isExpressive) ApertureColors.AccentWhite else ApertureColors.GlassBorder,
                     unfocusedBorderColor = ApertureColors.GlassBorderSubtle,
                     focusedTextColor = ApertureColors.TextPrimary,
                     unfocusedTextColor = ApertureColors.TextPrimary,
@@ -168,20 +171,20 @@ fun SearchScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(sortShape)
-                        .background(if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal)
+                        .background(if (isExpressive) ApertureColors.SecondaryContainer else ApertureColors.Charcoal)
                         .border(0.75.dp, ApertureColors.GlassBorderSubtle, sortShape),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Sort,
                         contentDescription = "Sort",
-                        tint = ApertureColors.TextPrimary,
+                        tint = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
                     )
                 }
                 DropdownMenu(
                     expanded = sortMenuExpanded,
                     onDismissRequest = { sortMenuExpanded = false },
-                    shape = RoundedCornerShape(if (isExpressive) 20.dp else 12.dp),
-                    containerColor = if (isExpressive) ApertureColors.ExpressiveContainer else ApertureColors.CharcoalElevated,
+                    shape = RoundedCornerShape(if (isExpressive) 22.dp else 12.dp),
+                    containerColor = if (isExpressive) ApertureColors.ModalSurface else ApertureColors.CharcoalElevated,
                 ) {
                     SearchSortOption.entries.forEach { option ->
                         DropdownMenuItem(
@@ -212,14 +215,31 @@ fun SearchScreen(
         ) {
             items(categories) { cat ->
                 val selected = state.selectedCategory == cat
+                val chipCorner by animateDpAsState(
+                    targetValue = if (isExpressive && selected) 14.dp else 24.dp,
+                    animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                    label = "search_cat_corner",
+                )
                 FilterChip(
                     selected = selected,
                     onClick = { viewModel.selectCategory(cat) },
                     label = { Text(cat.label) },
-                    shape = if (isExpressive) CircleShape else FilterChipDefaults.shape,
+                    leadingIcon = if (isExpressive && selected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    shape = if (isExpressive) RoundedCornerShape(chipCorner) else FilterChipDefaults.shape,
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = ApertureColors.AccentWhite,
-                        selectedLabelColor = ApertureColors.OnAccent,
+                        selectedContainerColor = if (isExpressive) ApertureColors.AccentContainer else ApertureColors.AccentWhite,
+                        selectedLabelColor = if (isExpressive) ApertureColors.OnAccentContainer else ApertureColors.OnAccent,
+                        selectedLeadingIconColor = if (isExpressive) ApertureColors.OnAccentContainer else ApertureColors.OnAccent,
                         containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
                         labelColor = ApertureColors.TextSecondary,
                     ),
@@ -227,6 +247,7 @@ fun SearchScreen(
                         enabled = true,
                         selected = selected,
                         borderColor = ApertureColors.GlassBorderSubtle,
+                        selectedBorderColor = if (isExpressive) ApertureColors.AccentWhite.copy(alpha = 0.5f) else Color.Transparent,
                     ),
                 )
             }
@@ -255,14 +276,19 @@ fun SearchScreen(
             ) {
                 items(viewModel.availableGenres) { genre ->
                     val selected = state.selectedGenre == genre
+                    val genreCorner by animateDpAsState(
+                        targetValue = if (isExpressive && selected) 12.dp else 24.dp,
+                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                        label = "search_genre_corner",
+                    )
                     FilterChip(
                         selected = selected,
                         onClick = { viewModel.selectGenre(genre) },
                         label = { Text(genre, style = MaterialTheme.typography.labelMedium) },
-                        shape = if (isExpressive) CircleShape else FilterChipDefaults.shape,
+                        shape = if (isExpressive) RoundedCornerShape(genreCorner) else FilterChipDefaults.shape,
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ApertureColors.CharcoalElevated,
-                            selectedLabelColor = ApertureColors.TextPrimary,
+                            selectedContainerColor = if (isExpressive) ApertureColors.SecondaryContainer else ApertureColors.CharcoalElevated,
+                            selectedLabelColor = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
                             containerColor = Color.Transparent,
                             labelColor = ApertureColors.TextTertiary,
                         ),
@@ -436,13 +462,14 @@ fun SearchScreen(
 private fun SuggestionChip(text: String, onClick: () -> Unit) {
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val interactionSource = remember { MutableInteractionSource() }
+    val chipShape = if (isExpressive) RoundedCornerShape(16.dp) else RoundedCornerShape(50)
     Surface(
-        shape = RoundedCornerShape(50),
-        color = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
+        shape = chipShape,
+        color = if (isExpressive) ApertureColors.ExpressiveContainer else ApertureColors.Charcoal,
         modifier = Modifier
             .aperturePressScale(interactionSource)
-            .border(0.75.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(50))
-            .clip(RoundedCornerShape(50))
+            .border(0.75.dp, if (isExpressive) ApertureColors.GlassBorder else ApertureColors.GlassBorderSubtle, chipShape)
+            .clip(chipShape)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
     ) {
         Text(
