@@ -115,6 +115,7 @@ object AddonManifestParser {
                 )
             }
             val mergedProviders = if (parsed.providers.isNotEmpty()) parsed.providers else combinedProviders
+            val detectedMaintainer = extractMaintainer(obj, sourceUrl).ifBlank { parsed.maintainer }
             val detectedEco = AddonEcosystem.detect(
                 explicitEcosystem = explicitEcosystem.ifBlank { parsed.ecosystem },
                 type = parsed.type,
@@ -123,6 +124,7 @@ object AddonManifestParser {
                 description = parsed.description,
                 baseUrl = parsed.baseUrl,
                 sourceUrl = sourceUrl,
+                maintainer = detectedMaintainer,
             )
             val enrichedCaps = buildList {
                 addAll(parsed.capabilities)
@@ -130,7 +132,6 @@ object AddonManifestParser {
                     add("stream")
                 }
             }
-            val detectedMaintainer = extractMaintainer(obj, sourceUrl).ifBlank { parsed.maintainer }
             val detectedNsfw = extractNsfwFlag(obj) || parsed.isNsfw
             return AddonValidator.validateManifest(
                 parsed.copy(
@@ -160,6 +161,7 @@ object AddonManifestParser {
                     ),
                 )
             }
+            val detectedMaintainer = extractMaintainer(obj, sourceUrl).ifBlank { parsed.maintainer }
             return AddonValidator.validateManifest(
                 parsed.copy(
                     ecosystem = AddonEcosystem.detect(
@@ -170,8 +172,10 @@ object AddonManifestParser {
                         description = parsed.description,
                         baseUrl = parsed.baseUrl,
                         sourceUrl = sourceUrl,
+                        maintainer = detectedMaintainer,
                     ).key,
                     providers = if (parsed.providers.isNotEmpty()) parsed.providers else combinedProviders,
+                    maintainer = detectedMaintainer,
                 ),
             )
         }
@@ -214,6 +218,7 @@ object AddonManifestParser {
             description = description,
             baseUrl = resolvedBaseUrl,
             sourceUrl = sourceUrl,
+            maintainer = maintainer,
         )
 
         val manifest = AddonManifest(
@@ -294,7 +299,7 @@ object AddonManifestParser {
         val detectedEco = AddonEcosystem.detect(
             explicitEcosystem = ecosystemHint.ifBlank {
                 when {
-                    hasApk || looksLikeMangayomi -> AddonEcosystem.ANIYOMI.key
+                    hasApk || looksLikeMangayomi -> AddonEcosystem.OTHERS.key
                     hasCs3 -> AddonEcosystem.CLOUDSTREAM.key
                     hasJs -> AddonEcosystem.NUVIO.key
                     else -> ""
@@ -306,6 +311,7 @@ object AddonManifestParser {
             description = "",
             baseUrl = baseUrl,
             sourceUrl = sourceUrl,
+            maintainer = repoMaintainer,
         )
 
         val derivedName = sourceUrl.toHttpUrlOrNull()?.let { url ->
@@ -436,6 +442,7 @@ object AddonManifestParser {
         val parsedConfigFields = parseConfigFields(obj["config"] ?: obj["settings"] ?: obj["userConfig"])
         val hasExtractors = parsedExtractors.isNotEmpty()
 
+        val repoMaintainer = extractMaintainer(obj, sourceUrl)
         val detectedEco = AddonEcosystem.detect(
             explicitEcosystem = explicitEcosystem.ifBlank {
                 when {
@@ -451,6 +458,7 @@ object AddonManifestParser {
             description = description,
             baseUrl = inferredBaseUrl,
             sourceUrl = sourceUrl,
+            maintainer = repoMaintainer,
         )
 
         val validBase = AddonValidator.validateAddonEndpointUrl(inferredBaseUrl)?.trimEnd('/')
@@ -462,7 +470,6 @@ object AddonManifestParser {
             }
             ?: "https://addons.aperture.local"
 
-        val repoMaintainer = extractMaintainer(obj, sourceUrl)
         val isNsfw = extractNsfwFlag(obj)
 
         return AddonValidator.validateManifest(
@@ -528,12 +535,15 @@ object AddonManifestParser {
             AddonValidator.validateAddonEndpointUrl(stripManifestSuffix(it))?.trimEnd('/')
         } ?: "https://addons.aperture.local"
 
+        val maintainerMatch = Regex("""(?:@author|author\s*:)\s*['"]?([^\r\n'"]+)['"]?""", RegexOption.IGNORE_CASE)
+            .find(rawScript)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            .ifBlank { extractMaintainerFromUrl(sourceUrl) }
+
         val eco = AddonEcosystem.detect(
             explicitEcosystem = ecosystemHint.ifBlank {
                 when (detectedScriptFormat) {
                     "zangetsu" -> AddonEcosystem.ZANGETSU.key
-                    "sora" -> AddonEcosystem.SORA.key
-                    "lnreader" -> AddonEcosystem.ANIYOMI.key
+                    "sora", "lnreader" -> AddonEcosystem.OTHERS.key
                     else -> AddonEcosystem.NUVIO.key
                 }
             },
@@ -543,11 +553,9 @@ object AddonManifestParser {
             description = descMatch,
             baseUrl = baseFromSource,
             sourceUrl = sourceUrl,
+            maintainer = maintainerMatch,
         )
 
-        val maintainerMatch = Regex("""(?:@author|author\s*:)\s*['"]?([^\r\n'"]+)['"]?""", RegexOption.IGNORE_CASE)
-            .find(rawScript)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-            .ifBlank { extractMaintainerFromUrl(sourceUrl) }
         val safeSource = AddonValidator.validateAddonEndpointUrl(sourceUrl).orEmpty()
 
         val provider = AddonProviderEntry(

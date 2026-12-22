@@ -1038,12 +1038,12 @@ internal fun ProviderEntryLogo(
             )
         }
     } else {
-        Box(modifier = boxMod, contentAlignment = Alignment.Center) {
+        Box(modifier = boxMod) {
             Image(
                 painter = painterResource(id = ecosystemLogoRes(ecosystem)),
                 contentDescription = ecosystem.displayName,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(20.dp),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }
@@ -1053,10 +1053,9 @@ internal fun ecosystemLogoRes(ecosystem: AddonEcosystem): Int = when (ecosystem)
     AddonEcosystem.STREMIO -> R.drawable.ic_eco_stremio
     AddonEcosystem.NUVIO -> R.drawable.ic_eco_nuvio
     AddonEcosystem.CLOUDSTREAM -> R.drawable.ic_eco_cloudstream
-    AddonEcosystem.ANIYOMI -> R.drawable.ic_eco_aniyomi
-    AddonEcosystem.SORA -> R.drawable.ic_eco_sora
     AddonEcosystem.ZANGETSU -> R.drawable.ic_eco_zangetsu
     AddonEcosystem.APERTURE -> R.drawable.ic_aperture_logo
+    AddonEcosystem.OTHERS -> R.drawable.ic_eco_others
 }
 
 internal fun resolveDisplayFileName(context: Context, uri: Uri): String? = runCatching {

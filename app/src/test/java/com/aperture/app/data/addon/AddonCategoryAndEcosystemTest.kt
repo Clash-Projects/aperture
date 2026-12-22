@@ -14,19 +14,50 @@ class AddonCategoryAndEcosystemTest {
     }
 
     @Test
-    fun `detects AniYomi and Sora ecosystems alongside existing ones`() {
+    fun `detects creators unambiguously and routes AniYomi Sora and unknown addons to Others`() {
         assertEquals(
-            AddonEcosystem.ANIYOMI,
+            AddonEcosystem.CLOUDSTREAM,
+            AddonEcosystem.detect(
+                explicitEcosystem = "nuvio",
+                name = "Extensions",
+                sourceUrl = "https://raw.githubusercontent.com/recloudstream/cloudstream-extensions/master/repo.json",
+            ),
+        )
+        assertEquals(
+            AddonEcosystem.ZANGETSU,
+            AddonEcosystem.detect(
+                explicitEcosystem = "nuvio",
+                name = "Anime Sources",
+                sourceUrl = "https://raw.githubusercontent.com/Spyou/zangetsu-repo/main/repo.json",
+            ),
+        )
+        assertEquals(
+            AddonEcosystem.APERTURE,
+            AddonEcosystem.detect(
+                explicitEcosystem = "others",
+                name = "Community Pack",
+                maintainer = "@ayush9942",
+                description = "Also compatible with Stremio and CloudStream",
+            ),
+        )
+        assertEquals(
+            AddonEcosystem.OTHERS,
             AddonEcosystem.detect(name = "AniYomi Manga Pack", baseUrl = "https://repo.aniyomi.org"),
         )
         assertEquals(
-            AddonEcosystem.SORA,
+            AddonEcosystem.OTHERS,
             AddonEcosystem.detect(name = "Sora Module Hub", baseUrl = "https://sora.example.com"),
+        )
+        assertEquals(
+            AddonEcosystem.OTHERS,
+            AddonEcosystem.detect(name = "Random Custom Addon", baseUrl = "https://custom.example.com"),
         )
         assertEquals(
             AddonEcosystem.NUVIO,
             AddonEcosystem.detect(name = "Nuvio Streams"),
         )
+        assertEquals(AddonEcosystem.OTHERS, AddonEcosystem.fromKey("aniyomi"))
+        assertEquals(AddonEcosystem.OTHERS, AddonEcosystem.fromKey("sora"))
     }
 
     @Test
@@ -64,7 +95,7 @@ class AddonCategoryAndEcosystemTest {
             id = "com.example.repo",
             name = "Example Repo",
             url = "https://example.com/repo.json",
-            ecosystem = AddonEcosystem.SORA.key,
+            ecosystem = AddonEcosystem.OTHERS.key,
             providers = listOf(
                 AddonProviderEntry(
                     id = "prov1",
@@ -77,7 +108,7 @@ class AddonCategoryAndEcosystemTest {
         val encoded = json.encodeToString(repo)
         val decoded = json.decodeFromString<SavedAddonRepository>(encoded)
         assertEquals(repo.id, decoded.id)
-        assertEquals(AddonEcosystem.SORA, decoded.resolvedEcosystem)
+        assertEquals(AddonEcosystem.OTHERS, decoded.resolvedEcosystem)
         assertEquals(1, decoded.providers.size)
     }
 }

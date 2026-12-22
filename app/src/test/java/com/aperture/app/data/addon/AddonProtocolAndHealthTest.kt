@@ -102,7 +102,7 @@ class AddonProtocolAndHealthTest {
             async function extractStreamUrl(url) { return "https://cdn.example.com/v.m3u8"; }
         """.trimIndent()
         val sManifest = AddonManifestParser.parse(soraScript, "https://example.com/sora_mod.js", json).getOrThrow()
-        assertEquals(AddonEcosystem.SORA, sManifest.resolvedEcosystem)
+        assertEquals(AddonEcosystem.OTHERS, sManifest.resolvedEcosystem)
         assertEquals("sora", sManifest.providers.single().scriptFormat)
 
         val lnScript = """

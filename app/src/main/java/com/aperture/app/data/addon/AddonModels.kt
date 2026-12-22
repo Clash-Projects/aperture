@@ -32,41 +32,58 @@ enum class AddonEcosystem(
     CLOUDSTREAM(
         key = "cloudstream",
         displayName = "CloudStream",
-        summary = "CloudStream HTTP/Stremio JSON bridge sources",
+        summary = "CloudStream HTTP/Stremio JSON bridge sources by recloudstream",
     ),
     ZANGETSU(
         key = "zangetsu",
         displayName = "Zangetsu",
-        summary = "Zangetsu anime/series HTTPS provider bridges",
-    ),
-    ANIYOMI(
-        key = "aniyomi",
-        displayName = "AniYomi",
-        summary = "AniYomi / Tachiyomi anime, manga & novel extension sources",
-    ),
-    SORA(
-        key = "sora",
-        displayName = "Sora",
-        summary = "Sora modular streaming & media provider modules",
+        summary = "Zangetsu anime/series HTTPS provider bridges by Spyou",
     ),
     APERTURE(
         key = "aperture",
         displayName = "Aperture",
-        summary = "Native REST catalog & direct/embed JSON addons",
+        summary = "Native REST catalog & direct/embed JSON addons by @ayush9942",
+    ),
+    OTHERS(
+        key = "others",
+        displayName = "Others",
+        summary = "Other third-party & custom addon sources",
     );
 
     companion object {
+        private val OWNER_HOSTS = setOf("raw.githubusercontent.com", "github.com", "codeberg.org", "gitlab.com")
+
+        fun extractRepoOwner(rawUrl: String): String {
+            val parsed = rawUrl.trim().toHttpUrlOrNull() ?: return ""
+            val host = parsed.host.lowercase(Locale.ROOT)
+            if (host !in OWNER_HOSTS) return ""
+            return parsed.pathSegments.firstOrNull { it.isNotBlank() }
+                ?.trim()
+                ?.removePrefix("@")
+                ?.lowercase(Locale.ROOT)
+                .orEmpty()
+        }
+
+        private fun matchesCreator(owner: String, maintainer: String, target: String): Boolean {
+            if (owner == target) return true
+            val clean = maintainer.trim().removePrefix("@").lowercase(Locale.ROOT)
+            if (clean.isEmpty()) return false
+            if (clean == target) return true
+            return Regex("""(?:^|[^a-z0-9])@?${Regex.escape(target)}(?:$|[^a-z0-9])""").containsMatchIn(clean)
+        }
+
         fun fromKey(raw: String?): AddonEcosystem? {
             val clean = raw?.trim()?.lowercase(Locale.ROOT).orEmpty()
             if (clean.isEmpty()) return null
             return when {
+                clean.contains("recloudstream") || clean.contains("cloudstream") || clean == "cs" || clean == "cs3" -> CLOUDSTREAM
+                clean.contains("spyou") || clean.contains("zangetsu") -> ZANGETSU
+                clean.contains("ayush9942") || clean.contains("aperture") -> APERTURE
                 clean.contains("nuvio") -> NUVIO
-                clean.contains("cloudstream") || clean == "cs" || clean == "cs3" -> CLOUDSTREAM
-                clean.contains("zangetsu") -> ZANGETSU
-                clean.contains("aniyomi") || clean.contains("tachiyomi") || clean.contains("keiyoushi") -> ANIYOMI
-                clean.contains("sora") -> SORA
                 clean.contains("stremio") -> STREMIO
-                clean.contains("aperture") -> APERTURE
+                clean.contains("other") || clean == "custom" ||
+                    clean.contains("aniyomi") || clean.contains("tachiyomi") ||
+                    clean.contains("keiyoushi") || clean.contains("sora") -> OTHERS
                 else -> entries.firstOrNull { it.key == clean }
             }
         }
@@ -79,18 +96,24 @@ enum class AddonEcosystem(
             description: String = "",
             baseUrl: String = "",
             sourceUrl: String = "",
+            maintainer: String = "",
         ): AddonEcosystem {
+            val owner = extractRepoOwner(sourceUrl).ifBlank { extractRepoOwner(baseUrl) }
+            when {
+                matchesCreator(owner, maintainer, "recloudstream") -> return CLOUDSTREAM
+                matchesCreator(owner, maintainer, "spyou") -> return ZANGETSU
+                matchesCreator(owner, maintainer, "ayush9942") -> return APERTURE
+            }
             fromKey(explicitEcosystem)?.let { return it }
-            val combined = "$id $name $description $baseUrl $sourceUrl".lowercase(Locale.ROOT)
+            val combined = "$id $name $description $baseUrl $sourceUrl $maintainer".lowercase(Locale.ROOT)
             return when {
+                combined.contains("recloudstream") || combined.contains("cloudstream") -> CLOUDSTREAM
+                combined.contains("spyou") || combined.contains("zangetsu") -> ZANGETSU
+                combined.contains("ayush9942") || combined.contains("aperture") -> APERTURE
                 combined.contains("nuvio") -> NUVIO
-                combined.contains("cloudstream") -> CLOUDSTREAM
-                combined.contains("zangetsu") -> ZANGETSU
-                combined.contains("aniyomi") || combined.contains("tachiyomi") || combined.contains("keiyoushi") -> ANIYOMI
-                combined.contains("sora") -> SORA
                 type.equals(AddonManifest.TYPE_STREMIO_HTTP, ignoreCase = true) ||
                     combined.contains("stremio") -> STREMIO
-                else -> APERTURE
+                else -> OTHERS
             }
         }
     }
@@ -363,6 +386,7 @@ data class AddonManifest(
             description = description,
             baseUrl = baseUrl,
             sourceUrl = websiteUrl,
+            maintainer = maintainer,
         )
 
     val resolvedProviders: List<AddonProviderEntry>
@@ -454,6 +478,7 @@ data class SavedAddonRepository(
             name = name,
             description = description,
             sourceUrl = url,
+            maintainer = manifest?.maintainer.orEmpty(),
         )
 }
 
@@ -780,6 +805,7 @@ object AddonValidator {
             description = manifest.description,
             baseUrl = validBaseUrl,
             sourceUrl = validWebsiteUrl,
+            maintainer = manifest.maintainer,
         ).key
 
         return Result.success(

@@ -265,7 +265,7 @@ class AddonRepository @Inject constructor(
             val isApkArchive = cleanName.endsWith(".apk", ignoreCase = true)
             val defaultEco = when {
                 ecosystemHint.isNotBlank() -> ecosystemHint
-                isApkArchive -> AddonEcosystem.ANIYOMI.key
+                isApkArchive -> AddonEcosystem.OTHERS.key
                 else -> AddonEcosystem.CLOUDSTREAM.key
             }
             val cs3Json = extractCs3MetadataJson(bytes)
@@ -608,7 +608,7 @@ class AddonRepository @Inject constructor(
             val rawText = if (isZipArchive(bytes)) {
                 val cleanName = targetUrl.substringAfterLast('/').substringBefore('?')
                 val isApk = cleanName.endsWith(".apk", ignoreCase = true)
-                val eco = ecosystemHint.ifBlank { if (isApk) AddonEcosystem.ANIYOMI.key else AddonEcosystem.CLOUDSTREAM.key }
+                val eco = ecosystemHint.ifBlank { if (isApk) AddonEcosystem.OTHERS.key else AddonEcosystem.CLOUDSTREAM.key }
                 extractCs3MetadataJson(bytes) ?: buildFallbackArchiveManifestJson(cleanName, eco, isApk)
             } else {
                 bytes.toString(Charsets.UTF_8)
@@ -655,7 +655,7 @@ class AddonRepository @Inject constructor(
         val cleanName = uri.lastPathSegment.orEmpty().substringAfterLast('/')
         val isApk = cleanName.endsWith(".apk", ignoreCase = true)
         val rawText = if (isZipArchive(bytes)) {
-            val eco = ecosystemHint.ifBlank { if (isApk) AddonEcosystem.ANIYOMI.key else AddonEcosystem.CLOUDSTREAM.key }
+            val eco = ecosystemHint.ifBlank { if (isApk) AddonEcosystem.OTHERS.key else AddonEcosystem.CLOUDSTREAM.key }
             extractCs3MetadataJson(bytes) ?: buildFallbackArchiveManifestJson(cleanName, eco, isApk)
         } else {
             if (bytes.size > AddonValidator.MAX_MANIFEST_BYTES) {

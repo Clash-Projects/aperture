@@ -1004,13 +1004,12 @@ private fun ExtensionsWorkspaceContent(
                 )
             }
             val orderedEcosystems = listOf(
-                AddonEcosystem.ANIYOMI,
                 AddonEcosystem.CLOUDSTREAM,
-                AddonEcosystem.SORA,
                 AddonEcosystem.STREMIO,
                 AddonEcosystem.NUVIO,
                 AddonEcosystem.ZANGETSU,
                 AddonEcosystem.APERTURE,
+                AddonEcosystem.OTHERS,
             )
             items(orderedEcosystems, key = { "eco_chip_${it.key}" }) { eco ->
                 val selected = selectedEcosystemFilter == eco
@@ -1256,13 +1255,12 @@ private fun RepositoriesWorkspaceContent(
         repositories.groupBy { it.resolvedEcosystem }
     }
     val orderedEcosystems = listOf(
-        AddonEcosystem.ANIYOMI,
         AddonEcosystem.CLOUDSTREAM,
         AddonEcosystem.NUVIO,
         AddonEcosystem.STREMIO,
-        AddonEcosystem.SORA,
         AddonEcosystem.ZANGETSU,
         AddonEcosystem.APERTURE,
+        AddonEcosystem.OTHERS,
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1342,15 +1340,26 @@ private fun RepositoriesWorkspaceContent(
                             Image(
                                 painter = painterResource(id = ecosystemLogoRes(eco)),
                                 contentDescription = eco.displayName,
-                                modifier = Modifier.size(18.dp),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
                             )
                         }
-                        Text(
-                            text = eco.displayName,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = ApertureColors.TextPrimary,
-                        )
+                        Column {
+                            Text(
+                                text = eco.displayName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ApertureColors.TextPrimary,
+                            )
+                            val creatorLabel = ecosystemCreatorLabel(eco)
+                            if (creatorLabel != null) {
+                                Text(
+                                    text = creatorLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ApertureColors.TextTertiary,
+                                )
+                            }
+                        }
                     }
                     Surface(
                         shape = RoundedCornerShape(50),
@@ -1424,7 +1433,8 @@ private fun RepositoriesWorkspaceContent(
                                             Image(
                                                 painter = painterResource(id = ecosystemLogoRes(eco)),
                                                 contentDescription = eco.displayName,
-                                                modifier = Modifier.size(20.dp),
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
                                             )
                                         }
                                     }
@@ -2471,12 +2481,12 @@ internal fun AddonBrandAvatar(
             }
         }
         else -> {
-            Box(modifier = boxMod, contentAlignment = Alignment.Center) {
+            Box(modifier = boxMod) {
                 Image(
                     painter = painterResource(id = ecosystemLogoRes(manifest.resolvedEcosystem)),
                     contentDescription = manifest.resolvedEcosystem.displayName,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(size * 0.62f),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }
@@ -2526,7 +2536,13 @@ internal fun ecosystemAccentColor(ecosystem: AddonEcosystem): Color = when (ecos
     AddonEcosystem.NUVIO -> Color(0xFF93C5FD)
     AddonEcosystem.CLOUDSTREAM -> Color(0xFFBFDBFE)
     AddonEcosystem.ZANGETSU -> Color(0xFFFCA5A5)
-    AddonEcosystem.ANIYOMI -> Color(0xFFE4E4E7)
-    AddonEcosystem.SORA -> Color(0xFFD4D4D8)
     AddonEcosystem.APERTURE -> Color(0xFF4ADE80)
+    AddonEcosystem.OTHERS -> Color(0xFFA1A1AA)
+}
+
+internal fun ecosystemCreatorLabel(ecosystem: AddonEcosystem): String? = when (ecosystem) {
+    AddonEcosystem.CLOUDSTREAM -> "by recloudstream"
+    AddonEcosystem.ZANGETSU -> "by Spyou"
+    AddonEcosystem.APERTURE -> "by @ayush9942"
+    else -> null
 }

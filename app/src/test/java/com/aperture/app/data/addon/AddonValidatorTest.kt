@@ -589,7 +589,7 @@ class AddonValidatorTest {
         )
         assertTrue(parsed.isSuccess)
         val manifest = parsed.getOrThrow()
-        assertEquals(AddonEcosystem.ANIYOMI, manifest.resolvedEcosystem)
+        assertEquals(AddonEcosystem.OTHERS, manifest.resolvedEcosystem)
         assertTrue(AddonContentCategory.MANGA in manifest.supportedCategories())
         assertEquals(2, manifest.resolvedProviders.size)
         assertEquals("MangaDex", manifest.resolvedProviders.first().name)
