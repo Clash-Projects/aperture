@@ -118,6 +118,7 @@ class NuvioJsRunner @Inject constructor(
     private val httpClient: OkHttpClient = baseOkHttpClient.newBuilder()
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
         .build()
 
     private val scriptCache = ConcurrentHashMap<String, String>()
@@ -618,7 +619,16 @@ class NuvioJsRunner @Inject constructor(
                             request: WebResourceRequest?,
                         ): WebResourceResponse? {
                             val reqUrl = request?.url?.toString().orEmpty()
-                            if (reqUrl.startsWith("https://sandbox.aperture.local")) return null
+                            if (reqUrl == "https://sandbox.aperture.local/favicon.ico") {
+                                return WebResourceResponse("image/x-icon", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                            }
+                            if (reqUrl.startsWith("https://sandbox.aperture.local") ||
+                                reqUrl.startsWith("data:") ||
+                                reqUrl.startsWith("about:") ||
+                                reqUrl.startsWith("blob:")
+                            ) {
+                                return null
+                            }
                             if (TrackerBlocker.isBlockedUrl(reqUrl) || AddonValidator.validateAddonEndpointUrl(reqUrl) == null) {
                                 appLogger.w(TAG, "[WebView/$providerId] Blocked subrequest: $reqUrl")
                                 return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
@@ -753,64 +763,73 @@ class NuvioJsRunner @Inject constructor(
               }
 
               window.__onApertureFetchDone = function(id, ok, status, statusText, finalUrl, headersJson, err) {
-                const entry = __pending[id];
-                if (!entry) {
-                  try { window.ApertureBridge.releaseFetch(id); } catch (_) {}
-                  return;
-                }
-                delete __pending[id];
-                if (err) {
-                  try { window.ApertureBridge.releaseFetch(id); } catch (_) {}
-                  entry.reject(new Error(err));
-                  return;
-                }
-                let hdrObj = {};
-                try { hdrObj = JSON.parse(headersJson || "{}"); } catch (_) {}
-                const hdrMap = {};
-                Object.keys(hdrObj).forEach(function(k) { hdrMap[k.toLowerCase()] = hdrObj[k]; });
-                const headersApi = {
-                  get: function(name) { return hdrMap[String(name || "").toLowerCase()] || null; },
-                  has: function(name) { return Object.prototype.hasOwnProperty.call(hdrMap, String(name || "").toLowerCase()); },
-                  entries: function() { return Object.entries(hdrMap); },
-                  forEach: function(cb) { Object.keys(hdrMap).forEach(function(k) { cb(hdrMap[k], k, headersApi); }); }
-                };
-                // Also expose plain lowercase header keys for Zangetsu providers (`res.headers['set-cookie']`).
-                Object.keys(hdrMap).forEach(function(k) {
-                  if (!Object.prototype.hasOwnProperty.call(headersApi, k)) {
-                    headersApi[k] = hdrMap[k];
+                try {
+                  const entry = __pending[id];
+                  if (!entry) {
+                    try { window.ApertureBridge.log("W", "onFetchDone missing pending #" + id); } catch (_) {}
+                    try { window.ApertureBridge.releaseFetch(id); } catch (_) {}
+                    return;
                   }
-                });
-                const rawStr = __readFetchText(id);
-                let cachedB64 = null;
-                function __getB64() {
-                  if (cachedB64 === null) cachedB64 = __readFetchBase64(id);
-                  return cachedB64;
-                }
-                entry.resolve({
-                  ok: ok,
-                  status: status,
-                  statusText: statusText || "",
-                  url: finalUrl || "",
-                  redirected: Boolean(finalUrl),
-                  headers: headersApi,
-                  body: rawStr,
-                  text: function() { return Promise.resolve(rawStr); },
-                  json: function() {
-                    try { return Promise.resolve(JSON.parse(rawStr || "null")); }
-                    catch (e) { return Promise.reject(e); }
-                  },
-                  arrayBuffer: function() {
-                    try {
-                      const bin = atob(__getB64() || "");
-                      const buf = new Uint8Array(bin.length);
-                      for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
-                      return Promise.resolve(buf.buffer);
-                    } catch (e) {
-                      return Promise.reject(e);
+                  delete __pending[id];
+                  if (err) {
+                    try { window.ApertureBridge.releaseFetch(id); } catch (_) {}
+                    entry.reject(new Error(err));
+                    return;
+                  }
+                  let hdrObj = {};
+                  try { hdrObj = JSON.parse(headersJson || "{}"); } catch (_) {}
+                  const hdrMap = {};
+                  Object.keys(hdrObj).forEach(function(k) { hdrMap[k.toLowerCase()] = hdrObj[k]; });
+                  const headersApi = {
+                    get: function(name) { return hdrMap[String(name || "").toLowerCase()] || null; },
+                    has: function(name) { return Object.prototype.hasOwnProperty.call(hdrMap, String(name || "").toLowerCase()); },
+                    entries: function() { return Object.entries(hdrMap); },
+                    forEach: function(cb) { Object.keys(hdrMap).forEach(function(k) { cb(hdrMap[k], k, headersApi); }); }
+                  };
+                  // Also expose plain lowercase header keys for Zangetsu providers (`res.headers['set-cookie']`).
+                  Object.keys(hdrMap).forEach(function(k) {
+                    if (!Object.prototype.hasOwnProperty.call(headersApi, k)) {
+                      headersApi[k] = hdrMap[k];
                     }
+                  });
+                  const rawStr = __readFetchText(id);
+                  if (id <= 6) {
+                    try { window.ApertureBridge.log("I", "onFetchDone #" + id + " status=" + status + " readChars=" + rawStr.length); } catch (_) {}
                   }
-                });
-                try { window.ApertureBridge.releaseFetch(id); } catch (_) {}
+                  let cachedB64 = null;
+                  function __getB64() {
+                    if (cachedB64 === null) cachedB64 = __readFetchBase64(id);
+                    return cachedB64;
+                  }
+                  entry.resolve({
+                    ok: ok,
+                    status: status,
+                    statusText: statusText || "",
+                    url: finalUrl || "",
+                    redirected: Boolean(finalUrl),
+                    headers: headersApi,
+                    body: rawStr,
+                    text: function() { return Promise.resolve(rawStr); },
+                    json: function() {
+                      try { return Promise.resolve(JSON.parse(rawStr || "null")); }
+                      catch (e) { return Promise.reject(e); }
+                    },
+                    arrayBuffer: function() {
+                      try {
+                        const bin = atob(__getB64() || "");
+                        const buf = new Uint8Array(bin.length);
+                        for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+                        return Promise.resolve(buf.buffer);
+                      } catch (e) {
+                        return Promise.reject(e);
+                      }
+                    }
+                  });
+                  try { window.ApertureBridge.releaseFetch(id); } catch (_) {}
+                } catch (e) {
+                  try { window.ApertureBridge.log("E", "onFetchDone #" + id + " crashed: " + String((e && e.message) || e)); } catch (_) {}
+                  try { window.ApertureBridge.releaseFetch(id); } catch (_) {}
+                }
               };
 
               window.addEventListener("error", function(ev) {
@@ -1528,9 +1547,11 @@ class NuvioJsRunner @Inject constructor(
 
         @JavascriptInterface
         fun fetchAsync(requestId: Int, rawUrl: String, optionsJson: String) {
+            appLogger.i(TAG, "[JS fetch #$requestId] START $rawUrl")
             scope.launch {
                 val safeUrl = AddonValidator.validateAddonEndpointUrl(rawUrl)
                 if (safeUrl == null || TrackerBlocker.isBlockedUrl(safeUrl)) {
+                    appLogger.w(TAG, "[JS fetch #$requestId] BLOCKED ($rawUrl)")
                     dispatchFetchDone(requestId, false, 403, "Forbidden", safeUrl.orEmpty(), "{}", "Blocked or invalid URL")
                     return@launch
                 }
@@ -1572,7 +1593,10 @@ class NuvioJsRunner @Inject constructor(
                     val callClient = if (!followRedirects || reqTimeoutMs > 0L) {
                         httpClient.newBuilder().apply {
                             if (!followRedirects) followRedirects(false)
-                            if (reqTimeoutMs in 500L..30_000L) readTimeout(reqTimeoutMs, TimeUnit.MILLISECONDS)
+                            if (reqTimeoutMs in 500L..30_000L) {
+                            readTimeout(reqTimeoutMs, TimeUnit.MILLISECONDS)
+                            callTimeout(reqTimeoutMs + 4_000L, TimeUnit.MILLISECONDS)
+                        }
                         }.build()
                     } else {
                         httpClient
@@ -1625,13 +1649,22 @@ class NuvioJsRunner @Inject constructor(
             headersJson: String,
             error: String?,
         ) {
-            val js = "window.__onApertureFetchDone($requestId, $ok, $status, ${JSONObject.quote(statusText)}, ${JSONObject.quote(finalUrl)}, ${JSONObject.quote(headersJson)}, ${if (error == null) "null" else JSONObject.quote(error)});"
-            webView.post {
-                runCatching { webView.evaluateJavascript(js, null) }
-                    .onFailure { err ->
-                        appLogger.w(TAG, "evaluateJavascript failed for fetch #$requestId: ${err.message}")
-                        fetchBuffers.remove(requestId)
+            val js = "typeof window.__onApertureFetchDone==='function' ? window.__onApertureFetchDone($requestId, $ok, $status, ${JSONObject.quote(statusText)}, ${JSONObject.quote(finalUrl)}, ${JSONObject.quote(headersJson)}, ${if (error == null) "null" else JSONObject.quote(error)}) : 'MISSING_HANDLER';"
+            val posted = webView.post {
+                runCatching {
+                    webView.evaluateJavascript(js) { evalRet ->
+                        if (requestId <= 6 || evalRet == "\"MISSING_HANDLER\"") {
+                            appLogger.i(TAG, "[JS fetch #$requestId] EVAL done ret=$evalRet")
+                        }
                     }
+                }.onFailure { err ->
+                    appLogger.e(TAG, "[JS fetch #$requestId] evaluateJavascript failed: ${err.message}")
+                    fetchBuffers.remove(requestId)
+                }
+            }
+            if (!posted) {
+                appLogger.w(TAG, "[JS fetch #$requestId] webView.post returned false")
+                fetchBuffers.remove(requestId)
             }
         }
 
@@ -1728,6 +1761,7 @@ class NuvioJsRunner @Inject constructor(
 
         @JavascriptInterface
         fun submitResult(jsonResult: String) {
+            appLogger.i(TAG, "[JS] submitResult (${jsonResult.length} B)")
             onResult(jsonResult)
         }
 
