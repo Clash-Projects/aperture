@@ -39,6 +39,16 @@ enum class AddonEcosystem(
         displayName = "Zangetsu",
         summary = "Zangetsu anime/series HTTPS provider bridges",
     ),
+    ANIYOMI(
+        key = "aniyomi",
+        displayName = "AniYomi",
+        summary = "AniYomi / Tachiyomi anime, manga & novel extension sources",
+    ),
+    SORA(
+        key = "sora",
+        displayName = "Sora",
+        summary = "Sora modular streaming & media provider modules",
+    ),
     APERTURE(
         key = "aperture",
         displayName = "Aperture",
@@ -53,6 +63,8 @@ enum class AddonEcosystem(
                 clean.contains("nuvio") -> NUVIO
                 clean.contains("cloudstream") || clean == "cs" || clean == "cs3" -> CLOUDSTREAM
                 clean.contains("zangetsu") -> ZANGETSU
+                clean.contains("aniyomi") || clean.contains("tachiyomi") || clean.contains("keiyoushi") -> ANIYOMI
+                clean.contains("sora") -> SORA
                 clean.contains("stremio") -> STREMIO
                 clean.contains("aperture") -> APERTURE
                 else -> entries.firstOrNull { it.key == clean }
@@ -74,10 +86,88 @@ enum class AddonEcosystem(
                 combined.contains("nuvio") -> NUVIO
                 combined.contains("cloudstream") -> CLOUDSTREAM
                 combined.contains("zangetsu") -> ZANGETSU
+                combined.contains("aniyomi") || combined.contains("tachiyomi") || combined.contains("keiyoushi") -> ANIYOMI
+                combined.contains("sora") -> SORA
                 type.equals(AddonManifest.TYPE_STREMIO_HTTP, ignoreCase = true) ||
                     combined.contains("stremio") -> STREMIO
                 else -> APERTURE
             }
+        }
+    }
+}
+
+enum class AddonContentCategory(
+    val key: String,
+    val label: String,
+    val shortLabel: String,
+    val description: String,
+) {
+    MOVIES_TV(
+        key = "movies_tv",
+        label = "Movies & TV Shows",
+        shortLabel = "Movies & TV",
+        description = "Streaming catalogs, metadata & subtitles",
+    ),
+    ANIME(
+        key = "anime",
+        label = "Anime",
+        shortLabel = "Anime",
+        description = "Subbed & dubbed anime providers",
+    ),
+    MANGA(
+        key = "manga",
+        label = "Manga",
+        shortLabel = "Manga",
+        description = "Chapters, scans & reader sources",
+    ),
+    NOVELS(
+        key = "novels",
+        label = "Novels",
+        shortLabel = "Novels",
+        description = "Light novels & web novel sources",
+    );
+
+    companion object {
+        fun fromRawTypes(
+            types: Iterable<String>,
+            ecosystem: AddonEcosystem? = null,
+            id: String = "",
+            name: String = "",
+            description: String = "",
+        ): Set<AddonContentCategory> {
+            val result = linkedSetOf<AddonContentCategory>()
+            types.forEach { raw ->
+                val t = raw.trim().lowercase(Locale.ROOT)
+                when {
+                    t in setOf("movie", "movies", "series", "tv", "tvseries", "tvshow", "tvshows", "show", "kdrama", "asian", "documentary", "live", "iptv", "channel") ->
+                        result.add(MOVIES_TV)
+                    t in setOf("anime", "ova", "ona", "donghua") ->
+                        result.add(ANIME)
+                    t in setOf("manga", "manhwa", "manhua", "comic", "comics", "webtoon", "doujinshi") ->
+                        result.add(MANGA)
+                    t in setOf("novel", "novels", "lightnovel", "light_novel", "light-novel", "webnovel", "book", "books", "epub") ->
+                        result.add(NOVELS)
+                }
+            }
+            if (result.isEmpty()) {
+                val combined = "$id $name $description".lowercase(Locale.ROOT)
+                if (combined.contains("manga") || combined.contains("manhwa") || combined.contains("webtoon")) {
+                    result.add(MANGA)
+                }
+                if (combined.contains("novel") || combined.contains("lightnovel") || combined.contains("epub")) {
+                    result.add(NOVELS)
+                }
+                if (combined.contains("anime") || ecosystem == AddonEcosystem.ZANGETSU || AddonHubConfig.isAniPmAddon(id, name)) {
+                    result.add(ANIME)
+                }
+                if (combined.contains("movie") || combined.contains("series") || combined.contains("tv") || AddonHubConfig.isMovieBoxAddon(id, name)) {
+                    result.add(MOVIES_TV)
+                }
+                if (result.isEmpty()) {
+                    result.add(MOVIES_TV)
+                }
+            }
+            return result
         }
     }
 }
@@ -253,7 +343,82 @@ data class InstalledAddon(
     val isEnabled: Boolean = true,
     val installedAtMs: Long = 0L,
     val lastRefreshedAtMs: Long = 0L,
+    val repositoryId: String = "",
+    val preferredLanguage: String = "",
+    val availableUpdateVersion: String = "",
 )
+
+@Serializable
+data class SavedAddonRepository(
+    val id: String,
+    val name: String,
+    val url: String,
+    val ecosystem: String = "",
+    val description: String = "",
+    val logoUrl: String = "",
+    val providers: List<AddonProviderEntry> = emptyList(),
+    val manifest: AddonManifest? = null,
+    val addedAtMs: Long = 0L,
+    val lastFetchedAtMs: Long = 0L,
+) {
+    val resolvedEcosystem: AddonEcosystem
+        get() = AddonEcosystem.detect(
+            explicitEcosystem = ecosystem,
+            id = id,
+            name = name,
+            description = description,
+            sourceUrl = url,
+        )
+}
+
+data class AddonTestResult(
+    val addonId: String,
+    val addonName: String,
+    val isSuccess: Boolean,
+    val httpStatus: Int? = null,
+    val latencyMs: Long = 0L,
+    val capabilities: List<String> = emptyList(),
+    val enabledProviders: Int = 0,
+    val totalProviders: Int = 0,
+    val message: String = "",
+    val testedAtMs: Long = System.currentTimeMillis(),
+)
+
+fun AddonManifest.supportedCategories(): Set<AddonContentCategory> {
+    val allTypes = buildList {
+        addAll(stremioTypes)
+        addAll(stremioCatalogs.map { it.type })
+        addAll(providers.flatMap { it.types })
+    }
+    return AddonContentCategory.fromRawTypes(
+        types = allTypes,
+        ecosystem = resolvedEcosystem,
+        id = id,
+        name = name,
+        description = description,
+    )
+}
+
+fun AddonProviderEntry.supportedCategories(parentManifest: AddonManifest? = null): Set<AddonContentCategory> {
+    val rawTypes = if (types.isNotEmpty()) {
+        types
+    } else {
+        parentManifest?.let { it.stremioTypes + it.stremioCatalogs.map { cat -> cat.type } }.orEmpty()
+    }
+    return AddonContentCategory.fromRawTypes(
+        types = rawTypes,
+        ecosystem = parentManifest?.resolvedEcosystem,
+        id = id,
+        name = name,
+        description = description,
+    )
+}
+
+fun AddonManifest.supportedLanguages(): List<String> =
+    providers.flatMap { it.languages }
+        .map { it.trim().lowercase(Locale.ROOT) }
+        .filter { it.isNotEmpty() }
+        .distinct()
 
 /**
  * Strict validator and URL builder for declarative JSON addons.

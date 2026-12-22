@@ -108,7 +108,7 @@ private enum class SettingsSubMenu(
     APPEARANCE("Appearance & UI", "Switch between Glass and Classic styles"),
     PLAYBACK("Playback & Subtitles", "Quality, audio, speed, aspect ratio, and captions"),
     GESTURES("Gestures & Controls", "Touch swipes, hold for 2x, seek step, and timer"),
-    ADDONS("Addons", "Manage Stremio HTTP, Aperture, and local JSON addons"),
+    ADDONS("Addons", "Movies & TV, Anime, Manga, Novels, Repositories & Testing"),
     SAFETY("Content & Safety", "NSFW / 18+ content filtering"),
     STORAGE("Storage & Diagnostics", "Cache, watch history, hidden categories, and logs"),
     ABOUT("About & Developer", "App version, links, and creator channels"),
@@ -121,6 +121,9 @@ fun SettingsScreen(
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val installedAddons by viewModel.installedAddons.collectAsStateWithLifecycle()
+    val addonRepositories by viewModel.addonRepositories.collectAsStateWithLifecycle()
+    val addonTestResults by viewModel.addonTestResults.collectAsStateWithLifecycle()
+    val testingAddonIds by viewModel.testingAddonIds.collectAsStateWithLifecycle()
     val hiddenCategories by viewModel.hiddenCategories.collectAsStateWithLifecycle()
     val accountSession by viewModel.accountSession.collectAsStateWithLifecycle()
     val traktSession by viewModel.traktSession.collectAsStateWithLifecycle()
@@ -495,14 +498,30 @@ fun SettingsScreen(
                             SettingsSubMenu.ADDONS -> {
                                 AddonsSection(
                                     addons = installedAddons,
+                                    repositories = addonRepositories,
+                                    testResults = addonTestResults,
+                                    testingAddonIds = testingAddonIds,
                                     onInstallUrl = { url, eco, cb -> viewModel.installAddonFromUrl(url, eco, cb) },
                                     onInstallJson = { json, eco, cb -> viewModel.installAddonFromJson(json, eco, cb) },
                                     onInstallUri = { uri, eco, cb -> viewModel.installAddonFromUri(uri, eco, cb) },
+                                    onFetchRepoUrl = { url, eco, cb -> viewModel.fetchRepositoryFromUrl(url, eco, cb) },
+                                    onFetchRepoJson = { json, eco, cb -> viewModel.fetchRepositoryFromJson(json, eco, cb) },
+                                    onFetchRepoUri = { uri, eco, cb -> viewModel.fetchRepositoryFromUri(uri, eco, cb) },
+                                    onRefreshRepo = viewModel::refreshRepository,
+                                    onRemoveRepo = viewModel::removeRepository,
+                                    onInstallSelectedProviders = viewModel::installSelectedProvidersFromRepository,
                                     onRefresh = viewModel::refreshAddon,
+                                    onCheckUpdates = viewModel::checkForAddonUpdates,
+                                    onUpdateAll = viewModel::updateAllPendingAddons,
                                     onToggle = viewModel::setAddonEnabled,
                                     onToggleProvider = viewModel::setAddonProviderEnabled,
                                     onToggleAllProviders = viewModel::setAllAddonProvidersEnabled,
+                                    onSetPreferredLanguage = viewModel::setAddonPreferredLanguage,
+                                    onReorderAddons = viewModel::reorderAddons,
+                                    onMoveAddon = viewModel::moveAddon,
                                     onRemove = viewModel::removeAddon,
+                                    onTestAddon = viewModel::testAddon,
+                                    onTestAllAddons = viewModel::testAllAddons,
                                     onStatusMessage = { msg -> statusBanner = msg },
                                 )
                             }

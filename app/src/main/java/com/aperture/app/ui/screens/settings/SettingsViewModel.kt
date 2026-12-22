@@ -6,7 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil.Coil
 import com.aperture.app.data.addon.AddonRepository
+import com.aperture.app.data.addon.AddonTestResult
 import com.aperture.app.data.addon.InstalledAddon
+import com.aperture.app.data.addon.SavedAddonRepository
 import com.aperture.app.data.cloud.AccountRepository
 import com.aperture.app.data.cloud.AccountSessionState
 import com.aperture.app.data.cloud.WatchProfile
@@ -69,6 +71,15 @@ class SettingsViewModel @Inject constructor(
 
     val installedAddons: StateFlow<List<InstalledAddon>> = addonRepository.addons
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val addonRepositories: StateFlow<List<SavedAddonRepository>> = addonRepository.repositories
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _addonTestResults = MutableStateFlow<Map<String, AddonTestResult>>(emptyMap())
+    val addonTestResults: StateFlow<Map<String, AddonTestResult>> = _addonTestResults.asStateFlow()
+
+    private val _testingAddonIds = MutableStateFlow<Set<String>>(emptySet())
+    val testingAddonIds: StateFlow<Set<String>> = _testingAddonIds.asStateFlow()
 
     private val _cacheSizeLabel = MutableStateFlow("Calculating...")
     val cacheSizeLabel: StateFlow<String> = _cacheSizeLabel.asStateFlow()
@@ -313,6 +324,95 @@ class SettingsViewModel @Inject constructor(
 
     fun removeAddon(addonId: String) = viewModelScope.launch {
         addonRepository.removeAddon(addonId)
+    }
+
+    fun fetchRepositoryFromUrl(
+        url: String,
+        ecosystemHint: String = "",
+        onResult: (Result<SavedAddonRepository>) -> Unit = {},
+    ) = viewModelScope.launch {
+        onResult(addonRepository.fetchRepositoryFromUrl(url, ecosystemHint = ecosystemHint))
+    }
+
+    fun fetchRepositoryFromJson(
+        rawJson: String,
+        ecosystemHint: String = "",
+        onResult: (Result<SavedAddonRepository>) -> Unit = {},
+    ) = viewModelScope.launch {
+        onResult(addonRepository.fetchRepositoryFromJson(rawJson, ecosystemHint = ecosystemHint))
+    }
+
+    fun fetchRepositoryFromUri(
+        uri: Uri,
+        ecosystemHint: String = "",
+        onResult: (Result<SavedAddonRepository>) -> Unit = {},
+    ) = viewModelScope.launch {
+        onResult(addonRepository.fetchRepositoryFromUri(uri, ecosystemHint = ecosystemHint))
+    }
+
+    fun refreshRepository(
+        repoId: String,
+        onResult: (Result<SavedAddonRepository>) -> Unit = {},
+    ) = viewModelScope.launch {
+        onResult(addonRepository.refreshRepository(repoId))
+    }
+
+    fun removeRepository(repoId: String) = viewModelScope.launch {
+        addonRepository.removeRepository(repoId)
+    }
+
+    fun installSelectedProvidersFromRepository(
+        repoId: String,
+        selectedProviderIds: Set<String>,
+        preferredLanguage: String = "",
+        onResult: (Result<InstalledAddon>) -> Unit = {},
+    ) = viewModelScope.launch {
+        onResult(
+            addonRepository.installSelectedProvidersFromRepository(
+                repoId = repoId,
+                selectedProviderIds = selectedProviderIds,
+                preferredLanguage = preferredLanguage,
+            ),
+        )
+    }
+
+    fun setAddonPreferredLanguage(addonId: String, language: String) = viewModelScope.launch {
+        addonRepository.setAddonPreferredLanguage(addonId, language)
+    }
+
+    fun reorderAddons(orderedIds: List<String>) = viewModelScope.launch {
+        addonRepository.reorderAddons(orderedIds)
+    }
+
+    fun moveAddon(addonId: String, direction: Int) = viewModelScope.launch {
+        addonRepository.moveAddon(addonId, direction)
+    }
+
+    fun checkForAddonUpdates(onResult: (Result<Int>) -> Unit = {}) = viewModelScope.launch {
+        onResult(addonRepository.checkForAddonUpdates())
+    }
+
+    fun updateAllPendingAddons(onResult: (Result<Int>) -> Unit = {}) = viewModelScope.launch {
+        onResult(addonRepository.updateAllPendingAddons())
+    }
+
+    fun testAddon(addonId: String) = viewModelScope.launch {
+        _testingAddonIds.value = _testingAddonIds.value + addonId
+        val result = addonRepository.testAddon(addonId)
+        _addonTestResults.value = _addonTestResults.value + (addonId to result)
+        _testingAddonIds.value = _testingAddonIds.value - addonId
+    }
+
+    fun testAllAddons() = viewModelScope.launch {
+        val addons = installedAddons.value
+        if (addons.isEmpty()) return@launch
+        val ids = addons.map { it.manifest.id }.toSet()
+        _testingAddonIds.value = _testingAddonIds.value + ids
+        addons.forEach { addon ->
+            val result = addonRepository.testAddon(addon.manifest.id)
+            _addonTestResults.value = _addonTestResults.value + (addon.manifest.id to result)
+            _testingAddonIds.value = _testingAddonIds.value - addon.manifest.id
+        }
     }
 
     fun signInWithGoogle(activityContext: Context) = viewModelScope.launch {
