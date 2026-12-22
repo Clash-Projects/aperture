@@ -66,6 +66,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -86,6 +87,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.domain.model.PlayerUiScale
 import com.aperture.app.domain.model.SkipSegment
 import com.aperture.app.ui.components.ApertureWavyProgressBar
 import com.aperture.app.ui.components.LocalIsTv
@@ -93,6 +95,8 @@ import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
 import com.aperture.app.ui.theme.ApertureMotion
+
+val LocalPlayerUiScale = compositionLocalOf { PlayerUiScale.NORMAL }
 
 @Composable
 fun LiquidGlassSurface(
@@ -137,6 +141,10 @@ fun ExpressivePlayerIconButton(
 ) {
     val isTv = LocalIsTv.current
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val uiScale = LocalPlayerUiScale.current.factor
+    val scaledVisualSize = visualSize * uiScale
+    val scaledIconSize = iconSize * uiScale
+    val touchSize = maxOf(48.dp, scaledVisualSize)
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale = if (isTv) {
@@ -149,20 +157,21 @@ fun ExpressivePlayerIconButton(
         )
         animated
     }
-    val glassShape = if (isExpressive) RoundedCornerShape(16.dp) else CircleShape
+    val glassShape = if (isExpressive) RoundedCornerShape((16f * uiScale).dp) else CircleShape
 
     IconButton(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interactionSource,
         modifier = modifier
+            .size(touchSize)
             .then(if (isTv) Modifier else Modifier.scale(scale))
             .apertureFocusRing(shape = glassShape, borderWidth = 2.5.dp),
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(visualSize)
+                .size(scaledVisualSize)
                 .clip(glassShape)
                 .then(
                     if (showGlassCircle) {
@@ -193,7 +202,7 @@ fun ExpressivePlayerIconButton(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = if (enabled) tint else tint.copy(alpha = 0.32f),
-                modifier = Modifier.size(iconSize),
+                modifier = Modifier.size(scaledIconSize),
             )
         }
     }
@@ -209,6 +218,7 @@ fun ExpressiveGlassPill(
 ) {
     val isTv = LocalIsTv.current
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val uiScale = LocalPlayerUiScale.current.factor
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale = if (isTv) {
@@ -222,7 +232,7 @@ fun ExpressiveGlassPill(
         animated
     }
 
-    val pillShape = if (isExpressive && active) RoundedCornerShape(14.dp) else RoundedCornerShape(50)
+    val pillShape = if (isExpressive && active) RoundedCornerShape((14f * uiScale).dp) else RoundedCornerShape(50)
     val contentTint = if (active && isExpressive) ApertureColors.OnAccentContainer else Color.White
 
     Box(
@@ -255,23 +265,26 @@ fun ExpressiveGlassPill(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = (12f * uiScale).dp, vertical = (6f * uiScale).dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy((5f * uiScale).dp),
         ) {
             if (icon != null) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = contentTint,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size((15f * uiScale).dp),
                 )
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = (12f * uiScale).sp,
+                    lineHeight = (16f * uiScale).sp,
+                ),
                 fontWeight = FontWeight.SemiBold,
                 color = contentTint,
                 maxLines = 1,
@@ -293,17 +306,18 @@ fun PlayerTopBar(
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val uiScale = LocalPlayerUiScale.current.factor
     Row(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = (12f * uiScale).dp, vertical = (10f * uiScale).dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy((6f * uiScale).dp),
             modifier = Modifier.weight(1f),
         ) {
             ExpressivePlayerIconButton(
@@ -314,10 +328,13 @@ fun PlayerTopBar(
                 visualSize = 40.dp,
                 modifier = Modifier.testTag("player_back_button"),
             )
-            Column(modifier = Modifier.padding(end = 8.dp)) {
+            Column(modifier = Modifier.padding(end = (8f * uiScale).dp)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = (16f * uiScale).sp,
+                        lineHeight = (22f * uiScale).sp,
+                    ),
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                     maxLines = 1,
@@ -326,7 +343,10 @@ fun PlayerTopBar(
                 if (subtitleInfo.isNotBlank()) {
                     Text(
                         text = subtitleInfo,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = (11f * uiScale).sp,
+                            lineHeight = (15f * uiScale).sp,
+                        ),
                         color = Color.White.copy(alpha = 0.72f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -337,7 +357,7 @@ fun PlayerTopBar(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy((2f * uiScale).dp),
         ) {
             ExpressiveGlassPill(
                 label = qualityLabel.ifBlank { "Auto" },
@@ -392,6 +412,7 @@ fun PlayerCenterControls(
 ) {
     val isTv = LocalIsTv.current
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val uiScale = LocalPlayerUiScale.current.factor
     val playInteraction = remember { MutableInteractionSource() }
     val playPressed by playInteraction.collectIsPressedAsState()
     val playScale = if (isTv) {
@@ -417,10 +438,12 @@ fun PlayerCenterControls(
         label = "play_shape_morph",
     )
     val playButtonShape = RoundedCornerShape(percent = playCornerPercent)
+    val playButtonSize = (if (isExpressive) 74f else 70f).times(uiScale).dp
+    val centerGap = (if (isSeries) 8f else 18f).times(uiScale).dp
 
     Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        modifier = modifier.padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(centerGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (isSeries) {
@@ -450,7 +473,7 @@ fun PlayerCenterControls(
             onClick = onPlayPause,
             interactionSource = playInteraction,
             modifier = Modifier
-                .size(if (isExpressive) 74.dp else 70.dp)
+                .size(playButtonSize)
                 .then(if (isTv) Modifier else Modifier.scale(playScale))
                 .then(if (playPauseFocusRequester != null) Modifier.focusRequester(playPauseFocusRequester) else Modifier)
                 .apertureFocusRing(shape = playButtonShape, borderWidth = 3.dp)
@@ -486,7 +509,7 @@ fun PlayerCenterControls(
                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = if (isPlaying) "Pause" else "Play",
                 tint = if (isExpressive) ApertureColors.OnAccentContainer else Color.White,
-                modifier = Modifier.size(38.dp),
+                modifier = Modifier.size((38f * uiScale).dp),
             )
         }
 
@@ -539,14 +562,16 @@ fun PlayerBottomBar(
     isPlaying: Boolean = true,
 ) {
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val uiScale = LocalPlayerUiScale.current.factor
     val bufFraction = if (durationMs > 0L) (bufferedPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
     val posFraction = if (durationMs > 0L) (displayPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val trackHeight = (if (isScrubbing) 5f else 3.5f).times(uiScale).dp
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = (16f * uiScale).dp, vertical = (10f * uiScale).dp),
     ) {
         // Scrubbing preview pill above seekbar
         AnimatedVisibility(
@@ -557,14 +582,20 @@ fun PlayerBottomBar(
         ) {
             LiquidGlassSurface(
                 shape = RoundedCornerShape(50),
-                modifier = Modifier.padding(bottom = 6.dp),
+                modifier = Modifier.padding(bottom = (6f * uiScale).dp),
             ) {
                 Text(
                     text = formatPlayerTime(displayPosMs),
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = (14f * uiScale).sp,
+                        lineHeight = (18f * uiScale).sp,
+                    ),
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(
+                        horizontal = (14f * uiScale).dp,
+                        vertical = (6f * uiScale).dp,
+                    ),
                 )
             }
         }
@@ -573,7 +604,7 @@ fun PlayerBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = (4f * uiScale).dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -589,19 +620,22 @@ fun PlayerBottomBar(
                     .apertureFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onToggleRemainingTime)
-                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .padding(horizontal = (4f * uiScale).dp, vertical = (4f * uiScale).dp)
                     .testTag("player_time_display"),
             ) {
                 Text(
                     text = timeText,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = (12f * uiScale).sp,
+                        lineHeight = (16f * uiScale).sp,
+                    ),
                     fontWeight = FontWeight.Medium,
                     color = Color.White.copy(alpha = 0.92f),
                 )
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy((6f * uiScale).dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ExpressiveGlassPill(
@@ -619,14 +653,14 @@ fun PlayerBottomBar(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(34.dp),
+                .height((34f * uiScale).dp),
         ) {
             // Base + Buffered track
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp)
-                    .height(if (isScrubbing) 5.dp else 3.5.dp)
+                    .padding(horizontal = (6f * uiScale).dp)
+                    .height(trackHeight)
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.20f)),
             ) {
@@ -642,15 +676,15 @@ fun PlayerBottomBar(
                 ApertureWavyProgressBar(
                     progress = posFraction,
                     animateWave = isPlaying && !isScrubbing,
-                    height = 14.dp,
-                    strokeWidth = if (isScrubbing) 4.dp else 3.2.dp,
-                    waveAmplitude = if (isScrubbing) 1.4.dp else 2.5.dp,
-                    wavelength = 24.dp,
+                    height = (14f * uiScale).dp,
+                    strokeWidth = (if (isScrubbing) 4f else 3.2f).times(uiScale).dp,
+                    waveAmplitude = (if (isScrubbing) 1.4f else 2.5f).times(uiScale).dp,
+                    wavelength = (24f * uiScale).dp,
                     color = ApertureColors.AccentWhite,
                     trackColor = Color.Transparent,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 5.dp),
+                        .padding(horizontal = (5f * uiScale).dp),
                 )
             }
 
@@ -666,12 +700,12 @@ fun PlayerBottomBar(
                 thumb = {
                     if (isExpressive) {
                         val handleHeight by animateFloatAsState(
-                            targetValue = if (isScrubbing) 26f else 21f,
+                            targetValue = (if (isScrubbing) 26f else 21f) * uiScale,
                             animationSpec = ApertureMotion.spatialExpressiveBounce(),
                             label = "expressive_thumb_height",
                         )
                         val handleWidth by animateFloatAsState(
-                            targetValue = if (isScrubbing) 6.5f else 4.5f,
+                            targetValue = (if (isScrubbing) 6.5f else 4.5f) * uiScale,
                             animationSpec = ApertureMotion.spatialExpressiveBounce(),
                             label = "expressive_thumb_width",
                         )
@@ -684,7 +718,7 @@ fun PlayerBottomBar(
                         )
                     } else {
                         val thumbSize by animateFloatAsState(
-                            targetValue = if (isScrubbing) 18f else 13f,
+                            targetValue = (if (isScrubbing) 18f else 13f) * uiScale,
                             animationSpec = spring(stiffness = Spring.StiffnessMedium),
                             label = "thumb_size",
                         )
@@ -706,7 +740,7 @@ fun PlayerBottomBar(
                         ),
                         drawStopIndicator = null,
                         thumbTrackGapSize = 0.dp,
-                        modifier = Modifier.height(if (isScrubbing) 5.dp else 3.5.dp),
+                        modifier = Modifier.height(trackHeight),
                     )
                 },
                 modifier = Modifier
@@ -723,7 +757,7 @@ fun PlayerBottomBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy((2f * uiScale).dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ExpressivePlayerIconButton(
@@ -753,7 +787,7 @@ fun PlayerBottomBar(
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy((2f * uiScale).dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (pipSupported) {
@@ -785,6 +819,7 @@ fun ScreenLockOverlay(
     modifier: Modifier = Modifier,
 ) {
     if (!isLocked) return
+    val uiScale = LocalPlayerUiScale.current.factor
 
     Box(modifier = modifier.fillMaxSize()) {
         // Persistent small lock indicator in bottom-start corner
@@ -796,7 +831,7 @@ fun ScreenLockOverlay(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .navigationBarsPadding()
-                .padding(start = 18.dp, bottom = 18.dp),
+                .padding(start = (18f * uiScale).dp, bottom = (18f * uiScale).dp),
         ) {
             LiquidGlassSurface(
                 shape = CircleShape,
@@ -809,13 +844,13 @@ fun ScreenLockOverlay(
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size((40f * uiScale).dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Lock,
                         contentDescription = "Screen is locked",
                         tint = Color.White.copy(alpha = badgeAlpha),
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size((18f * uiScale).dp),
                     )
                 }
             }
@@ -829,7 +864,7 @@ fun ScreenLockOverlay(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 26.dp),
+                .padding(bottom = (26f * uiScale).dp),
         ) {
             LiquidGlassSurface(
                 shape = RoundedCornerShape(50),
@@ -840,19 +875,25 @@ fun ScreenLockOverlay(
                     .testTag("player_unlock_button"),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(
+                        horizontal = (20f * uiScale).dp,
+                        vertical = (12f * uiScale).dp,
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy((8f * uiScale).dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.LockOpen,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size((18f * uiScale).dp),
                     )
                     Text(
                         text = "Tap to Unlock",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = (14f * uiScale).sp,
+                            lineHeight = (18f * uiScale).sp,
+                        ),
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
                     )
@@ -875,6 +916,8 @@ fun GestureFeedbackOverlays(
     toastMessage: String?,
     modifier: Modifier = Modifier,
 ) {
+    val uiScale = LocalPlayerUiScale.current.factor
+
     Box(modifier = modifier.fillMaxSize()) {
         // Double-tap seek feedback
         AnimatedVisibility(
@@ -889,22 +932,28 @@ fun GestureFeedbackOverlays(
                         shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .align(if (isLeft) Alignment.CenterStart else Alignment.CenterEnd)
-                            .padding(horizontal = 48.dp),
+                            .padding(horizontal = (48f * uiScale).dp),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(
+                                horizontal = (20f * uiScale).dp,
+                                vertical = (12f * uiScale).dp,
+                            ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy((8f * uiScale).dp),
                         ) {
                             Icon(
                                 imageVector = if (isLeft) Icons.Rounded.FastRewind else Icons.Rounded.FastForward,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size((22f * uiScale).dp),
                             )
                             Text(
                                 text = if (isLeft) "-${seconds}s" else "+${seconds}s",
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = (16f * uiScale).sp,
+                                    lineHeight = (20f * uiScale).sp,
+                                ),
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White,
                             )
@@ -922,27 +971,33 @@ fun GestureFeedbackOverlays(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 56.dp),
+                .padding(top = (56f * uiScale).dp),
         ) {
             val sign = if (horizontalSeekOffsetMs >= 0L) "+" else "-"
             val absSec = kotlin.math.abs(horizontalSeekOffsetMs) / 1000L
-            LiquidGlassSurface(shape = RoundedCornerShape(20.dp)) {
+            LiquidGlassSurface(shape = RoundedCornerShape((20f * uiScale).dp)) {
                 Column(
                     modifier = Modifier
-                        .widthIn(min = 160.dp)
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                        .widthIn(min = (160f * uiScale).dp)
+                        .padding(horizontal = (18f * uiScale).dp, vertical = (10f * uiScale).dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy((4f * uiScale).dp),
                 ) {
                     Text(
                         text = formatPlayerTime(scrubPosMs),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = (16f * uiScale).sp,
+                            lineHeight = (20f * uiScale).sp,
+                        ),
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
                     )
                     Text(
                         text = "$sign${absSec}s",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = (12f * uiScale).sp,
+                            lineHeight = (16f * uiScale).sp,
+                        ),
                         color = Color.White.copy(alpha = 0.72f),
                     )
                 }
@@ -957,15 +1012,15 @@ fun GestureFeedbackOverlays(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 56.dp),
+                .padding(top = (56f * uiScale).dp),
         ) {
             LiquidGlassSurface(
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.width(184.dp),
+                shape = RoundedCornerShape((18f * uiScale).dp),
+                modifier = Modifier.width((184f * uiScale).dp),
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.padding(horizontal = (14f * uiScale).dp, vertical = (10f * uiScale).dp),
+                    verticalArrangement = Arrangement.spacedBy((7f * uiScale).dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -973,7 +1028,7 @@ fun GestureFeedbackOverlays(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy((6f * uiScale).dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
@@ -984,17 +1039,23 @@ fun GestureFeedbackOverlays(
                                 },
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size((18f * uiScale).dp),
                             )
                             Text(
                                 text = if (gestureHudIsBrightness) "Brightness" else "Volume",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = (12f * uiScale).sp,
+                                    lineHeight = (16f * uiScale).sp,
+                                ),
                                 color = Color.White.copy(alpha = 0.8f),
                             )
                         }
                         Text(
                             text = gestureHudLabel.orEmpty(),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = (12f * uiScale).sp,
+                                lineHeight = (16f * uiScale).sp,
+                            ),
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
                         )
@@ -1003,10 +1064,10 @@ fun GestureFeedbackOverlays(
                         progress = gestureHudFraction.coerceIn(0f, 1f),
                         color = Color.White,
                         trackColor = Color.White.copy(alpha = 0.22f),
-                        height = 10.dp,
-                        strokeWidth = 3.2.dp,
-                        waveAmplitude = 2.dp,
-                        wavelength = 18.dp,
+                        height = (10f * uiScale).dp,
+                        strokeWidth = (3.2f * uiScale).dp,
+                        waveAmplitude = (2f * uiScale).dp,
+                        wavelength = (18f * uiScale).dp,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -1021,15 +1082,18 @@ fun GestureFeedbackOverlays(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 56.dp),
+                .padding(top = (56f * uiScale).dp),
         ) {
             LiquidGlassSurface(shape = RoundedCornerShape(50)) {
                 Text(
                     text = toastMessage.orEmpty(),
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = (14f * uiScale).sp,
+                        lineHeight = (18f * uiScale).sp,
+                    ),
                     fontWeight = FontWeight.Medium,
                     color = Color.White,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = (16f * uiScale).dp, vertical = (8f * uiScale).dp),
                 )
             }
         }
@@ -1043,13 +1107,19 @@ fun SkipSegmentOverlay(
     onSkip: (SkipSegment) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val uiScale = LocalPlayerUiScale.current.factor
+    val bottomClearance = if (controlsVisible) {
+        (128f * uiScale + if (uiScale > 1f) 24f else 0f).dp
+    } else {
+        (26f * uiScale).dp
+    }
     AnimatedVisibility(
         visible = segment != null,
         enter = fadeIn() + scaleIn(initialScale = 0.92f),
         exit = fadeOut() + scaleOut(targetScale = 0.92f),
         modifier = modifier
             .navigationBarsPadding()
-            .padding(end = 18.dp, bottom = if (controlsVisible) 128.dp else 26.dp),
+            .padding(end = (18f * uiScale).dp, bottom = bottomClearance),
     ) {
         segment?.let { seg ->
             LiquidGlassSurface(
@@ -1063,13 +1133,19 @@ fun SkipSegmentOverlay(
                     .testTag("player_skip_segment_button"),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(
+                        horizontal = (18f * uiScale).dp,
+                        vertical = (10f * uiScale).dp,
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy((6f * uiScale).dp),
                 ) {
                     Text(
                         text = seg.label,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = (14f * uiScale).sp,
+                            lineHeight = (18f * uiScale).sp,
+                        ),
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
                     )
@@ -1077,7 +1153,7 @@ fun SkipSegmentOverlay(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size((18f * uiScale).dp),
                     )
                 }
             }
@@ -1095,41 +1171,57 @@ fun NextEpisodeCountdownCard(
     modifier: Modifier = Modifier,
     nextEpisodeTitle: String? = null,
 ) {
+    val uiScale = LocalPlayerUiScale.current.factor
+    val bottomClearance = if (controlsVisible) {
+        (132f * uiScale + if (uiScale > 1f) 24f else 0f).dp
+    } else {
+        (26f * uiScale).dp
+    }
     AnimatedVisibility(
         visible = countdownSeconds > 0,
         enter = fadeIn() + scaleIn(initialScale = 0.94f),
         exit = fadeOut(),
         modifier = modifier
             .navigationBarsPadding()
-            .padding(end = 18.dp, bottom = if (controlsVisible) 132.dp else 26.dp),
+            .padding(end = (18f * uiScale).dp, bottom = bottomClearance),
     ) {
-        LiquidGlassSurface(shape = RoundedCornerShape(18.dp)) {
+        LiquidGlassSurface(shape = RoundedCornerShape((18f * uiScale).dp)) {
             Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding((14f * uiScale).dp),
+                verticalArrangement = Arrangement.spacedBy((8f * uiScale).dp),
             ) {
                 Text(
                     text = "Next: Episode $nextEpisodeNumber in ${countdownSeconds}s",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = (16f * uiScale).sp,
+                        lineHeight = (20f * uiScale).sp,
+                    ),
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                 )
                 if (!nextEpisodeTitle.isNullOrBlank()) {
                     Text(
                         text = nextEpisodeTitle,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = (12f * uiScale).sp,
+                            lineHeight = (16f * uiScale).sp,
+                        ),
                         color = Color.White.copy(alpha = 0.78f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy((8f * uiScale).dp)) {
                     OutlinedButton(
                         onClick = onCancel,
                         border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.28f)),
                         modifier = Modifier.testTag("player_cancel_next_episode"),
                     ) {
-                        Text("Cancel", color = ApertureColors.TextSecondary)
+                        Text(
+                            text = "Cancel",
+                            color = ApertureColors.TextSecondary,
+                            fontSize = (13f * uiScale).sp,
+                        )
                     }
                     Button(
                         onClick = onPlayNext,
@@ -1139,7 +1231,11 @@ fun NextEpisodeCountdownCard(
                         ),
                         modifier = Modifier.testTag("player_play_next_episode"),
                     ) {
-                        Text("Play Next", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "Play Next",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = (13f * uiScale).sp,
+                        )
                     }
                 }
             }
@@ -1157,6 +1253,12 @@ fun SyncedSubtitleOverlay(
     modifier: Modifier = Modifier,
 ) {
     if (text.isBlank()) return
+    val uiScale = LocalPlayerUiScale.current.factor
+    val bottomClearance = if (controlsVisible) {
+        (128f * uiScale + if (uiScale > 1f) 24f else 0f).dp
+    } else {
+        22.dp
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -1164,7 +1266,7 @@ fun SyncedSubtitleOverlay(
             .padding(
                 start = 28.dp,
                 end = 28.dp,
-                bottom = if (controlsVisible) 128.dp else 22.dp,
+                bottom = bottomClearance,
             ),
         contentAlignment = Alignment.BottomCenter,
     ) {

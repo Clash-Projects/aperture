@@ -14,6 +14,7 @@ import com.aperture.app.BuildConfig
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ExpressiveColorTheme
 import com.aperture.app.domain.model.PlayerTarget
+import com.aperture.app.domain.model.PlayerUiScale
 import com.aperture.app.domain.model.UserPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -49,6 +50,7 @@ class UserPreferencesRepository @Inject constructor(
         val ALLOW_NSFW_CONTENT = booleanPreferencesKey("allow_nsfw_content")
         val UI_STYLE = stringPreferencesKey("ui_style")
         val EXPRESSIVE_COLOR_THEME = stringPreferencesKey("expressive_color_theme")
+        val PLAYER_UI_SCALE = stringPreferencesKey("player_ui_scale")
         val PLAYER_TARGET = stringPreferencesKey("player_target")
         val PLAYER_TARGET_NAME = stringPreferencesKey("player_target_name")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
@@ -86,6 +88,7 @@ class UserPreferencesRepository @Inject constructor(
             allowNsfwContent = if (BuildConfig.SAFE_ONLY) false else (prefs[Keys.ALLOW_NSFW_CONTENT] ?: false),
             uiStyle = ApertureUiStyle.fromKey(prefs[Keys.UI_STYLE]).key,
             expressiveColorTheme = ExpressiveColorTheme.fromKey(prefs[Keys.EXPRESSIVE_COLOR_THEME]).key,
+            playerUiScale = PlayerUiScale.fromKey(prefs[Keys.PLAYER_UI_SCALE]).key,
             playerTarget = resolvedTarget,
             playerTargetName = prefs[Keys.PLAYER_TARGET_NAME]?.takeIf { it.isNotBlank() } ?: defaultName,
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
@@ -179,6 +182,12 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun updateExpressiveColorTheme(theme: String) {
         context.dataStore.edit {
             it[Keys.EXPRESSIVE_COLOR_THEME] = ExpressiveColorTheme.fromKey(theme).key
+        }
+    }
+
+    suspend fun updatePlayerUiScale(scale: String) {
+        context.dataStore.edit {
+            it[Keys.PLAYER_UI_SCALE] = PlayerUiScale.fromKey(scale).key
         }
     }
 

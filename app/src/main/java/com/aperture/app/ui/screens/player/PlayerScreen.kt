@@ -53,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -83,6 +84,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.LocalIsTv
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.app.PictureInPictureModeChangedInfo
 import androidx.core.content.ContextCompat
@@ -114,6 +116,7 @@ import androidx.media3.ui.PlayerView
 import com.aperture.app.R
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.PlaybackPreferenceResolver
+import com.aperture.app.domain.model.PlayerUiScale
 import com.aperture.app.domain.model.SkipSegmentParser
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
@@ -178,6 +181,8 @@ fun PlayerScreen(
     val isPlaybackBlocked = !prefs.allowNsfwContent &&
         !ContentSafetyFilter.isSafeMetadata(activePayload.title, activePayload.detailPath)
     val seekStepMs = (prefs.seekStepSeconds.coerceIn(5, 60)) * 1000L
+    val playerUiScale = remember(prefs.playerUiScale) { PlayerUiScale.fromKey(prefs.playerUiScale) }
+    val playerUiScaleFactor = playerUiScale.factor
 
     // Pending seek position preserved across quality/dub/fallback-subtitle switches
     var pendingSeekMs by remember { mutableLongStateOf(-1L) }
@@ -1424,6 +1429,10 @@ fun PlayerScreen(
                 },
         )
 
+        // Scaled UI Overlay Layer
+        CompositionLocalProvider(LocalPlayerUiScale provides playerUiScale) {
+        Box(modifier = Modifier.fillMaxSize()) {
+
         // Synced SRT / VTT Subtitle Overlay (no ExoPlayer reload when toggling or shifting delay)
         if (!inPipMode) {
             SyncedSubtitleOverlay(
@@ -1439,7 +1448,7 @@ fun PlayerScreen(
         // Loading / Buffering indicator
         if ((isBuffering || isSwitchingEpisode || isSwitchingDub) && playbackError == null) {
             ApertureLoadingIndicator(
-                size = 54.dp,
+                size = (54f * playerUiScaleFactor).dp,
                 contained = true,
                 color = Color.White,
                 modifier = Modifier.align(Alignment.Center),
@@ -1523,7 +1532,7 @@ fun PlayerScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 18.dp),
+                .padding(top = (18f * playerUiScaleFactor).dp),
         ) {
             Surface(
                 shape = RoundedCornerShape(50),
@@ -1531,20 +1540,26 @@ fun PlayerScreen(
                 border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    modifier = Modifier.padding(
+                        horizontal = (14f * playerUiScaleFactor).dp,
+                        vertical = (7f * playerUiScaleFactor).dp,
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy((6f * playerUiScaleFactor).dp),
                 ) {
                     Text(
                         text = "2× Speed",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = (14f * playerUiScaleFactor).sp,
+                            lineHeight = (18f * playerUiScaleFactor).sp,
+                        ),
                         color = Color.White,
                     )
                     Icon(
                         imageVector = Icons.Rounded.FastForward,
                         contentDescription = "Playing at 2x speed",
                         tint = Color.White,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size((16f * playerUiScaleFactor).dp),
                     )
                 }
             }
@@ -1739,6 +1754,8 @@ fun PlayerScreen(
                 )
             }
         }
+        } // end scaled overlay Box
+        } // end LocalPlayerUiScale provider
     }
 
     // Bottom Sheets

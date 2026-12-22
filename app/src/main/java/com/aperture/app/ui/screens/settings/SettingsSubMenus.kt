@@ -102,6 +102,7 @@ import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ExpressiveColorTheme
 import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.domain.model.PlayerTarget
+import com.aperture.app.domain.model.PlayerUiScale
 import com.aperture.app.domain.model.UserPreferences
 import com.aperture.app.ui.components.ApertureWavyProgressBar
 import com.aperture.app.ui.components.GlassPanel
@@ -790,6 +791,11 @@ internal fun PlaybackSubMenu(
                 modifier = Modifier.testTag("settings_default_aspect_mode"),
             )
             SettingsDivider()
+            PlayerUiScaleSelectorRow(
+                selectedScale = PlayerUiScale.fromKey(prefs.playerUiScale),
+                onSelect = { scale -> viewModel.setPlayerUiScale(scale.key) },
+            )
+            SettingsDivider()
             SettingsToggleRow(
                 icon = Icons.Rounded.PictureInPictureAlt,
                 title = "Auto-Enter Picture-in-Picture",
@@ -882,6 +888,158 @@ internal fun PlaybackSubMenu(
             },
             onDismiss = { showPlayerTargetDialog = false },
         )
+    }
+}
+
+@Composable
+private fun PlayerUiScaleSelectorRow(
+    selectedScale: PlayerUiScale,
+    onSelect: (PlayerUiScale) -> Unit,
+) {
+    val useGlass = LocalUseGlassUi.current
+    val previewFactor = selectedScale.factor
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SettingsLeadingIcon(icon = Icons.Rounded.FormatSize)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Player Controls Size",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = ApertureColors.TextPrimary,
+                )
+                Text(
+                    text = selectedScale.description,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ApertureColors.TextTertiary,
+                )
+            }
+        }
+
+        // Frosted segmented selector for Small / Normal / Zoomed
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = if (useGlass) ApertureColors.DockSurface.copy(alpha = 0.7f) else ApertureColors.CharcoalElevated,
+            border = BorderStroke(0.75.dp, ApertureColors.GlassBorder.copy(alpha = 0.7f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                PlayerUiScale.entries.forEach { preset ->
+                    val isSelected = preset == selectedScale
+                    val chipShape = RoundedCornerShape(10.dp)
+                    val bgColor by animateColorAsState(
+                        targetValue = if (isSelected) ApertureColors.AccentWhite else Color.Transparent,
+                        animationSpec = tween(180),
+                        label = "player_scale_chip_bg",
+                    )
+                    val textColor by animateColorAsState(
+                        targetValue = if (isSelected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
+                        animationSpec = tween(180),
+                        label = "player_scale_chip_fg",
+                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .apertureFocusRing(shape = chipShape)
+                            .clip(chipShape)
+                            .background(bgColor)
+                            .clickable { onSelect(preset) }
+                            .testTag("settings_player_scale_${preset.key}"),
+                    ) {
+                        Text(
+                            text = preset.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = textColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Compact live visual preview of seekbar + Skip Intro pill at the chosen scale
+        GlassPanel(
+            shape = RoundedCornerShape(14.dp),
+            borderColor = ApertureColors.GlassBorder.copy(alpha = 0.55f),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "04:12 / 24:00",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = MaterialTheme.typography.labelSmall.fontSize * previewFactor,
+                        ),
+                        color = ApertureColors.TextSecondary,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = ApertureColors.DockSurface.copy(alpha = 0.85f),
+                        border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(
+                                horizontal = (10f * previewFactor).dp,
+                                vertical = (4f * previewFactor).dp,
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy((4f * previewFactor).dp),
+                        ) {
+                            Text(
+                                text = "Skip Intro",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = MaterialTheme.typography.labelSmall.fontSize * previewFactor,
+                                ),
+                                fontWeight = FontWeight.SemiBold,
+                                color = ApertureColors.TextPrimary,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.SkipNext,
+                                contentDescription = null,
+                                tint = ApertureColors.TextPrimary,
+                                modifier = Modifier.size((13f * previewFactor).dp),
+                            )
+                        }
+                    }
+                }
+                ApertureWavyProgressBar(
+                    progress = 0.42f,
+                    animateWave = false,
+                    height = (10f * previewFactor).dp,
+                    strokeWidth = (2.6f * previewFactor).dp,
+                    waveAmplitude = (1.8f * previewFactor).dp,
+                    wavelength = (20f * previewFactor).dp,
+                    color = ApertureColors.AccentWhite,
+                    trackColor = ApertureColors.TextPrimary.copy(alpha = 0.18f),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }
 

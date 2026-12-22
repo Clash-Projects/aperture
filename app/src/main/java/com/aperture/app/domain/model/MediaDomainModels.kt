@@ -249,6 +249,37 @@ object PlayerTarget {
         target.isNotBlank() && target != APERTURE
 }
 
+enum class PlayerUiScale(
+    val key: String,
+    val label: String,
+    val factor: Float,
+    val description: String,
+) {
+    SMALL(
+        key = "small",
+        label = "Small",
+        factor = 0.82f,
+        description = "Compact controls for more unobstructed video",
+    ),
+    NORMAL(
+        key = "normal",
+        label = "Normal",
+        factor = 1.0f,
+        description = "Balanced default size for phones and tablets",
+    ),
+    ZOOMED(
+        key = "zoomed",
+        label = "Zoomed",
+        factor = 1.24f,
+        description = "Larger controls for tablets, TVs, and easy tapping",
+    );
+
+    companion object {
+        fun fromKey(key: String?): PlayerUiScale =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: NORMAL
+    }
+}
+
 data class UserPreferences(
     val defaultPlaybackSpeed: Float = 1.0f,
     val preferredQuality: String = "1080p",
@@ -271,6 +302,7 @@ data class UserPreferences(
     val allowNsfwContent: Boolean = false,
     val uiStyle: String = ApertureUiStyle.EXPRESSIVE.key,
     val expressiveColorTheme: String = ExpressiveColorTheme.DYNAMIC.key,
+    val playerUiScale: String = PlayerUiScale.NORMAL.key,
     val playerTarget: String = PlayerTarget.APERTURE,
     val playerTargetName: String = "Aperture Player",
     val autoCheckUpdates: Boolean = true,

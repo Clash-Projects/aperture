@@ -136,6 +136,7 @@ fun SettingsScreen(
     val addonRepositories by viewModel.addonRepositories.collectAsStateWithLifecycle()
     val addonTestResults by viewModel.addonTestResults.collectAsStateWithLifecycle()
     val testingAddonIds by viewModel.testingAddonIds.collectAsStateWithLifecycle()
+    val tvTransferState by viewModel.tvTransferState.collectAsStateWithLifecycle()
     val hiddenCategories by viewModel.hiddenCategories.collectAsStateWithLifecycle()
     val accountSession by viewModel.accountSession.collectAsStateWithLifecycle()
     val traktSession by viewModel.traktSession.collectAsStateWithLifecycle()
@@ -497,6 +498,9 @@ fun SettingsScreen(
                         onTestAddon = viewModel::testAddon,
                         onTestAllAddons = viewModel::testAllAddons,
                         onStatusMessage = { msg -> statusBanner = msg },
+                        tvTransferState = tvTransferState,
+                        onStartQrTransfer = viewModel::startQrTransferServer,
+                        onStopQrTransfer = viewModel::stopQrTransferServer,
                     )
                 }
 

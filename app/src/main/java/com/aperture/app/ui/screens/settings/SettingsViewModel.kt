@@ -10,6 +10,8 @@ import com.aperture.app.data.addon.AddonTestMode
 import com.aperture.app.data.addon.AddonTestResult
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.SavedAddonRepository
+import com.aperture.app.data.addon.TvAddonTransferServer
+import com.aperture.app.data.addon.TvTransferState
 import com.aperture.app.data.cloud.AccountRepository
 import com.aperture.app.data.cloud.AccountSessionState
 import com.aperture.app.data.cloud.WatchProfile
@@ -77,6 +79,12 @@ class SettingsViewModel @Inject constructor(
 
     val addonRepositories: StateFlow<List<SavedAddonRepository>> = addonRepository.repositories
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val tvAddonTransferServer = TvAddonTransferServer(
+        addonRepository = addonRepository,
+        appLogger = appLogger,
+    )
+    val tvTransferState: StateFlow<TvTransferState> = tvAddonTransferServer.state
 
     private val _addonTestResults = MutableStateFlow<Map<String, AddonTestResult>>(emptyMap())
     val addonTestResults: StateFlow<Map<String, AddonTestResult>> = _addonTestResults.asStateFlow()
@@ -191,6 +199,18 @@ class SettingsViewModel @Inject constructor(
 
     fun setExpressiveColorTheme(theme: String) = viewModelScope.launch {
         preferencesRepository.updateExpressiveColorTheme(theme)
+    }
+
+    fun setPlayerUiScale(scale: String) = viewModelScope.launch {
+        preferencesRepository.updatePlayerUiScale(scale)
+    }
+
+    fun startQrTransferServer() {
+        tvAddonTransferServer.start()
+    }
+
+    fun stopQrTransferServer() {
+        tvAddonTransferServer.stop()
     }
 
     fun setPlayerTarget(target: String, label: String) = viewModelScope.launch {
@@ -512,6 +532,11 @@ class SettingsViewModel @Inject constructor(
         onResult: (Result<Unit>) -> Unit = {},
     ) = viewModelScope.launch {
         onResult(accountRepository.deleteProfile(profileId))
+    }
+
+    override fun onCleared() {
+        tvAddonTransferServer.stop()
+        super.onCleared()
     }
 
     private fun dirSize(dir: File?): Long {

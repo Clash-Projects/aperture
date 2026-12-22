@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
@@ -118,6 +119,7 @@ import com.aperture.app.data.addon.AddonTestMode
 import com.aperture.app.data.addon.AddonTestResult
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.SavedAddonRepository
+import com.aperture.app.data.addon.TvTransferState
 import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.addon.supportedLanguages
 import com.aperture.app.ui.components.ApertureLoadingIndicator
@@ -178,6 +180,9 @@ fun AddonsSection(
     onTestAllAddons: (List<String>, AddonTestMode, String) -> Unit = { _, _, _ -> },
     onStatusMessage: (String) -> Unit,
     showBackButton: Boolean = true,
+    tvTransferState: TvTransferState = TvTransferState(),
+    onStartQrTransfer: () -> Unit = {},
+    onStopQrTransfer: () -> Unit = {},
 ) {
     val isTv = LocalIsTv.current
     var workspace by remember { mutableStateOf(AddonWorkspace.EXTENSIONS) }
@@ -185,6 +190,7 @@ fun AddonsSection(
     var activeCategoryTab by remember { mutableStateOf(CategoryAddonTab.INSTALLED) }
     var selectedEcosystemFilter by remember { mutableStateOf<AddonEcosystem?>(null) }
     var showRepoDialog by remember { mutableStateOf(false) }
+    var showQrTransferDialog by remember { mutableStateOf(false) }
     var repoDialogInitialEco by remember { mutableStateOf<AddonEcosystem?>(null) }
     var repoDialogInitialId by remember { mutableStateOf<String?>(null) }
     var settingsTargetAddonId by remember { mutableStateOf<String?>(null) }
@@ -213,6 +219,7 @@ fun AddonsSection(
                 repoDialogInitialId = null
                 showRepoDialog = true
             },
+            onOpenQrTransfer = { showQrTransferDialog = true },
         )
 
         // When in Repositories or Extensions, allow crisp workspace toggle if desired
@@ -348,6 +355,18 @@ fun AddonsSection(
         )
     }
 
+    if (showQrTransferDialog) {
+        TvQrTransferDialog(
+            state = tvTransferState,
+            onStartOrRestart = onStartQrTransfer,
+            onStop = onStopQrTransfer,
+            onDismiss = {
+                showQrTransferDialog = false
+                onStopQrTransfer()
+            },
+        )
+    }
+
     val settingsAddon = settingsTargetAddonId?.let { targetId ->
         addons.firstOrNull { it.manifest.id == targetId }
     }
@@ -397,6 +416,7 @@ private fun ExtensionsWorkspaceTopBar(
     onBackClick: () -> Unit,
     onSwitchWorkspace: (AddonWorkspace) -> Unit,
     onOpenAddRepo: () -> Unit,
+    onOpenQrTransfer: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -537,6 +557,20 @@ private fun ExtensionsWorkspaceTopBar(
                             imageVector = Icons.Rounded.Science,
                             contentDescription = "Extension Testing",
                             tint = ApertureColors.TextSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenQrTransfer,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .apertureFocusRing(shape = CircleShape)
+                            .testTag("addons_qr_transfer_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.QrCode2,
+                            contentDescription = "Send addons from phone via QR code",
+                            tint = ApertureColors.AccentWhite,
                             modifier = Modifier.size(20.dp),
                         )
                     }
