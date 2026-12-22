@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
@@ -36,8 +34,11 @@ import com.aperture.app.data.tracker.TraktAuthRepository
 import com.aperture.app.data.update.AppUpdateChecker
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.ui.components.ApertureBrandMark
+import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.AppOpenRefreshHintPopup
 import com.aperture.app.ui.components.LocalAllowNsfw
+import com.aperture.app.ui.components.LocalSubtleBlur
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.UpdateAvailableDialog
 import com.aperture.app.ui.navigation.ApertureNavHost
@@ -117,36 +118,42 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            ApertureTheme(amoledBlack = prefs.amoledBlackMode) {
-                if (!startupState.isInitialized) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(ApertureColors.PureBlack),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(20.dp),
+            val uiStyle = ApertureUiStyle.fromKey(prefs.uiStyle)
+            ApertureTheme(
+                amoledBlack = prefs.amoledBlackMode,
+                uiStyle = uiStyle,
+            ) {
+                CompositionLocalProvider(
+                    LocalAllowNsfw provides prefs.allowNsfwContent,
+                    LocalUiStyle provides uiStyle,
+                    LocalUseGlassUi provides (uiStyle == ApertureUiStyle.EXPRESSIVE || uiStyle == ApertureUiStyle.GLASS),
+                    LocalSubtleBlur provides prefs.subtleBlurEnabled,
+                ) {
+                    if (!startupState.isInitialized) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(ApertureColors.PureBlack),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            ApertureBrandMark(iconSize = 44.dp)
-                            Text(
-                                text = "Android Media Platform",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = ApertureColors.TextTertiary,
-                            )
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = ApertureColors.AccentWhite,
-                                strokeWidth = 2.dp,
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(20.dp),
+                            ) {
+                                ApertureBrandMark(iconSize = 44.dp)
+                                Text(
+                                    text = "Android Media Platform",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ApertureColors.TextTertiary,
+                                )
+                                ApertureLoadingIndicator(
+                                    size = 44.dp,
+                                    contained = true,
+                                    color = ApertureColors.AccentWhite,
+                                )
+                            }
                         }
-                    }
-                } else {
-                    CompositionLocalProvider(
-                        LocalAllowNsfw provides prefs.allowNsfwContent,
-                        LocalUseGlassUi provides (ApertureUiStyle.fromKey(prefs.uiStyle) == ApertureUiStyle.GLASS),
-                    ) {
+                    } else {
                         Box(modifier = Modifier.fillMaxSize()) {
                             ApertureNavHost(
                                 playbackSessionHolder = playbackSessionHolder,

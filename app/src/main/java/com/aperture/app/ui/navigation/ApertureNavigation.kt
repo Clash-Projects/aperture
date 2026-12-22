@@ -7,11 +7,14 @@ import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
@@ -86,10 +89,12 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.aperture.app.data.cloud.AccountSessionState
 import com.aperture.app.data.remote.MediaApiConfig
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.PlayerTarget
 import com.aperture.app.ui.components.ApertureBrandMark
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.ProfileAvatar
 import com.aperture.app.ui.components.apertureFocusRing
@@ -106,6 +111,7 @@ import com.aperture.app.ui.screens.player.launchExternalPlayer
 import com.aperture.app.ui.screens.search.SearchScreen
 import com.aperture.app.ui.screens.settings.SettingsScreen
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -148,6 +154,7 @@ fun ApertureNavHost(
 
     val context = LocalContext.current
     val isTv = remember(context) { isTelevisionDevice(context) }
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
 
     LaunchedEffect(pagerState.currentPage) {
         if (pagerState.currentPage != TopDestination.SEARCH.ordinal) {
@@ -166,10 +173,14 @@ fun ApertureNavHost(
             } else {
                 pagerState.animateScrollToPage(
                     page = targetIndex,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
+                    animationSpec = if (isExpressive) {
+                        ApertureMotion.spatialDefault()
+                    } else {
+                        spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        )
+                    },
                 )
             }
         }
@@ -222,40 +233,64 @@ fun ApertureNavHost(
                     navController = navController,
                     startDestination = ROUTE_MAIN_TABS,
                     enterTransition = {
-                        if (isTv) {
-                            fadeIn(animationSpec = tween(150))
-                        } else {
-                            slideInHorizontally(
+                        when {
+                            isTv -> fadeIn(animationSpec = tween(150))
+                            isExpressive -> slideInHorizontally(
+                                animationSpec = ApertureMotion.spatialDefault(),
+                                initialOffsetX = { fullWidth -> fullWidth / 5 },
+                            ) + scaleIn(
+                                initialScale = 0.96f,
+                                animationSpec = ApertureMotion.spatialDefault(),
+                            ) + fadeIn(animationSpec = tween(220))
+                            else -> slideInHorizontally(
                                 animationSpec = tween(240, easing = FastOutSlowInEasing),
                                 initialOffsetX = { fullWidth -> fullWidth / 6 },
                             ) + fadeIn(animationSpec = tween(210))
                         }
                     },
                     exitTransition = {
-                        if (isTv) {
-                            fadeOut(animationSpec = tween(150))
-                        } else {
-                            slideOutHorizontally(
+                        when {
+                            isTv -> fadeOut(animationSpec = tween(150))
+                            isExpressive -> slideOutHorizontally(
+                                animationSpec = ApertureMotion.spatialDefault(),
+                                targetOffsetX = { fullWidth -> -fullWidth / 10 },
+                            ) + scaleOut(
+                                targetScale = 0.97f,
+                                animationSpec = ApertureMotion.spatialDefault(),
+                            ) + fadeOut(animationSpec = tween(180))
+                            else -> slideOutHorizontally(
                                 animationSpec = tween(220, easing = FastOutSlowInEasing),
                                 targetOffsetX = { fullWidth -> -fullWidth / 10 },
                             ) + fadeOut(animationSpec = tween(180))
                         }
                     },
                     popEnterTransition = {
-                        if (isTv) {
-                            fadeIn(animationSpec = tween(150))
-                        } else {
-                            slideInHorizontally(
+                        when {
+                            isTv -> fadeIn(animationSpec = tween(150))
+                            isExpressive -> slideInHorizontally(
+                                animationSpec = ApertureMotion.spatialDefault(),
+                                initialOffsetX = { fullWidth -> -fullWidth / 8 },
+                            ) + scaleIn(
+                                initialScale = 0.97f,
+                                animationSpec = ApertureMotion.spatialDefault(),
+                            ) + fadeIn(animationSpec = tween(200))
+                            else -> slideInHorizontally(
                                 animationSpec = tween(220, easing = FastOutSlowInEasing),
                                 initialOffsetX = { fullWidth -> -fullWidth / 8 },
                             ) + fadeIn(animationSpec = tween(200))
                         }
                     },
                     popExitTransition = {
-                        if (isTv) {
-                            fadeOut(animationSpec = tween(150))
-                        } else {
-                            slideOutHorizontally(
+                        when {
+                            isTv -> fadeOut(animationSpec = tween(150))
+                            isExpressive -> slideOutHorizontally(
+                                animationSpec = ApertureMotion.spatialDefault(),
+                                targetOffsetX = { fullWidth -> fullWidth / 5 },
+                            ) + scaleOut(
+                                targetScale = 0.96f,
+                                animationSpec = ApertureMotion.spatialDefault(),
+                            ) + fadeOut(animationSpec = tween(190))
+                            else -> slideOutHorizontally(
                                 animationSpec = tween(220, easing = FastOutSlowInEasing),
                                 targetOffsetX = { fullWidth -> fullWidth / 5 },
                             ) + fadeOut(animationSpec = tween(190))
@@ -580,6 +615,7 @@ private fun ApertureGlassNavigationBar(
     onSelect: (TopDestination) -> Unit,
 ) {
     val useGlassUi = LocalUseGlassUi.current
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val dockTabs = remember { listOf(TopDestination.HOME, TopDestination.LIBRARY, TopDestination.SETTINGS) }
     val currentDest = TopDestination.entries.getOrNull(currentPage) ?: TopDestination.HOME
     val isSearchSelected = currentDest == TopDestination.SEARCH
@@ -604,21 +640,24 @@ private fun ApertureGlassNavigationBar(
                     .weight(1f)
                     .height(62.dp)
                     .clip(CircleShape)
-                    .background(Color(0xB314151B), CircleShape)
+                    .background(
+                        if (isExpressive) Color(0xBD151720) else Color(0xB314151B),
+                        CircleShape,
+                    )
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = 0.14f),
+                                Color.White.copy(alpha = if (isExpressive) 0.16f else 0.14f),
                                 Color.White.copy(alpha = 0.03f),
                             ),
                         ),
                         shape = CircleShape,
                     )
                     .border(
-                        width = 0.85.dp,
+                        width = if (isExpressive) 0.95.dp else 0.85.dp,
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = 0.36f),
+                                Color.White.copy(alpha = if (isExpressive) 0.40f else 0.36f),
                                 Color.White.copy(alpha = 0.09f),
                             ),
                         ),
@@ -640,33 +679,45 @@ private fun ApertureGlassNavigationBar(
                     isSearchSelected = isSearchSelected,
                     accountSession = accountSession,
                     useGlassUi = useGlassUi,
+                    isExpressive = isExpressive,
                     onSelect = onSelect,
                 )
             }
 
-            // Separated circular Search action button (matching AcoustiQ / LastWave)
+            // Separated Search action button with M3 Expressive circle <-> squircle morph
             val searchInteraction = remember { MutableInteractionSource() }
+            val searchCornerRadius by animateDpAsState(
+                targetValue = if (isSearchSelected && isExpressive) 18.dp else 31.dp,
+                animationSpec = if (isExpressive) {
+                    ApertureMotion.spatialExpressiveBounce()
+                } else {
+                    spring(stiffness = Spring.StiffnessMedium)
+                },
+                label = "search_fab_morph",
+            )
+            val searchShape = RoundedCornerShape(searchCornerRadius)
             Box(
                 modifier = Modifier
                     .size(62.dp)
-                    .aperturePressScale(interactionSource = searchInteraction, pressedScale = 0.93f)
-                    .apertureFocusRing(shape = CircleShape, focusedScale = 1.04f)
-                    .clip(CircleShape)
+                    .aperturePressScale(interactionSource = searchInteraction, pressedScale = 0.92f)
+                    .apertureFocusRing(shape = searchShape, focusedScale = 1.04f)
+                    .clip(searchShape)
                     .background(
                         color = when {
-                            isSearchSelected && useGlassUi -> Color.White.copy(alpha = 0.22f)
+                            isSearchSelected && useGlassUi -> Color.White.copy(alpha = if (isExpressive) 0.26f else 0.22f)
                             isSearchSelected -> ApertureColors.CharcoalElevated
+                            isExpressive -> Color(0xBD151720)
                             useGlassUi -> Color(0xB314151B)
                             else -> Color(0xEB0E0E12)
                         },
-                        shape = CircleShape,
+                        shape = searchShape,
                     )
                     .border(
                         width = if (isSearchSelected) 1.dp else 0.85.dp,
                         brush = if (useGlassUi) {
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = if (isSearchSelected) 0.45f else 0.34f),
+                                    Color.White.copy(alpha = if (isSearchSelected) 0.48f else 0.36f),
                                     Color.White.copy(alpha = 0.08f),
                                 ),
                             )
@@ -678,7 +729,7 @@ private fun ApertureGlassNavigationBar(
                                 ),
                             )
                         },
-                        shape = CircleShape,
+                        shape = searchShape,
                     )
                     .clickable(
                         interactionSource = searchInteraction,
@@ -706,6 +757,7 @@ private fun SlidingNavigationBarContent(
     isSearchSelected: Boolean,
     accountSession: AccountSessionState,
     useGlassUi: Boolean,
+    isExpressive: Boolean,
     onSelect: (TopDestination) -> Unit,
 ) {
     val tabCount = dockTabs.size
@@ -719,10 +771,11 @@ private fun SlidingNavigationBarContent(
     val targetFraction = selectedDockIndex.toFloat().coerceIn(0f, (tabCount - 1).toFloat())
     val animatedFraction by animateFloatAsState(
         targetValue = if (isScrubbingBar) scrubIndicatorFraction else targetFraction,
-        animationSpec = spring(
-            dampingRatio = 0.86f,
-            stiffness = if (isScrubbingBar) Spring.StiffnessHigh else 360f,
-        ),
+        animationSpec = when {
+            isScrubbingBar -> spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessHigh)
+            isExpressive -> ApertureMotion.spatialExpressiveBounce()
+            else -> spring(dampingRatio = 0.86f, stiffness = 360f)
+        },
         label = "nav_pill_fraction",
     )
     val activePosition = if (isScrubbingBar) scrubIndicatorFraction else animatedFraction

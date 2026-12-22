@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,7 +37,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -71,13 +71,18 @@ import com.aperture.app.data.addon.AniListMediaMeta
 import com.aperture.app.data.addon.AniListMediaType
 import com.aperture.app.data.addon.StremioEpisodeItem
 import com.aperture.app.data.addon.StremioMetaDetail
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.EpisodeMetadata
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.domain.model.ProviderResolutionResult
 import com.aperture.app.domain.model.StreamSource
+import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.ui.components.LocalUiStyle
+import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.apertureFocusRing
+import com.aperture.app.ui.components.aperturePressScale
 import com.aperture.app.ui.screens.player.DEFAULT_EMBED_QUALITIES
 import com.aperture.app.ui.screens.player.formatLanguageLabel
 import com.aperture.app.ui.screens.player.formatQualityLabel
@@ -132,6 +137,8 @@ fun AddonDetailView(
 ) {
     BackHandler(onBack = onBack)
     var showAllEpisodes by remember(item.id, selectedSeason) { mutableStateOf(false) }
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val useGlassUi = LocalUseGlassUi.current
 
     val title = stremioMeta?.title?.ifBlank { item.title }
         ?: aniListMeta?.title?.ifBlank { item.title }
@@ -402,6 +409,11 @@ fun AddonDetailView(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                val playInteraction = remember { MutableInteractionSource() }
+                val primaryCtaShape = if (isExpressive) CircleShape else RoundedCornerShape(14.dp)
+                val iconActionShape = RoundedCornerShape(if (isExpressive) 18.dp else 14.dp)
+                val iconActionContainer = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -409,8 +421,9 @@ fun AddonDetailView(
                 ) {
                     Button(
                         onClick = { onPlayEpisode(1) },
+                        interactionSource = playInteraction,
                         enabled = !isResolvingPlayback,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = primaryCtaShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ApertureColors.AccentWhite,
                             contentColor = ApertureColors.PureBlack,
@@ -420,14 +433,15 @@ fun AddonDetailView(
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 50.dp)
-                            .apertureFocusRing(shape = RoundedCornerShape(14.dp))
+                            .aperturePressScale(playInteraction)
+                            .apertureFocusRing(shape = primaryCtaShape)
                             .testTag("addon_detail_play_button"),
                     ) {
                         if (isResolvingPlayback) {
-                            CircularProgressIndicator(
+                            ApertureLoadingIndicator(
+                                size = 18.dp,
                                 color = ApertureColors.PureBlack,
                                 strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.size(8.dp))
                             Text(
@@ -470,16 +484,16 @@ fun AddonDetailView(
                     val firstEp = stremioEpisodes.firstOrNull()?.episode ?: 1
                     OutlinedButton(
                         onClick = { onOpenSourcesForEpisode(firstEp) },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = iconActionShape,
                         border = BorderStroke(1.dp, ApertureColors.GlassBorder),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = ApertureColors.Charcoal,
+                            containerColor = iconActionContainer,
                             contentColor = ApertureColors.AccentWhite,
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                         modifier = Modifier
                             .defaultMinSize(minWidth = 52.dp, minHeight = 50.dp)
-                            .apertureFocusRing(shape = RoundedCornerShape(14.dp))
+                            .apertureFocusRing(shape = iconActionShape)
                             .testTag("addon_detail_sources_button"),
                     ) {
                         Icon(
@@ -494,26 +508,26 @@ fun AddonDetailView(
                     OutlinedButton(
                         onClick = { onDownloadEpisode(1) },
                         enabled = downloadingEpisode == 0,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = iconActionShape,
                         border = BorderStroke(
                             1.dp,
                             if (ep1Downloaded) Color(0xFF4ADE80).copy(alpha = 0.6f) else ApertureColors.GlassBorder,
                         ),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = ApertureColors.Charcoal,
+                            containerColor = iconActionContainer,
                             contentColor = if (ep1Downloaded) Color(0xFF4ADE80) else ApertureColors.AccentWhite,
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         modifier = Modifier
                             .defaultMinSize(minWidth = 56.dp, minHeight = 50.dp)
-                            .apertureFocusRing(shape = RoundedCornerShape(14.dp))
+                            .apertureFocusRing(shape = iconActionShape)
                             .testTag("addon_detail_download_button"),
                     ) {
                         when {
-                            ep1Downloading -> CircularProgressIndicator(
+                            ep1Downloading -> ApertureLoadingIndicator(
+                                size = 18.dp,
                                 color = ApertureColors.AccentWhite,
                                 strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp),
                             )
                             ep1Downloaded -> Icon(
                                 imageVector = Icons.Rounded.CheckCircle,
@@ -531,7 +545,7 @@ fun AddonDetailView(
 
                 if (!downloadStatusMessage.isNullOrBlank()) {
                     GlassPanel(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.testTag("addon_detail_download_status"),
                     ) {
                         Row(
@@ -547,10 +561,10 @@ fun AddonDetailView(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 if (downloadingEpisode > 0) {
-                                    CircularProgressIndicator(
+                                    ApertureLoadingIndicator(
+                                        size = 16.dp,
                                         color = ApertureColors.AccentWhite,
                                         strokeWidth = 2.dp,
-                                        modifier = Modifier.size(15.dp),
                                     )
                                 } else {
                                     Icon(
@@ -633,10 +647,10 @@ fun AddonDetailView(
                 ) {
                     when {
                         isLoadingDetail || matchStatus == AddonMatchStatus.RESOLVING -> {
-                            CircularProgressIndicator(
+                            ApertureLoadingIndicator(
+                                size = 16.dp,
                                 color = ApertureColors.AccentWhite,
                                 strokeWidth = 2.dp,
-                                modifier = Modifier.size(14.dp),
                             )
                             Text(
                                 text = "Syncing episode details with $shortAddonName...",
@@ -693,19 +707,21 @@ fun AddonDetailView(
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(availableLanguages, key = { "lang_$it" }) { code ->
                                         val selected = preferredLanguage == code
+                                        val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(8.dp)
                                         FilterChip(
                                             selected = selected,
                                             onClick = { onSelectLanguage(code) },
                                             label = { Text(formatLanguageLabel(code)) },
+                                            shape = chipShape,
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = ApertureColors.AccentWhite,
                                                 selectedLabelColor = ApertureColors.PureBlack,
-                                                containerColor = ApertureColors.Charcoal,
+                                                containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
                                                 labelColor = ApertureColors.TextSecondary,
                                             ),
                                             modifier = Modifier
                                                 .defaultMinSize(minHeight = 48.dp)
-                                                .apertureFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp)
+                                                .apertureFocusRing(shape = chipShape, borderWidth = 2.dp)
                                                 .testTag("addon_detail_lang_$code"),
                                         )
                                     }
@@ -725,19 +741,21 @@ fun AddonDetailView(
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(availableQualities, key = { "qual_$it" }) { q ->
                                         val selected = preferredQuality == q
+                                        val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(8.dp)
                                         FilterChip(
                                             selected = selected,
                                             onClick = { onSelectQuality(q) },
                                             label = { Text(formatQualityLabel(q)) },
+                                            shape = chipShape,
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = ApertureColors.AccentWhite,
                                                 selectedLabelColor = ApertureColors.PureBlack,
-                                                containerColor = ApertureColors.Charcoal,
+                                                containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
                                                 labelColor = ApertureColors.TextSecondary,
                                             ),
                                             modifier = Modifier
                                                 .defaultMinSize(minHeight = 48.dp)
-                                                .apertureFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp)
+                                                .apertureFocusRing(shape = chipShape, borderWidth = 2.dp)
                                                 .testTag("addon_detail_quality_$q"),
                                         )
                                     }
@@ -819,10 +837,10 @@ fun AddonDetailView(
                                 color = ApertureColors.TextPrimary,
                             )
                             if (isLoadingEpisodeMeta) {
-                                CircularProgressIndicator(
+                                ApertureLoadingIndicator(
+                                    size = 16.dp,
                                     color = ApertureColors.TextSecondary,
                                     strokeWidth = 1.75.dp,
-                                    modifier = Modifier.size(14.dp),
                                 )
                             }
                         }
@@ -844,19 +862,21 @@ fun AddonDetailView(
                         ) {
                             items(stremioSeasons.keys.toList(), key = { "season_$it" }) { seasonNum ->
                                 val selected = seasonNum == selectedSeason
+                                val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(8.dp)
                                 FilterChip(
                                     selected = selected,
                                     onClick = { onSelectSeason(seasonNum) },
                                     label = { Text("Season $seasonNum") },
+                                    shape = chipShape,
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = ApertureColors.AccentWhite,
                                         selectedLabelColor = ApertureColors.PureBlack,
-                                        containerColor = ApertureColors.Charcoal,
+                                        containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
                                         labelColor = ApertureColors.TextSecondary,
                                     ),
                                     modifier = Modifier
                                         .defaultMinSize(minHeight = 48.dp)
-                                        .apertureFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp)
+                                        .apertureFocusRing(shape = chipShape, borderWidth = 2.dp)
                                         .testTag("addon_detail_season_$seasonNum"),
                                 )
                             }
@@ -889,14 +909,15 @@ fun AddonDetailView(
                         val overviewText = epMeta?.overview?.ifBlank { stremioEp?.overview.orEmpty() }
                             ?: stremioEp?.overview.orEmpty()
 
+                        val epCardShape = RoundedCornerShape(if (isExpressive) 20.dp else 16.dp)
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = ApertureColors.Charcoal,
+                            shape = epCardShape,
+                            color = if (isExpressive) ApertureColors.ExpressiveSurface else if (useGlassUi) ApertureColors.GlassSurface else ApertureColors.Charcoal,
                             border = BorderStroke(0.75.dp, ApertureColors.GlassBorderSubtle),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .apertureFocusRing(shape = RoundedCornerShape(16.dp), borderWidth = 2.dp)
+                                .clip(epCardShape)
+                                .apertureFocusRing(shape = epCardShape, borderWidth = 2.dp)
                                 .clickable(enabled = !isResolvingPlayback) { onPlayEpisode(epNum) }
                                 .testTag("addon_episode_$epNum"),
                         ) {
@@ -944,10 +965,10 @@ fun AddonDetailView(
                                             .border(0.75.dp, Color.White.copy(alpha = 0.35f), CircleShape),
                                     ) {
                                         if (isEpResolving) {
-                                            CircularProgressIndicator(
+                                            ApertureLoadingIndicator(
+                                                size = 18.dp,
                                                 color = ApertureColors.AccentWhite,
                                                 strokeWidth = 2.dp,
-                                                modifier = Modifier.size(16.dp),
                                             )
                                         } else {
                                             Icon(
@@ -1079,10 +1100,10 @@ fun AddonDetailView(
                                             .testTag("addon_episode_download_$epNum"),
                                     ) {
                                         when {
-                                            isEpDownloading -> CircularProgressIndicator(
+                                            isEpDownloading -> ApertureLoadingIndicator(
+                                                size = 18.dp,
                                                 color = ApertureColors.AccentWhite,
                                                 strokeWidth = 2.dp,
-                                                modifier = Modifier.size(18.dp),
                                             )
                                             isEpDownloaded -> Icon(
                                                 imageVector = Icons.Rounded.CheckCircle,
@@ -1137,7 +1158,11 @@ fun AddonDetailView(
         ModalBottomSheet(
             onDismissRequest = onDismissSourcesSheet,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = ApertureColors.SurfaceDark,
+            shape = RoundedCornerShape(
+                topStart = if (isExpressive) 28.dp else 20.dp,
+                topEnd = if (isExpressive) 28.dp else 20.dp,
+            ),
+            containerColor = if (isExpressive) ApertureColors.ExpressiveContainer else ApertureColors.SurfaceDark,
             contentColor = ApertureColors.TextPrimary,
         ) {
             Column(
@@ -1157,10 +1182,10 @@ fun AddonDetailView(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.padding(vertical = 8.dp),
                     ) {
-                        CircularProgressIndicator(
+                        ApertureLoadingIndicator(
+                            size = 20.dp,
                             color = ApertureColors.AccentWhite,
                             strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp),
                         )
                         Text(
                             text = "Checking Stremio, Nuvio, CloudStream, Zangetsu & Aperture providers...",

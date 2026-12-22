@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -67,7 +68,6 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -86,6 +86,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -122,10 +123,13 @@ import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.preferences.HiddenCategoriesRepository
 import com.aperture.app.data.remote.MediaApiConfig
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.LocalGenreCatalog
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.components.ApertureBrandMark
+import com.aperture.app.ui.components.ApertureExpressivePullToRefreshIndicator
+import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.ErrorStateView
@@ -134,11 +138,13 @@ import com.aperture.app.ui.components.HomeRefreshingBanner
 import com.aperture.app.ui.components.InlineErrorRetryCard
 import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.MediaHorizontalRow
 import com.aperture.app.ui.components.SkeletonStructuredRow
 import com.aperture.app.ui.components.adaptivePosterColumns
 import com.aperture.app.ui.components.apertureFocusRing
+import com.aperture.app.ui.components.aperturePressScale
 import com.aperture.app.ui.screens.addon.AddonBrowserScreen
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
@@ -270,12 +276,11 @@ fun HomeScreen(
     ) {
         when {
             !hasLoadedAddons -> {
-                CircularProgressIndicator(
+                ApertureLoadingIndicator(
+                    size = 44.dp,
+                    contained = true,
                     color = ApertureColors.AccentWhite,
-                    strokeWidth = 2.5.dp,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .align(Alignment.Center),
+                    modifier = Modifier.align(Alignment.Center),
                 )
             }
 
@@ -344,11 +349,21 @@ fun HomeScreen(
             else -> {
                 val feed = uiState.feed
                 val useGlassUi = LocalUseGlassUi.current
+                val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+                val pullRefreshState = rememberPullToRefreshState()
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val gridColumns = adaptivePosterColumns(maxWidth)
                     PullToRefreshBox(
                         isRefreshing = uiState.isRefreshing,
                         onRefresh = { viewModel.loadTab(tabId, forceRefresh = true) },
+                        state = pullRefreshState,
+                        indicator = {
+                            ApertureExpressivePullToRefreshIndicator(
+                                state = pullRefreshState,
+                                isRefreshing = uiState.isRefreshing,
+                                modifier = Modifier.align(Alignment.TopCenter),
+                            )
+                        },
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         LazyColumn(
@@ -407,14 +422,18 @@ fun HomeScreen(
                                 items(visibleFilterChips, key = { "${tabId.value}_chip_$it" }) { chip ->
                                     val selected = uiState.selectedFilter == chip
                                     val canHide = chip != "All"
-                                    val chipShape = RoundedCornerShape(if (useGlassUi) 24.dp else 10.dp)
+                                    val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(if (useGlassUi) 24.dp else 10.dp)
+                                    val chipInteraction = remember { MutableInteractionSource() }
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
                                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .aperturePressScale(chipInteraction)
                                             .apertureFocusRing(shape = chipShape, borderWidth = 2.dp)
                                             .clip(chipShape)
                                             .combinedClickable(
+                                                interactionSource = chipInteraction,
+                                                indication = null,
                                                 onClick = { viewModel.selectFilter(tabId, chip) },
                                                 onLongClick = if (canHide) {
                                                     {
@@ -432,6 +451,7 @@ fun HomeScreen(
                                             shape = chipShape,
                                             color = when {
                                                 selected -> ApertureColors.AccentWhite
+                                                isExpressive -> ApertureColors.ExpressiveSurface
                                                 useGlassUi -> Color(0x8A17171D)
                                                 else -> ApertureColors.Charcoal
                                             },
@@ -439,8 +459,8 @@ fun HomeScreen(
                                                 null
                                             } else {
                                                 BorderStroke(
-                                                    0.75.dp,
-                                                    if (useGlassUi) Color.White.copy(alpha = 0.16f) else ApertureColors.GlassBorderSubtle,
+                                                    if (isExpressive) 0.85.dp else 0.75.dp,
+                                                    if (useGlassUi) Color.White.copy(alpha = if (isExpressive) 0.22f else 0.16f) else ApertureColors.GlassBorderSubtle,
                                                 )
                                             },
                                         ) {
@@ -457,7 +477,7 @@ fun HomeScreen(
                                 }
                                 if (hiddenCategories.isNotEmpty()) {
                                     item(key = "${tabId.value}_chip_manage_hidden") {
-                                        val chipShape = RoundedCornerShape(10.dp)
+                                        val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(10.dp)
                                         Box(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
@@ -469,7 +489,7 @@ fun HomeScreen(
                                         ) {
                                             Surface(
                                                 shape = chipShape,
-                                                color = ApertureColors.CharcoalElevated,
+                                                color = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.CharcoalElevated,
                                                 border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
                                             ) {
                                                 Row(
@@ -525,8 +545,8 @@ fun HomeScreen(
                                         color = ApertureColors.TextPrimary,
                                     )
                                     if (uiState.isLoadingFilter) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
+                                        ApertureLoadingIndicator(
+                                            modifier = Modifier.size(20.dp),
                                             color = ApertureColors.AccentWhite,
                                             strokeWidth = 2.dp,
                                         )
@@ -728,9 +748,11 @@ fun HomeScreen(
     }
 
     pendingHideCategory?.let { categoryTitle ->
+        val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
         AlertDialog(
             onDismissRequest = { pendingHideCategory = null },
-            containerColor = ApertureColors.CharcoalElevated,
+            shape = RoundedCornerShape(if (isExpressive) 30.dp else 24.dp),
+            containerColor = if (isExpressive) ApertureColors.ExpressiveContainer else ApertureColors.CharcoalElevated,
             title = {
                 Text("Hide category?", color = ApertureColors.TextPrimary)
             },
@@ -777,9 +799,11 @@ fun HomeScreen(
     }
 
     if (showHiddenCategoriesDialog) {
+        val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
         AlertDialog(
             onDismissRequest = { showHiddenCategoriesDialog = false },
-            containerColor = ApertureColors.CharcoalElevated,
+            shape = RoundedCornerShape(if (isExpressive) 30.dp else 24.dp),
+            containerColor = if (isExpressive) ApertureColors.ExpressiveContainer else ApertureColors.CharcoalElevated,
             title = {
                 Text("Hidden Categories", color = ApertureColors.TextPrimary, fontWeight = FontWeight.Bold)
             },
@@ -1010,9 +1034,12 @@ private fun NoAddonHomeEmptyState(
                 )
             }
 
+            val isExpressiveEmpty = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+            val emptyActionShape = if (isExpressiveEmpty) CircleShape else RoundedCornerShape(14.dp)
+
             Button(
                 onClick = onOpenCatalogLoader,
-                shape = RoundedCornerShape(14.dp),
+                shape = emptyActionShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ApertureColors.AccentWhite,
                     contentColor = ApertureColors.PureBlack,
@@ -1020,7 +1047,7 @@ private fun NoAddonHomeEmptyState(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
-                    .apertureFocusRing(shape = RoundedCornerShape(14.dp))
+                    .apertureFocusRing(shape = emptyActionShape)
                     .testTag("home_catalog_loader_button"),
             ) {
                 Icon(
@@ -1041,12 +1068,12 @@ private fun NoAddonHomeEmptyState(
 
             OutlinedButton(
                 onClick = onAddAddonUrl,
-                shape = RoundedCornerShape(14.dp),
+                shape = emptyActionShape,
                 border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
-                    .apertureFocusRing(shape = RoundedCornerShape(14.dp))
+                    .apertureFocusRing(shape = emptyActionShape)
                     .testTag("home_add_addon_url_button"),
             ) {
                 Icon(
@@ -1364,9 +1391,12 @@ private fun ActiveAddonSwitcherDialog(
         installedAddons.filter { selectedCategory in it.manifest.supportedCategories() }
     }
 
+    val isExpressiveDialog = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = ApertureColors.CharcoalElevated,
+        shape = RoundedCornerShape(if (isExpressiveDialog) 30.dp else 24.dp),
+        containerColor = if (isExpressiveDialog) ApertureColors.ExpressiveContainer else ApertureColors.CharcoalElevated,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(
@@ -1901,9 +1931,12 @@ private fun HomeQuickAddAddonDialog(
         else -> jsonInput.isNotBlank()
     }
 
+    val isExpressiveDialog = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = ApertureColors.CharcoalElevated,
+        shape = RoundedCornerShape(if (isExpressiveDialog) 30.dp else 24.dp),
+        containerColor = if (isExpressiveDialog) ApertureColors.ExpressiveContainer else ApertureColors.CharcoalElevated,
         title = { Text("Add Addon", color = ApertureColors.TextPrimary) },
         text = {
             Column(
@@ -2103,20 +2136,27 @@ private fun FeaturedBannerPager(
                         overflow = TextOverflow.Ellipsis,
                     )
 
+                    val isExpressiveHero = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+                    val heroCtaShape = if (isExpressiveHero) CircleShape else RoundedCornerShape(12.dp)
+                    val watchInteraction = remember { MutableInteractionSource() }
+                    val detailsInteraction = remember { MutableInteractionSource() }
+
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Button(
                             onClick = { onItemClick(item) },
-                            shape = RoundedCornerShape(12.dp),
+                            interactionSource = watchInteraction,
+                            shape = heroCtaShape,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ApertureColors.AccentWhite,
                                 contentColor = ApertureColors.PureBlack,
                             ),
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
-                                .apertureFocusRing(shape = RoundedCornerShape(12.dp)),
+                                .aperturePressScale(watchInteraction)
+                                .apertureFocusRing(shape = heroCtaShape),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
@@ -2129,15 +2169,17 @@ private fun FeaturedBannerPager(
 
                         OutlinedButton(
                             onClick = { onItemClick(item) },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, ApertureColors.GlassBorder),
+                            interactionSource = detailsInteraction,
+                            shape = heroCtaShape,
+                            border = BorderStroke(if (isExpressiveHero) 1.dp else 1.dp, ApertureColors.GlassBorder),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = Color.Black.copy(alpha = 0.45f),
+                                containerColor = if (isExpressiveHero) Color(0x99161822) else Color.Black.copy(alpha = 0.45f),
                                 contentColor = ApertureColors.TextPrimary,
                             ),
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
-                                .apertureFocusRing(shape = RoundedCornerShape(12.dp)),
+                                .aperturePressScale(detailsInteraction)
+                                .apertureFocusRing(shape = heroCtaShape),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Info,

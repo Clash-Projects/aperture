@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,7 +45,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -82,13 +82,18 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.CastMember
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.EpisodeQueryParser
 import com.aperture.app.domain.model.deduplicatedByName
+import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalAllowNsfw
+import com.aperture.app.ui.components.LocalUiStyle
+import com.aperture.app.ui.components.LocalUseGlassUi
+import com.aperture.app.ui.components.aperturePressScale
 import com.aperture.app.ui.theme.ApertureColors
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -108,6 +113,8 @@ fun DetailsScreen(
     val episodeProgressList by viewModel.episodeProgressList.collectAsStateWithLifecycle()
     val subjectDownloads by viewModel.subjectDownloads.collectAsStateWithLifecycle()
     val allowNsfw = LocalAllowNsfw.current
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val useGlassUi = LocalUseGlassUi.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(state.downloadMessage) {
@@ -166,7 +173,11 @@ fun DetailsScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        CircularProgressIndicator(color = ApertureColors.AccentWhite)
+                        ApertureLoadingIndicator(
+                            size = 46.dp,
+                            contained = true,
+                            color = ApertureColors.AccentWhite,
+                        )
                         Text(
                             text = "Loading metadata…",
                             style = MaterialTheme.typography.bodySmall,
@@ -216,7 +227,11 @@ fun DetailsScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            CircularProgressIndicator(color = ApertureColors.AccentWhite)
+                            ApertureLoadingIndicator(
+                                size = 46.dp,
+                                contained = true,
+                                color = ApertureColors.AccentWhite,
+                            )
                             Text(
                                 text = "Metadata not found — opening Search for \"$fallbackQuery\"…",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -451,6 +466,11 @@ fun DetailsScreen(
                                 }
                             }
 
+                            val playInteraction = remember { MutableInteractionSource() }
+                            val ctaShape = if (isExpressive) CircleShape else RoundedCornerShape(14.dp)
+                            val secondaryActionShape = if (isExpressive) CircleShape else RoundedCornerShape(12.dp)
+                            val secondaryContainerColor = if (isExpressive) ApertureColors.ExpressiveSurface else if (useGlassUi) ApertureColors.GlassSurface else ApertureColors.Charcoal
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -465,8 +485,9 @@ fun DetailsScreen(
                                             onReadyToPlay = onLaunchPlayer,
                                         )
                                     },
+                                    interactionSource = playInteraction,
                                     enabled = !state.isResolvingSources,
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = ctaShape,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = ApertureColors.AccentWhite,
                                         contentColor = ApertureColors.PureBlack,
@@ -474,11 +495,12 @@ fun DetailsScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(50.dp)
+                                        .aperturePressScale(playInteraction)
                                         .testTag("details_play_button"),
                                 ) {
                                     if (state.isResolvingSources) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(20.dp),
+                                        ApertureLoadingIndicator(
+                                            size = 20.dp,
                                             color = ApertureColors.PureBlack,
                                             strokeWidth = 2.dp,
                                         )
@@ -501,8 +523,8 @@ fun DetailsScreen(
                                         )
                                     },
                                     enabled = !state.isResolvingSources,
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = ApertureColors.CharcoalElevated,
+                                    shape = RoundedCornerShape(if (isExpressive) 18.dp else 14.dp),
+                                    color = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.CharcoalElevated,
                                     border = BorderStroke(1.dp, ApertureColors.GlassBorder),
                                     modifier = Modifier
                                         .size(50.dp)
@@ -541,10 +563,10 @@ fun DetailsScreen(
 
                                 OutlinedButton(
                                     onClick = viewModel::toggleWatchlist,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = secondaryActionShape,
                                     border = BorderStroke(1.dp, ApertureColors.GlassBorder),
                                     colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = ApertureColors.Charcoal,
+                                        containerColor = secondaryContainerColor,
                                         contentColor = ApertureColors.TextPrimary,
                                     ),
                                     modifier = Modifier.weight(1f),
@@ -560,10 +582,10 @@ fun DetailsScreen(
 
                                 OutlinedButton(
                                     onClick = viewModel::toggleFavorite,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = secondaryActionShape,
                                     border = BorderStroke(1.dp, ApertureColors.GlassBorder),
                                     colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = ApertureColors.Charcoal,
+                                        containerColor = secondaryContainerColor,
                                         contentColor = ApertureColors.TextPrimary,
                                     ),
                                     modifier = Modifier.weight(1f),
@@ -587,10 +609,10 @@ fun DetailsScreen(
                                             onReadyToPlay = onLaunchPlayer,
                                         )
                                     },
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = secondaryActionShape,
                                     border = BorderStroke(1.dp, ApertureColors.GlassBorder),
                                     colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = ApertureColors.Charcoal,
+                                        containerColor = secondaryContainerColor,
                                         contentColor = ApertureColors.TextPrimary,
                                     ),
                                 ) {
@@ -744,8 +766,8 @@ fun DetailsScreen(
                                             color = ApertureColors.TextPrimary,
                                         )
                                         if (state.isLoadingEpisodeTitles && seasonEpisodeMeta.isEmpty()) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(14.dp),
+                                            ApertureLoadingIndicator(
+                                                size = 16.dp,
                                                 strokeWidth = 1.75.dp,
                                                 color = ApertureColors.TextTertiary,
                                             )
@@ -842,10 +864,11 @@ fun DetailsScreen(
                                             selected = selected,
                                             onClick = { viewModel.selectSeason(season.seasonNumber) },
                                             label = { Text("Season ${season.seasonNumber}") },
+                                            shape = if (isExpressive) CircleShape else FilterChipDefaults.shape,
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = ApertureColors.AccentWhite,
                                                 selectedLabelColor = ApertureColors.PureBlack,
-                                                containerColor = ApertureColors.Charcoal,
+                                                containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
                                                 labelColor = ApertureColors.TextSecondary,
                                             ),
                                         )
@@ -881,13 +904,14 @@ fun DetailsScreen(
                                             val epAirDate = formatEpisodeDateLabel(epMeta?.airDate.orEmpty())
                                             val epRating = epMeta?.rating.orEmpty()
                                             val isSelected = state.selectedEpisode == epNum
+                                            val epCardShape = RoundedCornerShape(if (isExpressive) 20.dp else 14.dp)
                                             GlassPanel(
-                                                shape = RoundedCornerShape(14.dp),
-                                                backgroundColor = if (isSelected) ApertureColors.CharcoalElevated else ApertureColors.Charcoal,
+                                                shape = epCardShape,
+                                                backgroundColor = if (isSelected) ApertureColors.CharcoalElevated else if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
                                                 borderColor = if (isSelected) ApertureColors.AccentWhite else ApertureColors.GlassBorderSubtle,
                                                 modifier = Modifier
                                                     .width(248.dp)
-                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .clip(epCardShape)
                                                     .testTag("episode_card_$epNum")
                                                     .clickable { launchEpisode(epNum) },
                                             ) {
@@ -1075,7 +1099,11 @@ fun DetailsScreen(
                     ModalBottomSheet(
                         onDismissRequest = viewModel::dismissSourcesSheet,
                         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                        containerColor = ApertureColors.SurfaceDark,
+                        shape = RoundedCornerShape(
+                            topStart = if (isExpressive) 28.dp else 20.dp,
+                            topEnd = if (isExpressive) 28.dp else 20.dp,
+                        ),
+                        containerColor = if (isExpressive) ApertureColors.ExpressiveContainer else ApertureColors.SurfaceDark,
                         contentColor = ApertureColors.TextPrimary,
                     ) {
                         Column(

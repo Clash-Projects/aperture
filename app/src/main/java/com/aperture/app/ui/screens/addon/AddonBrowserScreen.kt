@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,7 +44,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -60,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,18 +88,23 @@ import com.aperture.app.data.addon.AddonHubConfig
 import com.aperture.app.data.addon.AddonProviderEntry
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.local.WatchProgressEntity
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.components.ApertureBrandMark
+import com.aperture.app.ui.components.ApertureExpressivePullToRefreshIndicator
+import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ApertureSearchResultCard
 import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.InlineErrorRetryCard
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.MediaHorizontalRow
 import com.aperture.app.ui.components.SkeletonStructuredRow
 import com.aperture.app.ui.components.adaptivePosterColumns
 import com.aperture.app.ui.components.apertureFocusRing
+import com.aperture.app.ui.components.aperturePressScale
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.screens.home.ActiveAddonPill
 import com.aperture.app.ui.screens.home.AddonProvidersBar
@@ -174,11 +180,11 @@ fun AddonBrowserScreen(
     ) {
         when {
             !state.hasLoadedAddons -> {
-                CircularProgressIndicator(
+                ApertureLoadingIndicator(
+                    size = 44.dp,
+                    contained = true,
                     color = ApertureColors.AccentWhite,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .align(Alignment.Center),
+                    modifier = Modifier.align(Alignment.Center),
                 )
             }
 
@@ -370,16 +376,16 @@ fun AddonBrowserScreen(
                     .background(Color.Black.copy(alpha = 0.62f)),
                 contentAlignment = Alignment.Center,
             ) {
-                GlassPanel(shape = RoundedCornerShape(18.dp)) {
+                GlassPanel(shape = RoundedCornerShape(if (LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE) 24.dp else 18.dp)) {
                     Row(
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        CircularProgressIndicator(
+                        ApertureLoadingIndicator(
+                            size = 24.dp,
                             color = ApertureColors.AccentWhite,
                             strokeWidth = 2.5.dp,
-                            modifier = Modifier.size(20.dp),
                         )
                         Text(
                             text = "Opening in Aperture Player...",
@@ -478,12 +484,22 @@ private fun NativeAddonHomeContent(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val useGlassUi = LocalUseGlassUi.current
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val pullRefreshState = rememberPullToRefreshState()
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val gridColumns = adaptivePosterColumns(maxWidth)
         PullToRefreshBox(
             isRefreshing = state.isRefreshing,
             onRefresh = onRefresh,
+            state = pullRefreshState,
+            indicator = {
+                ApertureExpressivePullToRefreshIndicator(
+                    state = pullRefreshState,
+                    isRefreshing = state.isRefreshing,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+            },
             modifier = Modifier.fillMaxSize(),
         ) {
             LazyColumn(
@@ -650,7 +666,7 @@ private fun NativeAddonHomeContent(
                                 onSearchSubmit()
                             },
                         ),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = if (isExpressive) CircleShape else RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -667,7 +683,11 @@ private fun NativeAddonHomeContent(
                                     .padding(vertical = 48.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                CircularProgressIndicator(color = ApertureColors.AccentWhite)
+                                ApertureLoadingIndicator(
+                                    size = 42.dp,
+                                    contained = true,
+                                    color = ApertureColors.AccentWhite,
+                                )
                             }
                         }
                     }
@@ -719,7 +739,7 @@ private fun NativeAddonHomeContent(
                     ) {
                         items(filterChips, key = { "addon_chip_$it" }) { chip ->
                             val selected = state.selectedFilter == chip
-                            val chipShape = RoundedCornerShape(if (useGlassUi) 24.dp else 8.dp)
+                            val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(if (useGlassUi) 24.dp else 8.dp)
                             FilterChip(
                                 selected = selected,
                                 onClick = { onSelectFilter(chip) },
@@ -728,13 +748,13 @@ private fun NativeAddonHomeContent(
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = ApertureColors.AccentWhite,
                                     selectedLabelColor = ApertureColors.PureBlack,
-                                    containerColor = if (useGlassUi) Color(0x8A17171D) else ApertureColors.Charcoal,
+                                    containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else if (useGlassUi) Color(0x8A17171D) else ApertureColors.Charcoal,
                                     labelColor = ApertureColors.TextSecondary,
                                 ),
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = true,
                                     selected = selected,
-                                    borderColor = if (useGlassUi) Color.White.copy(alpha = 0.16f) else ApertureColors.GlassBorderSubtle,
+                                    borderColor = if (useGlassUi) Color.White.copy(alpha = if (isExpressive) 0.22f else 0.16f) else ApertureColors.GlassBorderSubtle,
                                 ),
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
@@ -764,14 +784,16 @@ private fun NativeAddonHomeContent(
                         ) {
                             items(sortOptions, key = { "sort_${it.first}" }) { (sortKey, label) ->
                                 val selected = state.selectedFilter != "All" && state.selectedSort == sortKey
+                                val sortChipShape = if (isExpressive) CircleShape else RoundedCornerShape(8.dp)
                                 FilterChip(
                                     selected = selected,
                                     onClick = { onSelectSort(sortKey) },
                                     label = { Text(label) },
+                                    shape = sortChipShape,
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = ApertureColors.CharcoalElevated,
                                         selectedLabelColor = ApertureColors.AccentWhite,
-                                        containerColor = Color.Transparent,
+                                        containerColor = if (isExpressive) ApertureColors.ExpressiveSurface.copy(alpha = 0.55f) else Color.Transparent,
                                         labelColor = ApertureColors.TextTertiary,
                                     ),
                                     border = FilterChipDefaults.filterChipBorder(
@@ -782,7 +804,7 @@ private fun NativeAddonHomeContent(
                                     ),
                                     modifier = Modifier
                                         .defaultMinSize(minHeight = 48.dp)
-                                        .apertureFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp)
+                                        .apertureFocusRing(shape = sortChipShape, borderWidth = 2.dp)
                                         .testTag("addon_sort_chip_${sortKey.lowercase()}"),
                                 )
                             }
@@ -810,10 +832,10 @@ private fun NativeAddonHomeContent(
                                 color = ApertureColors.TextPrimary,
                             )
                             if (state.isLoadingFilter) {
-                                CircularProgressIndicator(
+                                ApertureLoadingIndicator(
+                                    size = 20.dp,
                                     color = ApertureColors.AccentWhite,
                                     strokeWidth = 2.dp,
-                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
@@ -937,6 +959,8 @@ private fun LoadMoreButton(
     onClick: () -> Unit,
     testTag: String,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val btnShape = if (isExpressive) CircleShape else RoundedCornerShape(14.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -946,10 +970,10 @@ private fun LoadMoreButton(
         OutlinedButton(
             onClick = onClick,
             enabled = !isLoading,
-            shape = RoundedCornerShape(14.dp),
+            shape = btnShape,
             border = BorderStroke(1.dp, ApertureColors.GlassBorder),
             colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = ApertureColors.Charcoal,
+                containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
                 contentColor = ApertureColors.TextPrimary,
             ),
             modifier = Modifier
@@ -958,10 +982,10 @@ private fun LoadMoreButton(
                 .testTag(testTag),
         ) {
             if (isLoading) {
-                CircularProgressIndicator(
+                ApertureLoadingIndicator(
+                    size = 18.dp,
                     color = ApertureColors.AccentWhite,
                     strokeWidth = 2.dp,
-                    modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text("Loading more...")
@@ -1081,20 +1105,27 @@ private fun AddonHeroBannerPager(
                         overflow = TextOverflow.Ellipsis,
                     )
 
+                    val isExpressiveHero = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+                    val heroCtaShape = if (isExpressiveHero) CircleShape else RoundedCornerShape(12.dp)
+                    val watchInteraction = remember { MutableInteractionSource() }
+                    val detailsInteraction = remember { MutableInteractionSource() }
+
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Button(
                             onClick = { if (isMangaCatalog) onDetailsClick(item) else onWatchClick(item) },
-                            shape = RoundedCornerShape(12.dp),
+                            interactionSource = watchInteraction,
+                            shape = heroCtaShape,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ApertureColors.AccentWhite,
                                 contentColor = ApertureColors.PureBlack,
                             ),
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
-                                .apertureFocusRing(shape = RoundedCornerShape(12.dp)),
+                                .aperturePressScale(watchInteraction)
+                                .apertureFocusRing(shape = heroCtaShape),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
@@ -1107,15 +1138,17 @@ private fun AddonHeroBannerPager(
 
                         OutlinedButton(
                             onClick = { onDetailsClick(item) },
-                            shape = RoundedCornerShape(12.dp),
+                            interactionSource = detailsInteraction,
+                            shape = heroCtaShape,
                             border = BorderStroke(1.dp, ApertureColors.GlassBorder),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = Color.Black.copy(alpha = 0.45f),
+                                containerColor = if (isExpressiveHero) Color(0x99161822) else Color.Black.copy(alpha = 0.45f),
                                 contentColor = ApertureColors.TextPrimary,
                             ),
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
-                                .apertureFocusRing(shape = RoundedCornerShape(12.dp)),
+                                .aperturePressScale(detailsInteraction)
+                                .apertureFocusRing(shape = heroCtaShape),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Info,

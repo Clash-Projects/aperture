@@ -49,6 +49,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.theme.ApertureColors
 
 internal val EMBED_SPEED_OPTIONS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
@@ -86,11 +88,13 @@ internal fun EmbedPlayerSettingsSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF0C0D10),
+        shape = RoundedCornerShape(topStart = if (isExpressive) 28.dp else 20.dp, topEnd = if (isExpressive) 28.dp else 20.dp),
+        containerColor = if (isExpressive) Color(0xFF101218) else Color(0xFF0C0D10),
         contentColor = Color.White,
         dragHandle = {
             Box(
@@ -328,9 +332,10 @@ private fun SheetOptionChip(
     onClick: () -> Unit,
     testTag: String,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(if (isExpressive) 50 else 12),
         color = if (selected) Color.White else Color.White.copy(alpha = 0.08f),
         border = BorderStroke(
             width = 0.75.dp,

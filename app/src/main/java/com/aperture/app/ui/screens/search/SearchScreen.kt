@@ -3,6 +3,7 @@ package com.aperture.app.ui.screens.search
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,7 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sort
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -59,10 +60,15 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.data.remote.MediaApiConfig
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.MediaItem
+import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ApertureSearchResultCard
 import com.aperture.app.ui.components.ErrorStateView
+import com.aperture.app.ui.components.LocalUiStyle
+import com.aperture.app.ui.components.LocalUseGlassUi
+import com.aperture.app.ui.components.aperturePressScale
 import com.aperture.app.ui.theme.ApertureColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -77,6 +83,8 @@ fun SearchScreen(
     val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
     var sortMenuExpanded by remember { mutableStateOf(false) }
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val useGlassUi = LocalUseGlassUi.current
 
     LaunchedEffect(externalQuery) {
         val q = externalQuery?.trim()
@@ -141,10 +149,10 @@ fun SearchScreen(
                     keyboard?.hide()
                     viewModel.submitSearch()
                 }),
-                shape = RoundedCornerShape(16.dp),
+                shape = if (isExpressive) CircleShape else RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = ApertureColors.Charcoal,
-                    unfocusedContainerColor = ApertureColors.Charcoal,
+                    focusedContainerColor = if (isExpressive) ApertureColors.ExpressiveSurface else if (useGlassUi) ApertureColors.GlassSurface else ApertureColors.Charcoal,
+                    unfocusedContainerColor = if (isExpressive) ApertureColors.ExpressiveSurface else if (useGlassUi) ApertureColors.GlassSurface else ApertureColors.Charcoal,
                     focusedBorderColor = ApertureColors.GlassBorder,
                     unfocusedBorderColor = ApertureColors.GlassBorderSubtle,
                     focusedTextColor = ApertureColors.TextPrimary,
@@ -154,13 +162,14 @@ fun SearchScreen(
             )
 
             Box {
+                val sortShape = RoundedCornerShape(if (isExpressive) 16.dp else 14.dp)
                 IconButton(
                     onClick = { sortMenuExpanded = true },
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(ApertureColors.Charcoal)
-                        .border(0.75.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(14.dp)),
+                        .clip(sortShape)
+                        .background(if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal)
+                        .border(0.75.dp, ApertureColors.GlassBorderSubtle, sortShape),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Sort,
@@ -171,7 +180,8 @@ fun SearchScreen(
                 DropdownMenu(
                     expanded = sortMenuExpanded,
                     onDismissRequest = { sortMenuExpanded = false },
-                    containerColor = ApertureColors.CharcoalElevated,
+                    shape = RoundedCornerShape(if (isExpressive) 20.dp else 12.dp),
+                    containerColor = if (isExpressive) ApertureColors.ExpressiveContainer else ApertureColors.CharcoalElevated,
                 ) {
                     SearchSortOption.entries.forEach { option ->
                         DropdownMenuItem(
@@ -206,10 +216,11 @@ fun SearchScreen(
                     selected = selected,
                     onClick = { viewModel.selectCategory(cat) },
                     label = { Text(cat.label) },
+                    shape = if (isExpressive) CircleShape else FilterChipDefaults.shape,
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = ApertureColors.AccentWhite,
                         selectedLabelColor = ApertureColors.PureBlack,
-                        containerColor = ApertureColors.Charcoal,
+                        containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
                         labelColor = ApertureColors.TextSecondary,
                     ),
                     border = FilterChipDefaults.filterChipBorder(
@@ -248,6 +259,7 @@ fun SearchScreen(
                         selected = selected,
                         onClick = { viewModel.selectGenre(genre) },
                         label = { Text(genre, style = MaterialTheme.typography.labelMedium) },
+                        shape = if (isExpressive) CircleShape else FilterChipDefaults.shape,
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = ApertureColors.CharcoalElevated,
                             selectedLabelColor = ApertureColors.TextPrimary,
@@ -341,7 +353,11 @@ fun SearchScreen(
             }
             state.isLoading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = ApertureColors.AccentWhite)
+                    ApertureLoadingIndicator(
+                        size = 44.dp,
+                        contained = true,
+                        color = ApertureColors.AccentWhite,
+                    )
                 }
             }
             state.error != null && state.displayedResults.isEmpty() -> {
@@ -402,8 +418,8 @@ fun SearchScreen(
                                     .padding(16.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(24.dp),
+                                ApertureLoadingIndicator(
+                                    size = 26.dp,
                                     color = ApertureColors.AccentWhite,
                                     strokeWidth = 2.dp,
                                 )
@@ -418,13 +434,16 @@ fun SearchScreen(
 
 @Composable
 private fun SuggestionChip(text: String, onClick: () -> Unit) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         shape = RoundedCornerShape(50),
-        color = ApertureColors.Charcoal,
+        color = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
         modifier = Modifier
+            .aperturePressScale(interactionSource)
             .border(0.75.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(50))
             .clip(RoundedCornerShape(50))
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
     ) {
         Text(
             text = text,

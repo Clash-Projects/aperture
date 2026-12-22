@@ -56,7 +56,6 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -95,6 +94,7 @@ import com.aperture.app.data.cloud.AccountSessionState
 import com.aperture.app.data.cloud.AvatarImageHelper
 import com.aperture.app.data.cloud.ProfileAccentColors
 import com.aperture.app.data.cloud.WatchProfile
+import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.ProfileAvatar
 import com.aperture.app.ui.components.apertureFocusRing
@@ -639,8 +639,8 @@ private fun AnimatedProfileMenuDialog(
                                             .testTag("sync_now_button"),
                                     ) {
                                         if (session.syncing) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(16.dp),
+                                            ApertureLoadingIndicator(
+                                                size = 18.dp,
                                                 color = ApertureColors.PureBlack,
                                                 strokeWidth = 2.dp,
                                             )
@@ -769,8 +769,8 @@ private fun SignedOutAccountCard(
                 .testTag("google_sign_in_button"),
         ) {
             if (busy) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
+                ApertureLoadingIndicator(
+                    size = 20.dp,
                     color = ApertureColors.PureBlack,
                     strokeWidth = 2.dp,
                 )
@@ -868,8 +868,8 @@ private fun ProfileEditorDialog(
                         contentDescriptionText = "Selected profile picture preview",
                     )
                     if (encodingPhoto || saving) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(26.dp),
+                        ApertureLoadingIndicator(
+                            size = 28.dp,
                             color = ApertureColors.AccentWhite,
                             strokeWidth = 2.5.dp,
                         )

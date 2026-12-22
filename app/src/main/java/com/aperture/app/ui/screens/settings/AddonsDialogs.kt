@@ -47,7 +47,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -88,6 +87,7 @@ import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.SavedAddonRepository
 import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.addon.supportedLanguages
+import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
 import java.util.Locale
@@ -322,8 +322,8 @@ internal fun RepositoryManagementDialog(
                             .testTag("repo_fetch_button"),
                     ) {
                         if (isFetching) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
+                            ApertureLoadingIndicator(
+                                size = 18.dp,
                                 strokeWidth = 2.dp,
                                 color = ApertureColors.PureBlack,
                             )
@@ -731,8 +731,8 @@ internal fun AddonTestingDialog(
                                         )
                                     }
                                     if (isTesting) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(20.dp),
+                                        ApertureLoadingIndicator(
+                                            size = 22.dp,
                                             strokeWidth = 2.dp,
                                             color = ApertureColors.AccentWhite,
                                         )

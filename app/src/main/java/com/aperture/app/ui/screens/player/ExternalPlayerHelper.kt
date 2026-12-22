@@ -53,10 +53,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.PlayerTarget
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
 import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.aperturePressScale
@@ -190,6 +192,7 @@ fun ExternalQualityPickerDialog(
     onDismiss: () -> Unit,
 ) {
     val useGlass = LocalUseGlassUi.current
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val context = LocalContext.current
     val recommendedIdx = payload.initialStreamIndex.coerceIn(0, (payload.streams.size - 1).coerceAtLeast(0))
 
@@ -230,7 +233,12 @@ fun ExternalQualityPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (useGlass) Color(0xEC16161C) else ApertureColors.CharcoalElevated,
+        shape = RoundedCornerShape(if (isExpressive) 30.dp else 24.dp),
+        containerColor = when {
+            isExpressive -> Color(0xF0151720)
+            useGlass -> Color(0xEC16161C)
+            else -> ApertureColors.CharcoalElevated
+        },
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -412,7 +420,7 @@ fun ExternalQualityPickerDialog(
                 displayStreams.forEachIndexed { index, stream ->
                     val isRecommended = payload.streams.indexOf(stream) == recommendedIdx
                     val interactionSource = remember { MutableInteractionSource() }
-                    val shape = RoundedCornerShape(16.dp)
+                    val shape = RoundedCornerShape(if (isExpressive) 20.dp else 16.dp)
 
                     GlassPanel(
                         shape = shape,

@@ -1,7 +1,10 @@
 package com.aperture.app.ui.screens.library
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.itemsIndexed as lazyRowItemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkBorder
@@ -34,7 +40,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.SnackbarDuration
@@ -58,6 +63,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -72,12 +78,18 @@ import com.aperture.app.data.download.DownloadItemUi
 import com.aperture.app.data.download.DownloadStatus
 import com.aperture.app.data.download.MediaDownloadManager
 import com.aperture.app.data.local.WatchProgressEntity
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.components.AperturePosterCard
+import com.aperture.app.ui.components.ApertureWavyProgressBar
 import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalAllowNsfw
+import com.aperture.app.ui.components.LocalUiStyle
+import com.aperture.app.ui.components.LocalUseGlassUi
+import com.aperture.app.ui.components.apertureFocusRing
+import com.aperture.app.ui.components.aperturePressScale
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.theme.ApertureColors
 
@@ -168,30 +180,82 @@ fun LibraryScreen(
             }
         }
 
-        ScrollableTabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = ApertureColors.PureBlack,
-            contentColor = ApertureColors.TextPrimary,
-            edgePadding = 16.dp,
-            indicator = { tabPositions ->
-                TabRowDefaults.SecondaryIndicator(
-                    modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
-                    color = ApertureColors.AccentWhite,
-                )
-            },
-        ) {
-            tabs.forEachIndexed { index, title ->
-                Tab(
-                    selected = selectedTab == index,
-                    onClick = { selectedTab = index },
-                    modifier = Modifier.testTag("saved_tab_${title.lowercase()}"),
-                    text = {
-                        Text(
-                            text = title,
-                            color = if (selectedTab == index) ApertureColors.TextPrimary else ApertureColors.TextTertiary,
-                        )
-                    },
-                )
+        val useGlassUi = LocalUseGlassUi.current
+        val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+        if (useGlassUi) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                lazyRowItemsIndexed(tabs, key = { _, title -> "saved_tab_$title" }) { index, title ->
+                    val selected = selectedTab == index
+                    val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(22.dp)
+                    val interaction = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = { selectedTab = index },
+                        interactionSource = interaction,
+                        shape = chipShape,
+                        color = when {
+                            selected -> ApertureColors.AccentWhite
+                            isExpressive -> ApertureColors.ExpressiveSurface
+                            else -> Color(0x8A17171D)
+                        },
+                        border = if (selected) {
+                            null
+                        } else {
+                            BorderStroke(
+                                if (isExpressive) 0.85.dp else 0.75.dp,
+                                Color.White.copy(alpha = if (isExpressive) 0.22f else 0.16f),
+                            )
+                        },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .aperturePressScale(interaction)
+                            .apertureFocusRing(shape = chipShape, borderWidth = 2.dp)
+                            .testTag("saved_tab_${title.lowercase()}"),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            ScrollableTabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = ApertureColors.PureBlack,
+                contentColor = ApertureColors.TextPrimary,
+                edgePadding = 16.dp,
+                indicator = { tabPositions ->
+                    TabRowDefaults.SecondaryIndicator(
+                        modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
+                        color = ApertureColors.AccentWhite,
+                    )
+                },
+            ) {
+                tabs.forEachIndexed { index, title ->
+                    Tab(
+                        selected = selectedTab == index,
+                        onClick = { selectedTab = index },
+                        modifier = Modifier.testTag("saved_tab_${title.lowercase()}"),
+                        text = {
+                            Text(
+                                text = title,
+                                color = if (selectedTab == index) ApertureColors.TextPrimary else ApertureColors.TextTertiary,
+                            )
+                        },
+                    )
+                }
             }
         }
 
@@ -405,11 +469,14 @@ private fun DownloadCompactCard(
         DownloadStatus.FAILED -> if (item.reason == -1) "File removed from Downloads" else "Download failed"
     }
 
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val cardShape = RoundedCornerShape(if (isExpressive) 20.dp else 14.dp)
+
     GlassPanel(
-        shape = RoundedCornerShape(14.dp),
+        shape = cardShape,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(cardShape)
             .then(
                 if (item.status == DownloadStatus.SUCCESSFUL) {
                     Modifier.clickable(onClick = onPlayInApp)
@@ -484,23 +551,18 @@ private fun DownloadCompactCard(
 
             if (item.isActive) {
                 if (item.totalBytes > 0L) {
-                    LinearProgressIndicator(
-                        progress = { (item.progressPercent / 100f).coerceIn(0f, 1f) },
+                    ApertureWavyProgressBar(
+                        progress = (item.progressPercent / 100f).coerceIn(0f, 1f),
                         color = ApertureColors.AccentWhite,
                         trackColor = ApertureColors.CharcoalElevated,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp)),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
-                    LinearProgressIndicator(
+                    ApertureWavyProgressBar(
+                        progress = null,
                         color = ApertureColors.AccentWhite,
                         trackColor = ApertureColors.CharcoalElevated,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp)),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -560,8 +622,9 @@ private fun DownloadCompactCard(
 
 @Composable
 private fun DownloadBadge(text: String) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     Surface(
-        shape = RoundedCornerShape(6.dp),
+        shape = if (isExpressive) CircleShape else RoundedCornerShape(6.dp),
         color = ApertureColors.CharcoalElevated,
     ) {
         Text(
@@ -569,7 +632,7 @@ private fun DownloadBadge(text: String) {
             style = MaterialTheme.typography.labelSmall,
             color = ApertureColors.TextSecondary,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = if (isExpressive) 8.dp else 6.dp, vertical = 2.dp),
         )
     }
 }
@@ -582,13 +645,15 @@ private fun HistoryCompactBox(
 ) {
     val allowNsfw = LocalAllowNsfw.current
     if (!allowNsfw && !ContentSafetyFilter.isSafeMetadata(entry.title, entry.detailPath)) return
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val boxShape = RoundedCornerShape(if (isExpressive) 18.dp else 12.dp)
 
     GlassPanel(
-        shape = RoundedCornerShape(12.dp),
+        shape = boxShape,
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 76.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(boxShape)
             .clickable(onClick = onClick)
             .testTag("saved_history_card_${entry.subjectId}"),
     ) {

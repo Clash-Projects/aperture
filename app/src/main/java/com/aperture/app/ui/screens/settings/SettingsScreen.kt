@@ -12,6 +12,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -92,11 +94,13 @@ import com.aperture.app.data.update.UpdateCheckState
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.ProfileAvatar
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.aperturePressScale
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 import java.io.File
 
 private enum class SettingsSubMenu(
@@ -105,7 +109,7 @@ private enum class SettingsSubMenu(
 ) {
     HUB("Settings", "Everything organized cleanly in one place"),
     ACCOUNT("Account & Profiles", "Cloud sync, Google Sign-In, and watch profiles"),
-    APPEARANCE("Appearance & UI", "Switch between Glass and Classic styles"),
+    APPEARANCE("Appearance & UI", "Switch between M3 Expressive, Glass, and Classic"),
     PLAYBACK("Playback & Subtitles", "Quality, audio, speed, aspect ratio, and captions"),
     GESTURES("Gestures & Controls", "Touch swipes, hold for 2x, seek step, and timer"),
     ADDONS("Extensions", "Movies & Series, Anime, Manga, Novels & Repositories"),
@@ -134,6 +138,7 @@ fun SettingsScreen(
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val useGlassUi = LocalUseGlassUi.current
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val isTv = LocalIsTv.current
 
     var activeMenu by rememberSaveable { mutableStateOf(SettingsSubMenu.HUB) }
@@ -198,14 +203,28 @@ fun SettingsScreen(
         AnimatedContent(
             targetState = activeMenu,
             transitionSpec = {
-                if (isTv) {
-                    fadeIn(tween(150)) togetherWith fadeOut(tween(150))
-                } else if (targetState != SettingsSubMenu.HUB) {
-                    (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(210))) togetherWith
-                        (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 8 } + fadeOut(tween(170)))
-                } else {
-                    (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 8 } + fadeIn(tween(210))) togetherWith
-                        (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 5 } + fadeOut(tween(170)))
+                when {
+                    isTv -> fadeIn(tween(150)) togetherWith fadeOut(tween(150))
+                    isExpressive && targetState != SettingsSubMenu.HUB ->
+                        (slideInHorizontally(ApertureMotion.spatialDefault()) { it / 5 } +
+                            scaleIn(initialScale = 0.96f, animationSpec = ApertureMotion.spatialDefault()) +
+                            fadeIn(tween(210))) togetherWith
+                            (slideOutHorizontally(ApertureMotion.spatialDefault()) { -it / 8 } +
+                                scaleOut(targetScale = 0.97f, animationSpec = ApertureMotion.spatialDefault()) +
+                                fadeOut(tween(170)))
+                    isExpressive ->
+                        (slideInHorizontally(ApertureMotion.spatialDefault()) { -it / 8 } +
+                            scaleIn(initialScale = 0.97f, animationSpec = ApertureMotion.spatialDefault()) +
+                            fadeIn(tween(210))) togetherWith
+                            (slideOutHorizontally(ApertureMotion.spatialDefault()) { it / 5 } +
+                                scaleOut(targetScale = 0.96f, animationSpec = ApertureMotion.spatialDefault()) +
+                                fadeOut(tween(170)))
+                    targetState != SettingsSubMenu.HUB ->
+                        (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(210))) togetherWith
+                            (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 8 } + fadeOut(tween(170)))
+                    else ->
+                        (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 8 } + fadeIn(tween(210))) togetherWith
+                            (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 5 } + fadeOut(tween(170)))
                 }
             },
             label = "settings_submenu_transition",
@@ -267,12 +286,12 @@ fun SettingsScreen(
                         )
                     }
 
-                    // Appearance & UI Style Box (Classic vs Glass)
+                    // Appearance & UI Style Box (M3 Expressive vs Glass vs Classic)
                     item(key = "box_appearance") {
                         SettingsHubBoxCard(
                             title = "Appearance & UI",
                             summary = "${currentUiStyle.label} interface • ${if (prefs.amoledBlackMode) "AMOLED Black" else "Dark Surface"}",
-                            icon = if (currentUiStyle == ApertureUiStyle.GLASS) Icons.Rounded.AutoAwesome else Icons.Rounded.Layers,
+                            icon = if (currentUiStyle == ApertureUiStyle.CLASSIC) Icons.Rounded.Layers else Icons.Rounded.AutoAwesome,
                             badge = currentUiStyle.label,
                             onClick = { activeMenu = SettingsSubMenu.APPEARANCE },
                             modifier = Modifier.testTag("settings_box_appearance"),
@@ -865,7 +884,14 @@ private fun SettingsHubBoxCard(
     leadingSlot: (@Composable () -> Unit)? = null,
 ) {
     val useGlass = LocalUseGlassUi.current
-    val shape = RoundedCornerShape(if (useGlass) 22.dp else 18.dp)
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val shape = RoundedCornerShape(
+        when {
+            isExpressive -> 24.dp
+            useGlass -> 22.dp
+            else -> 18.dp
+        },
+    )
     val interactionSource = remember { MutableInteractionSource() }
 
     GlassPanel(
@@ -892,14 +918,15 @@ private fun SettingsHubBoxCard(
             if (leadingSlot != null) {
                 leadingSlot()
             } else {
+                val iconShape = RoundedCornerShape(if (isExpressive) 16.dp else 14.dp)
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(iconShape)
                         .background(
-                            if (useGlass) Color.White.copy(alpha = 0.09f) else ApertureColors.CharcoalElevated,
+                            if (useGlass) Color.White.copy(alpha = if (isExpressive) 0.11f else 0.09f) else ApertureColors.CharcoalElevated,
                         )
-                        .border(0.65.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(14.dp)),
+                        .border(0.65.dp, ApertureColors.GlassBorderSubtle, iconShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(

@@ -21,6 +21,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -61,7 +62,6 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -94,8 +94,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
+import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.ui.components.ApertureLoadingIndicator
+import com.aperture.app.ui.components.ApertureWavyProgressBar
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.apertureFocusRing
+import com.aperture.app.ui.theme.ApertureMotion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -759,11 +764,11 @@ fun EmbedPlayerScreen(
 
         // Loading spinner
         if (isLoading && loadError == null) {
-            CircularProgressIndicator(
+            ApertureLoadingIndicator(
+                size = 54.dp,
+                contained = true,
                 color = ApertureColors.AccentWhite,
-                modifier = Modifier
-                    .size(38.dp)
-                    .align(Alignment.Center),
+                modifier = Modifier.align(Alignment.Center),
             )
         }
 
@@ -993,20 +998,27 @@ fun EmbedPlayerScreen(
                     showGlassCircle = true,
                     modifier = Modifier.testTag("embed_player_seek_back"),
                 )
+                val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+                val embedPlayCornerPercent by animateIntAsState(
+                    targetValue = if (isExpressive && isPlaying) 28 else 50,
+                    animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                    label = "embed_play_shape_morph",
+                )
+                val embedPlayShape = RoundedCornerShape(percent = embedPlayCornerPercent)
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(70.dp)
+                        .size(if (isExpressive) 74.dp else 70.dp)
                         .focusRequester(playPauseFocusRequester)
-                        .apertureFocusRing(shape = CircleShape, borderWidth = 3.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.22f))
+                        .apertureFocusRing(shape = embedPlayShape, borderWidth = 3.dp)
+                        .clip(embedPlayShape)
+                        .background(Color.White.copy(alpha = if (isExpressive) 0.24f else 0.22f))
                         .border(
                             1.dp,
                             Brush.verticalGradient(
-                                listOf(Color.White.copy(alpha = 0.44f), Color.White.copy(alpha = 0.14f)),
+                                listOf(Color.White.copy(alpha = 0.48f), Color.White.copy(alpha = 0.14f)),
                             ),
-                            CircleShape,
+                            embedPlayShape,
                         )
                         .clickable {
                             isPlaying = !isPlaying
@@ -1087,37 +1099,59 @@ fun EmbedPlayerScreen(
                         color = Color.White,
                         fontWeight = FontWeight.Medium,
                     )
-                    Slider(
-                        value = if (durationMs > 0L) (displayPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
-                        onValueChange = { frac ->
-                            if (durationMs > 0L) {
-                                isUserSeeking = true
-                                seekSliderMs = (frac * durationMs).toLong()
-                                bumpControls()
-                            }
-                        },
-                        onValueChangeFinished = {
-                            if (durationMs > 0L) {
-                                val targetSec = seekSliderMs / 1000.0
-                                currentPosMs = seekSliderMs
-                                webViewRef?.evaluateJavascript(
-                                    "window.__apSeekTo && window.__apSeekTo($targetSec);",
-                                    null,
-                                )
-                            }
-                            isUserSeeking = false
-                        },
-                        enabled = durationMs > 0L,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = Color.White,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.24f),
-                        ),
+                    val isExpressiveBar = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+                    val embedProgress = if (durationMs > 0L) (displayPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .height(28.dp)
-                            .testTag("embed_player_seek_slider"),
-                    )
+                            .height(30.dp),
+                    ) {
+                        if (isExpressiveBar) {
+                            ApertureWavyProgressBar(
+                                progress = embedProgress,
+                                animateWave = isPlaying && !isUserSeeking,
+                                height = 14.dp,
+                                strokeWidth = 3.2.dp,
+                                waveAmplitude = if (isUserSeeking) 1.4.dp else 2.4.dp,
+                                wavelength = 24.dp,
+                                color = Color.White,
+                                trackColor = Color.White.copy(alpha = 0.24f),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Slider(
+                            value = embedProgress,
+                            onValueChange = { frac ->
+                                if (durationMs > 0L) {
+                                    isUserSeeking = true
+                                    seekSliderMs = (frac * durationMs).toLong()
+                                    bumpControls()
+                                }
+                            },
+                            onValueChangeFinished = {
+                                if (durationMs > 0L) {
+                                    val targetSec = seekSliderMs / 1000.0
+                                    currentPosMs = seekSliderMs
+                                    webViewRef?.evaluateJavascript(
+                                        "window.__apSeekTo && window.__apSeekTo($targetSec);",
+                                        null,
+                                    )
+                                }
+                                isUserSeeking = false
+                            },
+                            enabled = durationMs > 0L,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = if (isExpressiveBar) Color.Transparent else Color.White,
+                                inactiveTrackColor = if (isExpressiveBar) Color.Transparent else Color.White.copy(alpha = 0.24f),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(28.dp)
+                                .testTag("embed_player_seek_slider"),
+                        )
+                    }
                     Text(
                         text = if (durationMs > 0L && showRemainingTime) {
                             "-${formatPlayerTime((durationMs - displayPosMs).coerceAtLeast(0L))}"

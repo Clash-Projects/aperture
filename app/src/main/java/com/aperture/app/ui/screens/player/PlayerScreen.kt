@@ -48,7 +48,6 @@ import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -81,6 +80,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalViewConfiguration
+import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.LocalIsTv
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -1371,12 +1371,11 @@ fun PlayerScreen(
 
         // Loading / Buffering indicator
         if ((isBuffering || isSwitchingEpisode || isSwitchingDub) && playbackError == null) {
-            CircularProgressIndicator(
+            ApertureLoadingIndicator(
+                size = 54.dp,
+                contained = true,
                 color = Color.White,
-                strokeWidth = 2.5.dp,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(40.dp),
+                modifier = Modifier.align(Alignment.Center),
             )
         }
 
@@ -1620,6 +1619,7 @@ fun PlayerScreen(
                     playbackSpeed = playbackSpeed,
                     aspectMode = aspectMode,
                     pipSupported = pipSupported,
+                    isPlaying = isPlaying,
                     onToggleRemainingTime = { showRemainingTime = !showRemainingTime },
                     onScrubStartOrChange = { fraction ->
                         isScrubbing = true

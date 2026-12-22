@@ -3,6 +3,7 @@ package com.aperture.app.ui.screens.player
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -57,7 +58,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -85,10 +85,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.SkipSegment
+import com.aperture.app.ui.components.ApertureWavyProgressBar
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 
 @Composable
 fun LiquidGlassSurface(
@@ -97,16 +101,22 @@ fun LiquidGlassSurface(
     backgroundColor: Color = Color(0xBD101114),
     content: @Composable () -> Unit,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val resolvedBg = if (isExpressive && backgroundColor == Color(0xBD101114)) {
+        Color(0xC6141720)
+    } else {
+        backgroundColor
+    }
     val borderBrush = Brush.verticalGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.24f),
+            Color.White.copy(alpha = if (isExpressive) 0.32f else 0.24f),
             Color.White.copy(alpha = 0.08f),
         )
     )
     Surface(
-        modifier = modifier.border(BorderStroke(0.75.dp, borderBrush), shape),
+        modifier = modifier.border(BorderStroke(if (isExpressive) 0.9.dp else 0.75.dp, borderBrush), shape),
         shape = shape,
-        color = backgroundColor,
+        color = resolvedBg,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
         content = content,
@@ -126,18 +136,20 @@ fun ExpressivePlayerIconButton(
     tint: Color = Color.White,
 ) {
     val isTv = LocalIsTv.current
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale = if (isTv) {
         1f
     } else {
         val animated by animateFloatAsState(
-            targetValue = if (pressed && enabled) 0.90f else 1f,
-            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            targetValue = if (pressed && enabled) 0.89f else 1f,
+            animationSpec = if (isExpressive) ApertureMotion.spatialExpressiveBounce() else spring(stiffness = Spring.StiffnessMediumLow),
             label = "icon_press_scale",
         )
         animated
     }
+    val glassShape = if (isExpressive) RoundedCornerShape(16.dp) else CircleShape
 
     IconButton(
         onClick = onClick,
@@ -145,26 +157,26 @@ fun ExpressivePlayerIconButton(
         interactionSource = interactionSource,
         modifier = modifier
             .then(if (isTv) Modifier else Modifier.scale(scale))
-            .apertureFocusRing(shape = CircleShape, borderWidth = 2.5.dp),
+            .apertureFocusRing(shape = glassShape, borderWidth = 2.5.dp),
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(visualSize)
-                .clip(CircleShape)
+                .clip(glassShape)
                 .then(
                     if (showGlassCircle) {
                         Modifier
-                            .background(Color.White.copy(alpha = 0.12f))
+                            .background(Color.White.copy(alpha = if (isExpressive) 0.14f else 0.12f))
                             .border(
-                                0.75.dp,
+                                if (isExpressive) 0.85.dp else 0.75.dp,
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color.White.copy(alpha = 0.28f),
+                                        Color.White.copy(alpha = if (isExpressive) 0.34f else 0.28f),
                                         Color.White.copy(alpha = 0.08f),
                                     )
                                 ),
-                                CircleShape,
+                                glassShape,
                             )
                     } else {
                         Modifier
@@ -190,14 +202,15 @@ fun ExpressiveGlassPill(
     active: Boolean = false,
 ) {
     val isTv = LocalIsTv.current
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale = if (isTv) {
         1f
     } else {
         val animated by animateFloatAsState(
-            targetValue = if (pressed) 0.94f else 1f,
-            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            targetValue = if (pressed) 0.93f else 1f,
+            animationSpec = if (isExpressive) ApertureMotion.spatialExpressiveBounce() else spring(stiffness = Spring.StiffnessMediumLow),
             label = "pill_press_scale",
         )
         animated
@@ -211,13 +224,18 @@ fun ExpressiveGlassPill(
             .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.5.dp)
             .clip(RoundedCornerShape(50))
             .background(
-                if (active) Color.White.copy(alpha = 0.22f) else Color(0x99121318)
+                when {
+                    active && isExpressive -> Color.White.copy(alpha = 0.25f)
+                    active -> Color.White.copy(alpha = 0.22f)
+                    isExpressive -> Color(0xAD151822)
+                    else -> Color(0x99121318)
+                }
             )
             .border(
-                0.75.dp,
+                if (isExpressive) 0.85.dp else 0.75.dp,
                 Brush.verticalGradient(
                     listOf(
-                        Color.White.copy(alpha = if (active) 0.42f else 0.24f),
+                        Color.White.copy(alpha = if (active) 0.44f else 0.28f),
                         Color.White.copy(alpha = 0.08f),
                     )
                 ),
@@ -228,7 +246,7 @@ fun ExpressiveGlassPill(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 11.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -364,21 +382,32 @@ fun PlayerCenterControls(
     playPauseFocusRequester: FocusRequester? = null,
 ) {
     val isTv = LocalIsTv.current
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val playInteraction = remember { MutableInteractionSource() }
     val playPressed by playInteraction.collectIsPressedAsState()
     val playScale = if (isTv) {
         1f
     } else {
         val animated by animateFloatAsState(
-            targetValue = if (playPressed) 0.90f else 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMedium,
-            ),
+            targetValue = if (playPressed) 0.89f else 1f,
+            animationSpec = if (isExpressive) {
+                ApertureMotion.spatialExpressiveBounce()
+            } else {
+                spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                )
+            },
             label = "play_scale",
         )
         animated
     }
+    val playCornerPercent by animateIntAsState(
+        targetValue = if (isExpressive && isPlaying) 28 else 50,
+        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+        label = "play_shape_morph",
+    )
+    val playButtonShape = RoundedCornerShape(percent = playCornerPercent)
 
     Row(
         modifier = modifier,
@@ -412,21 +441,28 @@ fun PlayerCenterControls(
             onClick = onPlayPause,
             interactionSource = playInteraction,
             modifier = Modifier
-                .size(70.dp)
+                .size(if (isExpressive) 74.dp else 70.dp)
                 .then(if (isTv) Modifier else Modifier.scale(playScale))
                 .then(if (playPauseFocusRequester != null) Modifier.focusRequester(playPauseFocusRequester) else Modifier)
-                .apertureFocusRing(shape = CircleShape, borderWidth = 3.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.20f))
+                .apertureFocusRing(shape = playButtonShape, borderWidth = 3.dp)
+                .clip(playButtonShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (isExpressive) 0.28f else 0.20f),
+                            Color.White.copy(alpha = if (isExpressive) 0.14f else 0.20f),
+                        ),
+                    ),
+                )
                 .border(
                     1.dp,
                     Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.45f),
-                            Color.White.copy(alpha = 0.12f),
+                            Color.White.copy(alpha = if (isExpressive) 0.50f else 0.45f),
+                            Color.White.copy(alpha = 0.14f),
                         )
                     ),
-                    CircleShape,
+                    playButtonShape,
                 )
                 .testTag("player_play_pause_button"),
         ) {
@@ -484,7 +520,9 @@ fun PlayerBottomBar(
     onPipClick: () -> Unit,
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isPlaying: Boolean = true,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val bufFraction = if (durationMs > 0L) (bufferedPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
     val posFraction = if (durationMs > 0L) (displayPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
@@ -560,12 +598,12 @@ fun PlayerBottomBar(
             }
         }
 
-        // Row 2: Interactive Seek Bar with buffered track
+        // Row 2: Interactive Seek Bar with buffered track + M3 Expressive wavy active track
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(32.dp),
+                .height(34.dp),
         ) {
             // Base + Buffered track
             Box(
@@ -580,7 +618,23 @@ fun PlayerBottomBar(
                     modifier = Modifier
                         .fillMaxWidth(bufFraction)
                         .fillMaxHeight()
-                        .background(Color.White.copy(alpha = 0.38f)),
+                        .background(Color.White.copy(alpha = 0.36f)),
+                )
+            }
+
+            if (isExpressive) {
+                ApertureWavyProgressBar(
+                    progress = posFraction,
+                    animateWave = isPlaying && !isScrubbing,
+                    height = 14.dp,
+                    strokeWidth = if (isScrubbing) 4.dp else 3.2.dp,
+                    waveAmplitude = if (isScrubbing) 1.4.dp else 2.5.dp,
+                    wavelength = 24.dp,
+                    color = Color.White,
+                    trackColor = Color.Transparent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 5.dp),
                 )
             }
 
@@ -590,28 +644,48 @@ fun PlayerBottomBar(
                 onValueChangeFinished = onScrubFinish,
                 colors = SliderDefaults.colors(
                     thumbColor = Color.White,
-                    activeTrackColor = Color.White,
+                    activeTrackColor = if (isExpressive) Color.Transparent else Color.White,
                     inactiveTrackColor = Color.Transparent,
                 ),
                 thumb = {
-                    val thumbSize by animateFloatAsState(
-                        targetValue = if (isScrubbing) 18f else 13f,
-                        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                        label = "thumb_size",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(thumbSize.dp)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                            .border(1.5.dp, Color.Black.copy(alpha = 0.25f), CircleShape),
-                    )
+                    if (isExpressive) {
+                        val handleHeight by animateFloatAsState(
+                            targetValue = if (isScrubbing) 26f else 21f,
+                            animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                            label = "expressive_thumb_height",
+                        )
+                        val handleWidth by animateFloatAsState(
+                            targetValue = if (isScrubbing) 6.5f else 4.5f,
+                            animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                            label = "expressive_thumb_width",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(width = handleWidth.dp, height = handleHeight.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                                .border(0.75.dp, Color.Black.copy(alpha = 0.30f), CircleShape),
+                        )
+                    } else {
+                        val thumbSize by animateFloatAsState(
+                            targetValue = if (isScrubbing) 18f else 13f,
+                            animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                            label = "thumb_size",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(thumbSize.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                                .border(1.5.dp, Color.Black.copy(alpha = 0.25f), CircleShape),
+                        )
+                    }
                 },
                 track = { sliderState ->
                     SliderDefaults.Track(
                         sliderState = sliderState,
                         colors = SliderDefaults.colors(
-                            activeTrackColor = Color.White,
+                            activeTrackColor = if (isExpressive) Color.Transparent else Color.White,
                             inactiveTrackColor = Color.Transparent,
                         ),
                         drawStopIndicator = null,
@@ -909,14 +983,15 @@ fun GestureFeedbackOverlays(
                             color = Color.White,
                         )
                     }
-                    LinearProgressIndicator(
-                        progress = { gestureHudFraction.coerceIn(0f, 1f) },
+                    ApertureWavyProgressBar(
+                        progress = gestureHudFraction.coerceIn(0f, 1f),
                         color = Color.White,
-                        trackColor = Color.White.copy(alpha = 0.20f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(CircleShape),
+                        trackColor = Color.White.copy(alpha = 0.22f),
+                        height = 10.dp,
+                        strokeWidth = 3.2.dp,
+                        waveAmplitude = 2.dp,
+                        wavelength = 18.dp,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }

@@ -66,7 +66,6 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -121,6 +120,7 @@ import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.SavedAddonRepository
 import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.addon.supportedLanguages
+import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.apertureFocusRing
@@ -1683,8 +1683,8 @@ private fun ExtensionTestingWorkspaceContent(
                                     )
                                 }
                                 if (running) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(22.dp),
+                                    ApertureLoadingIndicator(
+                                        size = 24.dp,
                                         strokeWidth = 2.dp,
                                         color = ApertureColors.AccentWhite,
                                     )
@@ -1787,8 +1787,8 @@ private fun ExtensionTestingWorkspaceContent(
                         .testTag("start_extension_test_button"),
                 ) {
                     if (isTesting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
+                        ApertureLoadingIndicator(
+                            size = 20.dp,
                             strokeWidth = 2.dp,
                             color = ApertureColors.PureBlack,
                         )
@@ -2157,8 +2157,8 @@ private fun AvailableProviderRowCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (isInstalling) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
+                        ApertureLoadingIndicator(
+                            size = 20.dp,
                             strokeWidth = 2.dp,
                             color = ApertureColors.PureBlack,
                         )

@@ -31,7 +31,6 @@ import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -59,10 +58,13 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.aperture.app.data.download.MediaDownloadManager
 import com.aperture.app.data.local.DownloadEntity
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.MediaDetail
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
+import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.theme.ApertureColors
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -128,10 +130,13 @@ fun DownloadOptionsSheet(
         MediaDownloadManager.sanitizeSegment(detail.item.title, "Video")
     }
 
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+
     ModalBottomSheet(
         onDismissRequest = { if (!state.isQueueingDownloads) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = ApertureColors.SurfaceDark,
+        shape = RoundedCornerShape(topStart = if (isExpressive) 28.dp else 20.dp, topEnd = if (isExpressive) 28.dp else 20.dp),
+        containerColor = if (isExpressive) androidx.compose.ui.graphics.Color(0xFF101218) else ApertureColors.SurfaceDark,
         contentColor = ApertureColors.TextPrimary,
     ) {
         Column(
@@ -393,8 +398,8 @@ fun DownloadOptionsSheet(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
+                        ApertureLoadingIndicator(
+                            size = 24.dp,
                             color = ApertureColors.AccentWhite,
                             strokeWidth = 2.dp,
                         )
@@ -569,7 +574,7 @@ fun DownloadOptionsSheet(
                     )
                 },
                 enabled = chosenStream != null && !state.isPreparingDownload && !state.isQueueingDownloads,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isExpressive) 50 else 14),
                 border = BorderStroke(0.dp, ApertureColors.PureBlack),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ApertureColors.AccentWhite,
@@ -581,8 +586,8 @@ fun DownloadOptionsSheet(
                     .testTag("download_confirm_button"),
             ) {
                 if (state.isQueueingDownloads) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
+                    ApertureLoadingIndicator(
+                        size = 20.dp,
                         color = ApertureColors.PureBlack,
                         strokeWidth = 2.dp,
                     )

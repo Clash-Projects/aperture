@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aperture.app.BuildConfig
 import com.aperture.app.data.update.AppUpdateInfo
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.ui.theme.ApertureColors
 import java.util.Locale
 
@@ -50,10 +51,16 @@ fun UpdateAvailableDialog(
     onDismiss: () -> Unit,
 ) {
     val useGlass = LocalUseGlassUi.current
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (useGlass) Color(0xEC16161C) else ApertureColors.CharcoalElevated,
+        shape = RoundedCornerShape(if (isExpressive) 30.dp else 24.dp),
+        containerColor = when {
+            isExpressive -> Color(0xF0151720)
+            useGlass -> Color(0xEC16161C)
+            else -> ApertureColors.CharcoalElevated
+        },
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -164,11 +171,11 @@ fun UpdateAvailableDialog(
                             containerColor = ApertureColors.AccentWhite,
                             contentColor = ApertureColors.PureBlack,
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(if (isExpressive) 50 else 12),
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
-                            .apertureFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp)
+                            .apertureFocusRing(shape = RoundedCornerShape(if (isExpressive) 50 else 12), borderWidth = 2.dp)
                             .testTag("update_download_here_button"),
                     ) {
                         Icon(
@@ -187,10 +194,10 @@ fun UpdateAvailableDialog(
                     OutlinedButton(
                         onClick = onOpenGitHub,
                         border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(if (isExpressive) 50 else 12),
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
-                            .apertureFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp)
+                            .apertureFocusRing(shape = RoundedCornerShape(if (isExpressive) 50 else 12), borderWidth = 2.dp)
                             .testTag("update_github_link_button"),
                     ) {
                         Icon(

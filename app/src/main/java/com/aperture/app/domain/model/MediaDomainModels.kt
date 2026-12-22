@@ -184,6 +184,11 @@ enum class ApertureUiStyle(
     val label: String,
     val description: String,
 ) {
+    EXPRESSIVE(
+        key = "expressive",
+        label = "M3 Expressive",
+        description = "Google Material 3 Expressive with frosted glass, morphing loaders & spring physics",
+    ),
     GLASS(
         key = "glass",
         label = "Glass",
@@ -197,7 +202,7 @@ enum class ApertureUiStyle(
 
     companion object {
         fun fromKey(key: String?): ApertureUiStyle =
-            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: GLASS
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: EXPRESSIVE
     }
 }
 
@@ -229,7 +234,7 @@ data class UserPreferences(
     val amoledBlackMode: Boolean = true,
     val subtleBlurEnabled: Boolean = true,
     val allowNsfwContent: Boolean = false,
-    val uiStyle: String = ApertureUiStyle.GLASS.key,
+    val uiStyle: String = ApertureUiStyle.EXPRESSIVE.key,
     val playerTarget: String = PlayerTarget.APERTURE,
     val playerTargetName: String = "Aperture Player",
     val autoCheckUpdates: Boolean = true,

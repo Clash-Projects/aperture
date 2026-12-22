@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -59,9 +58,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.media3.ui.AspectRatioFrameLayout
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.DubTrack
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
+import com.aperture.app.ui.components.ApertureLoadingIndicator
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
 
@@ -130,10 +132,12 @@ fun AudioTrackSheet(
     onSelectDub: (DubTrack) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF0C0D10),
+        shape = RoundedCornerShape(topStart = if (isExpressive) 28.dp else 20.dp, topEnd = if (isExpressive) 28.dp else 20.dp),
+        containerColor = if (isExpressive) Color(0xFF101218) else Color(0xFF0C0D10),
         contentColor = ApertureColors.TextPrimary,
     ) {
         Column(
@@ -191,8 +195,8 @@ fun AudioTrackSheet(
                         )
                     }
                     if (isSwitchingDub) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
+                        ApertureLoadingIndicator(
+                            size = 20.dp,
                             color = Color.White,
                             strokeWidth = 2.dp,
                         )
@@ -242,10 +246,13 @@ fun SubtitleSheet(
 ) {
     val isOff = selectedSidecarIndex == -1 && selectedEmbeddedTrack == null
 
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF0C0D10),
+        shape = RoundedCornerShape(topStart = if (isExpressive) 28.dp else 20.dp, topEnd = if (isExpressive) 28.dp else 20.dp),
+        containerColor = if (isExpressive) Color(0xFF101218) else Color(0xFF0C0D10),
         contentColor = ApertureColors.TextPrimary,
     ) {
         Column(
@@ -416,10 +423,12 @@ fun QualitySheet(
     onSelectOption: (QualityOption) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF0C0D10),
+        shape = RoundedCornerShape(topStart = if (isExpressive) 28.dp else 20.dp, topEnd = if (isExpressive) 28.dp else 20.dp),
+        containerColor = if (isExpressive) Color(0xFF101218) else Color(0xFF0C0D10),
         contentColor = ApertureColors.TextPrimary,
     ) {
         Column(
@@ -451,10 +460,12 @@ fun SpeedSheet(
     onDismiss: () -> Unit,
 ) {
     val speeds = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF0C0D10),
+        shape = RoundedCornerShape(topStart = if (isExpressive) 28.dp else 20.dp, topEnd = if (isExpressive) 28.dp else 20.dp),
+        containerColor = if (isExpressive) Color(0xFF101218) else Color(0xFF0C0D10),
         contentColor = ApertureColors.TextPrimary,
     ) {
         Column(
@@ -554,10 +565,12 @@ fun MoreSettingsSheet(
     onEnterPip: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF0C0D10),
+        shape = RoundedCornerShape(topStart = if (isExpressive) 28.dp else 20.dp, topEnd = if (isExpressive) 28.dp else 20.dp),
+        containerColor = if (isExpressive) Color(0xFF101218) else Color(0xFF0C0D10),
         contentColor = ApertureColors.TextPrimary,
     ) {
         Column(
@@ -749,22 +762,31 @@ private fun SheetOptionRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val rowShape = RoundedCornerShape(if (isExpressive) 18.dp else 14.dp)
     val borderBrush = Brush.verticalGradient(
         colors = if (selected) {
             listOf(Color.White.copy(alpha = 0.7f), Color.White.copy(alpha = 0.3f))
         } else {
-            listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.05f))
+            listOf(Color.White.copy(alpha = if (isExpressive) 0.22f else 0.14f), Color.White.copy(alpha = 0.05f))
         }
     )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .apertureFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.5.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) Color(0xFF1E2028) else ApertureColors.Charcoal)
-            .border(BorderStroke(0.75.dp, borderBrush), RoundedCornerShape(14.dp))
+            .apertureFocusRing(shape = rowShape, borderWidth = 2.5.dp)
+            .clip(rowShape)
+            .background(
+                when {
+                    selected && isExpressive -> Color(0xFF222532)
+                    selected -> Color(0xFF1E2028)
+                    isExpressive -> Color(0xCC151720)
+                    else -> ApertureColors.Charcoal
+                },
+            )
+            .border(BorderStroke(if (isExpressive) 0.85.dp else 0.75.dp, borderBrush), rowShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

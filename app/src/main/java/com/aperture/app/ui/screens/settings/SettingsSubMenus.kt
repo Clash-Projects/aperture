@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.ClosedCaption
@@ -100,13 +101,16 @@ import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.domain.model.PlayerTarget
 import com.aperture.app.domain.model.UserPreferences
+import com.aperture.app.ui.components.ApertureWavyProgressBar
 import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.aperturePressScale
 import com.aperture.app.ui.screens.player.ExternalVideoApp
 import com.aperture.app.ui.screens.player.queryInstalledVideoPlayers
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 
 @Composable
 internal fun SettingsSubMenuHeader(
@@ -184,9 +188,18 @@ internal fun AppearanceSubMenu(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "Choose how cards, navigation bar, and glass depth look across Aperture",
+                    text = "Choose how cards, loaders, player controls, navigation bar, and glass depth behave across Aperture",
                     style = MaterialTheme.typography.bodySmall,
                     color = ApertureColors.TextTertiary,
+                )
+                UiStyleOptionCard(
+                    style = ApertureUiStyle.EXPRESSIVE,
+                    selected = selectedStyle == ApertureUiStyle.EXPRESSIVE,
+                    onClick = { onSelectUiStyle(ApertureUiStyle.EXPRESSIVE) },
+                    isFeatured = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_ui_style_expressive"),
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -240,25 +253,29 @@ private fun UiStyleOptionCard(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isFeatured: Boolean = false,
 ) {
-    val isGlassOption = style == ApertureUiStyle.GLASS
-    val shape = RoundedCornerShape(18.dp)
+    val isExpressiveOption = style == ApertureUiStyle.EXPRESSIVE
+    val isGlassLike = style == ApertureUiStyle.EXPRESSIVE || style == ApertureUiStyle.GLASS
+    val shape = RoundedCornerShape(if (isExpressiveOption) 22.dp else 18.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val borderColor by animateColorAsState(
         targetValue = if (selected) ApertureColors.AccentWhite else ApertureColors.GlassBorderSubtle,
-        animationSpec = tween(200),
+        animationSpec = if (isExpressiveOption) ApertureMotion.spatialDefault() else tween(200),
         label = "ui_style_border",
     )
     val bgColor = when {
-        selected && isGlassOption -> Color(0xAA1C1C24)
-        isGlassOption -> Color(0x7014141A)
+        selected && isExpressiveOption -> Color(0xBD1E212E)
+        isExpressiveOption -> Color(0x88151720)
+        selected && isGlassLike -> Color(0xAA1C1C24)
+        isGlassLike -> Color(0x7014141A)
         selected -> ApertureColors.CharcoalElevated
         else -> ApertureColors.Charcoal
     }
 
     Column(
         modifier = modifier
-            .defaultMinSize(minHeight = 140.dp)
+            .defaultMinSize(minHeight = if (isFeatured) 136.dp else 140.dp)
             .aperturePressScale(interactionSource = interactionSource)
             .clip(shape)
             .background(bgColor)
@@ -276,67 +293,99 @@ private fun UiStyleOptionCard(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Mini UI preview showing the card + curved nav bar difference
+        // Mini UI preview showing the card + curved nav bar + wavy bar difference
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(if (isExpressiveOption) 14.dp else 12.dp))
                 .background(
-                    if (isGlassOption) {
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF1A1B24),
-                                Color(0xFF0A0A0E),
-                            ),
+                    when {
+                        isExpressiveOption -> Brush.verticalGradient(
+                            colors = listOf(Color(0xFF1E2230), Color(0xFF0A0B10)),
                         )
-                    } else {
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF0A0A0A),
-                                Color(0xFF000000),
-                            ),
+                        isGlassLike -> Brush.verticalGradient(
+                            colors = listOf(Color(0xFF1A1B24), Color(0xFF0A0A0E)),
+                        )
+                        else -> Brush.verticalGradient(
+                            colors = listOf(Color(0xFF0A0A0A), Color(0xFF000000)),
                         )
                     },
                 )
                 .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(12.dp))
                 .padding(8.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.68f)
-                    .height(14.dp)
-                    .align(Alignment.TopStart)
-                    .clip(RoundedCornerShape(if (isGlassOption) 8.dp else 5.dp))
-                    .background(if (isGlassOption) Color.White.copy(alpha = 0.14f) else ApertureColors.CharcoalElevated)
-                    .border(
-                        0.5.dp,
-                        if (isGlassOption) Color.White.copy(alpha = 0.25f) else ApertureColors.GlassBorderSubtle,
-                        RoundedCornerShape(if (isGlassOption) 8.dp else 5.dp),
-                    ),
-            )
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(18.dp)
-                    .align(Alignment.BottomCenter)
-                    .clip(RoundedCornerShape(if (isGlassOption) 12.dp else 7.dp))
-                    .background(if (isGlassOption) Color(0xB31B1B22) else Color(0xFF151517))
-                    .border(
-                        0.75.dp,
-                        if (isGlassOption) Color.White.copy(alpha = 0.30f) else ApertureColors.GlassBorderSubtle,
-                        RoundedCornerShape(if (isGlassOption) 12.dp else 7.dp),
-                    ),
-                contentAlignment = Alignment.CenterStart,
+                    .align(Alignment.TopStart),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .padding(start = 5.dp)
-                        .width(24.dp)
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(if (isGlassOption) Color.White.copy(alpha = 0.28f) else ApertureColors.CharcoalElevated),
+                        .weight(0.68f)
+                        .height(14.dp)
+                        .clip(RoundedCornerShape(if (isGlassLike) 8.dp else 5.dp))
+                        .background(if (isGlassLike) Color.White.copy(alpha = 0.14f) else ApertureColors.CharcoalElevated)
+                        .border(
+                            0.5.dp,
+                            if (isGlassLike) Color.White.copy(alpha = 0.28f) else ApertureColors.GlassBorderSubtle,
+                            RoundedCornerShape(if (isGlassLike) 8.dp else 5.dp),
+                        ),
                 )
+                if (isExpressiveOption) {
+                    ApertureWavyProgressBar(
+                        progress = 0.72f,
+                        animateWave = true,
+                        height = 8.dp,
+                        strokeWidth = 2.dp,
+                        waveAmplitude = 1.4.dp,
+                        wavelength = 14.dp,
+                        color = ApertureColors.ExpressiveSilver,
+                        trackColor = Color.White.copy(alpha = 0.2f),
+                        modifier = Modifier.weight(0.32f),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(18.dp)
+                        .clip(RoundedCornerShape(if (isGlassLike) 12.dp else 7.dp))
+                        .background(if (isGlassLike) Color(0xB31B1B22) else Color(0xFF151517))
+                        .border(
+                            0.75.dp,
+                            if (isGlassLike) Color.White.copy(alpha = 0.32f) else ApertureColors.GlassBorderSubtle,
+                            RoundedCornerShape(if (isGlassLike) 12.dp else 7.dp),
+                        ),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 5.dp)
+                            .width(24.dp)
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (isGlassLike) Color.White.copy(alpha = 0.30f) else ApertureColors.CharcoalElevated),
+                    )
+                }
+                if (isExpressiveOption) {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.White.copy(alpha = 0.22f))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.36f), RoundedCornerShape(6.dp)),
+                    )
+                }
             }
         }
 
@@ -350,7 +399,7 @@ private fun UiStyleOptionCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
-                    imageVector = if (isGlassOption) Icons.Rounded.AutoAwesome else Icons.Rounded.Layers,
+                    imageVector = if (isGlassLike) Icons.Rounded.AutoAwesome else Icons.Rounded.Layers,
                     contentDescription = null,
                     tint = if (selected) ApertureColors.AccentWhite else ApertureColors.TextSecondary,
                     modifier = Modifier.size(16.dp),
@@ -361,6 +410,21 @@ private fun UiStyleOptionCard(
                     fontWeight = FontWeight.SemiBold,
                     color = ApertureColors.TextPrimary,
                 )
+                if (isExpressiveOption) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color.White.copy(alpha = 0.14f),
+                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.24f)),
+                    ) {
+                        Text(
+                            text = "Default",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ApertureColors.AccentWhite,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
             }
             if (selected) {
                 Icon(
@@ -1080,6 +1144,7 @@ internal fun SettingsSection(
     title: String,
     content: @Composable () -> Unit,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = title,
@@ -1088,7 +1153,7 @@ internal fun SettingsSection(
             color = ApertureColors.TextSecondary,
             modifier = Modifier.padding(start = 4.dp),
         )
-        GlassPanel(shape = RoundedCornerShape(20.dp)) {
+        GlassPanel(shape = RoundedCornerShape(if (isExpressive) 24.dp else 20.dp)) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 content()
             }
@@ -1107,12 +1172,14 @@ internal fun SettingsDivider() {
 @Composable
 internal fun SettingsLeadingIcon(icon: ImageVector) {
     val useGlass = LocalUseGlassUi.current
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val iconShape = RoundedCornerShape(if (isExpressive) 12.dp else 10.dp)
     Box(
         modifier = Modifier
             .size(34.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (useGlass) Color.White.copy(alpha = 0.08f) else ApertureColors.CharcoalElevated)
-            .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(10.dp)),
+            .clip(iconShape)
+            .background(if (useGlass) Color.White.copy(alpha = if (isExpressive) 0.11f else 0.08f) else ApertureColors.CharcoalElevated)
+            .border(0.5.dp, ApertureColors.GlassBorderSubtle, iconShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -1133,6 +1200,7 @@ internal fun SettingsToggleRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1151,9 +1219,21 @@ internal fun SettingsToggleRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            thumbContent = if (isExpressive && checked) {
+                {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(SwitchDefaults.IconSize),
+                    )
+                }
+            } else {
+                null
+            },
             colors = SwitchDefaults.colors(
                 checkedThumbColor = ApertureColors.PureBlack,
                 checkedTrackColor = ApertureColors.AccentWhite,
+                checkedIconColor = ApertureColors.PureBlack,
             ),
         )
     }
@@ -1169,6 +1249,7 @@ internal fun SettingsValueRow(
     subtitle: String? = null,
     valueColor: Color = ApertureColors.TextSecondary,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1187,15 +1268,15 @@ internal fun SettingsValueRow(
             }
         }
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = if (LocalUseGlassUi.current) Color.White.copy(alpha = 0.08f) else ApertureColors.CharcoalElevated,
+            shape = RoundedCornerShape(if (isExpressive) 50 else 10),
+            color = if (LocalUseGlassUi.current) Color.White.copy(alpha = 0.09f) else ApertureColors.CharcoalElevated,
             border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
         ) {
             Text(
                 text = value,
                 style = MaterialTheme.typography.labelMedium,
                 color = valueColor,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
             )
         }
     }

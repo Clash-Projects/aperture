@@ -40,7 +40,6 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,15 +75,21 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.aperture.app.R
 import com.aperture.app.data.local.WatchProgressEntity
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 
 val LocalAllowNsfw = compositionLocalOf { false }
 
 val LocalIsTv = compositionLocalOf { false }
 
 val LocalUseGlassUi = compositionLocalOf { true }
+
+val LocalUiStyle = compositionLocalOf { ApertureUiStyle.EXPRESSIVE }
+
+val LocalSubtleBlur = compositionLocalOf { true }
 
 fun adaptivePosterColumns(availableWidth: Dp): Int =
     ((availableWidth - 22.dp) / 118.dp).toInt().coerceIn(3, 8)
@@ -134,14 +139,20 @@ fun Modifier.aperturePressScale(
     pressedScale: Float = 0.97f,
 ): Modifier = composed {
     val isTv = LocalIsTv.current
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     if (!enabled || isTv) return@composed this
     val isPressed by interactionSource.collectIsPressedAsState()
+    val targetPressedScale = if (isExpressive && pressedScale == 0.97f) 0.955f else pressedScale
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
+        targetValue = if (isPressed) targetPressedScale else 1f,
+        animationSpec = if (isExpressive) {
+            ApertureMotion.spatialExpressiveBounce()
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            )
+        },
         label = "aperture_press_scale",
     )
     this.graphicsLayer {
@@ -153,25 +164,33 @@ fun Modifier.aperturePressScale(
 @Composable
 fun GlassPanel(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(18.dp),
+    shape: Shape = RoundedCornerShape(20.dp),
     backgroundColor: Color = ApertureColors.GlassSurface,
     borderColor: Color = ApertureColors.GlassBorder,
     content: @Composable () -> Unit,
 ) {
     val useGlass = LocalUseGlassUi.current
+    val uiStyle = LocalUiStyle.current
+    val subtleBlur = LocalSubtleBlur.current
+    val isExpressive = uiStyle == ApertureUiStyle.EXPRESSIVE
     val isTv = LocalIsTv.current
-    val resolvedBackground = if (useGlass && backgroundColor == ApertureColors.GlassSurface) {
-        Color(0xA6121318)
-    } else {
-        backgroundColor
+    val resolvedBackground = when {
+        isExpressive && backgroundColor == ApertureColors.GlassSurface -> ApertureColors.ExpressiveSurface
+        useGlass && backgroundColor == ApertureColors.GlassSurface -> Color(0xA6121318)
+        else -> backgroundColor
+    }
+    val topBorderAlpha = when {
+        isExpressive && subtleBlur -> 0.34f
+        useGlass -> 0.28f
+        else -> 0.16f
     }
     val borderModifier = if (useGlass && borderColor == ApertureColors.GlassBorder) {
         Modifier.border(
-            width = 0.75.dp,
+            width = if (isExpressive) 0.85.dp else 0.75.dp,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.30f),
-                    Color.White.copy(alpha = 0.10f),
+                    Color.White.copy(alpha = topBorderAlpha),
+                    Color.White.copy(alpha = 0.11f),
                     Color.White.copy(alpha = 0.04f),
                 ),
             ),
@@ -186,17 +205,17 @@ fun GlassPanel(
         shape = shape,
         color = resolvedBackground,
         tonalElevation = 0.dp,
-        shadowElevation = if (useGlass && !isTv) 8.dp else 0.dp,
+        shadowElevation = if (useGlass && !isTv) (if (isExpressive) 12.dp else 8.dp) else 0.dp,
     ) {
         if (useGlass) {
             Box(
                 modifier = Modifier.background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.10f),
-                            Color.White.copy(alpha = 0.02f),
+                            Color.White.copy(alpha = if (isExpressive && subtleBlur) 0.13f else 0.09f),
+                            Color.White.copy(alpha = if (isExpressive) 0.03f else 0.02f),
                             Color.Transparent,
-                            Color.White.copy(alpha = 0.03f),
+                            Color.White.copy(alpha = if (isExpressive) 0.04f else 0.02f),
                         ),
                     ),
                 ),
@@ -252,13 +271,15 @@ fun AperturePosterCard(
     val isBlocked = !allowNsfw && !ContentSafetyFilter.isSafe(item)
     if (isBlocked) return
     val isTv = LocalIsTv.current
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val cardShape = RoundedCornerShape(if (isExpressive) 18.dp else 14.dp)
     val interactionSource = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
             .width(width)
             .aperturePressScale(interactionSource = interactionSource)
-            .clip(RoundedCornerShape(14.dp))
-            .apertureFocusRing(shape = RoundedCornerShape(14.dp))
+            .clip(cardShape)
+            .apertureFocusRing(shape = cardShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
@@ -269,9 +290,13 @@ fun AperturePosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.67f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(ApertureColors.Charcoal)
-                .border(0.75.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(14.dp)),
+                .clip(cardShape)
+                .background(if (isExpressive) Color(0xFF14161E) else ApertureColors.Charcoal)
+                .border(
+                    width = if (isExpressive) 0.85.dp else 0.75.dp,
+                    color = if (isExpressive) ApertureColors.GlassBorder else ApertureColors.GlassBorderSubtle,
+                    shape = cardShape,
+                ),
         ) {
             AsyncImage(
                 model = ImageRequest.Builder(context)
@@ -384,15 +409,33 @@ fun ApertureSearchResultCard(
     if (isBlocked) return
 
     val isTv = LocalIsTv.current
-    val shape = RoundedCornerShape(16.dp)
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val useGlass = LocalUseGlassUi.current
+    val shape = RoundedCornerShape(if (isExpressive) 20.dp else 16.dp)
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .aperturePressScale(interactionSource = interactionSource, pressedScale = 0.985f)
             .clip(shape)
-            .background(ApertureColors.Charcoal)
-            .border(0.75.dp, ApertureColors.GlassBorderSubtle, shape)
+            .background(
+                when {
+                    isExpressive -> ApertureColors.ExpressiveSurface
+                    useGlass -> ApertureColors.GlassSurface
+                    else -> ApertureColors.Charcoal
+                },
+            )
+            .border(
+                width = if (isExpressive) 0.85.dp else 0.75.dp,
+                color = if (isExpressive) ApertureColors.GlassBorder else ApertureColors.GlassBorderSubtle,
+                shape = shape,
+            )
             .apertureFocusRing(shape = shape, focusedScale = 1.015f)
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick,
+            )
             .padding(10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -521,13 +564,15 @@ fun ContinueWatchingCard(
         (entry.positionMs.toFloat() / entry.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val cardShape = RoundedCornerShape(if (isExpressive) 18.dp else 14.dp)
     val interactionSource = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
             .width(204.dp)
             .aperturePressScale(interactionSource = interactionSource)
-            .clip(RoundedCornerShape(14.dp))
-            .apertureFocusRing(shape = RoundedCornerShape(14.dp))
+            .clip(cardShape)
+            .apertureFocusRing(shape = cardShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
@@ -538,9 +583,13 @@ fun ContinueWatchingCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(ApertureColors.Charcoal)
-                .border(0.75.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(14.dp)),
+                .clip(cardShape)
+                .background(if (isExpressive) Color(0xFF14161E) else ApertureColors.Charcoal)
+                .border(
+                    width = if (isExpressive) 0.85.dp else 0.75.dp,
+                    color = if (isExpressive) ApertureColors.GlassBorder else ApertureColors.GlassBorderSubtle,
+                    shape = cardShape,
+                ),
         ) {
             AsyncImage(
                 model = entry.backdropUrl.ifBlank { entry.posterUrl },
@@ -558,12 +607,16 @@ fun ContinueWatchingCard(
                     ),
             )
             Surface(
-                shape = CircleShape,
+                shape = if (isExpressive) RoundedCornerShape(14.dp) else CircleShape,
                 color = Color.Black.copy(alpha = 0.65f),
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .size(38.dp)
-                    .border(0.75.dp, ApertureColors.GlassBorder, CircleShape),
+                    .size(if (isExpressive) 42.dp else 38.dp)
+                    .border(
+                        width = if (isExpressive) 0.9.dp else 0.75.dp,
+                        color = ApertureColors.GlassBorder,
+                        shape = if (isExpressive) RoundedCornerShape(14.dp) else CircleShape,
+                    ),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -577,7 +630,7 @@ fun ContinueWatchingCard(
 
             if (entry.season > 0 && entry.episode > 0) {
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
+                    shape = RoundedCornerShape(if (isExpressive) 50 else 6),
                     color = Color.Black.copy(alpha = 0.75f),
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -587,7 +640,7 @@ fun ContinueWatchingCard(
                         text = "S${entry.season} • E${entry.episode}",
                         style = MaterialTheme.typography.labelSmall,
                         color = ApertureColors.TextPrimary,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                 }
             }
@@ -602,19 +655,34 @@ fun ContinueWatchingCard(
                 )
             }
 
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(Color.White.copy(alpha = 0.18f)),
-            ) {
+            if (isExpressive) {
+                ApertureWavyProgressBar(
+                    progress = progress,
+                    animateWave = false,
+                    height = 7.dp,
+                    strokeWidth = 2.6.dp,
+                    waveAmplitude = 0.dp,
+                    color = ApertureColors.ExpressiveSilver,
+                    trackColor = Color.White.copy(alpha = 0.22f),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                )
+            } else {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(progress)
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
                         .height(3.dp)
-                        .background(ApertureColors.AccentWhite),
-                )
+                        .background(Color.White.copy(alpha = 0.18f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .height(3.dp)
+                            .background(ApertureColors.AccentWhite),
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -833,75 +901,89 @@ fun HomeRefreshingBanner(
     onRefreshClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     GlassPanel(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (isExpressive) 22.dp else 16.dp),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .testTag("home_refresh_banner"),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 10.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    color = ApertureColors.AccentWhite,
-                    strokeWidth = 2.dp,
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Refreshing page to get exact new content…",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ApertureColors.TextPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "Updating live catalog rows",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ApertureColors.TextTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Surface(
-                onClick = onRefreshClick,
-                shape = RoundedCornerShape(50),
-                color = ApertureColors.CharcoalElevated,
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .border(0.75.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(50))
-                    .testTag("home_refresh_banner_button"),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Refresh page",
-                        tint = ApertureColors.AccentWhite,
-                        modifier = Modifier.size(16.dp),
+                    ApertureLoadingIndicator(
+                        size = 20.dp,
+                        color = ApertureColors.AccentWhite,
+                        strokeWidth = 2.dp,
                     )
-                    Text(
-                        text = "Refresh",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ApertureColors.TextPrimary,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Refreshing page to get exact new content…",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ApertureColors.TextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Updating live catalog rows",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ApertureColors.TextTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
+                Surface(
+                    onClick = onRefreshClick,
+                    shape = RoundedCornerShape(50),
+                    color = ApertureColors.CharcoalElevated,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .border(0.75.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(50))
+                        .testTag("home_refresh_banner_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh page",
+                            tint = ApertureColors.AccentWhite,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Refresh",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ApertureColors.TextPrimary,
+                        )
+                    }
+                }
+            }
+            if (isExpressive) {
+                ApertureWavyProgressBar(
+                    progress = null,
+                    height = 7.dp,
+                    strokeWidth = 2.dp,
+                    waveAmplitude = 1.6.dp,
+                    wavelength = 18.dp,
+                    color = ApertureColors.ExpressiveSilver,
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
+                )
             }
         }
     }

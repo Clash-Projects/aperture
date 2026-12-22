@@ -33,11 +33,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 import kotlinx.coroutines.delay
 
 /**
@@ -50,6 +53,8 @@ fun AppOpenRefreshHintPopup(
     modifier: Modifier = Modifier,
 ) {
     var visible by remember { mutableStateOf(false) }
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val useGlass = LocalUseGlassUi.current
 
     LaunchedEffect(triggerId) {
         if (triggerId <= 0L) return@LaunchedEffect
@@ -67,19 +72,42 @@ fun AppOpenRefreshHintPopup(
     ) {
         AnimatedVisibility(
             visible = visible,
-            enter = slideInVertically(initialOffsetY = { -it - 24 }) + fadeIn(),
+            enter = slideInVertically(
+                animationSpec = if (isExpressive) {
+                    ApertureMotion.spatialExpressiveBounce()
+                } else {
+                    ApertureMotion.effectsDefault()
+                },
+                initialOffsetY = { -it - 24 },
+            ) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { -it - 24 }) + fadeOut(),
         ) {
+            val bannerShape = RoundedCornerShape(if (isExpressive) 50 else 16)
             Row(
                 modifier = Modifier
                     .widthIn(max = 420.dp)
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xEB141417))
-                    .border(0.75.dp, ApertureColors.GlassBorder, RoundedCornerShape(16.dp))
+                    .clip(bannerShape)
+                    .background(
+                        when {
+                            isExpressive -> Color(0xDC151720)
+                            useGlass -> Color(0xD8141418)
+                            else -> Color(0xEB141417)
+                        },
+                    )
+                    .border(
+                        width = if (isExpressive) 0.9.dp else 0.75.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (isExpressive) 0.36f else 0.24f),
+                                Color.White.copy(alpha = 0.08f),
+                            ),
+                        ),
+                        shape = bannerShape,
+                    )
                     .clickable { visible = false }
-                    .padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp)
+                    .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
                     .testTag("app_open_refresh_hint_popup"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
