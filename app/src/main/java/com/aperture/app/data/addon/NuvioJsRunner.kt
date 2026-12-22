@@ -3,6 +3,8 @@ package com.aperture.app.data.addon
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
@@ -1441,20 +1443,69 @@ class NuvioJsRunner @Inject constructor(
 
                 // Stream resolution dispatch across Nuvio / Zangetsu / Sora / Seanime contracts
                 let rawResult = null;
-                if (typeof extObj.getStreams === "function") {
-                  rawResult = await extObj.getStreams(__inv.id, __inv.mediaType, __inv.season, __inv.episode);
-                } else if (typeof getStreams === "function") {
-                  rawResult = await getStreams(__inv.id, __inv.mediaType, __inv.season, __inv.episode);
-                } else if (typeof extObj.getVideoSources === "function") {
-                  rawResult = await extObj.getVideoSources(__inv.subjectId || __inv.id, { fast: true });
-                } else if (typeof getVideoSources === "function") {
-                  rawResult = await getVideoSources(__inv.subjectId || __inv.id, { fast: true });
-                } else if (typeof extObj.extractStreamUrl === "function") {
-                  rawResult = await extObj.extractStreamUrl(__inv.subjectId || __inv.id);
-                } else if (typeof extractStreamUrl === "function") {
-                  rawResult = await extractStreamUrl(__inv.subjectId || __inv.id);
-                } else if (typeof extObj.findEpisodeServer === "function") {
-                  rawResult = await extObj.findEpisodeServer({ id: __inv.subjectId || __inv.id, number: __inv.episode, title: __inv.title }, "default");
+                const fnGetStreams = __pickFn("getStreams");
+                const fnGetVideo = __pickFn("getVideoSources");
+                const fnExtractStream = __pickFn("extractStreamUrl");
+                const fnFindServer = __pickFn("findEpisodeServer");
+                if (fnGetStreams) {
+                  rawResult = await fnGetStreams(__inv.id, __inv.mediaType, __inv.season, __inv.episode);
+                } else if (fnGetVideo) {
+                  const directId = String(__inv.subjectId || __inv.id || "");
+                  if (directId.indexOf("://") !== -1) {
+                    rawResult = await fnGetVideo(directId, { fast: true });
+                  } else {
+                    const queryTitle = String(__inv.title || "").trim();
+                    const fnSearch = __pickFn("search");
+                    const fnGetDetail = __pickFn("getDetail");
+                    const fnGetEpisodes = __pickFn("getEpisodes");
+                    if (!queryTitle || !fnSearch || (!fnGetDetail && !fnGetEpisodes)) {
+                      window.ApertureBridge.submitResult(JSON.stringify({ streams: [], subtitles: [] }));
+                      return;
+                    }
+                    const norm = function(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); };
+                    const targetNorm = norm(queryTitle);
+                    const hits = await fnSearch(queryTitle, 1, {});
+                    const list = Array.isArray(hits) ? hits : (hits && Array.isArray(hits.items) ? hits.items : []);
+                    if (!list.length) {
+                      window.ApertureBridge.submitResult(JSON.stringify({ streams: [], subtitles: [] }));
+                      return;
+                    }
+                    let best = list.find(function(it) { return norm(it && (it.title || it.name)) === targetNorm; })
+                      || list.find(function(it) { return norm(it && (it.title || it.name)).indexOf(targetNorm) !== -1; })
+                      || list[0];
+                    const itemUrl = String((best && (best.url || best.id)) || "");
+                    if (!itemUrl) {
+                      window.ApertureBridge.submitResult(JSON.stringify({ streams: [], subtitles: [] }));
+                      return;
+                    }
+                    let eps = [];
+                    if (fnGetDetail) {
+                      const det = await fnGetDetail(itemUrl, { category: "sub" });
+                      if (det && Array.isArray(det.episodes)) eps = det.episodes;
+                    }
+                    if (!eps.length && fnGetEpisodes) {
+                      const epRes = await fnGetEpisodes(itemUrl, { category: "sub" });
+                      if (Array.isArray(epRes)) eps = epRes;
+                    }
+                    if (!eps.length) {
+                      window.ApertureBridge.submitResult(JSON.stringify({ streams: [], subtitles: [] }));
+                      return;
+                    }
+                    const wantEp = Number(__inv.episode || 1);
+                    const chosen = (__inv.mediaType === "movie" && eps.length === 1)
+                      ? eps[0]
+                      : (eps.find(function(ep) { return Number(ep && (ep.number || ep.episode || ep.id)) === wantEp; }) || eps[0]);
+                    const epUrl = String((chosen && (chosen.url || chosen.id)) || "");
+                    if (!epUrl) {
+                      window.ApertureBridge.submitResult(JSON.stringify({ streams: [], subtitles: [] }));
+                      return;
+                    }
+                    rawResult = await fnGetVideo(epUrl, { fast: true });
+                  }
+                } else if (fnExtractStream) {
+                  rawResult = await fnExtractStream(__inv.subjectId || __inv.id);
+                } else if (fnFindServer) {
+                  rawResult = await fnFindServer({ id: __inv.subjectId || __inv.id, number: __inv.episode, title: __inv.title }, "default");
                 } else if (typeof module.exports === "function") {
                   rawResult = await module.exports(__inv.id, __inv.mediaType, __inv.season, __inv.episode);
                 } else {
@@ -1478,6 +1529,13 @@ class NuvioJsRunner @Inject constructor(
                     resolvedStreams = [{ url: rawResult.stream, quality: "Auto", headers: rawResult.headers || {} }];
                   }
                   if (Array.isArray(rawResult.subtitles)) resolvedSubtitles = rawResult.subtitles;
+                }
+                if (!resolvedSubtitles.length) {
+                  resolvedStreams.forEach(function(st) {
+                    if (st && Array.isArray(st.subtitles)) {
+                      resolvedSubtitles = resolvedSubtitles.concat(st.subtitles);
+                    }
+                  });
                 }
                 window.ApertureBridge.submitResult(JSON.stringify({ streams: resolvedStreams, subtitles: resolvedSubtitles }));
               } catch (e) {
@@ -1511,8 +1569,12 @@ class NuvioJsRunner @Inject constructor(
         private val onResult: (String) -> Unit,
     ) {
         private val fetchBuffers = ConcurrentHashMap<Int, FetchBuffer>()
+        private val mainHandler = Handler(Looper.getMainLooper())
+        @Volatile
+        private var disposed = false
 
         fun clearBuffers() {
+            disposed = true
             fetchBuffers.clear()
         }
 
@@ -1650,7 +1712,13 @@ class NuvioJsRunner @Inject constructor(
             error: String?,
         ) {
             val js = "typeof window.__onApertureFetchDone==='function' ? window.__onApertureFetchDone($requestId, $ok, $status, ${JSONObject.quote(statusText)}, ${JSONObject.quote(finalUrl)}, ${JSONObject.quote(headersJson)}, ${if (error == null) "null" else JSONObject.quote(error)}) : 'MISSING_HANDLER';"
-            val posted = webView.post {
+            // CRITICAL: Never use webView.post() on an unattached headless WebView —
+            // View.post() queues Runnables waiting for onAttachedToWindow(), which never fires!
+            val posted = mainHandler.post {
+                if (disposed) {
+                    fetchBuffers.remove(requestId)
+                    return@post
+                }
                 runCatching {
                     webView.evaluateJavascript(js) { evalRet ->
                         if (requestId <= 6 || evalRet == "\"MISSING_HANDLER\"") {
@@ -1663,7 +1731,7 @@ class NuvioJsRunner @Inject constructor(
                 }
             }
             if (!posted) {
-                appLogger.w(TAG, "[JS fetch #$requestId] webView.post returned false")
+                appLogger.w(TAG, "[JS fetch #$requestId] mainHandler.post returned false")
                 fetchBuffers.remove(requestId)
             }
         }
