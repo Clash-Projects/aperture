@@ -209,4 +209,56 @@ class AddonProtocolAndHealthTest {
         assertTrue(brokenChapter.isFailure)
         assertNotNull(brokenChapter.exceptionOrNull())
     }
+
+    @Test
+    fun `AddonManifestParser parses Zangetsu-style index json with sources file singular type and relative logo`() {
+        val indexJson = """
+            {
+              "name": "Sample JS Providers",
+              "description": "Demo repo using sources + file + singular type",
+              "sources": [
+                {
+                  "id": "demo_anime",
+                  "name": "Demo Anime",
+                  "version": "1.0.2",
+                  "type": "anime",
+                  "lang": "en",
+                  "file": "providers/demo_anime.js",
+                  "logo": "icons/demo_anime.png",
+                  "nsfw": false
+                },
+                {
+                  "id": "demo_movie",
+                  "name": "Demo Movie",
+                  "version": "1.0.4",
+                  "type": "movie",
+                  "lang": "hi",
+                  "file": "providers/demo_movie.js",
+                  "nsfw": false
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val manifest = AddonManifestParser.parse(
+            rawJson = indexJson,
+            sourceUrl = "https://raw.example.com/owner/repo/main/index.json",
+            json = json,
+        ).getOrThrow()
+
+        assertEquals(AddonManifest.TYPE_PROVIDER_REPO, manifest.type)
+        assertEquals(2, manifest.providers.size)
+
+        val anime = manifest.providers[0]
+        assertEquals("https://raw.example.com/owner/repo/main/providers/demo_anime.js", anime.sourceUrl)
+        assertEquals("https://raw.example.com/owner/repo/main/icons/demo_anime.png", anime.logoUrl)
+        assertEquals(listOf("anime"), anime.types)
+        assertEquals("js", anime.format)
+        assertEquals("zangetsu", anime.scriptFormat)
+
+        val movie = manifest.providers[1]
+        assertEquals("https://raw.example.com/owner/repo/main/providers/demo_movie.js", movie.sourceUrl)
+        assertEquals(listOf("movie"), movie.types)
+        assertEquals(listOf("hi"), movie.languages)
+    }
 }

@@ -548,6 +548,7 @@ class AddonRepository @Inject constructor(
             if (!hasFileExt) {
                 add("$withoutQuery/manifest.json")
                 add("$withoutQuery/repo.json")
+                add("$withoutQuery/index.json")
                 add("$withoutQuery/index.min.json")
             }
         }

@@ -77,14 +77,17 @@ object AddonManifestParser {
             .mapNotNull { resolveRelativeOrAbsoluteUrl(it, inferredBaseUrl) }
             .distinct()
 
-        // CloudStream / Nuvio multi-provider repository manifest (repo.json, scrapers manifest, pluginLists, .cs3/.js manifest)
+        // Multi-provider repository manifest (repo.json, index.json, scrapers manifest, pluginLists, .cs3/.js manifest)
         val isRepoOrScriptManifest = obj.containsKey("pluginLists") ||
             obj.containsKey("scrapers") ||
             obj.containsKey("plugins") ||
+            obj.containsKey("sources") ||
+            obj.containsKey("providers") ||
+            obj.containsKey("extractors") ||
             rawType.equals("JS_PLUGIN", ignoreCase = true) ||
             rawType.equals(AddonManifest.TYPE_PROVIDER_REPO, ignoreCase = true) ||
             ((obj.containsKey("internalName") || obj.containsKey("tvTypes")) && !obj.containsKey("resources")) ||
-            ((obj.containsKey("bundleUrl") || obj.containsKey("scriptUrl") || obj.containsKey("filename")) && !obj.containsKey("endpoints"))
+            ((obj.containsKey("bundleUrl") || obj.containsKey("scriptUrl") || obj.containsKey("filename") || obj.containsKey("file")) && !obj.containsKey("endpoints"))
 
         if (isRepoOrScriptManifest && !obj.containsKey("endpoints") && !obj.containsKey("resources")) {
             return parseRepositoryObjectManifest(
@@ -842,7 +845,10 @@ object AddonManifestParser {
                         .orEmpty()
                     val pTypes = (parseStringArray(entry["types"]) +
                         parseStringArray(entry["tvTypes"]) +
-                        parseStringArray(entry["supportedTypes"]))
+                        parseStringArray(entry["supportedTypes"]) +
+                        listOfNotNull(
+                            (entry["type"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
+                        ))
                         .map { it.lowercase(Locale.ROOT) }
                         .distinct()
                     val pLangs = (parseStringArray(entry["languages"]) +
@@ -857,6 +863,7 @@ object AddonManifestParser {
 
                     val rawEntryUrl = ((entry["url"] as? JsonPrimitive)?.contentOrNull
                         ?: (entry["scriptUrl"] as? JsonPrimitive)?.contentOrNull
+                        ?: (entry["file"] as? JsonPrimitive)?.contentOrNull
                         ?: (entry["filename"] as? JsonPrimitive)?.contentOrNull
                         ?: (entry["downloadUrl"] as? JsonPrimitive)?.contentOrNull
                         ?: (entry["manifestUrl"] as? JsonPrimitive)?.contentOrNull)
@@ -865,17 +872,30 @@ object AddonManifestParser {
 
                     val resolvedEntryUrl = resolveRelativeOrAbsoluteUrl(rawEntryUrl, fallbackBaseUrl).orEmpty()
                     val streamPath = (entry["streamPath"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-                    val logo = ((entry["logo"] as? JsonPrimitive)?.contentOrNull
+                    val rawLogo = ((entry["logo"] as? JsonPrimitive)?.contentOrNull
                         ?: (entry["iconUrl"] as? JsonPrimitive)?.contentOrNull
                         ?: (entry["icon"] as? JsonPrimitive)?.contentOrNull)
                         ?.trim()
                         .orEmpty()
+                    val logo = if (rawLogo.isNotEmpty()) {
+                        resolveRelativeOrAbsoluteUrl(rawLogo, fallbackBaseUrl).orEmpty()
+                    } else {
+                        ""
+                    }
                     val desc = (entry["description"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
                     val enabledFlag = (entry["enabled"] as? JsonPrimitive)?.booleanOrNull
                         ?: (((entry["status"] as? JsonPrimitive)?.intOrNull ?: 1) != 0)
                     val explicitFormat = (entry["format"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
                     val detectedFormat = explicitFormat.ifBlank {
                         detectProviderFormat(resolvedEntryUrl.ifBlank { rawEntryUrl }, streamPath)
+                    }
+                    val explicitScriptFormat = (entry["scriptFormat"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                    val detectedScriptFormat = explicitScriptFormat.ifBlank {
+                        if (detectedFormat == "js" && rawEntryUrl.replace('\\', '/').startsWith("providers/", ignoreCase = true)) {
+                            "zangetsu"
+                        } else {
+                            ""
+                        }
                     }
                     val entryMaintainer = extractMaintainer(entry, resolvedEntryUrl).ifBlank { defaultMaintainer }
                     val entryNsfw = extractNsfwFlag(entry)
@@ -891,6 +911,7 @@ object AddonManifestParser {
                             sourceUrl = resolvedEntryUrl,
                             streamPath = streamPath,
                             format = detectedFormat,
+                            scriptFormat = detectedScriptFormat,
                             logoUrl = logo,
                             description = desc,
                             isEnabled = enabledFlag,
