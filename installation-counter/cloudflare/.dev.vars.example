@@ -1,4 +1,0 @@
-# Copy this file to .dev.vars for local `npx wrangler dev` testing only.
-# NEVER commit .dev.vars with real credentials.
-ADMIN_PASSWORD=change-me-to-a-strong-password
-SESSION_SECRET=change-me-to-a-random-32-byte-secret

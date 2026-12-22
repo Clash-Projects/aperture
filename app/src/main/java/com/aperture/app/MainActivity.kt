@@ -28,7 +28,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.aperture.app.data.analytics.InstallationTracker
 import com.aperture.app.data.cloud.AccountRepository
 import com.aperture.app.data.tracker.TraktAuthRepository
 import com.aperture.app.data.update.AppUpdateChecker
@@ -67,9 +66,6 @@ class MainActivity : ComponentActivity() {
     lateinit var accountRepository: AccountRepository
 
     @Inject
-    lateinit var installationTracker: InstallationTracker
-
-    @Inject
     lateinit var traktAuthRepository: TraktAuthRepository
 
     private var wasStopped = false
@@ -77,7 +73,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        installationTracker.retryIfPending()
         if (wasStopped) {
             wasStopped = false
             openPopupTrigger.longValue = System.currentTimeMillis()

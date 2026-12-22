@@ -1,11 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
-    <cloud-backup>
-        <!-- Exclude install counter so reinstalls count as fresh unique installations -->
-        <exclude domain="file" path="datastore/aperture_install_counter.preferences_pb" />
-    </cloud-backup>
-    <device-transfer>
-        <!-- Exclude install counter so transfers to a new device count cleanly -->
-        <exclude domain="file" path="datastore/aperture_install_counter.preferences_pb" />
-    </device-transfer>
+    <cloud-backup />
+    <device-transfer />
 </data-extraction-rules>

@@ -97,7 +97,6 @@ Aperture contains **no** built-in scrapers, bundled streams, or private catalog 
 
 - `app/src/main/java/com/aperture/app/` — Kotlin source (`data/`, `domain/`, `di/`, `ui/`)
 - `firestore.rules`, `firebase-blueprint.json`, `firestore.test.js` — Cloud Firestore schema, zero-trust security rules, and unit tests
-- `installation-counter/` — Optional anonymous install counter utilities
 - `AGENT.md` — Architecture reference and contributor conventions
 
 ---

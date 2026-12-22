@@ -5,7 +5,6 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
-import com.aperture.app.data.analytics.InstallationTracker
 import com.aperture.app.data.logging.AppLogger
 import dagger.hilt.android.HiltAndroidApp
 import okhttp3.Dispatcher
@@ -21,13 +20,9 @@ class ApertureApp : Application(), ImageLoaderFactory {
     @Inject
     lateinit var appLogger: AppLogger
 
-    @Inject
-    lateinit var installationTracker: InstallationTracker
-
     override fun onCreate() {
         super.onCreate()
         appLogger.installCrashHandler()
-        installationTracker.startTracking()
     }
 
     override fun newImageLoader(): ImageLoader {
