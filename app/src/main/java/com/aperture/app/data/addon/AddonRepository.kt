@@ -525,12 +525,13 @@ class AddonRepository @Inject constructor(
                 continue
             }
             val rawText = if (isZipArchive(bytes)) {
-                extractCs3MetadataJson(bytes) ?: run {
-                    lastError = IllegalArgumentException("Could not find manifest.json inside .cs3 archive.")
-                    continue
-                }
+                extractCs3MetadataJson(bytes)
             } else {
                 bytes.toString(Charsets.UTF_8)
+            }
+            if (rawText == null) {
+                lastError = IllegalArgumentException("Could not find manifest.json inside .cs3 archive.")
+                continue
             }
             val parsed = parseAndSaveRepository(
                 rawJson = rawText,
