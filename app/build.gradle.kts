@@ -110,7 +110,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     implementation(libs.okhttp.core)
-    implementation(libs.okhttp.logging)
+    // implementation(libs.okhttp.logging) // Unused
     implementation(libs.jsoup)
 
     implementation(libs.room.runtime)
@@ -124,7 +124,7 @@ dependencies {
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.exoplayer.dash)
     implementation(libs.media3.exoplayer.smoothstreaming)
-    implementation(libs.media3.exoplayer.rtsp)
+    // implementation(libs.media3.exoplayer.rtsp) // Unused
     implementation(libs.media3.ui)
     implementation(libs.media3.common)
     implementation(libs.media3.datasource.okhttp)

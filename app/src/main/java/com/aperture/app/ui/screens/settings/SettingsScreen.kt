@@ -120,7 +120,7 @@ private enum class SettingsSubMenu(
     APPEARANCE("Appearance & UI", "Switch between M3 Expressive, Glass, and Classic"),
     PLAYBACK("Playback & Subtitles", "Quality, audio, speed, aspect ratio, and captions"),
     GESTURES("Gestures & Controls", "Touch swipes, hold for 2x, seek step, and timer"),
-    ADDONS("Extensions", "Movies & Series, Anime, Manga, Novels & Repositories"),
+    ADDONS("Addons", "Movies & TV, Anime, Repositories & more"),
     SAFETY("Content & Safety", "NSFW / 18+ content filtering"),
     STORAGE("Storage & Diagnostics", "Cache, watch history, hidden categories, and logs"),
     ABOUT("About & Developer", "App version, links, and creator channels"),
@@ -306,9 +306,9 @@ fun SettingsScreen(
             add(
                 HubBoxSpec(
                     menu = SettingsSubMenu.ADDONS,
-                    title = "Extensions & Addons",
+                    title = "Addons",
                     summary = if (installedAddons.isEmpty()) {
-                        "Movies & Series, Anime, Manga & Novels"
+                        "Movies & TV, Anime & Repositories"
                     } else {
                         "$enabledAddonsCount of ${installedAddons.size} active • $addonsEcoCount ecosystem${if (addonsEcoCount == 1) "" else "s"}"
                     },

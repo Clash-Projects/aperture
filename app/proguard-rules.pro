@@ -66,6 +66,24 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
+-keep @kotlinx.serialization.Serializable class com.aperture.app.data.update.** { *; }
+-keep,includedescriptorclasses class com.aperture.app.data.update.**$$serializer { *; }
+-keepclassmembers class com.aperture.app.data.update.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.aperture.app.data.update.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+-keep @kotlinx.serialization.Serializable class com.aperture.app.domain.model.** { *; }
+-keep,includedescriptorclasses class com.aperture.app.domain.model.**$$serializer { *; }
+-keepclassmembers class com.aperture.app.domain.model.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.aperture.app.domain.model.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
 # OkHttp / Conscrypt optional warnings
 -dontwarn okhttp3.**
 -dontwarn okio.**

@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
@@ -98,10 +99,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -222,19 +225,21 @@ fun AddonsSection(
             onOpenQrTransfer = { showQrTransferDialog = true },
         )
 
-        // When in Repositories or Extensions, allow crisp workspace toggle if desired
-        if (workspace == AddonWorkspace.REPOSITORIES) {
+        // Clean single workspace switcher (Addons | Repositories)
+        if (workspace != AddonWorkspace.TESTING) {
             WorkspaceModeSwitcher(
                 workspace = workspace,
                 onSelect = { workspace = it },
             )
         }
 
-        // Full-width 4 Category Selector (Movies & TV, Anime, Manga, Novels)
-        CategorySelectorBar(
-            selectedCategory = selectedCategory,
-            onSelectCategory = { selectedCategory = it },
-        )
+        // Category selector applies to Addons & Testing workspaces
+        if (workspace != AddonWorkspace.REPOSITORIES) {
+            CategorySelectorBar(
+                selectedCategory = selectedCategory,
+                onSelectCategory = { selectedCategory = it },
+            )
+        }
 
         AnimatedContent(
             targetState = workspace,
@@ -269,7 +274,7 @@ fun AddonsSection(
                                 res.onSuccess { installed ->
                                     onStatusMessage("Installed ${AddonHubConfig.displayNameFor(installed.manifest)}")
                                 }.onFailure { err ->
-                                    onStatusMessage(err.message ?: "Failed to import extension file.")
+                                    onStatusMessage(err.message ?: "Failed to import addon file.")
                                 }
                             }
                         },
@@ -484,9 +489,9 @@ private fun ExtensionsWorkspaceTopBar(
                 Column {
                     Text(
                         text = when (workspace) {
-                            AddonWorkspace.EXTENSIONS -> "Extensions"
+                            AddonWorkspace.EXTENSIONS -> "Addons"
                             AddonWorkspace.REPOSITORIES -> "Repositories"
-                            AddonWorkspace.TESTING -> "Extension Testing"
+                            AddonWorkspace.TESTING -> "Addon Testing"
                         },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -496,7 +501,7 @@ private fun ExtensionsWorkspaceTopBar(
                     )
                     if (workspace != AddonWorkspace.TESTING) {
                         Text(
-                            text = statusMessage ?: "Manage plugins & sources",
+                            text = statusMessage ?: "Manage addons & sources",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (statusMessage != null) ApertureColors.AccentWhite else ApertureColors.TextTertiary,
                             maxLines = 1,
@@ -520,33 +525,6 @@ private fun ExtensionsWorkspaceTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(
-                        onClick = {
-                            onSwitchWorkspace(
-                                if (workspace == AddonWorkspace.REPOSITORIES) AddonWorkspace.EXTENSIONS
-                                else AddonWorkspace.REPOSITORIES,
-                            )
-                        },
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .apertureFocusRing(shape = CircleShape)
-                            .testTag("addons_repo_button"),
-                    ) {
-                        Icon(
-                            imageVector = if (workspace == AddonWorkspace.REPOSITORIES) {
-                                Icons.Rounded.Extension
-                            } else {
-                                Icons.Rounded.Inventory2
-                            },
-                            contentDescription = "Switch Extensions and Repositories",
-                            tint = if (workspace == AddonWorkspace.REPOSITORIES) {
-                                ApertureColors.AccentWhite
-                            } else {
-                                ApertureColors.TextSecondary
-                            },
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    IconButton(
                         onClick = { onSwitchWorkspace(AddonWorkspace.TESTING) },
                         modifier = Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -555,7 +533,7 @@ private fun ExtensionsWorkspaceTopBar(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Science,
-                            contentDescription = "Extension Testing",
+                            contentDescription = "Addon Testing",
                             tint = ApertureColors.TextSecondary,
                             modifier = Modifier.size(20.dp),
                         )
@@ -607,7 +585,7 @@ private fun WorkspaceModeSwitcher(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             listOf(
-                Triple(AddonWorkspace.EXTENSIONS, "Extensions", Icons.Rounded.Extension),
+                Triple(AddonWorkspace.EXTENSIONS, "Addons", Icons.Rounded.Extension),
                 Triple(AddonWorkspace.REPOSITORIES, "Repositories", Icons.Rounded.Inventory2),
             ).forEach { (mode, label, icon) ->
                 val selected = workspace == mode
@@ -734,6 +712,11 @@ private fun ExtensionsWorkspaceContent(
     onOpenSettings: (String) -> Unit,
     onStatusMessage: (String) -> Unit,
 ) {
+    if (category == AddonContentCategory.MANGA || category == AddonContentCategory.NOVELS) {
+        CategoryComingSoonCard(category = category)
+        return
+    }
+
     var searchQuery by remember(category) { mutableStateOf("") }
     var selectedLanguage by remember(category) { mutableStateOf<String?>(null) }
     var showLanguageMenu by remember { mutableStateOf(false) }
@@ -855,7 +838,7 @@ private fun ExtensionsWorkspaceContent(
             onValueChange = { searchQuery = it },
             placeholder = {
                 Text(
-                    text = "Search extensions...",
+                    text = "Search addons...",
                     color = ApertureColors.TextTertiary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -892,7 +875,7 @@ private fun ExtensionsWorkspaceContent(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.UploadFile,
-                            contentDescription = "Import extension file",
+                            contentDescription = "Import addon file",
                             tint = ApertureColors.TextSecondary,
                             modifier = Modifier.size(20.dp),
                         )
@@ -1076,7 +1059,7 @@ private fun ExtensionsWorkspaceContent(
                                 onCheckUpdates { res ->
                                     res.onSuccess { count ->
                                         onStatusMessage(
-                                            if (count > 0) "$count update(s) available" else "All extensions are up to date",
+                                            if (count > 0) "$count update(s) available" else "All addons are up to date",
                                         )
                                     }.onFailure {
                                         onStatusMessage(it.message ?: "Could not check updates.")
@@ -1099,7 +1082,7 @@ private fun ExtensionsWorkspaceContent(
                                 if (pendingUpdates.isNotEmpty()) {
                                     onUpdateAll { res ->
                                         res.onSuccess { count ->
-                                            onStatusMessage("Updated $count extension(s)")
+                                            onStatusMessage("Updated $count addon(s)")
                                         }.onFailure {
                                             onStatusMessage(it.message ?: "Update failed.")
                                         }
@@ -1108,7 +1091,7 @@ private fun ExtensionsWorkspaceContent(
                                     onCheckUpdates { res ->
                                         res.onSuccess { count ->
                                             onStatusMessage(
-                                                if (count > 0) "$count update(s) found" else "All extensions are up to date",
+                                                if (count > 0) "$count update(s) found" else "All addons are up to date",
                                             )
                                         }
                                     }
@@ -1133,8 +1116,8 @@ private fun ExtensionsWorkspaceContent(
 
                 if (filteredInstalled.isEmpty()) {
                     EmptyAddonStateCard(
-                        title = "No ${category.shortLabel} extensions installed",
-                        subtitle = "Open Repositories or use the + button above to add a URL, JSON, JS, CS3, or APK extension.",
+                        title = "No ${category.shortLabel} addons installed",
+                        subtitle = "Open Repositories or use the + button above to add a URL, JSON, JS, CS3, or APK addon.",
                         primaryLabel = "Open Repositories",
                         onPrimaryAction = onOpenRepositories,
                         secondaryLabel = "Add Source",
@@ -1179,9 +1162,9 @@ private fun ExtensionsWorkspaceContent(
                         title = if (repositories.isEmpty()) {
                             "No repositories added yet"
                         } else {
-                            "No uninstalled ${category.shortLabel} extensions"
+                            "No uninstalled ${category.shortLabel} addons"
                         },
-                        subtitle = "Add a repository in the Repositories workspace to browse and install ${category.shortLabel.lowercase()} extensions.",
+                        subtitle = "Add a repository in the Repositories workspace to browse and install ${category.shortLabel.lowercase()} addons.",
                         primaryLabel = "Open Repositories",
                         onPrimaryAction = onOpenRepositories,
                         secondaryLabel = "Add Repository",
@@ -1251,6 +1234,7 @@ private fun RepositoriesWorkspaceContent(
     onStatusMessage: (String) -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
+    val uriHandler = LocalUriHandler.current
     val reposByEco = remember(repositories) {
         repositories.groupBy { it.resolvedEcosystem }
     }
@@ -1264,6 +1248,75 @@ private fun RepositoriesWorkspaceContent(
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Community Help Banner (Telegram)
+        GlassPanel(shape = RoundedCornerShape(18.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .apertureFocusRing(shape = RoundedCornerShape(18.dp))
+                    .clickable {
+                        runCatching { uriHandler.openUri("https://t.me/Ayuuu_Release") }
+                            .onFailure { onStatusMessage("Could not open Telegram link.") }
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .testTag("repo_community_help_card"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF2AABEE).copy(alpha = 0.16f))
+                        .border(0.75.dp, Color(0xFF2AABEE).copy(alpha = 0.45f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_social_telegram),
+                        contentDescription = "Telegram Community",
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Don't know about addons?",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ApertureColors.TextPrimary,
+                    )
+                    Text(
+                        text = "Get help & guides from the community on Telegram",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ApertureColors.TextTertiary,
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = ApertureColors.AccentWhite,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "Get Help",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ApertureColors.OnAccent,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInNew,
+                            contentDescription = null,
+                            tint = ApertureColors.OnAccent,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         // Show Repo Creator Badge Card
         GlassPanel(shape = RoundedCornerShape(18.dp)) {
             Row(
@@ -1297,7 +1350,7 @@ private fun RepositoriesWorkspaceContent(
                         color = ApertureColors.TextPrimary,
                     )
                     Text(
-                        text = "Display the repository maintainer badge next to extension versions (tap to copy repo URL)",
+                        text = "Display the repository maintainer badge next to addon versions (tap to copy repo URL)",
                         style = MaterialTheme.typography.labelSmall,
                         color = ApertureColors.TextTertiary,
                     )
@@ -1405,7 +1458,7 @@ private fun RepositoriesWorkspaceContent(
                                 }
                                 val parsedUrl = repo.url.toHttpUrlOrNull()
                                 val repoPath = parsedUrl?.encodedPath?.takeIf { it.isNotBlank() && it != "/" } ?: repo.name
-                                val repoHost = parsedUrl?.host ?: "${repo.providers.size} extensions"
+                                val repoHost = parsedUrl?.host ?: "${repo.providers.size} addons"
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1667,7 +1720,7 @@ private fun ExtensionTestingWorkspaceContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Select Extensions",
+                text = "Select Addons",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = ApertureColors.TextPrimary,
@@ -1696,7 +1749,7 @@ private fun ExtensionTestingWorkspaceContent(
         if (categoryAddons.isEmpty()) {
             GlassPanel(shape = RoundedCornerShape(18.dp)) {
                 Text(
-                    text = "No ${category.shortLabel} extensions installed to test.",
+                    text = "No ${category.shortLabel} addons installed to test.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ApertureColors.TextSecondary,
                     modifier = Modifier.padding(16.dp),
@@ -2545,4 +2598,67 @@ internal fun ecosystemCreatorLabel(ecosystem: AddonEcosystem): String? = when (e
     AddonEcosystem.ZANGETSU -> "by Spyou"
     AddonEcosystem.APERTURE -> "by @ayush9942"
     else -> null
+}
+
+@Composable
+private fun CategoryComingSoonCard(category: AddonContentCategory) {
+    val isManga = category == AddonContentCategory.MANGA
+    GlassPanel(shape = RoundedCornerShape(22.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 34.dp)
+                .testTag("addon_coming_soon_${category.key}"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .border(0.75.dp, ApertureColors.GlassBorderSubtle, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = categoryIcon(category),
+                    contentDescription = category.label,
+                    tint = ApertureColors.AccentWhite,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color.White.copy(alpha = 0.10f),
+                border = BorderStroke(0.6.dp, ApertureColors.GlassBorderSubtle),
+            ) {
+                Text(
+                    text = "COMING SOON",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ApertureColors.AccentWhite,
+                    letterSpacing = 1.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                )
+            }
+            Text(
+                text = if (isManga) "Manga Addons Coming Soon" else "Novel Addons Coming Soon",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = ApertureColors.TextPrimary,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = if (isManga) {
+                    "Chapter reader addons are on the way. You can still browse and explore manga metadata powered by AniList right now."
+                } else {
+                    "Light novel and web novel addon support is currently in development and will arrive in a future update."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = ApertureColors.TextSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+        }
+    }
 }
