@@ -86,6 +86,14 @@
 -dontwarn androidx.credentials.**
 -dontwarn com.google.android.libraries.identity.googleid.**
 
+# Keep WebView @JavascriptInterface bridges intact under R8 full mode (critical for on-device JS addons)
+-keepattributes JavascriptInterface
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class com.aperture.app.data.addon.NuvioJsRunner$JsSandboxBridge { *; }
+-keep class com.aperture.app.data.addon.NuvioJsRunner$FetchBuffer { *; }
+
 # Strip verbose and debug android.util.Log calls in R8 release builds
 # (Does not affect Aperture's local AppLogger diagnostics file.)
 -assumenosideeffects class android.util.Log {

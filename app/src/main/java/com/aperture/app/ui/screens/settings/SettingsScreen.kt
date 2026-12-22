@@ -40,6 +40,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -57,6 +59,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -92,6 +95,7 @@ import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.BuildConfig
+import com.aperture.app.data.logging.DiagnosticsLogFilter
 import com.aperture.app.data.update.UpdateCheckState
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ExpressiveColorTheme
@@ -139,6 +143,8 @@ fun SettingsScreen(
     val cacheSize by viewModel.cacheSizeLabel.collectAsStateWithLifecycle()
     val logSize by viewModel.logSizeLabel.collectAsStateWithLifecycle()
     val logContent by viewModel.logContent.collectAsStateWithLifecycle()
+    val logFilter by viewModel.logFilter.collectAsStateWithLifecycle()
+    val logSummary by viewModel.logSummary.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val useGlassUi = LocalUseGlassUi.current
@@ -976,18 +982,51 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showLogsDialog = false },
             containerColor = ApertureColors.CharcoalElevated,
-            title = { Text("App & Crash Logs ($logSize)", color = ApertureColors.TextPrimary) },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("App & Crash Logs ($logSize)", color = ApertureColors.TextPrimary)
+                    Text(
+                        text = "Crashes ${logSummary.crashes} • Errors ${logSummary.errors} • Warn ${logSummary.warnings} • JS ${logSummary.jsEvents}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (logSummary.crashes > 0 || logSummary.errors > 0) ApertureColors.ErrorRed else ApertureColors.TextSecondary,
+                    )
+                }
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Preview shows recent logs. Share File exports the complete log history.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ApertureColors.TextTertiary,
-                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(DiagnosticsLogFilter.entries) { f ->
+                            val selected = logFilter == f
+                            FilterChip(
+                                selected = selected,
+                                onClick = { viewModel.setLogFilter(f) },
+                                label = { Text(f.label, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Share File exports full history.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ApertureColors.TextTertiary,
+                        )
+                        TextButton(
+                            onClick = { viewModel.refreshLogs() },
+                            modifier = Modifier.defaultMinSize(minHeight = 36.dp),
+                        ) {
+                            Text("Refresh", color = ApertureColors.AccentWhite, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(320.dp)
+                            .height(340.dp)
                             .background(ApertureColors.PureBlack, RoundedCornerShape(10.dp))
                             .padding(10.dp)
                             .verticalScroll(rememberScrollState())

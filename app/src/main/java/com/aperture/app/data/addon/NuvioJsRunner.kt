@@ -3,12 +3,17 @@ package com.aperture.app.data.addon
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.annotation.Keep
 import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.network.TrackerBlocker
 import com.aperture.app.domain.model.ProviderResolutionResult
@@ -572,6 +577,9 @@ class NuvioJsRunner @Inject constructor(
         timeoutMs: Long,
     ): String? {
         val deferred = CompletableDeferred<String?>()
+        val startNs = System.nanoTime()
+        val runMode = runCatching { JSONObject(invocationJson).optString("mode", "unknown") }.getOrDefault("unknown")
+        appLogger.i(TAG, "JS run start | addon=$addonId provider=$providerId mode=$runMode scriptBytes=${scriptCode.length} extractors=${extractorScriptsByHost.size} timeoutMs=$timeoutMs")
         val htmlPayload = buildSandboxHtml(
             scriptCode = scriptCode,
             invocationJson = invocationJson,
@@ -592,6 +600,18 @@ class NuvioJsRunner @Inject constructor(
                     this.settings.domStorageEnabled = false
                     this.settings.databaseEnabled = false
                     this.settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                            val msg = consoleMessage ?: return true
+                            val detail = "${msg.message()} (line ${msg.lineNumber()})"
+                            when (msg.messageLevel()) {
+                                ConsoleMessage.MessageLevel.ERROR -> appLogger.e(TAG, "[WebView/$providerId] $detail")
+                                ConsoleMessage.MessageLevel.WARNING -> appLogger.w(TAG, "[WebView/$providerId] $detail")
+                                else -> appLogger.i(TAG, "[WebView/$providerId] $detail")
+                            }
+                            return true
+                        }
+                    }
                     webViewClient = object : WebViewClient() {
                         override fun shouldInterceptRequest(
                             view: WebView?,
@@ -600,9 +620,29 @@ class NuvioJsRunner @Inject constructor(
                             val reqUrl = request?.url?.toString().orEmpty()
                             if (reqUrl.startsWith("https://sandbox.aperture.local")) return null
                             if (TrackerBlocker.isBlockedUrl(reqUrl) || AddonValidator.validateAddonEndpointUrl(reqUrl) == null) {
+                                appLogger.w(TAG, "[WebView/$providerId] Blocked subrequest: $reqUrl")
                                 return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                             }
                             return super.shouldInterceptRequest(view, request)
+                        }
+
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            error: WebResourceError?,
+                        ) {
+                            appLogger.w(TAG, "[WebView/$providerId] Load error ${error?.errorCode}: ${error?.description} (${request?.url})")
+                        }
+
+                        override fun onRenderProcessGone(
+                            view: WebView?,
+                            detail: RenderProcessGoneDetail?,
+                        ): Boolean {
+                            appLogger.e(TAG, "[WebView/$providerId] Renderer gone (didCrash=${detail?.didCrash()})")
+                            if (!deferred.isCompleted) {
+                                deferred.complete("""{"error":"WebView renderer crashed while running $providerId"}""")
+                            }
+                            return true
                         }
                     }
                 }
@@ -629,11 +669,26 @@ class NuvioJsRunner @Inject constructor(
                 webView = wv
             }
 
-            withTimeoutOrNull(timeoutMs) {
+            val result = withTimeoutOrNull(timeoutMs) {
                 deferred.await()
             }
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            if (result == null) {
+                appLogger.e(TAG, "JS run TIMEOUT | addon=$addonId provider=$providerId mode=$runMode elapsed=${elapsedMs}ms")
+            } else {
+                val errPreview = runCatching {
+                    (json.parseToJsonElement(result) as? JsonObject)?.get("error")
+                        ?.let { (it as? JsonPrimitive)?.contentOrNull }
+                }.getOrNull()
+                if (!errPreview.isNullOrBlank()) {
+                    appLogger.e(TAG, "JS run ERROR | addon=$addonId provider=$providerId mode=$runMode elapsed=${elapsedMs}ms err=$errPreview")
+                } else {
+                    appLogger.i(TAG, "JS run OK | addon=$addonId provider=$providerId mode=$runMode elapsed=${elapsedMs}ms resultBytes=${result.length}")
+                }
+            }
+            result
         } catch (t: Throwable) {
-            appLogger.w(TAG, "JS sandbox error: ${t.javaClass.simpleName}")
+            appLogger.e(TAG, "JS sandbox exception | addon=$addonId provider=$providerId mode=$runMode", t)
             null
         } finally {
             bridgeRef?.clearBuffers()
@@ -1414,6 +1469,7 @@ class NuvioJsRunner @Inject constructor(
         """.trimIndent()
     }
 
+    @Keep
     private class FetchBuffer(
         val text: String,
         val rawBytes: ByteArray,
@@ -1425,6 +1481,7 @@ class NuvioJsRunner @Inject constructor(
             cachedBase64 ?: Base64.getEncoder().encodeToString(rawBytes).also { cachedBase64 = it }
     }
 
+    @Keep
     private class JsSandboxBridge(
         private val webView: WebView,
         private val httpClient: OkHttpClient,
@@ -1529,6 +1586,7 @@ class NuvioJsRunner @Inject constructor(
                         }
                         val text = cappedBytes.toString(Charsets.UTF_8)
                         fetchBuffers[requestId] = FetchBuffer(text = text, rawBytes = cappedBytes)
+                        appLogger.i(TAG, "[JS fetch #$requestId] $method $safeUrl -> HTTP ${resp.code} (${cappedBytes.size} B)")
                         val finalUrl = resp.request.url.toString()
                         val respHeaders = JSONObject()
                         for (i in 0 until resp.headers.size) {

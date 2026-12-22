@@ -15,6 +15,8 @@ import com.aperture.app.data.cloud.AccountSessionState
 import com.aperture.app.data.cloud.WatchProfile
 import com.aperture.app.data.local.ProviderEntity
 import com.aperture.app.data.logging.AppLogger
+import com.aperture.app.data.logging.DiagnosticsLogFilter
+import com.aperture.app.data.logging.DiagnosticsLogSummary
 import com.aperture.app.data.preferences.HiddenCategoriesRepository
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.provider.PlaybackProviderManager
@@ -91,6 +93,12 @@ class SettingsViewModel @Inject constructor(
     private val _logContent = MutableStateFlow("")
     val logContent: StateFlow<String> = _logContent.asStateFlow()
 
+    private val _logFilter = MutableStateFlow(DiagnosticsLogFilter.ALL)
+    val logFilter: StateFlow<DiagnosticsLogFilter> = _logFilter.asStateFlow()
+
+    private val _logSummary = MutableStateFlow(DiagnosticsLogSummary())
+    val logSummary: StateFlow<DiagnosticsLogSummary> = _logSummary.asStateFlow()
+
     init {
         viewModelScope.launch {
             providerManager.ensureDefaultProviders()
@@ -99,11 +107,22 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setLogFilter(filter: DiagnosticsLogFilter) {
+        _logFilter.value = filter
+        refreshLogs()
+    }
+
     fun refreshLogs() {
         viewModelScope.launch(Dispatchers.IO) {
             val mb = appLogger.getTotalLogBytes() / (1024.0 * 1024.0)
+            val activeFilter = _logFilter.value
             _logSizeLabel.value = "%.2f MB / 4.0 MB".format(mb)
-            _logContent.value = appLogger.readRecentLogs().ifBlank { "No logs recorded yet." }
+            _logSummary.value = appLogger.getLogSummary()
+            val text = appLogger.readFilteredLogs(activeFilter)
+            _logContent.value = text.ifBlank {
+                if (activeFilter == DiagnosticsLogFilter.ALL) "No logs recorded yet."
+                else "No ${activeFilter.label.lowercase()} logs recorded."
+            }
         }
     }
 
