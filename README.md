@@ -1,81 +1,82 @@
 <div align="center">
   <img src="app/src/main/res/drawable/ic_aperture_logo.png" alt="Aperture App Logo" width="128" height="128" />
-  <h1>Aperture v2.0</h1>
+  <h1>Aperture</h1>
   <p>
-    <strong>An addon-driven Android &amp; Android TV media player built with Kotlin and Jetpack Compose.</strong>
+    <strong>A Material 3 Expressive Android, Tablet &amp; Android TV media hub for movies, TV shows, anime, manga, and novels.</strong>
   </p>
   <p>
     <img src="https://img.shields.io/badge/Version-2.0.0-111111?style=for-the-badge" alt="Version 2.0.0" />
     <img src="https://img.shields.io/badge/Kotlin-2.1.20-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin 2.1.20" />
-    <img src="https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
-    <img src="https://img.shields.io/badge/Android-8.0%2B_%7C_TV-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android 8.0+ and Android TV" />
+    <img src="https://img.shields.io/badge/Jetpack_Compose-M3_Expressive-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose Material 3 Expressive" />
+    <img src="https://img.shields.io/badge/Android-8.0%2B_%7C_Tablet_%7C_TV-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android 8.0+, Tablet, and Android TV" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-222222?style=for-the-badge" alt="MIT License" /></a>
   </p>
 </div>
 
 ---
 
-## Overview
+## About Aperture
 
-**Aperture** is a pure-black, glassmorphic Android media player client for **phones, tablets, and Android TV / Google TV**.
+**Aperture** is a modern, unified entertainment app built with Kotlin and Jetpack Compose for **phones, tablets, and Android TV / Google TV**. It brings discovery, library management, video playback, manga and novel reading, offline downloads, and multi-profile sync together in one fast, distraction-free interface.
 
-> **Zero Built-In Data · Zero Web Scraping · 100% Addon-Driven**
->
-> Aperture contains **no bundled media, no preloaded catalogs, and no web scrapers**. By itself, the app has no content to browse or watch—**everything runs on addons that the user chooses to install** (via HTTPS URL, `stremio://` link, pasted JSON, or local `.json` manifest upload). Aperture only reads the structured JSON responses returned by your installed addons and streams those media URLs in the player.
+By default, Aperture ships with **no bundled media files or preloaded streams**—connect your preferred user sources or browse built-in AniList discovery to populate Home, Search, and your personal library.
 
 ---
 
-## Languages & Tech Stack
+## What the App Offers
+
+### Design & Adaptive Layouts
+- **Material 3 Expressive UI (Default):** Tactile spring animations, frosted-glass containers, wavy progress indicators, and expressive typography across four color palettes—**Dynamic** (Material You wallpaper colors on Android 12+), **Google Default**, **Gray**, and **Black**.
+- **Glass & Classic Modes:** Switch anytime in **Settings → Appearance & UI** between **M3 Expressive**, frosted **Glass** (with tab-swipe gestures and an interactive floating dock), and minimal **Classic** surfaces.
+- **Phone, Tablet & TV Optimized:** Automatically adapts from a single-handed bottom dock on phones to multi-column grids and a full-screen two-pane **Master-Detail Settings** workspace on tablets, plus a dedicated **Android TV / Google TV** side navigation rail with high-contrast D-pad focus rings.
+
+### Unified Discovery & Library
+- **Four Content Hubs:** Organize your experience cleanly across **Movies & Series**, **Anime**, **Manga**, and **Novels**, complete with an inline **Catalog Loader** on Home and built-in **AniList** anime/manga browsing.
+- **Rich Detail Pages:** View artwork, ratings, cast lists, season/episode breakdowns (thumbnails, runtime, air dates, filler/recap tags), dub tracks, and chapter lists in one place.
+- **Personal Library & Clean Feeds:** Manage **Watchlist**, **Favorites**, **Continue Watching**, **Watch History**, and **Recent Searches**—and long-press any Home row or chip to hide categories you don't want to see.
+- **Data Backup & Trackers:** Export or share your full library, history, preferences, and setup as a portable JSON file, and optionally link **Trakt.tv** via OAuth 2.0 PKCE.
+
+### Playback, Readers & Downloads
+- **Aperture Player (Media3 / ExoPlayer):** Supports HLS, DASH, MP4, MKV, and local files with quality picking, audio track switching, styled subtitles (online & local `.srt`/`.vtt`), speed presets, aspect ratio modes (`Fit`, `Fill`, `Zoom`, `16:9`, `4:3`), intro/outro skip prompts, sleep timer, and playable **Picture-in-Picture** controls.
+- **Touch & TV Controls:** Swipe vertically for volume and brightness, press-and-hold for **2× speed**, or use Android TV remote keys (`Rewind`/`Fast Forward`/`Left`/`Right`) for instant `±10s` seeking without losing focus.
+- **External Player Integration:** Launch streams directly in your favorite installed external video player (or choose **Ask Every Time**) with an in-app quality selector beforehand.
+- **Manga & Novel Readers:** Built-in image chapter reader for manga and customizable text reader for novels with saved reading progress.
+- **Offline Downloads:** Download videos and subtitles directly to `Downloads/Aperture/<Title>/` and watch offline from **Saved → Downloads**.
+
+### Profiles, Sync & Safety
+- **Zero-Login Ready:** Everything works locally on your device with zero account requirement.
+- **Optional Google Sync & Up to 6 Profiles:** Sign in with Google (via Credential Manager) to sync watchlists, favorites, watch progress, hidden categories, and up to **6 custom watch profiles** (each with its own avatar, accent color, isolated history, and **Kids Profile** badge), plus one-tap **Delete Google Account** to permanently erase all cloud data and disconnect your account.
+- **Content Safety & Diagnostics:** Built-in **18+ / NSFW** content filter toggle (and a `-PsafeOnly=true` build variant), tracker host blocking, and an in-app rotating diagnostics log viewer/exporter.
+
+---
+
+## Extensions (Brief)
+
+Aperture stays lightweight and modular—connect compatible external catalogs and providers inside **Home → Catalog Loader** or **Settings → Extensions**, neatly organized under **Movies & Series**, **Anime**, **Manga**, and **Novels**, with simple enable/disable switches, health checks, and per-addon watch history attribution.
+
+---
+
+## Tech Stack
 
 | Layer | Technologies |
 | --- | --- |
-| **Primary Language** | Kotlin (`2.1.20`, JVM 17) |
-| **UI & Design** | Jetpack Compose (`BOM 2025.05.00`), Material Design 3, Navigation Compose |
-| **Media Playback** | AndroidX Media3 (`ExoPlayer 1.6.1` — HLS, DASH, MP4, local files, OkHttp DataSource) |
-| **Dependency Injection** | Hilt (`2.56.1`) with KSP (`2.1.20-2.0.0`) |
-| **Networking & Parsing** | OkHttp (`4.12.0`), Kotlinx Serialization JSON (`1.8.1`), Kotlin Coroutines &amp; Flow |
-| **Storage & Images** | Room (`2.7.1`, v4 schema), Preferences DataStore (`1.1.4`), Coil (`2.7.0`) |
-| **Cloud Sync (Optional)** | Firebase Auth (Google Sign-In via Credential Manager), Cloud Firestore (`BoM 34.0.0`) |
-| **Build, Rules &amp; Tooling** | Gradle Kotlin DSL (`AGP 8.9.1`), R8 Full Mode, Firebase Security Rules &amp; JS Rules Tests |
+| **Language** | Kotlin `2.1.20` (JVM 17) |
+| **UI & Navigation** | Jetpack Compose (`BOM 2025.05.00`), Material Design 3 Expressive, Navigation Compose |
+| **Playback & Media** | AndroidX Media3 (`ExoPlayer 1.6.1` — HLS, DASH, RTSP, OkHttp DataSource), Picture-in-Picture |
+| **Architecture & DI** | Clean MVVM (`StateFlow` / Coroutines), Hilt `2.56.1` + KSP |
+| **Local Storage** | Room `2.7.1` (per-profile partitioned schema), Preferences DataStore `1.1.4`, Coil `2.7.0` |
+| **Cloud & Auth (Optional)** | Firebase Auth, Jetpack Credential Manager (Google Sign-In), Cloud Firestore (`BoM 34.0.0`) |
+| **Build & Security** | Gradle Kotlin DSL (`AGP 8.9.1`), R8 Full Mode, Firebase Security Rules |
 
 ---
 
-## How Addons Work (No Scraping)
-
-Aperture contains **no** built-in scrapers, bundled streams, or private catalog endpoints. Every catalog, detail lookup, subtitle, and playable stream comes from user-installed addons or external metadata services such as AniList:
-
-- **Multi-Ecosystem Addon Support:** Install and organize extensions and repositories across **Stremio**, **Nuvio**, **CloudStream**, **Zangetsu**, **AniYomi / Keiyoushi**, **Sora**, and **Aperture** using URLs (`https://`, `http://`, `stremio://`), pasted JSON, or local file upload (`.json`, `.js`, `.cs3`, `.apk` extension indexes) from **Home** or **Settings → Addons**.
-- **Provider & Category Organization:** Extensions and repositories are grouped across **Movies & Series**, **Anime**, **Manga**, and **Novels**, with per-provider toggles, language filtering, updates, and live diagnostics.
-- **Built-In AniList Catalogs:** Browse Anime and Manga catalogs via AniList right from Home's **Catalog Loader** and connect compatible user extensions when you want to stream or read chapters.
-- **Active Addon Switcher:** Tap the running catalog pill at the top of **Home** to switch cleanly between Movies & Series, Anime, Manga, and Novels catalogs or connect new addons.
-- **Rich Episode & Chapter Cards:** Episode lists display episode pictures, runtime duration (`24m`), formatted release dates, star ratings, filler/recap badges, and overviews.
-- **Per-Addon Watch History:** **Continue Watching** and **Recently Watched** stay scoped to the addon you watched from, with one-tap removal and Undo.
-- **Hold-to-Hide Categories:** Long-press any Home category row header or filter chip to hide it persistently per profile—or locally on device when signed out—and restore it anytime.
-
----
-
-## Key Features
-
-- **Glass & Classic UI Styles:** Switch between the curved frosted **Glass** interface (with smooth tab-swipe gestures and an interactive sliding nav pill) and the crisp **Classic** dark layout in **Settings → Appearance & UI**.
-- **Built-In Player & External Player Support:** Stream addon-provided URLs in **Aperture Player** (Media3/ExoPlayer with quality, audio, subtitles, speed, aspect ratio, volume/brightness swipes, hold-for-2x, sleep timer, and playable PiP), or select **Ask Every Time** / any installed external player app in **Settings → Playback & Subtitles** with a **stream quality selector** shown right before launching the outside player.
-- **Sandboxed Embed Fallback:** When an installed addon provides only an allowlisted embed page (`REST_EMBED`), `EmbedPlayerScreen` plays it inside a host-allowlisted, tracker-blocked view with matched player controls.
-- **Built for Android TV & Google TV:** Side navigation rail, high-contrast focus outlines, and instant remote skip (`Rewind`/`Fast Forward`/`Left`/`Right` ±10s without moving focus).
-- **Offline Downloads:** Save direct addon streams and subtitles into `Downloads/Aperture/<Title>/` and play them offline from **Saved → Downloads**.
-- **Optional Profiles & Cloud Sync:** Completely usable without an account, or sign in with Google to sync watchlists, favorites, watch progress, hidden categories, and up to **6 profiles**.
-- **Content Safety (`SAFE_ONLY`):** Settings toggle for NSFW/18+ filtering, plus a `-PsafeOnly=true` build flag that locks adult content permanently off at compile time.
-- **In-App Diagnostics:** Inspect rotating client logs (`4 MB` cap) directly from **Settings → Storage & Diagnostics**.
-
----
-
-## Building
+## Building Locally
 
 ### Prerequisites
-
 - **JDK 17** and **Android SDK 35** (`minSdk 26`, `targetSdk 35`)
-- Firebase config at `app/google-services.json` (matching application ID `com.aperture.app`)
-  - For public forks and CI, supply it via the `GOOGLE_SERVICES_JSON` or `GOOGLE_SERVICES_JSON_BASE64` repository secret rather than committing credentials.
+- Firebase `google-services.json` placed in `app/` matching application ID `com.aperture.app` (for optional Google Sign-In & Firestore sync)
 
-### Gradle Commands
+### Commands
 
 ```bash
 # Run JVM unit tests
@@ -84,10 +85,10 @@ Aperture contains **no** built-in scrapers, bundled streams, or private catalog 
 # Build Debug APK
 ./gradlew assembleDebug
 
-# Build Safe-Only Debug APK (NSFW/18+ locked off)
+# Build Safe-Only Debug APK (NSFW filtering locked on)
 ./gradlew assembleDebug -PsafeOnly=true
 
-# Build R8-minified Release APK (uses ANDROID_KEYSTORE_* env vars)
+# Build R8-minified Release APK
 ./gradlew assembleRelease
 ```
 
@@ -95,29 +96,23 @@ Aperture contains **no** built-in scrapers, bundled streams, or private catalog 
 
 ## Project Structure
 
-- `app/src/main/java/com/aperture/app/` — Kotlin source (`data/`, `domain/`, `di/`, `ui/`)
-- `firestore.rules`, `firebase-blueprint.json`, `firestore.test.js` — Cloud Firestore schema, zero-trust security rules, and unit tests
-- `AGENT.md` — Architecture reference and contributor conventions
+- `app/src/main/java/com/aperture/app/` — App source organized across `data/`, `domain/`, `di/`, and `ui/`
+- `firestore.rules`, `firebase-blueprint.json`, `firestore.test.js` — Firestore schema, owner-only security rules, and tests
+- `AGENT.md` — Architecture and contributor conventions
 
 ---
 
-## Disclaimer — No Media Data & No Scraping
+## Disclaimer
 
-Aperture is strictly a **client media player** for user-installed declarative JSON addons:
-
-- **No Media Data Included:** This app and repository contain **zero** movies, TV shows, anime, catalogs, streaming links, or copyrighted files.
-- **No Scraping:** Aperture does **not** scrape HTML websites, extract media from third-party web pages, or execute JavaScript / compiled scraper plugins.
-- **User-Installed Addons Only:** All catalogs and playable streams come solely from external JSON addons manually downloaded/installed by the user; Aperture simply streams the URLs provided by those addons. Users are solely responsible for the addons they install and ensuring compliance with their local laws.
+Aperture is a standalone client player and reader application and does not bundle, host, or distribute any copyrighted media content. Users are solely responsible for the external sources they choose to connect and for complying with applicable local laws.
 
 ---
 
-## Developer
+## Developer & License
 
 **Ayush Ranjan**
 - GitHub: [github.com/Ayush9942](https://github.com/Ayush9942)
 - Releases &amp; Updates: [@Ayuuu_Release](https://t.me/Ayuuu_Release)
 - Telegram: [@ayush9942](https://t.me/ayush9942)
-
-## License
 
 Released under the [MIT License](LICENSE).
