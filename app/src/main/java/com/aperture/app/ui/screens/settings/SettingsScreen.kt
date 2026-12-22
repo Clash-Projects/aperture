@@ -152,12 +152,6 @@ fun SettingsScreen(
     val isTv = LocalIsTv.current
 
     var activeMenu by rememberSaveable { mutableStateOf(SettingsSubMenu.HUB) }
-    var tabletSelectedMenu by rememberSaveable { mutableStateOf(SettingsSubMenu.APPEARANCE) }
-    LaunchedEffect(activeMenu) {
-        if (activeMenu != SettingsSubMenu.HUB) {
-            tabletSelectedMenu = activeMenu
-        }
-    }
     var showLogsDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var showClearSearchesDialog by remember { mutableStateOf(false) }
@@ -208,16 +202,15 @@ fun SettingsScreen(
             .then(rootBackgroundModifier)
             .statusBarsPadding(),
     ) {
-        val isExpandedTablet = maxWidth >= 840.dp
-        val isMediumTablet = maxWidth >= 600.dp && !isExpandedTablet
-        val horizontalPadding = if (isExpandedTablet || isMediumTablet) 24.dp else 16.dp
+        val isTablet = maxWidth >= 600.dp
+        val horizontalPadding = if (isTablet) 20.dp else 16.dp
         val currentUiStyle = ApertureUiStyle.fromKey(prefs.uiStyle)
 
-        LaunchedEffect(isExpandedTablet, activeMenu) {
-            onSubMenuOpenChanged(!isExpandedTablet && activeMenu != SettingsSubMenu.HUB)
+        LaunchedEffect(activeMenu) {
+            onSubMenuOpenChanged(activeMenu != SettingsSubMenu.HUB)
         }
 
-        BackHandler(enabled = !isExpandedTablet && activeMenu != SettingsSubMenu.HUB) {
+        BackHandler(enabled = activeMenu != SettingsSubMenu.HUB) {
             activeMenu = SettingsSubMenu.HUB
         }
 
@@ -592,21 +585,52 @@ fun SettingsScreen(
             }
         }
 
-        if (isExpandedTablet) {
-            // Wide / landscape tablet: full-screen Master-Detail Two-Pane Settings
-            val masterWidth = (maxWidth * 0.34f).coerceIn(290.dp, 380.dp)
-            Row(modifier = Modifier.fillMaxSize()) {
+        // Phone & Tablet: full-screen mobile-style Hub stretched edge-to-edge -> full-screen submenus
+        AnimatedContent(
+            targetState = activeMenu,
+            transitionSpec = {
+                when {
+                    isTv -> fadeIn(tween(150)) togetherWith fadeOut(tween(150))
+                    isExpressive && targetState != SettingsSubMenu.HUB ->
+                        (slideInHorizontally(ApertureMotion.spatialDefault()) { it / 5 } +
+                            scaleIn(initialScale = 0.96f, animationSpec = ApertureMotion.spatialDefault()) +
+                            fadeIn(tween(210))) togetherWith
+                            (slideOutHorizontally(ApertureMotion.spatialDefault()) { -it / 8 } +
+                                scaleOut(targetScale = 0.97f, animationSpec = ApertureMotion.spatialDefault()) +
+                                fadeOut(tween(170)))
+                    isExpressive ->
+                        (slideInHorizontally(ApertureMotion.spatialDefault()) { -it / 8 } +
+                            scaleIn(initialScale = 0.97f, animationSpec = ApertureMotion.spatialDefault()) +
+                            fadeIn(tween(210))) togetherWith
+                            (slideOutHorizontally(ApertureMotion.spatialDefault()) { it / 5 } +
+                                scaleOut(targetScale = 0.96f, animationSpec = ApertureMotion.spatialDefault()) +
+                                fadeOut(tween(170)))
+                    targetState != SettingsSubMenu.HUB ->
+                        (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(210))) togetherWith
+                            (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 8 } + fadeOut(tween(170)))
+                    else ->
+                        (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 8 } + fadeIn(tween(210))) togetherWith
+                            (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 5 } + fadeOut(tween(170)))
+                }
+            },
+            label = "settings_submenu_transition",
+            modifier = Modifier.fillMaxSize(),
+        ) { menu ->
+            if (menu == SettingsSubMenu.HUB) {
                 LazyColumn(
-                    modifier = Modifier
-                        .width(masterWidth)
-                        .fillMaxHeight(),
-                    contentPadding = PaddingValues(start = 20.dp, top = 16.dp, end = 14.dp, bottom = 118.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = horizontalPadding,
+                        top = 14.dp,
+                        end = horizontalPadding,
+                        bottom = 118.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    item(key = "tablet_settings_header") {
+                    item(key = "settings_header") {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(3.dp),
-                            modifier = Modifier.padding(bottom = 8.dp),
+                            modifier = Modifier.padding(bottom = 6.dp),
                         ) {
                             Text(
                                 text = "Settings",
@@ -615,141 +639,16 @@ fun SettingsScreen(
                                 color = ApertureColors.TextPrimary,
                             )
                             Text(
-                                text = statusBanner ?: "Customize every aspect of Aperture",
+                                text = statusBanner ?: "Open any category box below to customize Aperture",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (statusBanner != null) ApertureColors.AccentWhite else ApertureColors.TextTertiary,
                             )
                         }
                     }
 
-                    hubBoxes.forEach { box ->
-                        item(key = "tablet_${box.testTag}") {
-                            SettingsHubBoxCard(
-                                title = box.title,
-                                summary = box.summary,
-                                icon = box.icon,
-                                badge = box.badge,
-                                accentSlot = box.accentSlot,
-                                selected = tabletSelectedMenu == box.menu,
-                                onClick = {
-                                    tabletSelectedMenu = box.menu
-                                    activeMenu = box.menu
-                                },
-                                leadingSlot = box.leadingSlot,
-                                modifier = Modifier.testTag(box.testTag),
-                            )
-                        }
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .fillMaxHeight()
-                        .background(ApertureColors.GlassBorderSubtle),
-                )
-
-                AnimatedContent(
-                    targetState = tabletSelectedMenu,
-                    transitionSpec = {
-                        if (isExpressive) {
-                            (fadeIn(tween(200)) + scaleIn(initialScale = 0.98f, animationSpec = ApertureMotion.spatialDefault())) togetherWith
-                                fadeOut(tween(150))
-                        } else {
-                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
-                        }
-                    },
-                    label = "tablet_settings_detail",
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                ) { detailMenu ->
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 24.dp, top = 16.dp, end = 24.dp, bottom = 118.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        if (detailMenu != SettingsSubMenu.ADDONS) {
-                            item(key = "tablet_detail_header_${detailMenu.name}") {
-                                SettingsSubMenuHeader(
-                                    title = detailMenu.title,
-                                    subtitle = statusBanner ?: detailMenu.subtitle,
-                                    onBack = {},
-                                    showBackButton = false,
-                                )
-                            }
-                        }
-                        item(key = "tablet_detail_body_${detailMenu.name}") {
-                            renderSubMenuBody(detailMenu, false)
-                        }
-                    }
-                }
-            }
-        } else {
-            // Phone & Portrait/Medium Tablet: Full-width Hub (2-column grid on medium tablets) + full-width submenus
-            AnimatedContent(
-                targetState = activeMenu,
-                transitionSpec = {
-                    when {
-                        isTv -> fadeIn(tween(150)) togetherWith fadeOut(tween(150))
-                        isExpressive && targetState != SettingsSubMenu.HUB ->
-                            (slideInHorizontally(ApertureMotion.spatialDefault()) { it / 5 } +
-                                scaleIn(initialScale = 0.96f, animationSpec = ApertureMotion.spatialDefault()) +
-                                fadeIn(tween(210))) togetherWith
-                                (slideOutHorizontally(ApertureMotion.spatialDefault()) { -it / 8 } +
-                                    scaleOut(targetScale = 0.97f, animationSpec = ApertureMotion.spatialDefault()) +
-                                    fadeOut(tween(170)))
-                        isExpressive ->
-                            (slideInHorizontally(ApertureMotion.spatialDefault()) { -it / 8 } +
-                                scaleIn(initialScale = 0.97f, animationSpec = ApertureMotion.spatialDefault()) +
-                                fadeIn(tween(210))) togetherWith
-                                (slideOutHorizontally(ApertureMotion.spatialDefault()) { it / 5 } +
-                                    scaleOut(targetScale = 0.96f, animationSpec = ApertureMotion.spatialDefault()) +
-                                    fadeOut(tween(170)))
-                        targetState != SettingsSubMenu.HUB ->
-                            (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(210))) togetherWith
-                                (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 8 } + fadeOut(tween(170)))
-                        else ->
-                            (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 8 } + fadeIn(tween(210))) togetherWith
-                                (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 5 } + fadeOut(tween(170)))
-                    }
-                },
-                label = "settings_submenu_transition",
-                modifier = Modifier.fillMaxSize(),
-            ) { menu ->
-                if (menu == SettingsSubMenu.HUB) {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = horizontalPadding,
-                            top = 14.dp,
-                            end = horizontalPadding,
-                            bottom = 118.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        item(key = "settings_header") {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
-                                modifier = Modifier.padding(bottom = 6.dp),
-                            ) {
-                                Text(
-                                    text = "Settings",
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ApertureColors.TextPrimary,
-                                )
-                                Text(
-                                    text = statusBanner ?: "Open any category box below to customize Aperture",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (statusBanner != null) ApertureColors.AccentWhite else ApertureColors.TextTertiary,
-                                )
-                            }
-                        }
-
-                        if (isMediumTablet) {
-                            val boxRows = hubBoxes.chunked(2)
-                            boxRows.forEachIndexed { rowIdx, pair ->
+                    if (isTablet) {
+                        val boxRows = hubBoxes.chunked(2)
+                        boxRows.forEachIndexed { rowIdx, pair ->
                                 item(key = "hub_row_$rowIdx") {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -845,12 +744,11 @@ fun SettingsScreen(
                 }
             }
         }
-    }
 
     if (showClearHistoryDialog) {
         AlertDialog(
             onDismissRequest = { showClearHistoryDialog = false },
-            containerColor = ApertureColors.CharcoalElevated,
+            containerColor = if (useGlassUi) Color(0xD9101116) else ApertureColors.CharcoalElevated,
             title = { Text("Clear watch history?", color = ApertureColors.TextPrimary) },
             text = {
                 Text(
@@ -878,7 +776,7 @@ fun SettingsScreen(
     if (showClearSearchesDialog) {
         AlertDialog(
             onDismissRequest = { showClearSearchesDialog = false },
-            containerColor = ApertureColors.CharcoalElevated,
+            containerColor = if (useGlassUi) Color(0xD9101116) else ApertureColors.CharcoalElevated,
             title = { Text("Clear recent searches?", color = ApertureColors.TextPrimary) },
             text = {
                 Text(
@@ -906,7 +804,7 @@ fun SettingsScreen(
     if (showHiddenCategoriesDialog) {
         AlertDialog(
             onDismissRequest = { showHiddenCategoriesDialog = false },
-            containerColor = ApertureColors.CharcoalElevated,
+            containerColor = if (useGlassUi) Color(0xD9101116) else ApertureColors.CharcoalElevated,
             title = { Text("Hidden Categories", color = ApertureColors.TextPrimary) },
             text = {
                 Column(

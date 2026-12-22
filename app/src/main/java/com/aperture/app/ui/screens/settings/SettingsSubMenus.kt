@@ -140,18 +140,33 @@ internal fun SettingsSubMenuHeader(
                     .apertureFocusRing(shape = backShape, borderWidth = 2.dp)
                     .testTag("settings_submenu_back_button"),
             ) {
+                val useGlass = LocalUseGlassUi.current
+                val fallbackBorder = ApertureColors.GlassBorder
+                val backRim = remember(useGlass, isExpressive, fallbackBorder) {
+                    if (useGlass) {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.42f),
+                                Color.White.copy(alpha = 0.12f),
+                                Color.White.copy(alpha = 0.22f),
+                            ),
+                        )
+                    } else {
+                        Brush.verticalGradient(listOf(fallbackBorder, fallbackBorder))
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(backShape)
                         .background(
                             when {
-                                isExpressive -> ApertureColors.SecondaryContainer
-                                LocalUseGlassUi.current -> Color.White.copy(alpha = 0.08f)
+                                isExpressive -> ApertureColors.SecondaryContainer.copy(alpha = 0.85f)
+                                useGlass -> Color(0x8814161D)
                                 else -> ApertureColors.CharcoalElevated
                             },
                         )
-                        .border(0.75.dp, ApertureColors.GlassBorder, backShape),
+                        .border(0.85.dp, backRim, backShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -1409,22 +1424,32 @@ internal fun SettingsLeadingIcon(icon: ImageVector) {
     val useGlass = LocalUseGlassUi.current
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val iconShape = RoundedCornerShape(if (isExpressive) 12.dp else 10.dp)
+    val fallbackBorder = ApertureColors.GlassBorderSubtle
+    val iconRim = remember(useGlass, isExpressive, fallbackBorder) {
+        if (useGlass) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (isExpressive) 0.40f else 0.34f),
+                    Color.White.copy(alpha = 0.10f),
+                    Color.White.copy(alpha = 0.16f),
+                ),
+            )
+        } else {
+            Brush.verticalGradient(listOf(fallbackBorder, fallbackBorder))
+        }
+    }
     Box(
         modifier = Modifier
             .size(36.dp)
             .clip(iconShape)
             .background(
                 when {
-                    isExpressive -> ApertureColors.SecondaryContainer
-                    useGlass -> Color.White.copy(alpha = 0.08f)
+                    isExpressive -> ApertureColors.SecondaryContainer.copy(alpha = 0.86f)
+                    useGlass -> Color.White.copy(alpha = 0.10f)
                     else -> ApertureColors.CharcoalElevated
                 },
             )
-            .border(
-                0.65.dp,
-                if (isExpressive) ApertureColors.GlassBorder else ApertureColors.GlassBorderSubtle,
-                iconShape,
-            ),
+            .border(0.75.dp, iconRim, iconShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -1517,14 +1542,18 @@ internal fun SettingsValueRow(
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ApertureColors.TextTertiary)
             }
         }
+        val useGlass = LocalUseGlassUi.current
         Surface(
-            shape = RoundedCornerShape(if (isExpressive) 50 else 10),
+            shape = RoundedCornerShape(if (isExpressive || useGlass) 50 else 10),
             color = when {
-                isExpressive -> ApertureColors.SecondaryContainer
-                LocalUseGlassUi.current -> Color.White.copy(alpha = 0.09f)
+                isExpressive -> ApertureColors.SecondaryContainer.copy(alpha = 0.86f)
+                useGlass -> Color.White.copy(alpha = 0.11f)
                 else -> ApertureColors.CharcoalElevated
             },
-            border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
+            border = BorderStroke(
+                0.7.dp,
+                if (useGlass) Color.White.copy(alpha = 0.24f) else ApertureColors.GlassBorderSubtle,
+            ),
         ) {
             Text(
                 text = value,

@@ -847,8 +847,9 @@ fun AddonDetailView(
                             )
                             if (isLoadingEpisodeMeta) {
                                 ApertureLoadingIndicator(
-                                    size = 16.dp,
-                                    color = ApertureColors.TextSecondary,
+                                    size = 24.dp,
+                                    contained = true,
+                                    color = ApertureColors.AccentWhite,
                                     strokeWidth = 1.75.dp,
                                 )
                             }
@@ -918,11 +919,9 @@ fun AddonDetailView(
                         val overviewText = epMeta?.overview?.ifBlank { stremioEp?.overview.orEmpty() }
                             ?: stremioEp?.overview.orEmpty()
 
-                        val epCardShape = RoundedCornerShape(if (isExpressive) 20.dp else 16.dp)
-                        Surface(
+                        val epCardShape = RoundedCornerShape(if (isExpressive) 22.dp else 18.dp)
+                        GlassPanel(
                             shape = epCardShape,
-                            color = if (isExpressive) ApertureColors.ExpressiveSurface else if (useGlassUi) ApertureColors.GlassSurface else ApertureColors.Charcoal,
-                            border = BorderStroke(0.75.dp, ApertureColors.GlassBorderSubtle),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(epCardShape)
@@ -989,8 +988,9 @@ fun AddonDetailView(
                                         }
                                     }
                                     Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = Color.Black.copy(alpha = 0.72f),
+                                        shape = RoundedCornerShape(50),
+                                        color = Color(0xA60D0E12),
+                                        border = BorderStroke(0.65.dp, Color.White.copy(alpha = 0.28f)),
                                         modifier = Modifier
                                             .align(Alignment.BottomStart)
                                             .padding(5.dp),
@@ -1000,13 +1000,14 @@ fun AddonDetailView(
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = ApertureColors.TextPrimary,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                         )
                                     }
                                     if (durationText != null) {
                                         Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = Color.Black.copy(alpha = 0.72f),
+                                            shape = RoundedCornerShape(50),
+                                            color = Color(0xA60D0E12),
+                                            border = BorderStroke(0.65.dp, Color.White.copy(alpha = 0.22f)),
                                             modifier = Modifier
                                                 .align(Alignment.BottomEnd)
                                                 .padding(5.dp),
@@ -1015,7 +1016,7 @@ fun AddonDetailView(
                                                 text = durationText,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = ApertureColors.TextPrimary,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                             )
                                         }
                                     }
@@ -1186,21 +1187,26 @@ fun AddonDetailView(
                     color = ApertureColors.TextPrimary,
                 )
                 if (isResolvingSources) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    ) {
-                        ApertureLoadingIndicator(
-                            size = 20.dp,
-                            color = ApertureColors.AccentWhite,
-                            strokeWidth = 2.dp,
-                        )
-                        Text(
-                            text = "Checking Stremio, Nuvio, CloudStream, Zangetsu & Aperture providers...",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ApertureColors.TextSecondary,
-                        )
+                    GlassPanel(shape = RoundedCornerShape(16.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            ApertureLoadingIndicator(
+                                size = 26.dp,
+                                contained = true,
+                                color = ApertureColors.AccentWhite,
+                                strokeWidth = 2.dp,
+                            )
+                            Text(
+                                text = "Checking Stremio, Nuvio, CloudStream, Zangetsu & Aperture providers...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ApertureColors.TextSecondary,
+                            )
+                        }
                     }
                 }
                 if (!sourcesError.isNullOrBlank()) {
@@ -1275,14 +1281,15 @@ fun AddonDetailView(
 @Composable
 private fun MetaPill(label: String) {
     Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = ApertureColors.CharcoalElevated,
+        shape = RoundedCornerShape(50),
+        color = Color(0x88161820),
+        border = BorderStroke(0.65.dp, Color.White.copy(alpha = 0.22f)),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = ApertureColors.TextSecondary,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
         )
     }
 }
@@ -1293,14 +1300,15 @@ private fun MiniBadge(
     highlight: Color? = null,
 ) {
     Surface(
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(50),
         color = (highlight ?: Color.White).copy(alpha = 0.14f),
+        border = BorderStroke(0.6.dp, (highlight ?: Color.White).copy(alpha = 0.28f)),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = highlight ?: ApertureColors.TextSecondary,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
         )
     }
 }

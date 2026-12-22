@@ -71,13 +71,32 @@ fun ApertureLoadingIndicator(
     }
     if (uiStyle != ApertureUiStyle.EXPRESSIVE) {
         if (contained) {
+            val glassBorder = remember {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.44f),
+                        Color.White.copy(alpha = 0.12f),
+                        Color.White.copy(alpha = 0.22f),
+                    ),
+                )
+            }
+            val glassSheen = remember {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.14f),
+                        Color.White.copy(alpha = 0.03f),
+                        Color.White.copy(alpha = 0.06f),
+                    ),
+                )
+            }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = modifier
                     .size(size)
                     .clip(CircleShape)
-                    .background(resolvedContainer)
-                    .border(0.75.dp, ApertureColors.GlassBorder, CircleShape),
+                    .background(Color(0x940D0E12))
+                    .background(glassSheen)
+                    .border(0.9.dp, glassBorder, CircleShape),
             ) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(size * 0.56f),

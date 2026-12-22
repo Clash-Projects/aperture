@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,6 +65,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -481,8 +484,7 @@ fun ApertureNavHost(
                     bottomBar = {
                         if (showBottomBar) {
                             ApertureGlassNavigationBar(
-                                currentPage = pagerState.currentPage,
-                                pageOffsetFraction = pagerState.currentPageOffsetFraction,
+                                pagerState = pagerState,
                                 accountSession = accountSession,
                                 onSelect = ::navigateToTopDestination,
                             )
@@ -708,39 +710,82 @@ private fun ApertureGlassNavigationRail(
 
 @Composable
 private fun ApertureGlassNavigationBar(
-    currentPage: Int,
-    pageOffsetFraction: Float,
+    pagerState: PagerState,
     accountSession: AccountSessionState,
     onSelect: (TopDestination) -> Unit,
 ) {
     val useGlassUi = LocalUseGlassUi.current
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val dockTabs = remember { listOf(TopDestination.HOME, TopDestination.LIBRARY, TopDestination.SETTINGS) }
+    val currentPage by remember(pagerState) { derivedStateOf { pagerState.currentPage } }
     val currentDest = TopDestination.entries.getOrNull(currentPage) ?: TopDestination.HOME
     val isSearchSelected = currentDest == TopDestination.SEARCH
     val dockSelectedIndex = dockTabs.indexOf(currentDest).let { if (it >= 0) it else 0 }
     val barHeight = 64.dp
-    val glassHighlight = if (isExpressive) lerp(Color.White, ApertureColors.AccentWhite, 0.28f) else Color.White
+    val accentColor = ApertureColors.AccentWhite
+    val pureBlackColor = ApertureColors.PureBlack
+    val glassBorderColor = ApertureColors.GlassBorder
+    val glassBorderSubtleColor = ApertureColors.GlassBorderSubtle
+    val glassHighlight = remember(isExpressive, accentColor) {
+        if (isExpressive) lerp(Color.White, accentColor, 0.28f) else Color.White
+    }
 
-    // Live pager progress between Library (page 2 -> dock 1) and Settings (page 3 -> dock 2)
-    val liveDockOverride: Float? = if (currentPage >= TopDestination.LIBRARY.ordinal && pageOffsetFraction != 0f) {
-        ((currentPage - 1) + pageOffsetFraction).coerceIn(1f, (dockTabs.size - 1).toFloat())
-    } else {
-        null
+    // Cache all static glass brushes so page swipes allocate zero gradients
+    val scrimBrush = remember(useGlassUi, pureBlackColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                pureBlackColor.copy(alpha = if (useGlassUi) 0.56f else 0.72f),
+                pureBlackColor.copy(alpha = if (useGlassUi) 0.84f else 0.90f),
+            ),
+        )
+    }
+    val dockGlassFill = remember(glassHighlight) {
+        Brush.verticalGradient(
+            colors = listOf(
+                glassHighlight.copy(alpha = 0.14f),
+                Color.White.copy(alpha = 0.03f),
+                glassHighlight.copy(alpha = 0.06f),
+            ),
+        )
+    }
+    val dockGlassBorder = remember(glassHighlight) {
+        Brush.verticalGradient(
+            colors = listOf(
+                glassHighlight.copy(alpha = 0.44f),
+                Color.White.copy(alpha = 0.10f),
+                glassHighlight.copy(alpha = 0.22f),
+            ),
+        )
+    }
+    val searchSelectedFill = remember(glassHighlight) {
+        Brush.verticalGradient(
+            colors = listOf(
+                glassHighlight.copy(alpha = 0.28f),
+                glassHighlight.copy(alpha = 0.14f),
+                glassHighlight.copy(alpha = 0.20f),
+            ),
+        )
+    }
+    val searchSelectedBorder = remember(glassHighlight) {
+        Brush.verticalGradient(
+            colors = listOf(
+                glassHighlight.copy(alpha = 0.66f),
+                Color.White.copy(alpha = 0.18f),
+                glassHighlight.copy(alpha = 0.34f),
+            ),
+        )
+    }
+    val fallbackBorder = remember(glassBorderColor, glassBorderSubtleColor) {
+        Brush.verticalGradient(
+            colors = listOf(glassBorderColor, glassBorderSubtleColor),
+        )
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        ApertureColors.PureBlack.copy(alpha = if (useGlassUi) 0.56f else 0.72f),
-                        ApertureColors.PureBlack.copy(alpha = if (useGlassUi) 0.82f else 0.90f),
-                    ),
-                ),
-            )
+            .background(scrimBrush)
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
@@ -757,34 +802,15 @@ private fun ApertureGlassNavigationBar(
                     .weight(1f)
                     .height(barHeight)
                     .shadow(
-                        elevation = 16.dp,
+                        elevation = 6.dp,
                         shape = CircleShape,
-                        ambientColor = Color.Black.copy(alpha = 0.65f),
-                        spotColor = Color.Black.copy(alpha = 0.85f),
+                        ambientColor = Color.Black.copy(alpha = 0.55f),
+                        spotColor = Color.Black.copy(alpha = 0.72f),
                     )
                     .clip(CircleShape)
-                    .background(Color(0x8A0D0E12), CircleShape)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                glassHighlight.copy(alpha = 0.14f),
-                                Color.White.copy(alpha = 0.03f),
-                                glassHighlight.copy(alpha = 0.06f),
-                            ),
-                        ),
-                        shape = CircleShape,
-                    )
-                    .border(
-                        width = 1.dp,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                glassHighlight.copy(alpha = 0.44f),
-                                Color.White.copy(alpha = 0.10f),
-                                glassHighlight.copy(alpha = 0.22f),
-                            ),
-                        ),
-                        shape = CircleShape,
-                    )
+                    .background(Color(0x940D0E12), CircleShape)
+                    .background(dockGlassFill, shape = CircleShape)
+                    .border(width = 1.dp, brush = dockGlassBorder, shape = CircleShape)
             } else {
                 Modifier
                     .weight(1f)
@@ -797,8 +823,8 @@ private fun ApertureGlassNavigationBar(
             Box(modifier = dockModifier) {
                 SlidingNavigationBarContent(
                     dockTabs = dockTabs,
+                    pagerState = pagerState,
                     selectedDockIndex = dockSelectedIndex,
-                    liveDockOverride = liveDockOverride,
                     isSearchSelected = isSearchSelected,
                     accountSession = accountSession,
                     useGlassUi = useGlassUi,
@@ -812,7 +838,7 @@ private fun ApertureGlassNavigationBar(
             val searchInteraction = remember { MutableInteractionSource() }
             val searchActiveScale by animateFloatAsState(
                 targetValue = if (isSearchSelected) 1.05f else 1f,
-                animationSpec = spring(dampingRatio = 0.70f, stiffness = 360f),
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
                 label = "search_circle_scale",
             )
             val searchShape = CircleShape
@@ -826,10 +852,10 @@ private fun ApertureGlassNavigationBar(
                     .then(
                         if (useGlassUi) {
                             Modifier.shadow(
-                                elevation = if (isSearchSelected) 18.dp else 14.dp,
+                                elevation = 6.dp,
                                 shape = searchShape,
-                                ambientColor = Color.Black.copy(alpha = 0.65f),
-                                spotColor = Color.Black.copy(alpha = 0.85f),
+                                ambientColor = Color.Black.copy(alpha = 0.55f),
+                                spotColor = Color.Black.copy(alpha = 0.72f),
                             )
                         } else {
                             Modifier
@@ -839,29 +865,13 @@ private fun ApertureGlassNavigationBar(
                     .apertureFocusRing(shape = searchShape, focusedScale = 1.04f)
                     .clip(searchShape)
                     .background(
-                        color = if (useGlassUi) Color(0x8A0D0E12) else Color(0xEB0E0E12),
+                        color = if (useGlassUi) Color(0x940D0E12) else Color(0xEB0E0E12),
                         shape = searchShape,
                     )
                     .then(
                         if (useGlassUi) {
                             Modifier.background(
-                                brush = if (isSearchSelected) {
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            glassHighlight.copy(alpha = 0.28f),
-                                            glassHighlight.copy(alpha = 0.14f),
-                                            glassHighlight.copy(alpha = 0.20f),
-                                        ),
-                                    )
-                                } else {
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            glassHighlight.copy(alpha = 0.14f),
-                                            Color.White.copy(alpha = 0.03f),
-                                            glassHighlight.copy(alpha = 0.06f),
-                                        ),
-                                    )
-                                },
+                                brush = if (isSearchSelected) searchSelectedFill else dockGlassFill,
                                 shape = searchShape,
                             )
                         } else if (isSearchSelected) {
@@ -872,26 +882,10 @@ private fun ApertureGlassNavigationBar(
                     )
                     .border(
                         width = if (isSearchSelected && useGlassUi) 1.15.dp else if (useGlassUi) 1.dp else 0.75.dp,
-                        brush = if (useGlassUi) {
-                            Brush.verticalGradient(
-                                colors = if (isSearchSelected) {
-                                    listOf(
-                                        glassHighlight.copy(alpha = 0.66f),
-                                        Color.White.copy(alpha = 0.18f),
-                                        glassHighlight.copy(alpha = 0.34f),
-                                    )
-                                } else {
-                                    listOf(
-                                        glassHighlight.copy(alpha = 0.44f),
-                                        Color.White.copy(alpha = 0.10f),
-                                        glassHighlight.copy(alpha = 0.22f),
-                                    )
-                                },
-                            )
-                        } else {
-                            Brush.verticalGradient(
-                                colors = listOf(ApertureColors.GlassBorder, ApertureColors.GlassBorderSubtle),
-                            )
+                        brush = when {
+                            useGlassUi && isSearchSelected -> searchSelectedBorder
+                            useGlassUi -> dockGlassBorder
+                            else -> fallbackBorder
                         },
                         shape = searchShape,
                     )
@@ -918,11 +912,21 @@ private fun ApertureGlassNavigationBar(
     }
 }
 
+private fun pagerPositionToDockFraction(page: Int, offset: Float, maxDockIndex: Float): Float {
+    val p = (page + offset).coerceIn(0f, TopDestination.SETTINGS.ordinal.toFloat())
+    return when {
+        // HOME (0) -> SEARCH (1) -> LIBRARY (2): glide continuously from 0f to 1f
+        p <= 2f -> (p * 0.5f).coerceIn(0f, 1f)
+        // LIBRARY (2) <-> SETTINGS (3): glide continuously from 1f to 2f
+        else -> (p - 1f).coerceIn(1f, maxDockIndex)
+    }
+}
+
 @Composable
 private fun SlidingNavigationBarContent(
     dockTabs: List<TopDestination>,
+    pagerState: PagerState,
     selectedDockIndex: Int,
-    liveDockOverride: Float?,
     isSearchSelected: Boolean,
     accountSession: AccountSessionState,
     useGlassUi: Boolean,
@@ -931,52 +935,89 @@ private fun SlidingNavigationBarContent(
     onSelect: (TopDestination) -> Unit,
 ) {
     val tabCount = dockTabs.size
+    val maxDockIndex = (tabCount - 1).toFloat()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
 
     var isScrubbingBar by remember { mutableStateOf(false) }
     var scrubIndicatorFraction by remember { mutableFloatStateOf(selectedDockIndex.toFloat()) }
     var lastHapticTab by remember { mutableIntStateOf(selectedDockIndex) }
+    val dragLift = remember { Animatable(0f) }
 
-    val targetFraction = (liveDockOverride ?: selectedDockIndex.toFloat()).coerceIn(0f, (tabCount - 1).toFloat())
-    val animatedFraction by animateFloatAsState(
-        targetValue = if (isScrubbingBar) scrubIndicatorFraction else targetFraction,
-        animationSpec = when {
-            isScrubbingBar || liveDockOverride != null -> spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessHigh)
-            isExpressive -> spring(dampingRatio = 0.72f, stiffness = 340f)
-            else -> spring(dampingRatio = 0.78f, stiffness = 360f)
-        },
-        label = "nav_pill_fraction",
-    )
-    val activePosition = when {
-        isScrubbingBar -> scrubIndicatorFraction
-        liveDockOverride != null -> liveDockOverride
-        else -> animatedFraction
+    LaunchedEffect(isScrubbingBar) {
+        dragLift.animateTo(
+            targetValue = if (isScrubbingBar) 1f else 0f,
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        )
     }
-
-    val travelDelta = abs(targetFraction - activePosition).coerceIn(0f, 1.5f)
-    val motionIntensity = if (isScrubbingBar) 1f else (travelDelta / 0.65f).coerceIn(0f, 1f)
 
     val pillVisibleAlpha by animateFloatAsState(
         targetValue = if (isSearchSelected && !isScrubbingBar) 0f else 1f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "nav_pill_alpha",
     )
     val pillVisibleScale by animateFloatAsState(
-        targetValue = if (isSearchSelected && !isScrubbingBar) 0.84f else 1f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
+        targetValue = if (isSearchSelected && !isScrubbingBar) 0.86f else 1f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f),
         label = "nav_pill_visible_scale",
     )
-    val pillStretchX by animateFloatAsState(
-        targetValue = 1f + (0.14f * motionIntensity) + (if (isScrubbingBar) 0.04f else 0f),
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
-        label = "nav_pill_stretch_x",
-    )
-    val pillStretchY by animateFloatAsState(
-        targetValue = 1f + (0.05f * motionIntensity) + (if (isScrubbingBar) 0.04f else 0f),
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
-        label = "nav_pill_stretch_y",
-    )
+
+    val charcoalElevated = ApertureColors.CharcoalElevated
+    val glassBorderSubtle = ApertureColors.GlassBorderSubtle
+
+    // Cache sliding lens brushes so dragging never allocates Gradient objects
+    val pillFillBrush = remember(useGlassUi, glassHighlight, charcoalElevated) {
+        if (useGlassUi) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    glassHighlight.copy(alpha = 0.27f),
+                    glassHighlight.copy(alpha = 0.12f),
+                    glassHighlight.copy(alpha = 0.19f),
+                ),
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(charcoalElevated, charcoalElevated),
+            )
+        }
+    }
+    val pillSheenBrush = remember(useGlassUi, glassHighlight) {
+        if (useGlassUi) {
+            Brush.radialGradient(
+                colors = listOf(glassHighlight.copy(alpha = 0.15f), Color.Transparent),
+            )
+        } else {
+            null
+        }
+    }
+    val pillBorderBrush = remember(useGlassUi, glassHighlight, glassBorderSubtle) {
+        if (useGlassUi) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    glassHighlight.copy(alpha = 0.62f),
+                    Color.White.copy(alpha = 0.14f),
+                    glassHighlight.copy(alpha = 0.28f),
+                ),
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(glassBorderSubtle, glassBorderSubtle),
+            )
+        }
+    }
+
+    // Read only inside layout / draw lambdas so page swipes never recompose the bar
+    val readActivePosition: () -> Float = {
+        if (isScrubbingBar) {
+            scrubIndicatorFraction
+        } else {
+            pagerPositionToDockFraction(
+                page = pagerState.currentPage,
+                offset = pagerState.currentPageOffsetFraction,
+                maxDockIndex = maxDockIndex,
+            )
+        }
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -988,78 +1029,44 @@ private fun SlidingNavigationBarContent(
         val tabWidthPx = totalWidthPx / tabCount
         val pillShape = CircleShape
         val pillHeight = 56.dp
-        val pillOffsetPx = (activePosition * tabWidthPx).roundToInt()
 
-        // Refractive frosted-glass sliding lens behind the tabs
+        // Refractive frosted-glass sliding lens behind the tabs (layout + draw phase only)
         Box(
             modifier = Modifier
-                .offset { IntOffset(x = pillOffsetPx, y = 0) }
+                .offset {
+                    IntOffset(
+                        x = (readActivePosition() * tabWidthPx).roundToInt(),
+                        y = 0,
+                    )
+                }
                 .width(tabWidthDp)
                 .height(pillHeight)
                 .graphicsLayer {
-                    scaleX = pillVisibleScale * pillStretchX
-                    scaleY = pillVisibleScale * pillStretchY
+                    val lift = dragLift.value
+                    val offsetMag = if (isScrubbingBar) 0.18f else abs(pagerState.currentPageOffsetFraction).coerceIn(0f, 0.5f) * 2f
+                    val stretchX = 1f + (0.06f * offsetMag) + (0.06f * lift)
+                    val stretchY = 1f + (0.04f * lift)
+                    scaleX = pillVisibleScale * stretchX
+                    scaleY = pillVisibleScale * stretchY
                     alpha = pillVisibleAlpha
                 }
                 .clip(pillShape)
-                .background(
-                    brush = if (useGlassUi) {
-                        val boost = 0.06f * motionIntensity
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                glassHighlight.copy(alpha = 0.25f + boost),
-                                glassHighlight.copy(alpha = 0.11f + (boost * 0.5f)),
-                                glassHighlight.copy(alpha = 0.17f + boost),
-                            ),
-                        )
-                    } else {
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                ApertureColors.CharcoalElevated,
-                                ApertureColors.CharcoalElevated,
-                            ),
-                        )
-                    },
-                    shape = pillShape,
-                )
+                .background(brush = pillFillBrush, shape = pillShape)
                 .then(
-                    if (useGlassUi) {
-                        Modifier.background(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    glassHighlight.copy(alpha = 0.12f + (0.08f * motionIntensity)),
-                                    Color.Transparent,
-                                ),
-                            ),
-                            shape = pillShape,
-                        )
+                    if (pillSheenBrush != null) {
+                        Modifier.background(brush = pillSheenBrush, shape = pillShape)
                     } else {
                         Modifier
                     },
                 )
                 .border(
                     width = if (useGlassUi) 1.05.dp else 0.5.dp,
-                    brush = if (useGlassUi) {
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                glassHighlight.copy(alpha = 0.58f + (0.14f * motionIntensity)),
-                                Color.White.copy(alpha = 0.14f),
-                                glassHighlight.copy(alpha = 0.28f),
-                            ),
-                        )
-                    } else {
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                ApertureColors.GlassBorderSubtle,
-                                ApertureColors.GlassBorderSubtle,
-                            ),
-                        )
-                    },
+                    brush = pillBorderBrush,
                     shape = pillShape,
                 ),
         )
 
-        // Interactive row supporting both taps and horizontal finger scrubbing
+        // Interactive row supporting taps and buttery-smooth horizontal finger scrubbing
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -1067,24 +1074,24 @@ private fun SlidingNavigationBarContent(
                     detectHorizontalDragGestures(
                         onDragStart = { startOffset ->
                             isScrubbingBar = true
-                            val rawPos = ((startOffset.x / tabWidthPx) - 0.5f).coerceIn(0f, (tabCount - 1).toFloat())
+                            val rawPos = ((startOffset.x / tabWidthPx) - 0.5f).coerceIn(0f, maxDockIndex)
                             scrubIndicatorFraction = rawPos
-                            lastHapticTab = selectedDockIndex
+                            lastHapticTab = rawPos.roundToInt().coerceIn(0, tabCount - 1)
                         },
                         onHorizontalDrag = { change, _ ->
                             change.consume()
-                            val rawPos = ((change.position.x / tabWidthPx) - 0.5f).coerceIn(0f, (tabCount - 1).toFloat())
+                            val rawPos = ((change.position.x / tabWidthPx) - 0.5f).coerceIn(0f, maxDockIndex)
                             scrubIndicatorFraction = rawPos
                             val nearestTab = rawPos.roundToInt().coerceIn(0, tabCount - 1)
                             if (nearestTab != lastHapticTab) {
                                 lastHapticTab = nearestTab
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelect(dockTabs[nearestTab])
                             }
                         },
                         onDragEnd = {
                             val finalTab = scrubIndicatorFraction.roundToInt().coerceIn(0, tabCount - 1)
                             isScrubbingBar = false
+                            // Commit navigation once on release so competing pager animations never stall dragging
                             onSelect(dockTabs[finalTab])
                         },
                         onDragCancel = {
@@ -1096,18 +1103,23 @@ private fun SlidingNavigationBarContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             dockTabs.forEachIndexed { index, dest ->
-                val proximity = if (isSearchSelected && !isScrubbingBar) {
-                    0f
-                } else {
-                    (1f - abs(activePosition - index)).coerceIn(0f, 1f)
+                val isHighlighted by remember(index, isSearchSelected, isScrubbingBar, selectedDockIndex) {
+                    derivedStateOf {
+                        if (isSearchSelected && !isScrubbingBar) {
+                            false
+                        } else if (isScrubbingBar) {
+                            abs(scrubIndicatorFraction - index) < 0.5f
+                        } else {
+                            selectedDockIndex == index
+                        }
+                    }
                 }
-                val selected = !isSearchSelected && selectedDockIndex == index
                 val interactionSource = remember { MutableInteractionSource() }
-                val iconScale = 1f + (0.09f * proximity)
-                val iconLiftPx = with(density) { (-1.dp * proximity).toPx() }
-                val itemTint = when {
-                    proximity > 0.45f -> Color.White
-                    else -> ApertureColors.TextSecondary.copy(alpha = 0.82f)
+                val liftPx = with(density) { 1.dp.toPx() }
+                val itemTint = if (isHighlighted) {
+                    Color.White
+                } else {
+                    ApertureColors.TextSecondary.copy(alpha = 0.82f)
                 }
 
                 Column(
@@ -1128,9 +1140,15 @@ private fun SlidingNavigationBarContent(
                 ) {
                     Box(
                         modifier = Modifier.graphicsLayer {
-                            scaleX = iconScale
-                            scaleY = iconScale
-                            translationY = iconLiftPx
+                            val proximity = if (isSearchSelected && !isScrubbingBar) {
+                                0f
+                            } else {
+                                (1f - abs(readActivePosition() - index)).coerceIn(0f, 1f)
+                            }
+                            val s = 1f + (0.08f * proximity)
+                            scaleX = s
+                            scaleY = s
+                            translationY = -liftPx * proximity
                         },
                     ) {
                         if (dest == TopDestination.SETTINGS && accountSession.signedIn) {
@@ -1139,7 +1157,7 @@ private fun SlidingNavigationBarContent(
                                 name = accountSession.effectiveDisplayName,
                                 accentColorHex = accountSession.effectiveAccentHex,
                                 size = 23.dp,
-                                showBorder = selected || proximity > 0.5f,
+                                showBorder = isHighlighted,
                                 contentDescriptionText = "Profile and Settings",
                             )
                         } else {
@@ -1158,7 +1176,7 @@ private fun SlidingNavigationBarContent(
                             dest.label
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected || proximity > 0.5f) FontWeight.SemiBold else FontWeight.Medium,
+                        fontWeight = if (isHighlighted) FontWeight.SemiBold else FontWeight.Medium,
                         color = itemTint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

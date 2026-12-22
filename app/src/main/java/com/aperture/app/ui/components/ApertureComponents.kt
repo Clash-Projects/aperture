@@ -181,7 +181,6 @@ fun GlassPanel(
     val uiStyle = LocalUiStyle.current
     val subtleBlur = LocalSubtleBlur.current
     val isExpressive = uiStyle == ApertureUiStyle.EXPRESSIVE
-    val isTv = LocalIsTv.current
     val isDefaultBg = backgroundColor == Color.Unspecified || backgroundColor == ApertureColors.GlassSurface
     val isDefaultBorder = borderColor == Color.Unspecified || borderColor == ApertureColors.GlassBorder
     val resolvedShape = if (isExpressive && shape == RoundedCornerShape(20.dp)) {
@@ -190,54 +189,69 @@ fun GlassPanel(
         shape
     }
     val resolvedBackground = when {
-        isExpressive && isDefaultBg -> ApertureColors.ExpressiveSurface
-        useGlass && isDefaultBg -> ApertureColors.GlassSurface
+        isExpressive && isDefaultBg -> ApertureColors.ExpressiveSurface.copy(alpha = 0.86f)
+        useGlass && isDefaultBg -> Color(0x880E0F14)
         isDefaultBg -> ApertureColors.GlassSurface
         else -> backgroundColor
     }
     val topBorderAlpha = when {
-        isExpressive && subtleBlur -> 0.34f
-        useGlass -> 0.28f
+        isExpressive && subtleBlur -> 0.44f
+        useGlass -> 0.38f
         else -> 0.16f
     }
-    val resolvedBorderColor = if (isDefaultBorder) ApertureColors.GlassBorder else borderColor
-    val borderModifier = if (useGlass && isDefaultBorder) {
-        Modifier.border(
-            width = if (isExpressive) 0.85.dp else 0.75.dp,
-            brush = Brush.verticalGradient(
+    val bottomBorderAlpha = when {
+        isExpressive && subtleBlur -> 0.22f
+        useGlass -> 0.16f
+        else -> 0.08f
+    }
+    val accentBorderBase = if (isExpressive) ApertureColors.AccentWhite else Color.White
+    val cachedBorderBrush = remember(useGlass, isExpressive, subtleBlur, accentBorderBase) {
+        if (useGlass) {
+            Brush.verticalGradient(
                 colors = listOf(
-                    ApertureColors.AccentWhite.copy(alpha = topBorderAlpha),
+                    accentBorderBase.copy(alpha = topBorderAlpha),
                     Color.White.copy(alpha = 0.11f),
-                    Color.White.copy(alpha = 0.04f),
+                    accentBorderBase.copy(alpha = bottomBorderAlpha),
                 ),
-            ),
+            )
+        } else {
+            null
+        }
+    }
+    val cachedSheenBrush = remember(useGlass, isExpressive, subtleBlur, accentBorderBase) {
+        if (useGlass) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    accentBorderBase.copy(alpha = if (isExpressive && subtleBlur) 0.13f else 0.11f),
+                    Color.White.copy(alpha = 0.025f),
+                    accentBorderBase.copy(alpha = if (isExpressive) 0.055f else 0.045f),
+                ),
+            )
+        } else {
+            null
+        }
+    }
+    val resolvedBorderColor = if (isDefaultBorder) ApertureColors.GlassBorder else borderColor
+    val borderModifier = if (cachedBorderBrush != null && isDefaultBorder) {
+        Modifier.border(
+            width = if (isExpressive) 0.9.dp else 0.8.dp,
+            brush = cachedBorderBrush,
             shape = resolvedShape,
         )
     } else {
-        Modifier.border(BorderStroke(0.65.dp, resolvedBorderColor), resolvedShape)
+        Modifier.border(BorderStroke(0.7.dp, resolvedBorderColor), resolvedShape)
     }
 
+    // Crisp layered glass border + top-edge specular sheen gives cleaner depth than heavy RenderNode shadows
     Surface(
         modifier = modifier.then(borderModifier),
         shape = resolvedShape,
         color = resolvedBackground,
         tonalElevation = 0.dp,
-        shadowElevation = if (useGlass && !isTv) (if (isExpressive) 12.dp else 8.dp) else 0.dp,
+        shadowElevation = 0.dp,
     ) {
-        if (useGlass) {
-            val sheenColor = if (isExpressive) ApertureColors.AccentWhite else Color.White
-            Box(
-                modifier = Modifier.background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            sheenColor.copy(alpha = if (isExpressive && subtleBlur) 0.10f else 0.09f),
-                            sheenColor.copy(alpha = if (isExpressive) 0.025f else 0.02f),
-                            Color.Transparent,
-                            sheenColor.copy(alpha = if (isExpressive) 0.035f else 0.02f),
-                        ),
-                    ),
-                ),
-            ) {
+        if (cachedSheenBrush != null) {
+            Box(modifier = Modifier.background(cachedSheenBrush)) {
                 content()
             }
         } else {
@@ -823,17 +837,31 @@ fun MediaHorizontalRow(
 
 @Composable
 fun SkeletonHomeFeed(modifier: Modifier = Modifier) {
+    val useGlass = LocalUseGlassUi.current
     val transition = rememberInfiniteTransition(label = "skeleton")
     val alpha by transition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 0.85f,
+        initialValue = 0.35f,
+        targetValue = 0.72f,
         animationSpec = infiniteRepeatable(
-            animation = tween(850),
+            animation = tween(900),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "skeleton_alpha",
     )
-    val shimmerColor = ApertureColors.CharcoalElevated.copy(alpha = alpha)
+    val shimmerColor = if (useGlass) {
+        Color.White.copy(alpha = alpha * 0.12f)
+    } else {
+        ApertureColors.CharcoalElevated.copy(alpha = alpha)
+    }
+    val glassRim = remember(useGlass) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (useGlass) 0.28f else 0.14f),
+                Color.White.copy(alpha = if (useGlass) 0.07f else 0.05f),
+                Color.White.copy(alpha = if (useGlass) 0.12f else 0.06f),
+            ),
+        )
+    }
 
     Column(
         modifier = modifier
@@ -847,27 +875,41 @@ fun SkeletonHomeFeed(modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             ApertureBrandMark()
-            Text(
-                text = "Loading catalog…",
-                style = MaterialTheme.typography.labelMedium,
-                color = ApertureColors.TextSecondary,
-            )
+            GlassPanel(shape = RoundedCornerShape(50)) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ApertureLoadingIndicator(
+                        size = 14.dp,
+                        strokeWidth = 1.75.dp,
+                        color = ApertureColors.AccentWhite,
+                    )
+                    Text(
+                        text = "Loading catalog…",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ApertureColors.TextSecondary,
+                    )
+                }
+            }
         }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(310.dp)
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .background(shimmerColor)
-                .border(0.75.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(20.dp)),
+                .border(0.85.dp, glassRim, RoundedCornerShape(22.dp)),
         )
         repeat(2) {
             Box(
                 modifier = Modifier
                     .width(150.dp)
                     .height(20.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(shimmerColor),
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(shimmerColor)
+                    .border(0.6.dp, glassRim, RoundedCornerShape(8.dp)),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 repeat(3) {
@@ -875,9 +917,9 @@ fun SkeletonHomeFeed(modifier: Modifier = Modifier) {
                         modifier = Modifier
                             .width(120.dp)
                             .height(180.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(shimmerColor)
-                            .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(14.dp)),
+                            .border(0.75.dp, glassRim, RoundedCornerShape(16.dp)),
                     )
                 }
             }
@@ -1032,17 +1074,31 @@ fun SkeletonStructuredRow(
     modifier: Modifier = Modifier,
     posterCount: Int = 5,
 ) {
+    val useGlass = LocalUseGlassUi.current
     val transition = rememberInfiniteTransition(label = "structured_skeleton")
     val alpha by transition.animateFloat(
-        initialValue = 0.42f,
-        targetValue = 0.82f,
+        initialValue = 0.34f,
+        targetValue = 0.72f,
         animationSpec = infiniteRepeatable(
-            animation = tween(850),
+            animation = tween(900),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "structured_skeleton_alpha",
     )
-    val shimmerColor = ApertureColors.CharcoalElevated.copy(alpha = alpha)
+    val shimmerColor = if (useGlass) {
+        Color.White.copy(alpha = alpha * 0.12f)
+    } else {
+        ApertureColors.CharcoalElevated.copy(alpha = alpha)
+    }
+    val glassRim = remember(useGlass) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (useGlass) 0.28f else 0.12f),
+                Color.White.copy(alpha = if (useGlass) 0.06f else 0.04f),
+                Color.White.copy(alpha = if (useGlass) 0.12f else 0.05f),
+            ),
+        )
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
@@ -1062,16 +1118,16 @@ fun SkeletonStructuredRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(0.67f)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(shimmerColor)
-                            .border(0.75.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(14.dp)),
+                            .border(0.75.dp, glassRim, RoundedCornerShape(16.dp)),
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(0.84f)
                             .height(14.dp)
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(RoundedCornerShape(6.dp))
                             .background(shimmerColor),
                     )
                     Spacer(modifier = Modifier.height(4.dp))
@@ -1079,8 +1135,8 @@ fun SkeletonStructuredRow(
                         modifier = Modifier
                             .fillMaxWidth(0.55f)
                             .height(11.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(shimmerColor.copy(alpha = alpha * 0.75f)),
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(shimmerColor.copy(alpha = alpha * 0.72f)),
                     )
                 }
             }

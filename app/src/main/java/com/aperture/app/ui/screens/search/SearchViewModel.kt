@@ -225,6 +225,7 @@ class SearchViewModel @Inject constructor(
             )
             _uiState.value = nextState.copy(displayedResults = applyFiltersAndSort(nextState))
         }.onFailure { err ->
+            if (err is kotlinx.coroutines.CancellationException) throw err
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
                 isLoadingMore = false,

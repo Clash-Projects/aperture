@@ -712,6 +712,7 @@ class MediaRepository @Inject constructor(
     }
 
     suspend fun getSearchSuggestions(query: String): List<String> = runCatching {
+        if (!httpClient.isAddonConfigured()) return@runCatching emptyList()
         val allowNsfw = isNsfwAllowed()
         val trimmed = query.trim()
         if (trimmed.isBlank() || (!allowNsfw && ContentSafetyFilter.isNsfwText(trimmed))) {
@@ -740,6 +741,7 @@ class MediaRepository @Inject constructor(
     }.getOrDefault(emptyList())
 
     suspend fun getTrendingDiscoveryTitles(): List<MediaItem> = runCatching {
+        if (!httpClient.isAddonConfigured()) return@runCatching emptyList()
         val allowNsfw = isNsfwAllowed()
         runGuarded(6500L) {
             fetchFilterCatalog(MediaApiConfig.TabId.ALL.value, 1, 20, "HOT", allowNsfw = allowNsfw)
@@ -765,56 +767,64 @@ class MediaRepository @Inject constructor(
         page: Int,
         perPage: Int,
         allowNsfw: Boolean,
-    ): Result<SearchPage> = runCatching {
-        val trimmed = query.trim()
-        if (!allowNsfw && ContentSafetyFilter.isNsfwText(trimmed)) {
-            return@runCatching SearchPage(
-                items = emptyList(),
-                page = page,
-                hasMore = false,
-                totalCount = 0,
-            )
+    ): Result<SearchPage> {
+        if (!httpClient.isAddonConfigured()) {
+            return Result.failure(IllegalStateException(MediaHttpClient.NO_ADDON_MESSAGE))
         }
-
-        val isAnimeQuery = subjectType == MediaApiConfig.SubjectType.ANIME ||
-            subjectType == MediaApiConfig.SubjectType.EDUCATION
-
-        val body = buildJsonObject {
-            put("keyword", trimmed)
-            put("page", page)
-            put("perPage", perPage)
-            if (subjectType != MediaApiConfig.SubjectType.ALL && !isAnimeQuery) {
-                put("subjectType", subjectType.value)
+        return runCatching {
+            val trimmed = query.trim()
+            if (!allowNsfw && ContentSafetyFilter.isNsfwText(trimmed)) {
+                return@runCatching SearchPage(
+                    items = emptyList(),
+                    page = page,
+                    hasMore = false,
+                    totalCount = 0,
+                )
             }
-        }.toString()
 
-        val resp = httpClient.post(
-            path = httpClient.currentSearchPath(),
-            bodyJson = body,
-            serializer = H5SearchDataModel.serializer(),
-        )
+            val isAnimeQuery = subjectType == MediaApiConfig.SubjectType.ANIME ||
+                subjectType == MediaApiConfig.SubjectType.EDUCATION
 
-        val raw = resp.items.ifEmpty { resp.list.ifEmpty { resp.subjects } }
-        val mapped = raw
-            .map { it.toMediaItem() }
-            .filter { item ->
-                when {
-                    subjectType == MediaApiConfig.SubjectType.ALL -> true
-                    isAnimeQuery -> isAnimeOrAnimated(item)
-                    else -> item.category.subjectTypeValue == subjectType.value || item.category == MediaCategory.ALL
+            val body = buildJsonObject {
+                put("keyword", trimmed)
+                put("page", page)
+                put("perPage", perPage)
+                if (subjectType != MediaApiConfig.SubjectType.ALL && !isAnimeQuery) {
+                    put("subjectType", subjectType.value)
                 }
-            }
-            .filter { it.id.isNotBlank() && it.title.isNotBlank() && (allowNsfw || ContentSafetyFilter.isSafe(it)) }
-            .distinctBy { it.id }
+            }.toString()
 
-        SearchPage(
-            items = mapped,
-            page = resp.pager.page.takeIf { it > 0 } ?: page,
-            hasMore = resp.pager.hasMore,
-            totalCount = resp.pager.totalCount.takeIf { it > 0 } ?: resp.total,
-        )
-    }.onFailure {
-        appLogger.e("MediaRepository", "search($query) failed", it)
+            val resp = httpClient.post(
+                path = httpClient.currentSearchPath(),
+                bodyJson = body,
+                serializer = H5SearchDataModel.serializer(),
+            )
+
+            val raw = resp.items.ifEmpty { resp.list.ifEmpty { resp.subjects } }
+            val mapped = raw
+                .map { it.toMediaItem() }
+                .filter { item ->
+                    when {
+                        subjectType == MediaApiConfig.SubjectType.ALL -> true
+                        isAnimeQuery -> isAnimeOrAnimated(item)
+                        else -> item.category.subjectTypeValue == subjectType.value || item.category == MediaCategory.ALL
+                    }
+                }
+                .filter { it.id.isNotBlank() && it.title.isNotBlank() && (allowNsfw || ContentSafetyFilter.isSafe(it)) }
+                .distinctBy { it.id }
+
+            SearchPage(
+                items = mapped,
+                page = resp.pager.page.takeIf { it > 0 } ?: page,
+                hasMore = resp.pager.hasMore,
+                totalCount = resp.pager.totalCount.takeIf { it > 0 } ?: resp.total,
+            )
+        }.onFailure { err ->
+            if (err is kotlinx.coroutines.CancellationException) throw err
+            if (err.message != MediaHttpClient.NO_ADDON_MESSAGE) {
+                appLogger.e("MediaRepository", "search($query) failed", err)
+            }
+        }
     }
 
     suspend fun getDetails(

@@ -182,6 +182,7 @@ fun AddonsSection(
     val isTv = LocalIsTv.current
     var workspace by remember { mutableStateOf(AddonWorkspace.EXTENSIONS) }
     var selectedCategory by remember { mutableStateOf(AddonContentCategory.ANIME) }
+    var activeCategoryTab by remember { mutableStateOf(CategoryAddonTab.INSTALLED) }
     var selectedEcosystemFilter by remember { mutableStateOf<AddonEcosystem?>(null) }
     var showRepoDialog by remember { mutableStateOf(false) }
     var repoDialogInitialEco by remember { mutableStateOf<AddonEcosystem?>(null) }
@@ -243,6 +244,8 @@ fun AddonsSection(
                 AddonWorkspace.EXTENSIONS -> {
                     ExtensionsWorkspaceContent(
                         category = selectedCategory,
+                        activeTab = activeCategoryTab,
+                        onSelectTab = { activeCategoryTab = it },
                         allAddons = addons,
                         repositories = repositories,
                         selectedEcosystemFilter = selectedEcosystemFilter,
@@ -330,6 +333,18 @@ fun AddonsSection(
             onRemoveRepo = onRemoveRepo,
             onInstallSelectedProviders = onInstallSelectedProviders,
             onStatusMessage = onStatusMessage,
+            onRepoAdded = { repo ->
+                showRepoDialog = false
+                workspace = AddonWorkspace.EXTENSIONS
+                selectedEcosystemFilter = null
+                val supportedByRepo = repo.providers
+                    .flatMap { it.supportedCategories(repo.manifest) }
+                    .distinct()
+                if (supportedByRepo.isNotEmpty() && selectedCategory !in supportedByRepo) {
+                    selectedCategory = supportedByRepo.first()
+                }
+                activeCategoryTab = CategoryAddonTab.AVAILABLE
+            },
         )
     }
 
@@ -665,6 +680,8 @@ private fun CategorySelectorBar(
 @Composable
 private fun ExtensionsWorkspaceContent(
     category: AddonContentCategory,
+    activeTab: CategoryAddonTab,
+    onSelectTab: (CategoryAddonTab) -> Unit,
     allAddons: List<InstalledAddon>,
     repositories: List<SavedAddonRepository>,
     selectedEcosystemFilter: AddonEcosystem?,
@@ -683,7 +700,6 @@ private fun ExtensionsWorkspaceContent(
     onOpenSettings: (String) -> Unit,
     onStatusMessage: (String) -> Unit,
 ) {
-    var activeTab by remember(category) { mutableStateOf(CategoryAddonTab.INSTALLED) }
     var searchQuery by remember(category) { mutableStateOf("") }
     var selectedLanguage by remember(category) { mutableStateOf<String?>(null) }
     var showLanguageMenu by remember { mutableStateOf(false) }
@@ -778,7 +794,7 @@ private fun ExtensionsWorkspaceContent(
                             .defaultMinSize(minHeight = 48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .apertureFocusRing(shape = RoundedCornerShape(12.dp))
-                            .clickable { activeTab = tab }
+                            .clickable { onSelectTab(tab) }
                             .testTag("category_tab_${tab.name.lowercase()}"),
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
@@ -901,10 +917,10 @@ private fun ExtensionsWorkspaceContent(
             singleLine = true,
             shape = RoundedCornerShape(24.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = ApertureColors.AccentWhite.copy(alpha = 0.7f),
-                unfocusedBorderColor = ApertureColors.GlassBorder,
-                focusedContainerColor = ApertureColors.Charcoal,
-                unfocusedContainerColor = ApertureColors.Charcoal,
+                focusedBorderColor = Color.White.copy(alpha = 0.44f),
+                unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                focusedContainerColor = Color(0x88101218),
+                unfocusedContainerColor = Color(0x66101218),
                 focusedTextColor = ApertureColors.TextPrimary,
                 unfocusedTextColor = ApertureColors.TextPrimary,
             ),

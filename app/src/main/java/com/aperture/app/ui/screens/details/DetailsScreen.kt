@@ -774,9 +774,10 @@ fun DetailsScreen(
                                         )
                                         if (state.isLoadingEpisodeTitles && seasonEpisodeMeta.isEmpty()) {
                                             ApertureLoadingIndicator(
-                                                size = 16.dp,
+                                                size = 24.dp,
+                                                contained = true,
                                                 strokeWidth = 1.75.dp,
-                                                color = ApertureColors.TextTertiary,
+                                                color = ApertureColors.AccentWhite,
                                             )
                                         }
                                     }
@@ -845,12 +846,12 @@ fun DetailsScreen(
                                                 }
                                             },
                                         ),
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = RoundedCornerShape(18.dp),
                                         colors = OutlinedTextFieldDefaults.colors(
-                                            focusedContainerColor = ApertureColors.Charcoal,
-                                            unfocusedContainerColor = ApertureColors.Charcoal,
-                                            focusedBorderColor = ApertureColors.GlassBorder,
-                                            unfocusedBorderColor = ApertureColors.GlassBorderSubtle,
+                                            focusedContainerColor = Color(0x88101218),
+                                            unfocusedContainerColor = Color(0x66101218),
+                                            focusedBorderColor = Color.White.copy(alpha = 0.42f),
+                                            unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
                                             focusedTextColor = ApertureColors.TextPrimary,
                                             unfocusedTextColor = ApertureColors.TextPrimary,
                                         ),
@@ -916,11 +917,11 @@ fun DetailsScreen(
                                             val epAirDate = formatEpisodeDateLabel(epMeta?.airDate.orEmpty())
                                             val epRating = epMeta?.rating.orEmpty()
                                             val isSelected = state.selectedEpisode == epNum
-                                            val epCardShape = RoundedCornerShape(if (isExpressive) 20.dp else 14.dp)
+                                            val epCardShape = RoundedCornerShape(if (isExpressive) 22.dp else 18.dp)
                                             GlassPanel(
                                                 shape = epCardShape,
-                                                backgroundColor = if (isSelected) ApertureColors.CharcoalElevated else if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
-                                                borderColor = if (isSelected) ApertureColors.AccentWhite else ApertureColors.GlassBorderSubtle,
+                                                backgroundColor = if (isSelected) Color(0xA61A1C24) else Color.Unspecified,
+                                                borderColor = if (isSelected) ApertureColors.AccentWhite.copy(alpha = 0.72f) else Color.Unspecified,
                                                 modifier = Modifier
                                                     .width(248.dp)
                                                     .clip(epCardShape)
@@ -971,8 +972,9 @@ fun DetailsScreen(
                                                             )
                                                         }
                                                         Surface(
-                                                            shape = RoundedCornerShape(6.dp),
-                                                            color = Color.Black.copy(alpha = 0.72f),
+                                                            shape = RoundedCornerShape(50),
+                                                            color = Color(0xA60D0E12),
+                                                            border = BorderStroke(0.65.dp, Color.White.copy(alpha = 0.28f)),
                                                             modifier = Modifier
                                                                 .align(Alignment.BottomStart)
                                                                 .padding(8.dp),
@@ -982,13 +984,14 @@ fun DetailsScreen(
                                                                 style = MaterialTheme.typography.labelSmall,
                                                                 fontWeight = FontWeight.Bold,
                                                                 color = ApertureColors.TextPrimary,
-                                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                                             )
                                                         }
                                                         if (epDuration != null) {
                                                             Surface(
-                                                                shape = RoundedCornerShape(6.dp),
-                                                                color = Color.Black.copy(alpha = 0.72f),
+                                                                shape = RoundedCornerShape(50),
+                                                                color = Color(0xA60D0E12),
+                                                                border = BorderStroke(0.65.dp, Color.White.copy(alpha = 0.22f)),
                                                                 modifier = Modifier
                                                                     .align(Alignment.BottomEnd)
                                                                     .padding(8.dp),
@@ -997,7 +1000,7 @@ fun DetailsScreen(
                                                                     text = epDuration,
                                                                     style = MaterialTheme.typography.labelSmall,
                                                                     color = ApertureColors.TextPrimary,
-                                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                                                 )
                                                             }
                                                         }

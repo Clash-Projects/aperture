@@ -108,6 +108,7 @@ internal fun RepositoryManagementDialog(
     onRemoveRepo: (String) -> Unit,
     onInstallSelectedProviders: (String, Set<String>, String, (Result<InstalledAddon>) -> Unit) -> Unit,
     onStatusMessage: (String) -> Unit,
+    onRepoAdded: (SavedAddonRepository) -> Unit = {},
 ) {
     val context = LocalContext.current
     var mode by remember { mutableStateOf("URL") }
@@ -136,7 +137,8 @@ internal fun RepositoryManagementDialog(
         }
     }
 
-    val activeRepo = repositories.firstOrNull { it.id == activeRepoId }
+    val isAddOnlyMode = initialRepoId == null
+    val activeRepo = if (isAddOnlyMode) null else repositories.firstOrNull { it.id == activeRepoId }
     val installedProviderIdsForRepo = remember(installedAddons, activeRepo) {
         if (activeRepo == null) emptySet()
         else installedAddons
@@ -146,14 +148,17 @@ internal fun RepositoryManagementDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = ApertureColors.CharcoalElevated,
+        containerColor = Color(0xE0101218),
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Repository Management", color = ApertureColors.TextPrimary)
+                Text(
+                    text = if (isAddOnlyMode) "Add Repository" else (activeRepo?.name ?: "Repository"),
+                    color = ApertureColors.TextPrimary,
+                )
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Rounded.Close, contentDescription = "Close", tint = ApertureColors.TextSecondary)
                 }
@@ -167,158 +172,67 @@ internal fun RepositoryManagementDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = "Add a repository URL, manifest JSON, or local file (.json, .js, .cs3, .apk) to browse available extensions.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ApertureColors.TextSecondary,
-                )
+                if (isAddOnlyMode) {
+                    Text(
+                        text = "Paste a repository URL. Once added, all sources will appear under Available.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ApertureColors.TextSecondary,
+                    )
 
-                if (!dialogFeedback.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = ApertureColors.AccentWhite.copy(alpha = 0.14f),
-                        border = BorderStroke(0.5.dp, ApertureColors.AccentWhite.copy(alpha = 0.4f)),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = dialogFeedback!!,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ApertureColors.TextPrimary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        )
-                    }
-                }
-
-                // Ecosystem hint selector
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item(key = "repo_eco_auto") {
-                        FilterChip(
-                            selected = selectedEcosystem == null,
-                            onClick = { selectedEcosystem = null },
-                            label = { Text("Auto") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ApertureColors.AccentWhite,
-                                selectedLabelColor = ApertureColors.OnAccent,
-                            ),
-                            modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp)),
-                        )
-                    }
-                    items(AddonEcosystem.entries, key = { "repo_eco_${it.key}" }) { eco ->
-                        FilterChip(
-                            selected = selectedEcosystem == eco,
-                            onClick = { selectedEcosystem = eco },
-                            label = { Text(eco.displayName) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ApertureColors.AccentWhite,
-                                selectedLabelColor = ApertureColors.OnAccent,
-                            ),
-                            modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp)),
-                        )
-                    }
-                }
-
-                // Input mode selector
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("URL", "File", "JSON").forEach { option ->
-                        FilterChip(
-                            selected = mode == option,
-                            onClick = { mode = option },
-                            label = { Text(option) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ApertureColors.AccentWhite,
-                                selectedLabelColor = ApertureColors.OnAccent,
-                            ),
-                            modifier = Modifier
-                                .apertureFocusRing(shape = RoundedCornerShape(10.dp))
-                                .testTag("repo_mode_${option.lowercase()}"),
-                        )
-                    }
-                }
-
-                when (mode) {
-                    "URL" -> {
-                        OutlinedTextField(
-                            value = urlInput,
-                            onValueChange = { urlInput = it },
-                            label = { Text("Repository or Manifest URL") },
-                            placeholder = { Text("https://.../repo.json or manifest.json") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("repo_url_input"),
-                        )
-                    }
-                    "File" -> {
-                        OutlinedButton(
-                            onClick = {
-                                runCatching { fileLauncher.launch(arrayOf("*/*")) }
-                                    .onFailure { dialogFeedback = "No file picker available on this device." }
-                            },
+                    if (!dialogFeedback.isNullOrBlank()) {
+                        Surface(
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                            color = ApertureColors.ErrorRed.copy(alpha = 0.14f),
+                            border = BorderStroke(0.75.dp, ApertureColors.ErrorRed.copy(alpha = 0.42f)),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (selectedFileName.isBlank()) "Choose .json / .js / .cs3 / .apk" else selectedFileName)
+                            Text(
+                                text = dialogFeedback!!,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ApertureColors.TextPrimary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            )
                         }
                     }
-                    else -> {
-                        OutlinedTextField(
-                            value = jsonInput,
-                            onValueChange = { jsonInput = it },
-                            label = { Text("Repository / Manifest JSON") },
-                            placeholder = { Text("{\"id\":\"...\",\"providers\":[...]}") },
-                            textStyle = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 96.dp, max = 160.dp),
-                        )
-                    }
-                }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val canFetch = when (mode) {
-                        "URL" -> urlInput.isNotBlank()
-                        "File" -> selectedFileUri != null
-                        else -> jsonInput.isNotBlank()
-                    }
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = {
+                            urlInput = it
+                            if (dialogFeedback != null) dialogFeedback = null
+                        },
+                        label = { Text("Repository URL") },
+                        placeholder = { Text("https://.../repo.json") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("repo_url_input"),
+                    )
+
                     Button(
-                        enabled = canFetch && !isFetching,
+                        enabled = urlInput.isNotBlank() && !isFetching,
                         onClick = {
                             isFetching = true
                             dialogFeedback = null
-                            val ecoHint = selectedEcosystem?.key.orEmpty()
-                            val onDone: (Result<SavedAddonRepository>) -> Unit = { res ->
+                            onFetchRepoUrl(urlInput.trim(), selectedEcosystem?.key.orEmpty()) { res ->
                                 isFetching = false
                                 res.onSuccess { repo ->
-                                    activeRepoId = repo.id
-                                    selectedProviderIds = emptySet()
-                                    dialogFeedback = "Fetched ${repo.name} (${repo.providers.size} providers)"
-                                    onStatusMessage("Added repository ${repo.name}")
+                                    onStatusMessage("Added ${repo.name} — ${repo.providers.size} source(s) available")
+                                    onRepoAdded(repo)
                                 }.onFailure { err ->
-                                    dialogFeedback = err.message ?: "Failed to fetch repository."
+                                    dialogFeedback = err.message ?: "Failed to add repository."
                                 }
-                            }
-                            when (mode) {
-                                "URL" -> onFetchRepoUrl(urlInput.trim(), ecoHint, onDone)
-                                "File" -> selectedFileUri?.let { onFetchRepoUri(it, ecoHint, onDone) }
-                                else -> onFetchRepoJson(jsonInput.trim(), ecoHint, onDone)
                             }
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ApertureColors.AccentWhite,
                             contentColor = ApertureColors.OnAccent,
                         ),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(50),
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
                             .testTag("repo_fetch_button"),
                     ) {
                         if (isFetching) {
@@ -327,57 +241,25 @@ internal fun RepositoryManagementDialog(
                                 strokeWidth = 2.dp,
                                 color = ApertureColors.OnAccent,
                             )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Installing…", fontWeight = FontWeight.SemiBold)
                         } else {
-                            Text("Fetch Repository", fontWeight = FontWeight.SemiBold)
+                            Text("Add Repository", fontWeight = FontWeight.SemiBold)
                         }
                     }
-
-                    if (mode == "URL" && urlInput.isNotBlank()) {
-                        OutlinedButton(
-                            enabled = !isFetching,
-                            onClick = {
-                                isFetching = true
-                                onInstallDirectUrl(urlInput.trim(), selectedEcosystem?.key.orEmpty()) { res ->
-                                    isFetching = false
-                                    res.onSuccess { addon ->
-                                        dialogFeedback = "Installed ${AddonHubConfig.displayNameFor(addon.manifest)} directly."
-                                        onStatusMessage("Installed ${AddonHubConfig.displayNameFor(addon.manifest)}")
-                                    }.onFailure { err ->
-                                        dialogFeedback = err.message ?: "Direct install failed."
-                                    }
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                } else {
+                    if (!dialogFeedback.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = ApertureColors.AccentWhite.copy(alpha = 0.14f),
+                            border = BorderStroke(0.5.dp, ApertureColors.AccentWhite.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Direct Install", color = ApertureColors.TextPrimary)
-                        }
-                    }
-                }
-
-                // Saved repositories list
-                if (repositories.isNotEmpty()) {
-                    Text(
-                        text = "Saved Repositories (${repositories.size})",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ApertureColors.TextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(repositories, key = { "saved_repo_${it.id}" }) { repo ->
-                            val selected = repo.id == activeRepo?.id
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    activeRepoId = repo.id
-                                    selectedProviderIds = emptySet()
-                                },
-                                label = { Text("${repo.name} (${repo.providers.size})") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ApertureColors.AccentWhite,
-                                    selectedLabelColor = ApertureColors.OnAccent,
-                                    containerColor = ApertureColors.PureBlack.copy(alpha = 0.5f),
-                                ),
+                            Text(
+                                text = dialogFeedback!!,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ApertureColors.TextPrimary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                             )
                         }
                     }
@@ -640,7 +522,10 @@ internal fun RepositoryManagementDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Done", color = ApertureColors.AccentWhite)
+                Text(
+                    text = if (isAddOnlyMode) "Cancel" else "Done",
+                    color = if (isAddOnlyMode) ApertureColors.TextSecondary else ApertureColors.AccentWhite,
+                )
             }
         },
     )
