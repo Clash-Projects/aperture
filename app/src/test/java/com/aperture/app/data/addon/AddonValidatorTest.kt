@@ -165,14 +165,20 @@ class AddonValidatorTest {
     }
 
     @Test
-    fun `validateManifest handles websiteUrl safely`() {
+    fun `validateManifest handles websiteUrl permissively while rejecting invalid schemes and trackers`() {
         val withSite = validPartnerManifest().copy(websiteUrl = "https://cdn.example.net/")
         val validated = AddonValidator.validateManifest(withSite).getOrThrow()
         assertEquals("https://cdn.example.net/", validated.websiteUrl)
         assertTrue(AddonValidator.isHostAllowedForEmbed("https://cdn.example.net/", validated.allowedEmbedHosts))
 
-        val badSite = validPartnerManifest().copy(websiteUrl = "http://cdn.example.net/")
-        assertTrue(AddonValidator.validateManifest(badSite).isFailure)
+        val httpSite = validPartnerManifest().copy(websiteUrl = "http://cdn.example.net/")
+        assertTrue(AddonValidator.validateManifest(httpSite).isSuccess)
+
+        val invalidScheme = validPartnerManifest().copy(websiteUrl = "ftp://cdn.example.net/")
+        assertTrue(AddonValidator.validateManifest(invalidScheme).isFailure)
+
+        val trackerSite = validPartnerManifest().copy(websiteUrl = "https://doubleclick.net/")
+        assertTrue(AddonValidator.validateManifest(trackerSite).isFailure)
     }
 
     @Test
@@ -420,13 +426,14 @@ class AddonValidatorTest {
     }
 
     @Test
-    fun `NuvioJsRunner parseJsResult filters insecure urls and maps streams cleanly`() {
+    fun `NuvioJsRunner parseJsResult accepts http https and filters trackers or invalid urls`() {
         val raw = """
             {
               "streams": [
                 { "url": "https://cdn.example.net/master.m3u8", "quality": "1080p", "name": "FastHLS", "headers": { "Referer": "https://cdn.example.net/" } },
-                { "url": "http://insecure.example.com/video.mp4", "quality": "720p" },
-                { "url": "https://127.0.0.1/local.mp4", "quality": "480p" }
+                { "url": "http://direct.example.com/video.mp4", "quality": "720p" },
+                { "url": "https://doubleclick.net/tracker.mp4", "quality": "480p" },
+                { "url": "not-a-valid-url", "quality": "360p" }
               ]
             }
         """.trimIndent()
@@ -437,10 +444,12 @@ class AddonValidatorTest {
             json = json,
         )
         assertNull(err)
-        assertEquals(1, streams.size)
+        assertEquals(2, streams.size)
         assertEquals(1080, streams.first().resolution)
         assertEquals("HLS", streams.first().format)
         assertEquals("https://cdn.example.net/", streams.first().headers["Referer"])
+        assertEquals(720, streams[1].resolution)
+        assertEquals("MP4", streams[1].format)
     }
 
     @Test
@@ -542,5 +551,92 @@ class AddonValidatorTest {
         val pvScore = AniListMetadataClient.scoreAniListCandidate("Frieren [Dub]", musicPv, targetYear = 2023)
         assertTrue(tvScore > pvScore)
         assertEquals("It's — fine...", AniListMetadataClient.stripHtml("<p>It&rsquo;s &mdash; fine&hellip;</p>"))
+    }
+
+    @Test
+    fun `AddonManifestParser parses Keiyoushi manga index min json as ANIYOMI MANGA repository`() {
+        val keiyoushiJson = """
+            [
+              {
+                "name": "Tachiyomi: MangaDex",
+                "pkg": "eu.kanade.tachiyomi.extension.en.mangadex",
+                "apk": "tachiyomi-en.mangadex-v1.4.55.apk",
+                "lang": "en",
+                "version": "1.4.55",
+                "nsfw": 0,
+                "sources": [
+                  { "name": "MangaDex", "lang": "en", "id": "2499283573021220255", "baseUrl": "https://mangadex.org" }
+                ]
+              },
+              {
+                "name": "Tachiyomi: MangaFire",
+                "pkg": "eu.kanade.tachiyomi.extension.en.mangafire",
+                "apk": "tachiyomi-en.mangafire-v1.4.12.apk",
+                "lang": "en",
+                "version": "1.4.12",
+                "nsfw": 1,
+                "sources": [
+                  { "name": "MangaFire", "lang": "en", "id": "66112233", "baseUrl": "https://mangafire.to" }
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val parsed = AddonManifestParser.parse(
+            rawJson = keiyoushiJson,
+            sourceUrl = "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json",
+            json = json,
+        )
+        assertTrue(parsed.isSuccess)
+        val manifest = parsed.getOrThrow()
+        assertEquals(AddonEcosystem.ANIYOMI, manifest.resolvedEcosystem)
+        assertTrue(AddonContentCategory.MANGA in manifest.supportedCategories())
+        assertEquals(2, manifest.resolvedProviders.size)
+        assertEquals("MangaDex", manifest.resolvedProviders.first().name)
+        assertTrue(manifest.resolvedProviders[1].isNsfw)
+    }
+
+    @Test
+    fun `AniListMetadataClient parsePageResponse maps Manga chapters volumes and corner badge`() {
+        val raw = """
+            {
+              "data": {
+                "Page": {
+                  "pageInfo": { "currentPage": 1, "hasNextPage": true },
+                  "media": [
+                    {
+                      "id": 30002,
+                      "type": "MANGA",
+                      "title": { "english": "Berserk", "romaji": "Berserk" },
+                      "coverImage": { "extraLarge": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/berserk.jpg" },
+                      "chapters": 376,
+                      "volumes": 42,
+                      "averageScore": 93,
+                      "format": "MANGA",
+                      "status": "RELEASING",
+                      "genres": ["Action", "Dark Fantasy"]
+                    }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val page = AniListMetadataClient.parsePageResponse(
+            rawJson = raw,
+            allowNsfwContent = true,
+            json = json,
+            defaultMediaType = AniListMediaType.MANGA,
+        )
+        assertNull(page.error)
+        assertEquals(1, page.items.size)
+        val item = page.items.first()
+        assertEquals(com.aperture.app.domain.model.MediaCategory.MANGA, item.category)
+        assertEquals("376CH", item.cornerBadge)
+        val meta = page.metaById["30002"]
+        assertNotNull(meta)
+        assertEquals(AniListMediaType.MANGA, meta!!.mediaType)
+        assertEquals(376, meta.chapters)
+        assertEquals(42, meta.volumes)
     }
 }

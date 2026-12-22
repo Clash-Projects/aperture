@@ -3,17 +3,20 @@ package com.aperture.app.ui.screens.addon
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aperture.app.data.addon.AddonContentCategory
 import com.aperture.app.data.addon.AddonHubConfig
 import com.aperture.app.data.addon.AddonManifest
 import com.aperture.app.data.addon.AddonRepository
 import com.aperture.app.data.addon.AddonSeriesDetail
 import com.aperture.app.data.addon.AniListMediaMeta
+import com.aperture.app.data.addon.AniListMediaType
 import com.aperture.app.data.addon.AniListMetadataClient
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.RestEmbedAddonClient
 import com.aperture.app.data.addon.StremioEpisodeItem
 import com.aperture.app.data.addon.StremioHttpClient
 import com.aperture.app.data.addon.StremioMetaDetail
+import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.download.MediaDownloadManager
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.preferences.AddonWatchAttribution
@@ -70,6 +73,8 @@ data class AddonBrowserUiState(
     val addon: InstalledAddon? = null,
     val useAniListCatalog: Boolean = false,
     val isStremioAddon: Boolean = false,
+    val isVirtualAniListCatalog: Boolean = false,
+    val isMangaCatalog: Boolean = false,
     val isInstalling: Boolean = false,
     val installError: String? = null,
 
@@ -171,6 +176,9 @@ class AddonBrowserViewModel @Inject constructor(
         get() = targetAddonId.value
 
     val sortOptions: List<Pair<String, String>> = AniListMetadataClient.ANIME_SORT_OPTIONS
+
+    fun sortOptionsFor(isManga: Boolean): List<Pair<String, String>> =
+        if (isManga) AniListMetadataClient.MANGA_SORT_OPTIONS else AniListMetadataClient.ANIME_SORT_OPTIONS
 
     private val _uiState = MutableStateFlow(AddonBrowserUiState(addonId = initialAddonId))
     val uiState: StateFlow<AddonBrowserUiState> = _uiState.asStateFlow()
@@ -328,14 +336,14 @@ class AddonBrowserViewModel @Inject constructor(
                 .take(8)
             return if (catalogNames.isEmpty()) listOf("All") else listOf("All") + catalogNames
         }
-        return filterChipsFor(state.useAniListCatalog)
+        return filterChipsFor(state.useAniListCatalog, state.isMangaCatalog)
     }
 
-    fun filterChipsFor(useAniList: Boolean): List<String> =
-        if (useAniList) {
-            AniListMetadataClient.ANIME_GENRE_CHIPS
-        } else {
-            listOf("All", "Action", "Fantasy", "Adventure", "Sci-Fi", "Comedy", "Drama", "Romance")
+    fun filterChipsFor(useAniList: Boolean, isManga: Boolean = false): List<String> =
+        when {
+            useAniList && isManga -> AniListMetadataClient.MANGA_GENRE_CHIPS
+            useAniList -> AniListMetadataClient.ANIME_GENRE_CHIPS
+            else -> listOf("All", "Action", "Fantasy", "Adventure", "Sci-Fi", "Comedy", "Drama", "Romance")
         }
 
     init {
@@ -355,8 +363,13 @@ class AddonBrowserViewModel @Inject constructor(
                             state
                         }
                     }
-                    val currentAddon = _uiState.value.addon
-                    if (nsfwChanged && currentAddon != null && currentAddon.isEnabled) {
+                    val currentState = _uiState.value
+                    val currentAddon = currentState.addon
+                    if (nsfwChanged && currentState.isVirtualAniListCatalog) {
+                        aniListMetaCache.clear()
+                        val mediaType = if (currentState.isMangaCatalog) AniListMediaType.MANGA else AniListMediaType.ANIME
+                        loadVirtualAniListFeed(mediaType = mediaType, forceRefresh = true)
+                    } else if (nsfwChanged && currentAddon != null && currentAddon.isEnabled) {
                         aniListMetaCache.clear()
                         loadFeed(currentAddon.manifest, forceRefresh = true)
                     }
@@ -366,6 +379,30 @@ class AddonBrowserViewModel @Inject constructor(
             combine(targetAddonId, addonRepository.addons) { currentId, list ->
                 currentId to list
             }.collect { (currentId, list) ->
+                val isVirtualAniList = AddonHubConfig.isBuiltInAniListCatalog(currentId)
+                if (isVirtualAniList) {
+                    val isVirtualManga = currentId == AddonHubConfig.ANILIST_MANGA_CATALOG_ID
+                    _uiState.update {
+                        it.copy(
+                            addonId = currentId,
+                            hasLoadedAddons = true,
+                            addon = null,
+                            useAniListCatalog = true,
+                            isStremioAddon = false,
+                            isVirtualAniListCatalog = true,
+                            isMangaCatalog = isVirtualManga,
+                        )
+                    }
+                    if (loadedFeedForAddonId != currentId) {
+                        loadedFeedForAddonId = currentId
+                        loadVirtualAniListFeed(
+                            mediaType = if (isVirtualManga) AniListMediaType.MANGA else AniListMediaType.ANIME,
+                            forceRefresh = false,
+                        )
+                    }
+                    return@collect
+                }
+
                 val isAniPm = currentId == AddonHubConfig.ANIPM_ADDON_ID || currentId.contains("anipm", ignoreCase = true)
                 val matched = list.firstOrNull { it.manifest.id == currentId }
                     ?: if (isAniPm) {
@@ -377,7 +414,11 @@ class AddonBrowserViewModel @Inject constructor(
                         null
                     }
                 val isStremio = matched?.manifest?.isStremioHttp == true
-                val useAniList = matched != null && !isStremio && AniListMetadataClient.isAnimeAddon(matched.manifest)
+                val categories = matched?.manifest?.supportedCategories().orEmpty()
+                val isManga = AddonContentCategory.MANGA in categories &&
+                    AddonContentCategory.ANIME !in categories &&
+                    AddonContentCategory.MOVIES_TV !in categories
+                val useAniList = matched != null && !isStremio && (AniListMetadataClient.isAnimeAddon(matched.manifest) || isManga)
                 _uiState.update {
                     it.copy(
                         addonId = currentId,
@@ -385,6 +426,8 @@ class AddonBrowserViewModel @Inject constructor(
                         addon = matched,
                         useAniListCatalog = useAniList,
                         isStremioAddon = isStremio,
+                        isVirtualAniListCatalog = false,
+                        isMangaCatalog = isManga,
                     )
                 }
                 if (matched != null && matched.isEnabled && loadedFeedForAddonId != matched.manifest.id) {
@@ -411,18 +454,62 @@ class AddonBrowserViewModel @Inject constructor(
     }
 
     fun refreshFeed() {
-        val manifest = _uiState.value.addon?.manifest ?: return
+        val state = _uiState.value
+        if (state.isVirtualAniListCatalog) {
+            val mediaType = if (state.isMangaCatalog) AniListMediaType.MANGA else AniListMediaType.ANIME
+            loadVirtualAniListFeed(mediaType = mediaType, forceRefresh = true)
+            return
+        }
+        val manifest = state.addon?.manifest ?: return
         loadFeed(manifest, forceRefresh = true)
+    }
+
+    private fun loadVirtualAniListFeed(mediaType: AniListMediaType, forceRefresh: Boolean) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    useAniListCatalog = true,
+                    isStremioAddon = false,
+                    isVirtualAniListCatalog = true,
+                    isMangaCatalog = mediaType == AniListMediaType.MANGA,
+                    isLoadingFeed = !forceRefresh && it.sections.isEmpty(),
+                    isRefreshing = forceRefresh,
+                    feedError = null,
+                )
+            }
+            val feed = aniListMetadataClient.fetchHomeFeed(
+                mediaType = mediaType,
+                allowNsfwContent = allowNsfwContent,
+            )
+            if (feed.metaById.isNotEmpty()) {
+                aniListMetaCache.putAll(feed.metaById)
+            }
+            _uiState.update {
+                it.copy(
+                    isLoadingFeed = false,
+                    isRefreshing = false,
+                    featuredBanners = feed.banners,
+                    sections = feed.sections,
+                    feedError = feed.error,
+                )
+            }
+        }
     }
 
     private fun loadFeed(manifest: AddonManifest, forceRefresh: Boolean) {
         val isStremio = manifest.isStremioHttp
-        val useAniList = !isStremio && AniListMetadataClient.isAnimeAddon(manifest)
+        val categories = manifest.supportedCategories()
+        val isManga = AddonContentCategory.MANGA in categories &&
+            AddonContentCategory.ANIME !in categories &&
+            AddonContentCategory.MOVIES_TV !in categories
+        val useAniList = !isStremio && (AniListMetadataClient.isAnimeAddon(manifest) || isManga)
+        val aniListType = if (isManga) AniListMediaType.MANGA else AniListMediaType.ANIME
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     useAniListCatalog = useAniList,
                     isStremioAddon = isStremio,
+                    isMangaCatalog = isManga,
                     isLoadingFeed = !forceRefresh && it.sections.isEmpty(),
                     isRefreshing = forceRefresh,
                     feedError = null,
@@ -461,6 +548,26 @@ class AddonBrowserViewModel @Inject constructor(
             }
 
             if (manifest.isProviderRepo) {
+                if (isManga) {
+                    val feed = aniListMetadataClient.fetchHomeFeed(
+                        mediaType = AniListMediaType.MANGA,
+                        allowNsfwContent = safe,
+                    )
+                    if (feed.sections.isNotEmpty()) {
+                        aniListMetaCache.putAll(feed.metaById)
+                        _uiState.update {
+                            it.copy(
+                                useAniListCatalog = true,
+                                isLoadingFeed = false,
+                                isRefreshing = false,
+                                featuredBanners = feed.banners,
+                                sections = feed.sections,
+                                feedError = null,
+                            )
+                        }
+                        return@launch
+                    }
+                }
                 val otherCatalogAddon = addonRepository.getEnabledAddons()
                     .firstOrNull { it.manifest.isStremioHttp && it.manifest.stremioCatalogs.isNotEmpty() }
                 if (otherCatalogAddon != null) {
@@ -514,7 +621,10 @@ class AddonBrowserViewModel @Inject constructor(
             }
 
             if (useAniList) {
-                val feed = aniListMetadataClient.fetchHomeFeed(allowNsfwContent = safe)
+                val feed = aniListMetadataClient.fetchHomeFeed(
+                    mediaType = aniListType,
+                    allowNsfwContent = safe,
+                )
                 if (feed.sections.isNotEmpty()) {
                     aniListMetaCache.putAll(feed.metaById)
                     _uiState.update {
@@ -640,8 +750,8 @@ class AddonBrowserViewModel @Inject constructor(
     fun selectSort(sort: String) {
         val currentChip = _uiState.value.selectedFilter
         if (currentChip == "All") {
-            // Selecting a sort from All switches straight to All Anime with that sort
-            loadFilterPage(chip = "All Anime", sort = sort, page = 1, append = false)
+            val allChip = if (_uiState.value.isMangaCatalog) "All Manga" else "All Anime"
+            loadFilterPage(chip = allChip, sort = sort, page = 1, append = false)
         } else {
             loadFilterPage(chip = currentChip, sort = sort, page = 1, append = false)
         }
@@ -659,8 +769,11 @@ class AddonBrowserViewModel @Inject constructor(
     }
 
     private fun loadFilterPage(chip: String, sort: String, page: Int, append: Boolean) {
-        val manifest = _uiState.value.addon?.manifest ?: return
-        val useAniList = _uiState.value.useAniListCatalog
+        val stateSnap = _uiState.value
+        val manifest = stateSnap.addon?.manifest
+        if (manifest == null && !stateSnap.isVirtualAniListCatalog) return
+        val useAniList = stateSnap.useAniListCatalog
+        val mediaType = if (stateSnap.isMangaCatalog) AniListMediaType.MANGA else AniListMediaType.ANIME
         val safe = allowNsfwContent
 
         viewModelScope.launch {
@@ -675,7 +788,7 @@ class AddonBrowserViewModel @Inject constructor(
                 )
             }
 
-            if (manifest.isStremioHttp) {
+            if (manifest != null && manifest.isStremioHttp) {
                 val matchingCatalog = manifest.stremioCatalogs.firstOrNull { cat ->
                     val label = cat.name.ifBlank { "${cat.type.replaceFirstChar { c -> c.uppercase() }} (${cat.id})" }
                     label.equals(chip, ignoreCase = true) || cat.id.equals(chip, ignoreCase = true)
@@ -705,8 +818,9 @@ class AddonBrowserViewModel @Inject constructor(
                     }
                 }
             } else if (useAniList) {
-                val res = if (chip == "All Anime") {
-                    aniListMetadataClient.fetchAllAnimePage(
+                val res = if (chip == "All Anime" || chip == "All Manga") {
+                    aniListMetadataClient.fetchAllPage(
+                        mediaType = mediaType,
                         page = page,
                         perPage = 30,
                         sort = sort,
@@ -719,6 +833,7 @@ class AddonBrowserViewModel @Inject constructor(
                         perPage = 30,
                         sort = sort,
                         allowNsfwContent = safe,
+                        mediaType = mediaType,
                     )
                 }
                 aniListMetaCache.putAll(res.metaById)
@@ -740,7 +855,7 @@ class AddonBrowserViewModel @Inject constructor(
                         )
                     }
                 }
-            } else {
+            } else if (manifest != null) {
                 val fetched = runCatching {
                     restEmbedAddonClient.searchTitles(
                         manifest = manifest,
@@ -801,8 +916,11 @@ class AddonBrowserViewModel @Inject constructor(
     }
 
     private fun runSearchPage(query: String, page: Int, append: Boolean) {
-        val manifest = _uiState.value.addon?.manifest ?: return
-        val useAniList = _uiState.value.useAniListCatalog
+        val stateSnap = _uiState.value
+        val manifest = stateSnap.addon?.manifest
+        if (manifest == null && !stateSnap.isVirtualAniListCatalog) return
+        val useAniList = stateSnap.useAniListCatalog
+        val mediaType = if (stateSnap.isMangaCatalog) AniListMediaType.MANGA else AniListMediaType.ANIME
         val safe = allowNsfwContent
 
         viewModelScope.launch {
@@ -816,7 +934,7 @@ class AddonBrowserViewModel @Inject constructor(
                 )
             }
 
-            if (manifest.isStremioHttp) {
+            if (manifest != null && manifest.isStremioHttp) {
                 val results = runCatching {
                     stremioHttpClient.searchCatalogs(
                         manifest = manifest,
@@ -844,8 +962,9 @@ class AddonBrowserViewModel @Inject constructor(
                     )
                 }
             } else if (useAniList) {
-                val res = aniListMetadataClient.searchAnime(
+                val res = aniListMetadataClient.searchMedia(
                     query = query,
+                    mediaType = mediaType,
                     page = page,
                     perPage = 30,
                     allowNsfwContent = safe,
@@ -865,11 +984,15 @@ class AddonBrowserViewModel @Inject constructor(
                         searchPage = res.currentPage,
                         searchHasNextPage = res.hasNextPage,
                         searchError = if (merged.isEmpty()) {
-                            res.error ?: "No anime found for \"$query\"."
+                            res.error ?: if (mediaType == AniListMediaType.MANGA) {
+                                "No manga found for \"$query\"."
+                            } else {
+                                "No anime found for \"$query\"."
+                            }
                         } else null,
                     )
                 }
-            } else if (manifest.isProviderRepo) {
+            } else if (manifest != null && manifest.isProviderRepo) {
                 val catalogAddons = addonRepository.getEnabledAddons()
                     .filter { it.manifest.isStremioHttp && it.manifest.stremioCatalogs.isNotEmpty() }
                 if (catalogAddons.isNotEmpty()) {
@@ -897,8 +1020,9 @@ class AddonBrowserViewModel @Inject constructor(
                         )
                     }
                 } else {
-                    val res = aniListMetadataClient.searchAnime(
+                    val res = aniListMetadataClient.searchMedia(
                         query = query,
+                        mediaType = mediaType,
                         page = page,
                         perPage = 30,
                         allowNsfwContent = safe,
@@ -922,7 +1046,7 @@ class AddonBrowserViewModel @Inject constructor(
                         )
                     }
                 }
-            } else {
+            } else if (manifest != null) {
                 val results = runCatching {
                     restEmbedAddonClient.searchTitles(
                         manifest = manifest,
@@ -979,11 +1103,18 @@ class AddonBrowserViewModel @Inject constructor(
     }
 
     fun openItemDetail(item: MediaItem) {
-        val manifest = _uiState.value.addon?.manifest ?: return
+        val stateSnap = _uiState.value
+        val manifest = stateSnap.addon?.manifest
+        val isVirtual = stateSnap.isVirtualAniListCatalog
+        if (manifest == null && !isVirtual) return
         val cachedMeta = aniListMetaCache[item.id]
-        val isStremio = manifest.isStremioHttp ||
-            (manifest.isProviderRepo && (item.id.startsWith("tt", ignoreCase = true) || item.detailPath in setOf("movie", "series", "anime")))
-        val useAniList = !isStremio && AniListMetadataClient.isAnimeAddon(manifest)
+        val isManga = stateSnap.isMangaCatalog ||
+            item.category == MediaCategory.MANGA ||
+            cachedMeta?.mediaType == AniListMediaType.MANGA
+        val mediaType = if (isManga) AniListMediaType.MANGA else AniListMediaType.ANIME
+        val isStremio = manifest != null && (manifest.isStremioHttp ||
+            (manifest.isProviderRepo && (item.id.startsWith("tt", ignoreCase = true) || item.detailPath in setOf("movie", "series", "anime"))))
+        val useAniList = isVirtual || (!isStremio && manifest != null && (AniListMetadataClient.isAnimeAddon(manifest) || isManga))
         val safe = allowNsfwContent
 
         _uiState.update {
@@ -996,7 +1127,7 @@ class AddonBrowserViewModel @Inject constructor(
                 episodeMetadataByEp = emptyMap(),
                 isLoadingEpisodeMeta = false,
                 isLoadingDetail = true,
-                matchStatus = if (useAniList) AddonMatchStatus.RESOLVING else AddonMatchStatus.IDLE,
+                matchStatus = if (useAniList && !isVirtual) AddonMatchStatus.RESOLVING else AddonMatchStatus.IDLE,
                 showSourcesSheet = false,
                 availableSourceResults = emptyList(),
                 sourcesError = null,
@@ -1004,7 +1135,7 @@ class AddonBrowserViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            if (isStremio) {
+            if (isStremio && manifest != null) {
                 val itemType = item.detailPath.ifBlank {
                     StremioHttpClient.stremioTypeForCategory(item.category)
                 }
@@ -1055,8 +1186,8 @@ class AddonBrowserViewModel @Inject constructor(
 
             val anilistId = cachedMeta?.anilistId ?: item.id.toIntOrNull()
             val metaJob = async {
-                if (useAniList && (cachedMeta == null || cachedMeta.streamingEpisodes.isEmpty()) && anilistId != null && anilistId > 0) {
-                    aniListMetadataClient.fetchAnimeDetail(anilistId, allowNsfwContent = safe)
+                if (useAniList && (cachedMeta == null || (!isManga && cachedMeta.streamingEpisodes.isEmpty())) && anilistId != null && anilistId > 0) {
+                    aniListMetadataClient.fetchMediaDetail(anilistId, allowNsfwContent = safe, mediaType = mediaType)
                         ?.also { aniListMetaCache[item.id] = it }
                         ?: cachedMeta
                 } else {
@@ -1066,7 +1197,7 @@ class AddonBrowserViewModel @Inject constructor(
 
             val resolvedMeta = metaJob.await()
             if (_uiState.value.selectedItem?.id == item.id && resolvedMeta != null) {
-                val seedFromAniList = buildAniListEpisodeMetaSeed(resolvedMeta)
+                val seedFromAniList = if (isManga) emptyMap() else buildAniListEpisodeMetaSeed(resolvedMeta)
                 _uiState.update {
                     it.copy(
                         selectedAniListMeta = resolvedMeta,
@@ -1075,30 +1206,34 @@ class AddonBrowserViewModel @Inject constructor(
                 }
             }
 
-            val addonDetail = runCatching {
-                if (useAniList) {
-                    restEmbedAddonClient.resolvePlayableSeries(
-                        manifest = manifest,
-                        anilistId = resolvedMeta?.anilistId ?: anilistId,
-                        malId = resolvedMeta?.malId,
-                        title = resolvedMeta?.title ?: item.title,
-                        allowNsfwContent = safe,
-                        romajiTitle = resolvedMeta?.romajiTitle,
-                        seasonYear = resolvedMeta?.seasonYear,
-                    )
-                } else {
-                    restEmbedAddonClient.getSeriesDetail(
-                        manifest = manifest,
-                        animeId = item.id,
-                        allowNsfwContent = safe,
-                    )
-                }
-            }.getOrNull()
+            val addonDetail = if (manifest != null && !isManga) {
+                runCatching {
+                    if (useAniList) {
+                        restEmbedAddonClient.resolvePlayableSeries(
+                            manifest = manifest,
+                            anilistId = resolvedMeta?.anilistId ?: anilistId,
+                            malId = resolvedMeta?.malId,
+                            title = resolvedMeta?.title ?: item.title,
+                            allowNsfwContent = safe,
+                            romajiTitle = resolvedMeta?.romajiTitle,
+                            seasonYear = resolvedMeta?.seasonYear,
+                        )
+                    } else {
+                        restEmbedAddonClient.getSeriesDetail(
+                            manifest = manifest,
+                            animeId = item.id,
+                            allowNsfwContent = safe,
+                        )
+                    }
+                }.getOrNull()
+            } else {
+                null
+            }
 
             if (_uiState.value.selectedItem?.id == item.id) {
                 val availableLangs = addonDetail?.availableLanguages.orEmpty()
                 val availableQuals = addonDetail?.availableQualities.orEmpty()
-                val seedMap = buildAniListEpisodeMetaSeed(resolvedMeta)
+                val seedMap = if (isManga) emptyMap() else buildAniListEpisodeMetaSeed(resolvedMeta)
                 _uiState.update { state ->
                     state.copy(
                         selectedDetail = addonDetail,
@@ -1106,7 +1241,7 @@ class AddonBrowserViewModel @Inject constructor(
                         isLoadingDetail = false,
                         matchStatus = when {
                             addonDetail != null -> AddonMatchStatus.MATCHED
-                            useAniList -> AddonMatchStatus.FALLBACK
+                            useAniList && !isVirtual && !isManga -> AddonMatchStatus.FALLBACK
                             else -> AddonMatchStatus.IDLE
                         },
                         preferredLanguage = if (availableLangs.isNotEmpty() && state.preferredLanguage !in availableLangs) {
@@ -1122,21 +1257,23 @@ class AddonBrowserViewModel @Inject constructor(
                     )
                 }
 
-                val epTotal = maxOf(addonDetail?.totalEpisodes ?: 1, resolvedMeta?.episodes ?: 1)
-                if (epTotal > 1 || resolvedMeta?.format != "MOVIE") {
-                    loadRichEpisodeMetadataForItem(
-                        item = item.copy(
-                            title = resolvedMeta?.title?.ifBlank { item.title } ?: item.title,
-                            releaseYear = resolvedMeta?.seasonYear?.toString() ?: item.releaseYear,
-                            genres = resolvedMeta?.genres?.ifEmpty { item.genres } ?: item.genres,
-                        ),
-                        seasonNumber = 1,
-                        totalSeasons = 1,
-                        totalEpisodes = epTotal,
-                        originalTitle = resolvedMeta?.romajiTitle.orEmpty(),
-                        defaultDurationMinutes = resolvedMeta?.durationMinutes ?: 0,
-                        seed = seedMap,
-                    )
+                if (!isManga) {
+                    val epTotal = maxOf(addonDetail?.totalEpisodes ?: 1, resolvedMeta?.episodes ?: 1)
+                    if (epTotal > 1 || resolvedMeta?.format != "MOVIE") {
+                        loadRichEpisodeMetadataForItem(
+                            item = item.copy(
+                                title = resolvedMeta?.title?.ifBlank { item.title } ?: item.title,
+                                releaseYear = resolvedMeta?.seasonYear?.toString() ?: item.releaseYear,
+                                genres = resolvedMeta?.genres?.ifEmpty { item.genres } ?: item.genres,
+                            ),
+                            seasonNumber = 1,
+                            totalSeasons = 1,
+                            totalEpisodes = epTotal,
+                            originalTitle = resolvedMeta?.romajiTitle.orEmpty(),
+                            defaultDurationMinutes = resolvedMeta?.durationMinutes ?: 0,
+                            seed = seedMap,
+                        )
+                    }
                 }
             }
         }
@@ -1547,6 +1684,19 @@ class AddonBrowserViewModel @Inject constructor(
         val preferredLang = stateSnapshot.preferredLanguage
         val preferredQuality = stateSnapshot.preferredQuality
 
+        val isManga = stateSnapshot.isMangaCatalog ||
+            item.category == MediaCategory.MANGA ||
+            meta?.mediaType == AniListMediaType.MANGA
+        if (isManga && stateSnapshot.addon == null) {
+            _uiState.update {
+                it.copy(
+                    playbackError = "Install and enable a Manga extension in Extensions → Manga to open reader chapters.",
+                    fallbackEmbedPayload = null,
+                )
+            }
+            return
+        }
+
         _uiState.update {
             it.copy(
                 isResolvingPlayback = true,
@@ -1558,8 +1708,8 @@ class AddonBrowserViewModel @Inject constructor(
 
         viewModelScope.launch {
             val activeManifest = stateSnapshot.addon?.manifest
-            val useMultiStream = activeManifest?.isStremioHttp == true || activeManifest?.isProviderRepo == true
-            val resolvedResult = if (useMultiStream && activeManifest != null) {
+            val useMultiStream = activeManifest == null || activeManifest.isStremioHttp || activeManifest.isProviderRepo
+            val resolvedResult = if (useMultiStream) {
                 resolveStremioEpisode(
                     manifest = activeManifest,
                     item = item,
@@ -1772,7 +1922,7 @@ class AddonBrowserViewModel @Inject constructor(
     }
 
     private suspend fun resolveStremioEpisode(
-        manifest: AddonManifest,
+        manifest: AddonManifest?,
         item: MediaItem,
         stremioMeta: StremioMetaDetail?,
         season: Int,
@@ -1791,9 +1941,9 @@ class AddonBrowserViewModel @Inject constructor(
 
         val enabledAddons = addonRepository.getEnabledAddons()
         val streamAddons = buildList {
-            if (manifest.supportsStremioStream) add(manifest)
+            if (manifest != null && manifest.supportsStremioStream) add(manifest)
             enabledAddons.forEach { installed ->
-                if (installed.manifest.id != manifest.id && installed.manifest.supportsStremioStream) {
+                if (installed.manifest.id != manifest?.id && installed.manifest.supportsStremioStream) {
                     add(installed.manifest)
                 }
             }
@@ -1860,7 +2010,7 @@ class AddonBrowserViewModel @Inject constructor(
                     effectiveSeason = effectiveSeason,
                     effectiveEpisode = effectiveEp,
                     totalEpisodes = seasonEpisodes.size.coerceAtLeast(if (hasSeasons) epNumber else 0),
-                    audioLabel = manifest.name,
+                    audioLabel = manifest?.name ?: "Aperture",
                     streams = streams,
                     subtitles = subtitles,
                     skipSegments = emptyList(),
@@ -1882,9 +2032,10 @@ class AddonBrowserViewModel @Inject constructor(
         }
 
         val errorMsg = when {
-            hadTorrentOnly -> "Only P2P torrent streams were returned. Install an HTTPS stream addon in Settings → Addons to play directly."
-            streamAddons.isEmpty() && bridgeAddons.isEmpty() -> "This addon only provides a catalog. Install a Stremio, Nuvio, CloudStream, Zangetsu, or Aperture HTTPS stream addon to play."
-            else -> "No playable HTTPS stream found for \"${item.title}\"."
+            hadTorrentOnly -> "Only P2P torrent streams were returned. Enable a direct stream provider in Extensions."
+            streamAddons.isEmpty() && bridgeAddons.isEmpty() && repoResults.isEmpty() ->
+                "Connect an anime or stream extension in Extensions to play episodes directly."
+            else -> "No playable stream found for \"${item.title}\"."
         }
         Result.failure(IllegalStateException(errorMsg))
     }

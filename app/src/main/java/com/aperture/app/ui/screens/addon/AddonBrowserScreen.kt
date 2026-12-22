@@ -137,15 +137,21 @@ fun AddonBrowserScreen(
             else -> null
         }
     }
-    val addonDisplayName = state.addon?.manifest?.let { manifest ->
-        val baseName = AddonHubConfig.displayNameFor(manifest)
-        val providers = manifest.resolvedProviders
-        if (providers.size > 1) {
-            "$baseName • ${providers.count { it.isEnabled }}/${providers.size}"
-        } else {
-            baseName
+    val addonDisplayName = when {
+        state.addon != null -> {
+            val manifest = state.addon!!.manifest
+            val baseName = AddonHubConfig.displayNameFor(manifest)
+            val providers = manifest.resolvedProviders
+            if (providers.size > 1) {
+                "$baseName • ${providers.count { it.isEnabled }}/${providers.size}"
+            } else {
+                baseName
+            }
         }
-    }.orEmpty()
+        state.isVirtualAniListCatalog && state.isMangaCatalog -> "AniList • Manga"
+        state.isVirtualAniListCatalog -> "AniList • Anime"
+        else -> ""
+    }
     val loadedAddonBarProviders = remember(state.addon, installedAddons) {
         buildList {
             val active = state.addon
@@ -176,20 +182,20 @@ fun AddonBrowserScreen(
                 )
             }
 
-            state.addon == null -> {
+            !state.isVirtualAniListCatalog && state.addon == null -> {
                 if (!isHostedInHome) {
                     BackHandler(onBack = onBack)
                 }
                 AddonGateScreen(
                     title = "Add an addon first",
-                    message = "Install a declarative JSON addon (Stremio, Nuvio, CloudStream, Zangetsu, or Aperture) in Settings to browse and stream here.",
-                    primaryLabel = "Open Addons Settings",
+                    message = "Install a declarative JSON addon or open the Catalog Loader to browse AniList Anime & Manga or connected addons.",
+                    primaryLabel = "Open Extensions",
                     onPrimaryClick = onOpenAddonsSettings,
                     onBack = onBack,
                 )
             }
 
-            !state.addon!!.isEnabled -> {
+            !state.isVirtualAniListCatalog && state.addon?.isEnabled == false -> {
                 if (!isHostedInHome) {
                     BackHandler(onBack = onBack)
                 }
@@ -198,7 +204,7 @@ fun AddonBrowserScreen(
                     message = "Enable this addon to load its catalog, episodes, and stream providers inside Aperture.",
                     primaryLabel = "Enable Addon",
                     onPrimaryClick = viewModel::enableAddon,
-                    secondaryLabel = "Open Addons Settings",
+                    secondaryLabel = "Open Extensions",
                     onSecondaryClick = onOpenAddonsSettings,
                     onBack = onBack,
                 )
@@ -206,10 +212,10 @@ fun AddonBrowserScreen(
 
             state.selectedItem != null -> {
                 val item = state.selectedItem!!
-                val activeManifest = state.addon!!.manifest
+                val activeManifest = state.addon?.manifest
                 AddonDetailView(
-                    addonName = activeManifest.name,
-                    ecosystemLabel = activeManifest.resolvedEcosystem.displayName,
+                    addonName = activeManifest?.name ?: if (state.isMangaCatalog) "AniList Manga" else "AniList Anime",
+                    ecosystemLabel = activeManifest?.resolvedEcosystem?.displayName ?: "AniList",
                     item = item,
                     aniListMeta = state.selectedAniListMeta,
                     detail = state.selectedDetail,
@@ -287,7 +293,7 @@ fun AddonBrowserScreen(
                     else onBack()
                 }
                 NativeAddonHomeContent(
-                    addonName = addonDisplayName.ifBlank { state.addon!!.manifest.name },
+                    addonName = addonDisplayName.ifBlank { state.addon?.manifest?.name ?: "Catalog" },
                     activeAddonLogoRes = activeAddonLogoRes,
                     isHostedInHome = isHostedInHome,
                     onActiveAddonClick = onActiveAddonClick,
@@ -302,7 +308,7 @@ fun AddonBrowserScreen(
                     continueWatching = continueWatching,
                     recentlyWatched = recentlyWatched,
                     filterChips = viewModel.filterChipsFor(state),
-                    sortOptions = viewModel.sortOptions,
+                    sortOptions = viewModel.sortOptionsFor(state.isMangaCatalog),
                     onBack = onBack,
                     onRefresh = viewModel::refreshFeed,
                     onSelectFilter = viewModel::selectFilter,
@@ -492,6 +498,7 @@ private fun NativeAddonHomeContent(
                         addonName = addonName,
                         activeAddonLogoRes = activeAddonLogoRes,
                         isHostedInHome = isHostedInHome,
+                        isMangaCatalog = state.isMangaCatalog,
                         onActiveAddonClick = onActiveAddonClick,
                         banners = state.featuredBanners,
                         onBack = onBack,
@@ -681,6 +688,7 @@ private fun NativeAddonHomeContent(
                             item(key = "addon_search_load_more") {
                                 LoadMoreButton(
                                     isLoading = state.isLoadingMoreSearch,
+                                    isManga = state.isMangaCatalog,
                                     onClick = onLoadMoreSearch,
                                     testTag = "addon_search_load_more_button",
                                 )
@@ -794,7 +802,8 @@ private fun NativeAddonHomeContent(
                             Text(
                                 text = when {
                                     state.isStremioAddon -> state.selectedFilter
-                                    state.selectedFilter == "All Anime" -> "All Anime"
+                                    state.selectedFilter == "All Anime" || state.selectedFilter == "All Manga" -> state.selectedFilter
+                                    state.isMangaCatalog -> "${state.selectedFilter} Manga"
                                     else -> "${state.selectedFilter} Anime"
                                 },
                                 style = MaterialTheme.typography.titleLarge,
@@ -834,6 +843,7 @@ private fun NativeAddonHomeContent(
                             item(key = "addon_filter_load_more") {
                                 LoadMoreButton(
                                     isLoading = state.isLoadingMoreFilter,
+                                    isManga = state.isMangaCatalog,
                                     onClick = onLoadMoreFilter,
                                     testTag = "addon_filter_load_more_button",
                                 )
@@ -880,7 +890,11 @@ private fun NativeAddonHomeContent(
                     when {
                         state.isLoadingFeed && state.sections.isEmpty() -> {
                             items(
-                                items = listOf("Trending Now", "New Releases", "Popular Anime"),
+                                items = if (state.isMangaCatalog) {
+                                    listOf("Trending Now", "Recently Published", "Popular Manga")
+                                } else {
+                                    listOf("Trending Now", "New Releases", "Popular Anime")
+                                },
                                 key = { "addon_skeleton_$it" },
                             ) { title ->
                                 SkeletonStructuredRow(title = title)
@@ -919,6 +933,7 @@ private fun NativeAddonHomeContent(
 @Composable
 private fun LoadMoreButton(
     isLoading: Boolean,
+    isManga: Boolean = false,
     onClick: () -> Unit,
     testTag: String,
 ) {
@@ -951,7 +966,7 @@ private fun LoadMoreButton(
                 Spacer(Modifier.width(8.dp))
                 Text("Loading more...")
             } else {
-                Text("Load more anime")
+                Text(if (isManga) "Load more manga" else "Load more anime")
             }
         }
     }
@@ -987,6 +1002,7 @@ private fun AddonHeroBannerPager(
     addonName: String,
     activeAddonLogoRes: Int?,
     isHostedInHome: Boolean,
+    isMangaCatalog: Boolean = false,
     onActiveAddonClick: (() -> Unit)?,
     banners: List<MediaItem>,
     onBack: () -> Unit,
@@ -1070,7 +1086,7 @@ private fun AddonHeroBannerPager(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Button(
-                            onClick = { onWatchClick(item) },
+                            onClick = { if (isMangaCatalog) onDetailsClick(item) else onWatchClick(item) },
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ApertureColors.AccentWhite,
@@ -1086,7 +1102,7 @@ private fun AddonHeroBannerPager(
                                 modifier = Modifier.size(20.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Watch Now", fontWeight = FontWeight.SemiBold)
+                            Text(if (isMangaCatalog) "Chapters" else "Watch Now", fontWeight = FontWeight.SemiBold)
                         }
 
                         OutlinedButton(

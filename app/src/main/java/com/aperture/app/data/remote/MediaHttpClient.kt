@@ -24,6 +24,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -221,7 +222,7 @@ class MediaHttpClient @Inject constructor(
                 .header("User-Agent", MediaApiConfig.USER_AGENT)
                 .header("Referer", "https://$host/")
                 .header("Origin", "https://$host")
-                .header("X-Client-Info", """{"timezone":"Asia/Dhaka"}""")
+                .header("X-Client-Info", """{"timezone":"${TimeZone.getDefault().id}"}""")
                 .header("X-Request-Lang", "en")
                 .header("Accept", "application/json")
                 .get()
@@ -502,8 +503,7 @@ class MediaHttpClient @Inject constructor(
                 .replace("{episode}", episode.toString())
                 .replace("{lang}", "en")
         }
-        if (domain.isBlank()) return ""
-        return "$domain/spa/videoPlayPage/movies/$detailPath?id=${encode(subjectId)}&type=/movie/detail&detailSe=$season&detailEp=$episode&lang=en"
+        return ""
     }
 
     private fun executePlayOnce(
@@ -610,7 +610,7 @@ class MediaHttpClient @Inject constructor(
             .header("User-Agent", MediaApiConfig.USER_AGENT)
             .header("Referer", "https://$host/")
             .header("Origin", "https://$host")
-            .header("X-Client-Info", """{"timezone":"Asia/Dhaka"}""")
+            .header("X-Client-Info", """{"timezone":"${TimeZone.getDefault().id}"}""")
             .header("X-Request-Lang", "en")
             .header("Accept", "application/json")
             .header("Content-Type", "application/json")

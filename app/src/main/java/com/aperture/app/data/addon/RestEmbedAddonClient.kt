@@ -84,7 +84,7 @@ class RestEmbedAddonClient @Inject constructor(
             params = params,
         )
         val safeUrl = AddonValidator.applySafetyParam(rawUrl, manifest.safetyParam, allowNsfwContent)
-        if (AddonValidator.validateHttpsPublicUrl(safeUrl) == null) return@withContext emptyList()
+        if (AddonValidator.validateAddonEndpointUrl(safeUrl) == null) return@withContext emptyList()
 
         val body = executeGet(safeUrl) ?: return@withContext emptyList()
         parseSearchResults(body, manifest, allowNsfwContent, json)
@@ -104,7 +104,7 @@ class RestEmbedAddonClient @Inject constructor(
             params = mapOf("id" to animeId.trim(), "anime" to animeId.trim()),
         )
         val safeUrl = AddonValidator.applySafetyParam(rawUrl, manifest.safetyParam, allowNsfwContent)
-        if (AddonValidator.validateHttpsPublicUrl(safeUrl) == null) return@withContext null
+        if (AddonValidator.validateAddonEndpointUrl(safeUrl) == null) return@withContext null
 
         val body = executeGet(safeUrl) ?: return@withContext null
         val detail = parseSeriesDetail(body, fallbackId = animeId.trim(), manifest = manifest, json = json)
@@ -126,7 +126,7 @@ class RestEmbedAddonClient @Inject constructor(
             params = mapOf("mal" to malId.toString()),
         )
         val safeUrl = AddonValidator.applySafetyParam(rawUrl, manifest.safetyParam, allowNsfwContent)
-        if (AddonValidator.validateHttpsPublicUrl(safeUrl) == null) return@withContext null
+        if (AddonValidator.validateAddonEndpointUrl(safeUrl) == null) return@withContext null
 
         val body = executeGet(safeUrl) ?: return@withContext null
         val firstMatch = parseSeriesDetail(body, fallbackId = "", manifest = manifest, json = json)
@@ -221,7 +221,7 @@ class RestEmbedAddonClient @Inject constructor(
                 "title" to title.trim(),
             ),
         )
-        val safeUrl = AddonValidator.validateHttpsPublicUrl(rawUrl)
+        val safeUrl = AddonValidator.validateAddonEndpointUrl(rawUrl)
             ?: return@withContext ProviderResolutionResult(
                 providerId = manifest.id,
                 providerName = displayProviderName,
@@ -267,7 +267,9 @@ class RestEmbedAddonClient @Inject constructor(
 
     private fun buildFullUrl(baseUrl: String, pathTemplate: String, params: Map<String, String>): String {
         val resolvedPath = AddonValidator.resolveTemplate(pathTemplate, params)
-        return if (resolvedPath.startsWith("https://", ignoreCase = true)) {
+        return if (resolvedPath.startsWith("https://", ignoreCase = true) ||
+            resolvedPath.startsWith("http://", ignoreCase = true)
+        ) {
             resolvedPath
         } else {
             val cleanPath = if (resolvedPath.startsWith("/")) resolvedPath else "/$resolvedPath"
@@ -454,7 +456,7 @@ class RestEmbedAddonClient @Inject constructor(
 
         private fun String.normalizeImageUrl(): String = when {
             startsWith("//") -> "https:$this"
-            startsWith("https://", ignoreCase = true) -> this
+            startsWith("https://", ignoreCase = true) || startsWith("http://", ignoreCase = true) -> this
             else -> ""
         }
 
@@ -494,7 +496,7 @@ class RestEmbedAddonClient @Inject constructor(
             val streams = mutableListOf<StreamSource>()
             rawStreamList.forEachIndexed { idx, obj ->
                 val rawUrl = obj.stringAny("url", "file", "src", "streamUrl", "link").orEmpty()
-                val safeUrl = AddonValidator.validateHttpsPublicUrl(rawUrl) ?: return@forEachIndexed
+                val safeUrl = AddonValidator.validateStreamUrl(rawUrl) ?: return@forEachIndexed
                 val rawQuality = obj.stringAny("quality", "label", "name", "title", "resolution").orEmpty()
                 val providerTag = obj.stringAny("provider", "server", "source").orEmpty()
                 val res = Regex("(\\d{3,4})").find(rawQuality)?.groupValues?.getOrNull(1)?.toIntOrNull()
@@ -511,6 +513,7 @@ class RestEmbedAddonClient @Inject constructor(
                 val lowerUrl = safeUrl.lowercase(Locale.ROOT)
                 val format = obj.stringAny("format", "type")?.uppercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
                     ?: when {
+                        lowerUrl.startsWith("magnet:") -> "MAGNET"
                         lowerUrl.contains(".m3u8") -> "HLS"
                         lowerUrl.contains(".mpd") -> "DASH"
                         lowerUrl.contains(".mkv") -> "MKV"
@@ -544,7 +547,7 @@ class RestEmbedAddonClient @Inject constructor(
                 ?: ((rootObj?.get("data") as? JsonObject)?.get("subtitles") as? JsonArray)
             val subtitles = subArr?.mapIndexedNotNull { idx, elem ->
                 val obj = elem as? JsonObject ?: return@mapIndexedNotNull null
-                val subUrl = AddonValidator.validateHttpsPublicUrl(
+                val subUrl = AddonValidator.validateAddonEndpointUrl(
                     obj.stringAny("url", "file", "src").orEmpty(),
                 ) ?: return@mapIndexedNotNull null
                 val lang = obj.stringAny("lang", "language", "code").orEmpty().ifBlank { "en" }

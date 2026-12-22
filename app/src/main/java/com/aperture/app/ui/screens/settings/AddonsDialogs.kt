@@ -92,14 +92,13 @@ import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
 import java.util.Locale
 
-private val DialogPurpleAccent = Color(0xFFA78BFA)
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RepositoryManagementDialog(
     repositories: List<SavedAddonRepository>,
     installedAddons: List<InstalledAddon>,
     initialEcosystem: AddonEcosystem?,
+    initialRepoId: String? = null,
     onDismiss: () -> Unit,
     onFetchRepoUrl: (String, String, (Result<SavedAddonRepository>) -> Unit) -> Unit,
     onFetchRepoJson: (String, String, (Result<SavedAddonRepository>) -> Unit) -> Unit,
@@ -119,8 +118,11 @@ internal fun RepositoryManagementDialog(
     var selectedFileName by remember { mutableStateOf("") }
     var isFetching by remember { mutableStateOf(false) }
     var dialogFeedback by remember { mutableStateOf<String?>(null) }
-    var activeRepoId by remember(repositories) {
-        mutableStateOf(repositories.firstOrNull()?.id)
+    var activeRepoId by remember(repositories, initialRepoId) {
+        mutableStateOf(
+            initialRepoId?.takeIf { target -> repositories.any { it.id == target } }
+                ?: repositories.firstOrNull()?.id,
+        )
     }
     var selectedProviderIds by remember(activeRepoId) { mutableStateOf<Set<String>>(emptySet()) }
     var preferredLanguage by remember(activeRepoId) { mutableStateOf("") }
@@ -166,7 +168,7 @@ internal fun RepositoryManagementDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "Add a repository URL, manifest JSON, or local file (.json, .js, .cs3). Repositories fetch available providers without auto-installing.",
+                    text = "Add a repository URL, manifest JSON, or local file (.json, .js, .cs3, .apk) to browse available extensions.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ApertureColors.TextSecondary,
                 )
@@ -174,8 +176,8 @@ internal fun RepositoryManagementDialog(
                 if (!dialogFeedback.isNullOrBlank()) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = DialogPurpleAccent.copy(alpha = 0.14f),
-                        border = BorderStroke(0.5.dp, DialogPurpleAccent.copy(alpha = 0.4f)),
+                        color = ApertureColors.AccentWhite.copy(alpha = 0.14f),
+                        border = BorderStroke(0.5.dp, ApertureColors.AccentWhite.copy(alpha = 0.4f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
@@ -195,7 +197,7 @@ internal fun RepositoryManagementDialog(
                             onClick = { selectedEcosystem = null },
                             label = { Text("Auto") },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = DialogPurpleAccent,
+                                selectedContainerColor = ApertureColors.AccentWhite,
                                 selectedLabelColor = ApertureColors.PureBlack,
                             ),
                             modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp)),
@@ -207,7 +209,7 @@ internal fun RepositoryManagementDialog(
                             onClick = { selectedEcosystem = eco },
                             label = { Text(eco.displayName) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = DialogPurpleAccent,
+                                selectedContainerColor = ApertureColors.AccentWhite,
                                 selectedLabelColor = ApertureColors.PureBlack,
                             ),
                             modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp)),
@@ -258,7 +260,7 @@ internal fun RepositoryManagementDialog(
                         ) {
                             Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(if (selectedFileName.isBlank()) "Choose .json / .js / .cs3" else selectedFileName)
+                            Text(if (selectedFileName.isBlank()) "Choose .json / .js / .cs3 / .apk" else selectedFileName)
                         }
                     }
                     else -> {
@@ -311,7 +313,7 @@ internal fun RepositoryManagementDialog(
                             }
                         },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = DialogPurpleAccent,
+                            containerColor = ApertureColors.AccentWhite,
                             contentColor = ApertureColors.PureBlack,
                         ),
                         shape = RoundedCornerShape(12.dp),
@@ -495,7 +497,7 @@ internal fun RepositoryManagementDialog(
                                             selectedProviderIds = activeRepo.providers.map { it.id }.toSet()
                                         },
                                     ) {
-                                        Text("Select All", style = MaterialTheme.typography.labelSmall, color = DialogPurpleAccent)
+                                        Text("Select All", style = MaterialTheme.typography.labelSmall, color = ApertureColors.AccentWhite)
                                     }
                                     TextButton(onClick = { selectedProviderIds = emptySet() }) {
                                         Text("Clear", style = MaterialTheme.typography.labelSmall, color = ApertureColors.TextTertiary)
@@ -533,7 +535,7 @@ internal fun RepositoryManagementDialog(
                                             }
                                         },
                                         colors = CheckboxDefaults.colors(
-                                            checkedColor = DialogPurpleAccent,
+                                            checkedColor = ApertureColors.AccentWhite,
                                             checkmarkColor = ApertureColors.PureBlack,
                                         ),
                                     )
@@ -591,7 +593,7 @@ internal fun RepositoryManagementDialog(
                                         Text(
                                             text = meta,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = DialogPurpleAccent,
+                                            color = ApertureColors.AccentWhite,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -668,7 +670,7 @@ internal fun AddonTestingDialog(
                     enabled = addons.isNotEmpty() && testingAddonIds.isEmpty(),
                     onClick = onTestAll,
                 ) {
-                    Text("Test All", color = DialogPurpleAccent, fontWeight = FontWeight.SemiBold)
+                    Text("Test All", color = ApertureColors.AccentWhite, fontWeight = FontWeight.SemiBold)
                 }
             }
         },
@@ -732,14 +734,14 @@ internal fun AddonTestingDialog(
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(20.dp),
                                             strokeWidth = 2.dp,
-                                            color = DialogPurpleAccent,
+                                            color = ApertureColors.AccentWhite,
                                         )
                                     } else {
                                         IconButton(onClick = { onTestAddon(id) }) {
                                             Icon(
                                                 imageVector = Icons.Rounded.PlayArrow,
                                                 contentDescription = "Test $name",
-                                                tint = DialogPurpleAccent,
+                                                tint = ApertureColors.AccentWhite,
                                             )
                                         }
                                     }
@@ -896,7 +898,7 @@ internal fun AddonSettingsAndDetailsDialog(
                         OutlinedButton(
                             onClick = onRefresh,
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(0.75.dp, DialogPurpleAccent.copy(alpha = 0.5f)),
+                            border = BorderStroke(0.75.dp, ApertureColors.AccentWhite.copy(alpha = 0.5f)),
                         ) {
                             Icon(
                                 imageVector = if (addon.availableUpdateVersion.isNotBlank()) {
@@ -905,7 +907,7 @@ internal fun AddonSettingsAndDetailsDialog(
                                     Icons.Rounded.Refresh
                                 },
                                 contentDescription = null,
-                                tint = DialogPurpleAccent,
+                                tint = ApertureColors.AccentWhite,
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(Modifier.width(6.dp))
@@ -915,7 +917,7 @@ internal fun AddonSettingsAndDetailsDialog(
                                 } else {
                                     "Refresh"
                                 },
-                                color = DialogPurpleAccent,
+                                color = ApertureColors.AccentWhite,
                             )
                         }
                     }
@@ -967,13 +969,13 @@ internal fun AddonSettingsAndDetailsDialog(
                     categories.forEach { cat ->
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = DialogPurpleAccent.copy(alpha = 0.14f),
-                            border = BorderStroke(0.5.dp, DialogPurpleAccent.copy(alpha = 0.35f)),
+                            color = ApertureColors.AccentWhite.copy(alpha = 0.14f),
+                            border = BorderStroke(0.5.dp, ApertureColors.AccentWhite.copy(alpha = 0.35f)),
                         ) {
                             Text(
                                 text = cat.label,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = DialogPurpleAccent,
+                                color = ApertureColors.AccentWhite,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             )
                         }

@@ -113,24 +113,36 @@ fun launchExternalPlayer(
             append(" • S${payload.season}E${payload.episode}")
         }
     }
+    val isMagnetOrExternal = parsedUri.scheme.equals("magnet", ignoreCase = true) ||
+        stream.format.equals("MAGNET", ignoreCase = true) ||
+        stream.format.equals("EXTERNAL", ignoreCase = true)
     val resolvedMime = when {
+        isMagnetOrExternal -> null
         parsedUri.scheme.equals("content", ignoreCase = true) ->
             runCatching { context.contentResolver.getType(parsedUri) }.getOrNull() ?: "video/*"
         else -> "video/*"
     }
 
     fun buildBaseIntent(): Intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(parsedUri, resolvedMime)
+        if (resolvedMime != null) {
+            setDataAndType(parsedUri, resolvedMime)
+        } else {
+            data = parsedUri
+        }
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         putExtra("title", displayTitle)
-        if (stream.headers.isNotEmpty()) {
+        if (!isMagnetOrExternal && stream.headers.isNotEmpty()) {
             val headerArray = stream.headers.entries
                 .flatMap { listOf(it.key, it.value) }
                 .toTypedArray()
             putExtra("headers", headerArray)
         }
-        val firstSub = selectedSubtitle?.takeIf { it.url.startsWith("http", ignoreCase = true) }
+        val firstSub = if (!isMagnetOrExternal) {
+            selectedSubtitle?.takeIf { it.url.startsWith("http", ignoreCase = true) }
+        } else {
+            null
+        }
         if (firstSub != null) {
             putExtra("subtitles_location", firstSub.url)
             putExtra("subs", arrayOf(Uri.parse(firstSub.url)))

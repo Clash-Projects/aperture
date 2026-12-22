@@ -90,6 +90,17 @@ class HomeViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    val homeCatalogMode: StateFlow<String> = preferencesRepository.preferences
+        .map { it.homeCatalogMode }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
+
+    fun selectHomeCatalogMode(mode: String) {
+        viewModelScope.launch {
+            preferencesRepository.updateHomeCatalogMode(mode.trim())
+        }
+    }
+
     fun selectActiveCatalogAddon(addonId: String) {
         viewModelScope.launch {
             val target = installedAddons.value.firstOrNull { it.manifest.id == addonId } ?: return@launch
@@ -100,6 +111,7 @@ class HomeViewModel @Inject constructor(
                 addonRepository.setActiveCatalogAddonId(addonId)
             }
             addonRepository.setActiveHomeAddonId(addonId)
+            preferencesRepository.updateHomeCatalogMode("")
         }
     }
 
@@ -113,6 +125,7 @@ class HomeViewModel @Inject constructor(
             if (target.manifest.isDirectRestCatalog) {
                 addonRepository.setActiveCatalogAddonId(addonId)
             }
+            preferencesRepository.updateHomeCatalogMode("")
         }
     }
 
@@ -146,6 +159,7 @@ class HomeViewModel @Inject constructor(
                 if (installed.manifest.isDirectRestCatalog) {
                     addonRepository.setActiveCatalogAddonId(installed.manifest.id)
                 }
+                preferencesRepository.updateHomeCatalogMode("")
             }
             onResult(result)
         }
@@ -163,6 +177,7 @@ class HomeViewModel @Inject constructor(
                 if (installed.manifest.isDirectRestCatalog) {
                     addonRepository.setActiveCatalogAddonId(installed.manifest.id)
                 }
+                preferencesRepository.updateHomeCatalogMode("")
             }
             onResult(result)
         }
@@ -180,6 +195,7 @@ class HomeViewModel @Inject constructor(
                 if (installed.manifest.isDirectRestCatalog) {
                     addonRepository.setActiveCatalogAddonId(installed.manifest.id)
                 }
+                preferencesRepository.updateHomeCatalogMode("")
             }
             onResult(result)
         }

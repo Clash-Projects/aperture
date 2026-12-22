@@ -119,7 +119,7 @@ class StremioHttpClient @Inject constructor(
         } else {
             "$base/catalog/$encType/$encId.json"
         }
-        val safeUrl = AddonValidator.validateHttpsPublicUrl(url) ?: return@withContext emptyList()
+        val safeUrl = AddonValidator.validateAddonEndpointUrl(url) ?: return@withContext emptyList()
         val body = executeGet(safeUrl) ?: return@withContext emptyList()
         parseCatalogMetas(body, allowNsfwContent)
     }
@@ -159,7 +159,7 @@ class StremioHttpClient @Inject constructor(
         val base = manifest.baseUrl.trimEnd('/')
         val encType = encodeSegment(type.ifBlank { "movie" })
         val encId = encodeSegment(id)
-        val safeUrl = AddonValidator.validateHttpsPublicUrl("$base/meta/$encType/$encId.json")
+        val safeUrl = AddonValidator.validateAddonEndpointUrl("$base/meta/$encType/$encId.json")
             ?: return@withContext null
         val body = executeGet(safeUrl) ?: return@withContext null
         parseMetaDetail(body, fallbackType = type, fallbackId = id, allowNsfwContent = allowNsfwContent)
@@ -173,7 +173,7 @@ class StremioHttpClient @Inject constructor(
         val base = manifest.baseUrl.trimEnd('/')
         val encType = encodeSegment(type.ifBlank { "movie" })
         val encId = encodeSegment(videoId)
-        val safeUrl = AddonValidator.validateHttpsPublicUrl("$base/stream/$encType/$encId.json")
+        val safeUrl = AddonValidator.validateAddonEndpointUrl("$base/stream/$encType/$encId.json")
             ?: return@withContext StremioStreamsResult(emptyList(), emptyList())
         val body = executeGet(safeUrl)
             ?: return@withContext StremioStreamsResult(emptyList(), emptyList())
@@ -189,7 +189,7 @@ class StremioHttpClient @Inject constructor(
         val base = manifest.baseUrl.trimEnd('/')
         val encType = encodeSegment(type.ifBlank { "movie" })
         val encId = encodeSegment(videoId)
-        val safeUrl = AddonValidator.validateHttpsPublicUrl("$base/subtitles/$encType/$encId.json")
+        val safeUrl = AddonValidator.validateAddonEndpointUrl("$base/subtitles/$encType/$encId.json")
             ?: return@withContext emptyList()
         val body = executeGet(safeUrl) ?: return@withContext emptyList()
         parseSubtitleArray(body, manifest.id)
@@ -301,12 +301,19 @@ class StremioHttpClient @Inject constructor(
 
         rawStreams.forEachIndexed { idx, elem ->
             val obj = elem as? JsonObject ?: return@forEachIndexed
-            val rawUrl = obj.str("url").ifBlank { obj.str("externalUrl") }
+            val directUrl = obj.str("url")
+            val externalUrl = obj.str("externalUrl")
+            val infoHash = obj.str("infoHash").trim()
+            val rawUrl = when {
+                directUrl.isNotBlank() -> directUrl
+                infoHash.isNotBlank() -> buildMagnetUri(infoHash, obj.str("name").ifBlank { obj.str("title") }, obj.strList("sources"))
+                externalUrl.isNotBlank() -> externalUrl
+                else -> ""
+            }
             if (rawUrl.isBlank()) {
-                if (obj.str("infoHash").isNotBlank()) hadTorrentOnly = true
                 return@forEachIndexed
             }
-            val safeStreamUrl = AddonValidator.validateHttpsPublicUrl(rawUrl) ?: return@forEachIndexed
+            val safeStreamUrl = AddonValidator.validateStreamUrl(rawUrl) ?: return@forEachIndexed
 
             val nameText = obj.str("name")
             val titleText = obj.str("title").ifBlank { obj.str("description") }
@@ -317,7 +324,11 @@ class StremioHttpClient @Inject constructor(
                 .trim()
             val resolution = detectResolution(combinedLabel)
             val qualityBadge = buildQualityLabel(nameText, titleText, resolution)
-            val format = detectStreamFormat(safeStreamUrl, combinedLabel)
+            val format = when {
+                safeStreamUrl.startsWith("magnet:", ignoreCase = true) -> "MAGNET"
+                directUrl.isBlank() && externalUrl.isNotBlank() -> "EXTERNAL"
+                else -> detectStreamFormat(safeStreamUrl, combinedLabel)
+            }
 
             val headers = mutableMapOf<String, String>()
             val hints = obj["behaviorHints"] as? JsonObject
@@ -346,7 +357,7 @@ class StremioHttpClient @Inject constructor(
             val subArr = obj["subtitles"] as? JsonArray
             subArr?.forEachIndexed { sIdx, sElem ->
                 val sObj = sElem as? JsonObject ?: return@forEachIndexed
-                val subUrl = AddonValidator.validateHttpsPublicUrl(sObj.str("url")) ?: return@forEachIndexed
+                val subUrl = AddonValidator.validateAddonEndpointUrl(sObj.str("url")) ?: return@forEachIndexed
                 val lang = sObj.str("lang").ifBlank { "en" }
                 inlineSubs.add(
                     SubtitleTrack(
@@ -372,7 +383,7 @@ class StremioHttpClient @Inject constructor(
         val subs = root["subtitles"] as? JsonArray ?: return emptyList()
         return subs.mapIndexedNotNull { idx, elem ->
             val obj = elem as? JsonObject ?: return@mapIndexedNotNull null
-            val subUrl = AddonValidator.validateHttpsPublicUrl(obj.str("url")) ?: return@mapIndexedNotNull null
+            val subUrl = AddonValidator.validateAddonEndpointUrl(obj.str("url")) ?: return@mapIndexedNotNull null
             val lang = obj.str("lang").ifBlank { "en" }
             SubtitleTrack(
                 id = "${addonId}_extsub_$idx",
@@ -445,10 +456,31 @@ class StremioHttpClient @Inject constructor(
     companion object {
         private const val TAG = "StremioHttpClient"
 
+        private fun buildMagnetUri(
+            infoHash: String,
+            name: String,
+            sources: List<String>,
+        ): String {
+            val cleanHash = infoHash.trim().lowercase(Locale.ROOT)
+            val sb = StringBuilder("magnet:?xt=urn:btih:").append(cleanHash)
+            if (name.isNotBlank()) {
+                sb.append("&dn=").append(URLEncoder.encode(name.take(80), StandardCharsets.UTF_8.name()))
+            }
+            sources.filter { it.startsWith("tracker:", true) || it.startsWith("http", true) || it.startsWith("udp", true) }
+                .take(8)
+                .forEach { src ->
+                    val tracker = src.removePrefix("tracker:").trim()
+                    if (tracker.isNotBlank()) {
+                        sb.append("&tr=").append(URLEncoder.encode(tracker, StandardCharsets.UTF_8.name()))
+                    }
+                }
+            return sb.toString()
+        }
+
         internal fun sanitizeImageUrl(raw: String): String {
             val trimmed = raw.trim()
             if (trimmed.isBlank()) return ""
-            return AddonValidator.validateHttpsPublicUrl(trimmed).orEmpty()
+            return AddonValidator.validateAddonEndpointUrl(trimmed).orEmpty()
         }
 
         internal fun extractYear(raw: String): String {

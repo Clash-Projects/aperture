@@ -385,6 +385,8 @@ class UserDataExportRepository @Inject constructor(
                 MediaCategory.MOVIE -> "movie"
                 MediaCategory.TV_SERIES -> "series"
                 MediaCategory.ANIME -> "anime"
+                MediaCategory.MANGA -> "manga"
+                MediaCategory.NOVEL -> "novel"
                 MediaCategory.ALL -> "other"
             }
 

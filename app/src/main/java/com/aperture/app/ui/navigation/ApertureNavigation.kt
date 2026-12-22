@@ -188,7 +188,13 @@ fun ApertureNavHost(
     }
 
     fun launchVideoPayload(payload: PlaybackLaunchPayload) {
-        if (PlayerTarget.isExternal(playerTarget) && payload.streams.isNotEmpty()) {
+        val allExternalOnly = payload.streams.isNotEmpty() &&
+            payload.streams.all {
+                it.format.equals("MAGNET", ignoreCase = true) ||
+                    it.format.equals("EXTERNAL", ignoreCase = true) ||
+                    it.url.startsWith("magnet:", ignoreCase = true)
+            }
+        if ((PlayerTarget.isExternal(playerTarget) || allExternalOnly) && payload.streams.isNotEmpty()) {
             pendingExternalPayload = payload
         } else {
             launchNativeInAperture(payload)

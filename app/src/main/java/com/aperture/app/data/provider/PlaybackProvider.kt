@@ -623,7 +623,7 @@ class PlaybackProviderManager @Inject constructor(
                     }
                     entry.streamPath.isNotBlank() -> {
                         val subBase = entry.sourceUrl.takeIf { it.isNotBlank() }?.let {
-                            AddonValidator.validateHttpsPublicUrl(it)?.substringBeforeLast('/')
+                            AddonValidator.validateAddonEndpointUrl(it)?.substringBeforeLast('/')
                         } ?: manifest.baseUrl
                         val subManifest = manifest.copy(
                             id = "${manifest.id}.${entry.id}",
@@ -691,7 +691,7 @@ class PlaybackProviderManager @Inject constructor(
                     providerName = "CloudStream • $preview$extra",
                     streams = emptyList(),
                     subtitles = emptyList(),
-                    error = "CloudStream .cs3 metadata loaded (Android DEX execution disabled by policy; pair with an HTTP/Stremio bridge or Nuvio JS provider to play).",
+                    error = "CloudStream package ($preview$extra) has no direct stream endpoint yet; pair with an HTTP, Stremio, or Nuvio JS provider to resolve streams.",
                 ),
             )
         }

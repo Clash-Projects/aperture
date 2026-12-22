@@ -42,13 +42,13 @@
 
 ## How Addons Work (No Scraping)
 
-Aperture does **not** scrape HTML web pages, run compiled/scripted scraper plugins (`.cs3`, `.apk`, `.dex`, or `.js` bundles), or include hidden catalog endpoints. Every catalog, detail lookup, subtitle, and playable stream comes strictly from user-installed declarative JSON manifests:
+Aperture contains **no** built-in scrapers, bundled streams, or private catalog endpoints. Every catalog, detail lookup, subtitle, and playable stream comes from user-installed addons or external metadata services such as AniList:
 
-- **Multi-Ecosystem JSON Support:** Install and filter addons across **Stremio**, **Nuvio**, **CloudStream**, **Zangetsu**, and **Aperture** using public HTTPS / `stremio://` `manifest.json` URLs, pasted JSON, or local `.json` file upload from **Home** or **Settings → Addons**.
-- **Provider & Source Inspection:** Each installed addon displays its ecosystem badge, enabled/disabled state, listed providers/sources, catalogs, and supported protocols, and plays resolved HTTPS streams clearly labeled by ecosystem and provider.
-- **Strict Rejection of Scrapers & Binaries:** `.js` scraper bundles, compiled `.cs3`/`.apk`/`.dex` plugins, private/local network targets, and P2P-only torrent hashes without direct HTTPS streams are rejected by `AddonManifestParser`.
-- **Active Addon Switcher:** Tap the running addon pill at the top of **Home** to switch between installed catalog addons or inspect active stream providers.
-- **Rich Episode Cards:** Episode lists display episode pictures, runtime duration (`24m`), formatted release dates, star ratings, filler/recap badges, and episode overviews.
+- **Multi-Ecosystem Addon Support:** Install and organize extensions and repositories across **Stremio**, **Nuvio**, **CloudStream**, **Zangetsu**, **AniYomi / Keiyoushi**, **Sora**, and **Aperture** using URLs (`https://`, `http://`, `stremio://`), pasted JSON, or local file upload (`.json`, `.js`, `.cs3`, `.apk` extension indexes) from **Home** or **Settings → Addons**.
+- **Provider & Category Organization:** Extensions and repositories are grouped across **Movies & Series**, **Anime**, **Manga**, and **Novels**, with per-provider toggles, language filtering, updates, and live diagnostics.
+- **Built-In AniList Catalogs:** Browse Anime and Manga catalogs via AniList right from Home's **Catalog Loader** and connect compatible user extensions when you want to stream or read chapters.
+- **Active Addon Switcher:** Tap the running catalog pill at the top of **Home** to switch cleanly between Movies & Series, Anime, Manga, and Novels catalogs or connect new addons.
+- **Rich Episode & Chapter Cards:** Episode lists display episode pictures, runtime duration (`24m`), formatted release dates, star ratings, filler/recap badges, and overviews.
 - **Per-Addon Watch History:** **Continue Watching** and **Recently Watched** stay scoped to the addon you watched from, with one-tap removal and Undo.
 - **Hold-to-Hide Categories:** Long-press any Home category row header or filter chip to hide it persistently per profile—or locally on device when signed out—and restore it anytime.
 

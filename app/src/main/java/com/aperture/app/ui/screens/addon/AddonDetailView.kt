@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.aperture.app.data.addon.AddonSeriesDetail
 import com.aperture.app.data.addon.AniListMediaMeta
+import com.aperture.app.data.addon.AniListMediaType
 import com.aperture.app.data.addon.StremioEpisodeItem
 import com.aperture.app.data.addon.StremioMetaDetail
 import com.aperture.app.domain.model.EpisodeMetadata
@@ -174,8 +175,9 @@ fun AddonDetailView(
             ?: item.releaseYear
         if (yr.isNotBlank()) append(yr)
     }.trim()
+    val isMangaItem = item.category == MediaCategory.MANGA || aniListMeta?.mediaType == AniListMediaType.MANGA
     val statusLabel = when (aniListMeta?.status) {
-        "RELEASING" -> "Airing"
+        "RELEASING" -> if (isMangaItem) "Ongoing" else "Airing"
         "FINISHED" -> "Finished"
         "NOT_YET_RELEASED" -> "Upcoming"
         else -> ""
@@ -183,6 +185,9 @@ fun AddonDetailView(
     val formatLabel = when {
         isStremioMovie -> "Movie"
         isStremioAddon && stremioSeasons.isNotEmpty() -> "${stremioSeasons.size} Season" + if (stremioSeasons.size > 1) "s" else ""
+        aniListMeta?.format == "MANGA" -> "Manga"
+        aniListMeta?.format == "ONE_SHOT" -> "One-Shot"
+        aniListMeta?.format == "NOVEL" -> "Novel"
         aniListMeta?.format == "TV" -> "TV"
         aniListMeta?.format == "TV_SHORT" -> "Short"
         aniListMeta?.format == "MOVIE" -> "Movie"
@@ -371,7 +376,10 @@ fun AddonDetailView(
                             }
                             if (formatLabel.isNotBlank()) MetaPill(formatLabel)
                             if (statusLabel.isNotBlank()) MetaPill(statusLabel)
-                            MetaPill("$totalEpisodes Ep")
+                            MetaPill(if (isMangaItem) "$totalEpisodes Ch" else "$totalEpisodes Ep")
+                            if (isMangaItem && (aniListMeta?.volumes ?: 0) > 0) {
+                                MetaPill("${aniListMeta!!.volumes} Vol")
+                            }
                         }
                         if (studioLabel.isNotBlank()) {
                             Text(
@@ -441,10 +449,10 @@ fun AddonDetailView(
                             Spacer(Modifier.size(6.dp))
                             val firstEp = stremioEpisodes.firstOrNull()?.episode ?: 1
                             Text(
-                                text = if (isStremioAddon) {
-                                    if (isStremioMovie) "Watch Now" else "Play S$selectedSeason Ep $firstEp"
-                                } else {
-                                    buildString {
+                                text = when {
+                                    isMangaItem -> if (totalEpisodes > 1) "Read Ch 1" else "Read Now"
+                                    isStremioAddon -> if (isStremioMovie) "Watch Now" else "Play S$selectedSeason Ep $firstEp"
+                                    else -> buildString {
                                         append(if (totalEpisodes > 1) "Play Ep 1" else "Watch Now")
                                         append(" • ")
                                         append(formatLanguageLabel(preferredLanguage))
@@ -651,7 +659,11 @@ fun AddonDetailView(
                         }
                         else -> {
                             Text(
-                                text = "Plays in Aperture Player",
+                                text = if (isMangaItem) {
+                                    "AniList Manga • Connect a Keiyoushi / Aniyomi extension for chapters"
+                                } else {
+                                    "Plays in Aperture Player"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ApertureColors.TextTertiary,
                             )
@@ -659,8 +671,8 @@ fun AddonDetailView(
                     }
                 }
 
-                // Language & Quality pickers in a clean glass card (shown for anime/multi-dub addons)
-                if (!isStremioAddon) {
+                // Language & Quality pickers in a clean glass card (shown for anime/multi-dub video addons)
+                if (!isStremioAddon && !isMangaItem) {
                     GlassPanel(shape = RoundedCornerShape(16.dp)) {
                         Column(
                             modifier = Modifier
@@ -802,7 +814,7 @@ fun AddonDetailView(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "Episodes",
+                                text = if (isMangaItem) "Chapters" else "Episodes",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = ApertureColors.TextPrimary,
                             )
@@ -815,7 +827,11 @@ fun AddonDetailView(
                             }
                         }
                         Text(
-                            text = "${episodeNumbers.size} episode" + if (episodeNumbers.size == 1) "" else "s",
+                            text = if (isMangaItem) {
+                                "${episodeNumbers.size} chapter" + if (episodeNumbers.size == 1) "" else "s"
+                            } else {
+                                "${episodeNumbers.size} episode" + if (episodeNumbers.size == 1) "" else "s"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = ApertureColors.TextTertiary,
                         )
@@ -950,7 +966,7 @@ fun AddonDetailView(
                                             .padding(5.dp),
                                     ) {
                                         Text(
-                                            text = "EP $epNum",
+                                            text = if (isMangaItem) "CH $epNum" else "EP $epNum",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = ApertureColors.TextPrimary,
@@ -981,7 +997,11 @@ fun AddonDetailView(
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text(
-                                        text = if (epTitle == "Episode $epNum") "Episode $epNum" else "$epNum. $epTitle",
+                                        text = when {
+                                            isMangaItem -> "Chapter $epNum"
+                                            epTitle == "Episode $epNum" -> "Episode $epNum"
+                                            else -> "$epNum. $epTitle"
+                                        },
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = ApertureColors.TextPrimary,
@@ -1099,7 +1119,11 @@ fun AddonDetailView(
                                 .testTag("addon_episodes_toggle_all"),
                         ) {
                             Text(
-                                text = if (showAllEpisodes) "Show fewer episodes" else "Show all (${episodeNumbers.size})",
+                                text = if (showAllEpisodes) {
+                                    if (isMangaItem) "Show fewer chapters" else "Show fewer episodes"
+                                } else {
+                                    "Show all (${episodeNumbers.size})"
+                                },
                                 fontWeight = FontWeight.Medium,
                             )
                         }

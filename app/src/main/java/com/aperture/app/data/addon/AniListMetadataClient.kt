@@ -27,6 +27,8 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
+enum class AniListMediaType { ANIME, MANGA }
+
 data class AniListStreamingEpisode(
     val title: String,
     val thumbnail: String = "",
@@ -37,6 +39,7 @@ data class AniListStreamingEpisode(
 data class AniListMediaMeta(
     val anilistId: Int,
     val malId: Int? = null,
+    val mediaType: AniListMediaType = AniListMediaType.ANIME,
     val title: String,
     val romajiTitle: String = "",
     val nativeTitle: String = "",
@@ -46,6 +49,8 @@ data class AniListMediaMeta(
     val backdropUrl: String = "",
     val episodes: Int = 1,
     val airedEpisodes: Int? = null,
+    val chapters: Int? = null,
+    val volumes: Int? = null,
     val durationMinutes: Int = 0,
     val averageScore: Int? = null,
     val season: String = "",
@@ -63,7 +68,11 @@ data class AniListMediaMeta(
             String.format(Locale.US, "%.1f", it / 10.0)
         }.orEmpty()
         val yearLabel = seasonYear?.toString().orEmpty()
+        val isManga = mediaType == AniListMediaType.MANGA
         val badge = when {
+            isManga && (chapters ?: 0) > 0 -> "${chapters}CH"
+            isManga && status == "RELEASING" -> "ONGOING"
+            isManga && format == "ONE_SHOT" -> "ONE-SHOT"
             status == "RELEASING" -> "AIRING"
             format == "MOVIE" -> "MOVIE"
             episodes > 1 -> "${episodes}EP"
@@ -78,7 +87,7 @@ data class AniListMediaMeta(
             releaseYear = yearLabel,
             rating = ratingLabel,
             genres = genres,
-            category = MediaCategory.ANIME,
+            category = if (isManga) MediaCategory.MANGA else MediaCategory.ANIME,
             description = description,
             cornerBadge = badge,
             hasResource = true,
@@ -104,8 +113,8 @@ data class AniListHomeFeed(
 )
 
 /**
- * Public AniList GraphQL client for rich anime metadata, discovery feeds, genre filtering,
- * and search. Uses Aperture's singleton OkHttpClient so requests inherit TrackerBlockInterceptor.
+ * Public AniList GraphQL client for rich anime and manga metadata, discovery feeds,
+ * genre filtering, and search. Uses Aperture's singleton OkHttpClient so requests inherit TrackerBlockInterceptor.
  */
 @Singleton
 class AniListMetadataClient @Inject constructor(
@@ -113,10 +122,17 @@ class AniListMetadataClient @Inject constructor(
     private val json: Json,
     private val appLogger: AppLogger,
 ) {
-    suspend fun fetchHomeFeed(allowNsfwContent: Boolean): AniListHomeFeed = withContext(Dispatchers.IO) {
+    suspend fun fetchHomeFeed(allowNsfwContent: Boolean): AniListHomeFeed =
+        fetchHomeFeed(mediaType = AniListMediaType.ANIME, allowNsfwContent = allowNsfwContent)
+
+    suspend fun fetchHomeFeed(
+        mediaType: AniListMediaType,
+        allowNsfwContent: Boolean,
+    ): AniListHomeFeed = withContext(Dispatchers.IO) {
         val metaMap = LinkedHashMap<String, AniListMediaMeta>()
         val sections = mutableListOf<HomeSection>()
         var lastError: String? = null
+        val formatExclusion = if (mediaType == AniListMediaType.ANIME) "MUSIC" else "NOVEL"
 
         coroutineScope {
             val trendingJob = async {
@@ -124,7 +140,8 @@ class AniListMetadataClient @Inject constructor(
                     page = 1,
                     perPage = 18,
                     sort = SORT_TRENDING,
-                    formatNot = "MUSIC",
+                    mediaType = mediaType,
+                    formatNot = formatExclusion,
                     allowNsfwContent = allowNsfwContent,
                 )
             }
@@ -133,7 +150,8 @@ class AniListMetadataClient @Inject constructor(
                     page = 1,
                     perPage = 18,
                     sort = SORT_POPULAR,
-                    formatNot = "MUSIC",
+                    mediaType = mediaType,
+                    formatNot = formatExclusion,
                     allowNsfwContent = allowNsfwContent,
                 )
             }
@@ -142,8 +160,9 @@ class AniListMetadataClient @Inject constructor(
                     page = 1,
                     perPage = 18,
                     sort = SORT_NEW_RELEASES,
+                    mediaType = mediaType,
                     statusIn = listOf("RELEASING", "FINISHED"),
-                    formatNot = "MUSIC",
+                    formatNot = formatExclusion,
                     allowNsfwContent = allowNsfwContent,
                 )
             }
@@ -152,7 +171,8 @@ class AniListMetadataClient @Inject constructor(
                     page = 1,
                     perPage = 18,
                     sort = SORT_SCORE,
-                    formatNot = "MUSIC",
+                    mediaType = mediaType,
+                    formatNot = formatExclusion,
                     allowNsfwContent = allowNsfwContent,
                 )
             }
@@ -168,8 +188,14 @@ class AniListMetadataClient @Inject constructor(
             }
 
             if (trending.items.isNotEmpty()) sections.add(HomeSection("Trending Now", trending.items))
-            if (newReleases.items.isNotEmpty()) sections.add(HomeSection("New Releases", newReleases.items))
-            if (popular.items.isNotEmpty()) sections.add(HomeSection("Popular Anime", popular.items))
+            if (newReleases.items.isNotEmpty()) {
+                val releaseTitle = if (mediaType == AniListMediaType.MANGA) "Recently Published" else "New Releases"
+                sections.add(HomeSection(releaseTitle, newReleases.items))
+            }
+            if (popular.items.isNotEmpty()) {
+                val popTitle = if (mediaType == AniListMediaType.MANGA) "Popular Manga" else "Popular Anime"
+                sections.add(HomeSection(popTitle, popular.items))
+            }
             if (topRated.items.isNotEmpty()) sections.add(HomeSection("Top Rated", topRated.items))
         }
 
@@ -183,11 +209,17 @@ class AniListMetadataClient @Inject constructor(
             .sortedByDescending { !metaMap[it.id]?.backdropUrl.isNullOrBlank() }
             .take(6)
 
+        val defaultError = if (mediaType == AniListMediaType.MANGA) {
+            "Could not load manga catalog from AniList."
+        } else {
+            "Could not load anime catalog from AniList."
+        }
+
         AniListHomeFeed(
             banners = banners,
             sections = sections,
             metaById = metaMap,
-            error = if (sections.isEmpty()) (lastError ?: "Could not load anime catalog from AniList.") else null,
+            error = if (sections.isEmpty()) (lastError ?: defaultError) else null,
         )
     }
 
@@ -196,14 +228,30 @@ class AniListMetadataClient @Inject constructor(
         perPage: Int = 30,
         sort: String = SORT_POPULAR,
         allowNsfwContent: Boolean,
+    ): AniListPageResult = fetchAllPage(
+        mediaType = AniListMediaType.ANIME,
+        page = page,
+        perPage = perPage,
+        sort = sort,
+        allowNsfwContent = allowNsfwContent,
+    )
+
+    suspend fun fetchAllPage(
+        mediaType: AniListMediaType = AniListMediaType.ANIME,
+        page: Int = 1,
+        perPage: Int = 30,
+        sort: String = SORT_POPULAR,
+        allowNsfwContent: Boolean,
     ): AniListPageResult = withContext(Dispatchers.IO) {
         val statusFilter = if (sort == SORT_NEW_RELEASES) listOf("RELEASING", "FINISHED") else null
+        val formatExclusion = if (mediaType == AniListMediaType.ANIME) "MUSIC" else "NOVEL"
         queryPage(
             page = page,
             perPage = perPage,
             sort = sort,
+            mediaType = mediaType,
             statusIn = statusFilter,
-            formatNot = "MUSIC",
+            formatNot = formatExclusion,
             allowNsfwContent = allowNsfwContent,
         )
     }
@@ -214,6 +262,7 @@ class AniListMetadataClient @Inject constructor(
         perPage: Int = 30,
         sort: String = SORT_POPULAR,
         allowNsfwContent: Boolean,
+        mediaType: AniListMediaType = AniListMediaType.ANIME,
     ): AniListPageResult = withContext(Dispatchers.IO) {
         val cleanGenre = genre.trim()
         if (cleanGenre.isEmpty()) {
@@ -223,19 +272,35 @@ class AniListMetadataClient @Inject constructor(
             return@withContext AniListPageResult(error = "Genre unavailable in Safe mode.")
         }
         val statusFilter = if (sort == SORT_NEW_RELEASES) listOf("RELEASING", "FINISHED") else null
+        val formatExclusion = if (mediaType == AniListMediaType.ANIME) "MUSIC" else "NOVEL"
         queryPage(
             page = page,
             perPage = perPage,
             sort = sort,
+            mediaType = mediaType,
             genre = cleanGenre,
             statusIn = statusFilter,
-            formatNot = "MUSIC",
+            formatNot = formatExclusion,
             allowNsfwContent = allowNsfwContent,
         )
     }
 
     suspend fun searchAnime(
         query: String,
+        page: Int = 1,
+        perPage: Int = 30,
+        allowNsfwContent: Boolean,
+    ): AniListPageResult = searchMedia(
+        query = query,
+        mediaType = AniListMediaType.ANIME,
+        page = page,
+        perPage = perPage,
+        allowNsfwContent = allowNsfwContent,
+    )
+
+    suspend fun searchMedia(
+        query: String,
+        mediaType: AniListMediaType = AniListMediaType.ANIME,
         page: Int = 1,
         perPage: Int = 30,
         allowNsfwContent: Boolean,
@@ -247,6 +312,7 @@ class AniListMetadataClient @Inject constructor(
             page = page,
             perPage = perPage,
             sort = SORT_SEARCH_MATCH,
+            mediaType = mediaType,
             search = sanitized,
             allowNsfwContent = allowNsfwContent,
         )
@@ -272,6 +338,7 @@ class AniListMetadataClient @Inject constructor(
             page = 1,
             perPage = 12,
             sort = SORT_SEARCH_MATCH,
+            mediaType = AniListMediaType.ANIME,
             search = sanitized,
             allowNsfwContent = allowNsfwContent,
         )
@@ -283,10 +350,20 @@ class AniListMetadataClient @Inject constructor(
     suspend fun fetchAnimeDetail(
         anilistId: Int,
         allowNsfwContent: Boolean,
+    ): AniListMediaMeta? = fetchMediaDetail(
+        anilistId = anilistId,
+        allowNsfwContent = allowNsfwContent,
+        mediaType = AniListMediaType.ANIME,
+    )
+
+    suspend fun fetchMediaDetail(
+        anilistId: Int,
+        allowNsfwContent: Boolean,
+        mediaType: AniListMediaType? = null,
     ): AniListMediaMeta? = withContext(Dispatchers.IO) {
         if (anilistId <= 0) return@withContext null
         val payload = buildJsonObject {
-            put("query", DETAIL_QUERY)
+            put("query", buildDetailQuery(mediaType))
             put(
                 "variables",
                 buildJsonObject {
@@ -303,6 +380,7 @@ class AniListMetadataClient @Inject constructor(
         page: Int,
         perPage: Int,
         sort: String,
+        mediaType: AniListMediaType = AniListMediaType.ANIME,
         genre: String? = null,
         search: String? = null,
         statusIn: List<String>? = null,
@@ -312,6 +390,7 @@ class AniListMetadataClient @Inject constructor(
         val safePage = page.coerceAtLeast(1)
         val safePerPage = perPage.coerceIn(1, 50)
         val query = buildPageQuery(
+            mediaType = mediaType,
             includeGenre = !genre.isNullOrBlank(),
             includeSearch = !search.isNullOrBlank(),
             includeStatus = !statusIn.isNullOrEmpty(),
@@ -339,7 +418,7 @@ class AniListMetadataClient @Inject constructor(
 
         val body = executeGraphQl(payload)
             ?: return AniListPageResult(error = "Unable to reach AniList right now.")
-        return parsePageResponse(body, allowNsfwContent, json)
+        return parsePageResponse(body, allowNsfwContent, json, defaultMediaType = mediaType)
     }
 
     private suspend fun executeGraphQl(jsonBody: String): String? {
@@ -410,6 +489,13 @@ class AniListMetadataClient @Inject constructor(
             SORT_SCORE to "Top Rated",
         )
 
+        val MANGA_SORT_OPTIONS: List<Pair<String, String>> = listOf(
+            SORT_POPULAR to "Popular",
+            SORT_TRENDING to "Trending",
+            SORT_NEW_RELEASES to "Latest",
+            SORT_SCORE to "Top Rated",
+        )
+
         val ANIME_GENRE_CHIPS: List<String> = listOf(
             "All",
             "All Anime",
@@ -431,6 +517,25 @@ class AniListMetadataClient @Inject constructor(
             "Thriller",
         )
 
+        val MANGA_GENRE_CHIPS: List<String> = listOf(
+            "All",
+            "All Manga",
+            "Action",
+            "Adventure",
+            "Comedy",
+            "Drama",
+            "Fantasy",
+            "Horror",
+            "Mystery",
+            "Psychological",
+            "Romance",
+            "Sci-Fi",
+            "Slice of Life",
+            "Sports",
+            "Supernatural",
+            "Thriller",
+        )
+
         private val BLOCKED_GENRES_SAFE = setOf("Hentai", "Ecchi")
         private val BRACKET_TAG_REGEX = Regex("""[\(\[][^)\]]*(?:sub|dub|hindi|eng|tv|1080p|720p|4k|\d{4})[^)\]]*[\)\]]""", RegexOption.IGNORE_CASE)
         private val NON_ALNUM_REGEX = Regex("""[^a-z0-9\s]+""")
@@ -439,6 +544,7 @@ class AniListMetadataClient @Inject constructor(
         private val MEDIA_FIELDS = """
             id
             idMal
+            type
             title {
               english
               romaji
@@ -447,6 +553,8 @@ class AniListMetadataClient @Inject constructor(
             synonyms
             description(asHtml: false)
             episodes
+            chapters
+            volumes
             duration
             nextAiringEpisode {
               episode
@@ -481,13 +589,16 @@ class AniListMetadataClient @Inject constructor(
             }
         """.trimIndent()
 
-        private val DETAIL_QUERY = """
-            query (${'$'}id: Int) {
-              Media(id: ${'$'}id, type: ANIME) {
-                $MEDIA_FIELDS
-              }
-            }
-        """.trimIndent()
+        private fun buildDetailQuery(mediaType: AniListMediaType?): String {
+            val typeArg = mediaType?.let { ", type: ${it.name}" }.orEmpty()
+            return """
+                query (${'$'}id: Int) {
+                  Media(id: ${'$'}id$typeArg) {
+                    $MEDIA_FIELDS
+                  }
+                }
+            """.trimIndent()
+        }
 
         fun isAnimeAddon(manifest: AddonManifest): Boolean {
             val haystack = buildString {
@@ -547,8 +658,8 @@ class AniListMetadataClient @Inject constructor(
             }
 
             val formatBonus = when (meta.format.uppercase(Locale.ROOT)) {
-                "TV" -> 0.10
-                "MOVIE", "ONA" -> 0.05
+                "TV", "MANGA" -> 0.10
+                "MOVIE", "ONA", "ONE_SHOT" -> 0.05
                 "OVA" -> 0.02
                 "SPECIAL" -> -0.08
                 "MUSIC" -> -0.25
@@ -574,6 +685,7 @@ class AniListMetadataClient @Inject constructor(
                 .trim()
 
         private fun buildPageQuery(
+            mediaType: AniListMediaType = AniListMediaType.ANIME,
             includeGenre: Boolean,
             includeSearch: Boolean,
             includeStatus: Boolean,
@@ -586,7 +698,7 @@ class AniListMetadataClient @Inject constructor(
                 "\$sort: [MediaSort]",
             )
             val mediaArgs = mutableListOf(
-                "type: ANIME",
+                "type: ${mediaType.name}",
                 "sort: \$sort",
             )
             if (includeAdultFilter) {
@@ -628,6 +740,7 @@ class AniListMetadataClient @Inject constructor(
             rawJson: String,
             allowNsfwContent: Boolean,
             json: Json,
+            defaultMediaType: AniListMediaType = AniListMediaType.ANIME,
         ): AniListPageResult {
             val root = runCatching { json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull()
                 ?: return AniListPageResult(error = "Invalid response from AniList.")
@@ -646,7 +759,7 @@ class AniListMetadataClient @Inject constructor(
 
             for (el in mediaArray) {
                 val obj = el as? JsonObject ?: continue
-                val meta = parseMediaObject(obj) ?: continue
+                val meta = parseMediaObject(obj, defaultMediaType) ?: continue
                 if (!allowNsfwContent && (meta.isAdult || hasBlockedSafeGenre(meta.genres))) continue
                 val mediaItem = meta.toMediaItem()
                 if (!allowNsfwContent && !ContentSafetyFilter.isSafe(mediaItem)) continue
@@ -668,18 +781,28 @@ class AniListMetadataClient @Inject constructor(
             rawJson: String,
             allowNsfwContent: Boolean,
             json: Json,
+            defaultMediaType: AniListMediaType = AniListMediaType.ANIME,
         ): AniListMediaMeta? {
             val root = runCatching { json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull() ?: return null
             val mediaObj = (root["data"] as? JsonObject)?.get("Media") as? JsonObject ?: return null
-            val meta = parseMediaObject(mediaObj) ?: return null
+            val meta = parseMediaObject(mediaObj, defaultMediaType) ?: return null
             if (!allowNsfwContent && (meta.isAdult || hasBlockedSafeGenre(meta.genres))) return null
             if (!allowNsfwContent && !ContentSafetyFilter.isSafe(meta.toMediaItem())) return null
             return meta
         }
 
-        private fun parseMediaObject(obj: JsonObject): AniListMediaMeta? {
+        private fun parseMediaObject(
+            obj: JsonObject,
+            defaultMediaType: AniListMediaType = AniListMediaType.ANIME,
+        ): AniListMediaMeta? {
             val id = obj.int("id") ?: return null
             if (id <= 0) return null
+
+            val resolvedType = when (obj.string("type")?.uppercase(Locale.ROOT)) {
+                "MANGA" -> AniListMediaType.MANGA
+                "ANIME" -> AniListMediaType.ANIME
+                else -> defaultMediaType
+            }
 
             val titleObj = obj["title"] as? JsonObject
             val english = titleObj?.string("english").orEmpty().trim()
@@ -701,7 +824,13 @@ class AniListMetadataClient @Inject constructor(
 
             val nextEp = (obj["nextAiringEpisode"] as? JsonObject)?.int("episode")
             val airedEps = nextEp?.minus(1)?.takeIf { it > 0 }
-            val totalEps = (obj.int("episodes") ?: airedEps ?: 1).coerceAtLeast(1)
+            val chaptersCount = obj.int("chapters")?.takeIf { it > 0 }
+            val volumesCount = obj.int("volumes")?.takeIf { it > 0 }
+            val totalEps = if (resolvedType == AniListMediaType.MANGA) {
+                (chaptersCount ?: 1).coerceAtLeast(1)
+            } else {
+                (obj.int("episodes") ?: airedEps ?: 1).coerceAtLeast(1)
+            }
 
             val startDateObj = obj["startDate"] as? JsonObject
             val startYear = startDateObj?.int("year")?.takeIf { it in 1900..2100 }
@@ -742,6 +871,7 @@ class AniListMetadataClient @Inject constructor(
             return AniListMediaMeta(
                 anilistId = id,
                 malId = obj.int("idMal")?.takeIf { it > 0 },
+                mediaType = resolvedType,
                 title = displayTitle,
                 romajiTitle = romaji,
                 nativeTitle = nativeTitle,
@@ -751,6 +881,8 @@ class AniListMetadataClient @Inject constructor(
                 backdropUrl = backdrop,
                 episodes = totalEps,
                 airedEpisodes = airedEps,
+                chapters = chaptersCount,
+                volumes = volumesCount,
                 durationMinutes = obj.int("duration")?.coerceAtLeast(0) ?: 0,
                 averageScore = obj.int("averageScore"),
                 season = obj.string("season").orEmpty(),

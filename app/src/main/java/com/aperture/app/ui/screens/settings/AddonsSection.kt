@@ -1,12 +1,13 @@
 package com.aperture.app.ui.screens.settings
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -36,24 +37,41 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Book
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -74,19 +92,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.aperture.app.R
@@ -95,6 +115,7 @@ import com.aperture.app.data.addon.AddonEcosystem
 import com.aperture.app.data.addon.AddonHubConfig
 import com.aperture.app.data.addon.AddonManifest
 import com.aperture.app.data.addon.AddonProviderEntry
+import com.aperture.app.data.addon.AddonTestMode
 import com.aperture.app.data.addon.AddonTestResult
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.SavedAddonRepository
@@ -104,12 +125,15 @@ import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val PurpleGlassAccent = Color(0xFFA78BFA)
-private val PurpleGlassBorder = Color(0x47A78BFA)
-private val PurpleGlassTint = Color(0x1AA78BFA)
+private enum class AddonWorkspace {
+    EXTENSIONS,
+    REPOSITORIES,
+    TESTING,
+}
 
 private enum class CategoryAddonTab(val label: String) {
     INSTALLED("Installed"),
@@ -127,6 +151,10 @@ fun AddonsSection(
     repositories: List<SavedAddonRepository> = emptyList(),
     testResults: Map<String, AddonTestResult> = emptyMap(),
     testingAddonIds: Set<String> = emptySet(),
+    showRepoCreatorBadge: Boolean = true,
+    statusMessage: String? = null,
+    onNavigateBack: () -> Unit = {},
+    onSetShowRepoCreatorBadge: (Boolean) -> Unit = {},
     onInstallUrl: (String, String, (Result<InstalledAddon>) -> Unit) -> Unit,
     onInstallJson: (String, String, (Result<InstalledAddon>) -> Unit) -> Unit = { _, _, _ -> },
     onInstallUri: (Uri, String, (Result<InstalledAddon>) -> Unit) -> Unit = { _, _, _ -> },
@@ -146,124 +174,141 @@ fun AddonsSection(
     onReorderAddons: (List<String>) -> Unit = {},
     onMoveAddon: (String, Int) -> Unit = { _, _ -> },
     onRemove: (String) -> Unit,
-    onTestAddon: (String) -> Unit = {},
-    onTestAllAddons: () -> Unit = {},
+    onTestAddon: (String, AddonTestMode, String) -> Unit = { _, _, _ -> },
+    onTestAllAddons: (List<String>, AddonTestMode, String) -> Unit = { _, _, _ -> },
     onStatusMessage: (String) -> Unit,
 ) {
     val isTv = LocalIsTv.current
-    var selectedCategory by remember { mutableStateOf<AddonContentCategory?>(null) }
-    var showRepoDialog by remember { mutableStateOf(false) }
-    var showTestingDialog by remember { mutableStateOf(false) }
-    var settingsTargetAddonId by remember { mutableStateOf<String?>(null) }
+    var workspace by remember { mutableStateOf(AddonWorkspace.EXTENSIONS) }
+    var selectedCategory by remember { mutableStateOf(AddonContentCategory.ANIME) }
     var selectedEcosystemFilter by remember { mutableStateOf<AddonEcosystem?>(null) }
+    var showRepoDialog by remember { mutableStateOf(false) }
+    var repoDialogInitialEco by remember { mutableStateOf<AddonEcosystem?>(null) }
+    var repoDialogInitialId by remember { mutableStateOf<String?>(null) }
+    var settingsTargetAddonId by remember { mutableStateOf<String?>(null) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // Top header with Repository Management & Addon Testing icon buttons in the top-right corner
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = selectedCategory?.label ?: "Addon Marketplace",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ApertureColors.TextPrimary,
-                )
-                Text(
-                    text = selectedCategory?.description
-                        ?: "${addons.size} installed • ${repositories.size} repositories",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ApertureColors.TextTertiary,
-                )
-            }
+    BackHandler(enabled = workspace != AddonWorkspace.EXTENSIONS) {
+        workspace = AddonWorkspace.EXTENSIONS
+    }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = PurpleGlassTint,
-                    border = BorderStroke(0.75.dp, PurpleGlassBorder),
-                ) {
-                    IconButton(
-                        onClick = { showRepoDialog = true },
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
-                            .apertureFocusRing(shape = RoundedCornerShape(12.dp))
-                            .testTag("addons_repo_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Inventory2,
-                            contentDescription = "Repository Management",
-                            tint = PurpleGlassAccent,
-                        )
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = ApertureColors.CharcoalElevated,
-                    border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
-                ) {
-                    IconButton(
-                        onClick = { showTestingDialog = true },
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
-                            .apertureFocusRing(shape = RoundedCornerShape(12.dp))
-                            .testTag("addons_test_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Science,
-                            contentDescription = "Addon Testing",
-                            tint = ApertureColors.AccentWhite,
-                        )
-                    }
-                }
-            }
-        }
-
-        AnimatedContent(
-            targetState = selectedCategory,
-            transitionSpec = {
-                if (isTv) {
-                    fadeIn(tween(150)) togetherWith fadeOut(tween(120))
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Header Bar matching the monochrome pill cluster
+        ExtensionsWorkspaceTopBar(
+            workspace = workspace,
+            installedCount = addons.size,
+            statusMessage = statusMessage,
+            onBackClick = {
+                if (workspace != AddonWorkspace.EXTENSIONS) {
+                    workspace = AddonWorkspace.EXTENSIONS
                 } else {
-                    (fadeIn(tween(220)) + scaleIn(initialScale = 0.94f, animationSpec = tween(220))) togetherWith
-                        (fadeOut(tween(160)) + scaleOut(targetScale = 0.97f, animationSpec = tween(160)))
+                    onNavigateBack()
                 }
             },
-            label = "addon_category_zoom",
-        ) { category ->
-            if (category == null) {
-                CategoryOverviewGrid(
-                    addons = addons,
-                    repositories = repositories,
-                    onSelectCategory = { selectedCategory = it },
-                    onOpenRepositories = { showRepoDialog = true },
-                    onOpenTesting = { showTestingDialog = true },
-                )
-            } else {
-                CategoryAddonsWorkspace(
-                    category = category,
-                    allAddons = addons,
-                    repositories = repositories,
-                    selectedEcosystemFilter = selectedEcosystemFilter,
-                    onSelectEcosystemFilter = { selectedEcosystemFilter = it },
-                    onSelectCategory = { selectedCategory = it },
-                    onBackToCategories = { selectedCategory = null },
-                    onOpenRepositories = { showRepoDialog = true },
-                    onInstallSelectedProviders = onInstallSelectedProviders,
-                    onRefresh = onRefresh,
-                    onCheckUpdates = onCheckUpdates,
-                    onUpdateAll = onUpdateAll,
-                    onToggle = onToggle,
-                    onReorderAddons = onReorderAddons,
-                    onRemove = onRemove,
-                    onOpenSettings = { settingsTargetAddonId = it },
-                    onStatusMessage = onStatusMessage,
-                )
+            onSwitchWorkspace = { workspace = it },
+            onOpenAddRepo = {
+                repoDialogInitialEco = selectedEcosystemFilter
+                repoDialogInitialId = null
+                showRepoDialog = true
+            },
+        )
+
+        // When in Repositories or Extensions, allow crisp workspace toggle if desired
+        if (workspace == AddonWorkspace.REPOSITORIES) {
+            WorkspaceModeSwitcher(
+                workspace = workspace,
+                onSelect = { workspace = it },
+            )
+        }
+
+        // Full-width 4 Category Selector (Movies & TV, Anime, Manga, Novels)
+        CategorySelectorBar(
+            selectedCategory = selectedCategory,
+            onSelectCategory = { selectedCategory = it },
+        )
+
+        AnimatedContent(
+            targetState = workspace,
+            transitionSpec = {
+                if (isTv) {
+                    fadeIn(tween(140)) togetherWith fadeOut(tween(110))
+                } else {
+                    fadeIn(tween(200)) togetherWith fadeOut(tween(150))
+                }
+            },
+            label = "addons_workspace_content",
+        ) { activeWorkspace ->
+            when (activeWorkspace) {
+                AddonWorkspace.EXTENSIONS -> {
+                    ExtensionsWorkspaceContent(
+                        category = selectedCategory,
+                        allAddons = addons,
+                        repositories = repositories,
+                        selectedEcosystemFilter = selectedEcosystemFilter,
+                        showRepoCreatorBadge = showRepoCreatorBadge,
+                        onSelectEcosystemFilter = { selectedEcosystemFilter = it },
+                        onOpenRepositories = { workspace = AddonWorkspace.REPOSITORIES },
+                        onOpenAddRepo = {
+                            repoDialogInitialEco = selectedEcosystemFilter
+                            repoDialogInitialId = null
+                            showRepoDialog = true
+                        },
+                        onInstallUri = { uri ->
+                            onInstallUri(uri, selectedEcosystemFilter?.key.orEmpty()) { res ->
+                                res.onSuccess { installed ->
+                                    onStatusMessage("Installed ${AddonHubConfig.displayNameFor(installed.manifest)}")
+                                }.onFailure { err ->
+                                    onStatusMessage(err.message ?: "Failed to import extension file.")
+                                }
+                            }
+                        },
+                        onInstallSelectedProviders = onInstallSelectedProviders,
+                        onRefresh = onRefresh,
+                        onCheckUpdates = onCheckUpdates,
+                        onUpdateAll = onUpdateAll,
+                        onToggle = onToggle,
+                        onReorderAddons = onReorderAddons,
+                        onRemove = onRemove,
+                        onOpenSettings = { settingsTargetAddonId = it },
+                        onStatusMessage = onStatusMessage,
+                    )
+                }
+
+                AddonWorkspace.REPOSITORIES -> {
+                    RepositoriesWorkspaceContent(
+                        repositories = repositories,
+                        showRepoCreatorBadge = showRepoCreatorBadge,
+                        onToggleShowCreatorBadge = onSetShowRepoCreatorBadge,
+                        onRefreshRepo = onRefreshRepo,
+                        onRemoveRepo = onRemoveRepo,
+                        onInspectRepo = { repo ->
+                            repoDialogInitialEco = repo.resolvedEcosystem
+                            repoDialogInitialId = repo.id
+                            showRepoDialog = true
+                        },
+                        onAddRepoToEcosystem = { eco ->
+                            repoDialogInitialEco = eco
+                            repoDialogInitialId = null
+                            showRepoDialog = true
+                        },
+                        onStatusMessage = onStatusMessage,
+                    )
+                }
+
+                AddonWorkspace.TESTING -> {
+                    ExtensionTestingWorkspaceContent(
+                        category = selectedCategory,
+                        addons = addons,
+                        testResults = testResults,
+                        testingAddonIds = testingAddonIds,
+                        onRunTests = { ids, mode, query ->
+                            if (ids.size == 1) {
+                                onTestAddon(ids.first(), mode, query)
+                            } else if (ids.isNotEmpty()) {
+                                onTestAllAddons(ids, mode, query)
+                            }
+                        },
+                    )
+                }
             }
         }
     }
@@ -272,7 +317,8 @@ fun AddonsSection(
         RepositoryManagementDialog(
             repositories = repositories,
             installedAddons = addons,
-            initialEcosystem = selectedEcosystemFilter,
+            initialEcosystem = repoDialogInitialEco,
+            initialRepoId = repoDialogInitialId,
             onDismiss = { showRepoDialog = false },
             onFetchRepoUrl = onFetchRepoUrl,
             onFetchRepoJson = onFetchRepoJson,
@@ -282,17 +328,6 @@ fun AddonsSection(
             onRemoveRepo = onRemoveRepo,
             onInstallSelectedProviders = onInstallSelectedProviders,
             onStatusMessage = onStatusMessage,
-        )
-    }
-
-    if (showTestingDialog) {
-        AddonTestingDialog(
-            addons = addons,
-            testResults = testResults,
-            testingAddonIds = testingAddonIds,
-            onTestAddon = onTestAddon,
-            onTestAll = onTestAllAddons,
-            onDismiss = { showTestingDialog = false },
         )
     }
 
@@ -337,156 +372,162 @@ fun AddonsSection(
 }
 
 @Composable
-private fun CategoryOverviewGrid(
-    addons: List<InstalledAddon>,
-    repositories: List<SavedAddonRepository>,
-    onSelectCategory: (AddonContentCategory) -> Unit,
-    onOpenRepositories: () -> Unit,
-    onOpenTesting: () -> Unit,
+private fun ExtensionsWorkspaceTopBar(
+    workspace: AddonWorkspace,
+    installedCount: Int,
+    statusMessage: String?,
+    onBackClick: () -> Unit,
+    onSwitchWorkspace: (AddonWorkspace) -> Unit,
+    onOpenAddRepo: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val columns = if (maxWidth >= 640.dp) 4 else 2
-            val rows = AddonContentCategory.entries.chunked(columns)
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                rows.forEach { rowCategories ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Left header pill
+        GlassPanel(
+            shape = RoundedCornerShape(28.dp),
+            borderColor = ApertureColors.GlassBorder,
+            modifier = Modifier.weight(1f, fill = false),
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                IconButton(
+                    onClick = onBackClick,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .apertureFocusRing(shape = CircleShape)
+                        .testTag("addons_back_button"),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.08f)),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        rowCategories.forEach { category ->
-                            val installedInCat = addons.filter { category in it.manifest.supportedCategories() }
-                            val activeInCat = installedInCat.count { it.isEnabled }
-                            CategoryTileCard(
-                                category = category,
-                                installedCount = installedInCat.size,
-                                activeCount = activeInCat,
-                                onClick = { onSelectCategory(category) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        repeat(columns - rowCategories.size) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = ApertureColors.AccentWhite,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+
+                if (workspace != AddonWorkspace.TESTING) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(ApertureColors.AccentWhite),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = installedCount.toString(),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = ApertureColors.PureBlack,
+                        )
+                    }
+                }
+
+                Column {
+                    Text(
+                        text = when (workspace) {
+                            AddonWorkspace.EXTENSIONS -> "Extensions"
+                            AddonWorkspace.REPOSITORIES -> "Repositories"
+                            AddonWorkspace.TESTING -> "Extension Testing"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ApertureColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (workspace != AddonWorkspace.TESTING) {
+                        Text(
+                            text = statusMessage ?: "Manage plugins & sources",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (statusMessage != null) ApertureColors.AccentWhite else ApertureColors.TextTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
         }
 
-        // Quick summary & repository prompt
-        GlassPanel(
-            shape = RoundedCornerShape(18.dp),
-            borderColor = PurpleGlassBorder,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(PurpleGlassTint, Color.Transparent),
-                        ),
-                    )
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Inventory2,
-                    contentDescription = null,
-                    tint = PurpleGlassAccent,
-                    modifier = Modifier.size(22.dp),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (repositories.isEmpty()) {
-                            "Add a Repository to Discover Providers"
-                        } else {
-                            "${repositories.size} Repositories Connected"
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = ApertureColors.TextPrimary,
-                    )
-                    Text(
-                        text = "Aperture relies 100% on user-installed addons for catalogs, metadata, and streams.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ApertureColors.TextTertiary,
-                    )
-                }
-                OutlinedButton(
-                    onClick = onOpenRepositories,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(0.75.dp, PurpleGlassBorder),
-                ) {
-                    Text("Repos", color = PurpleGlassAccent)
-                }
-            }
-        }
+        Spacer(modifier = Modifier.width(8.dp))
 
-        // Quick overview of all installed addons across categories
-        if (addons.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        // Right cluster pill: Repositories / Testing / Add Source
+        if (workspace != AddonWorkspace.TESTING) {
+            GlassPanel(
+                shape = RoundedCornerShape(28.dp),
+                borderColor = ApertureColors.GlassBorder,
             ) {
-                Text(
-                    text = "All Installed (${addons.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = ApertureColors.TextSecondary,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                TextButton(onClick = onOpenTesting) {
-                    Text("Test All", color = PurpleGlassAccent, style = MaterialTheme.typography.labelMedium)
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                addons.forEach { addon ->
-                    val cats = addon.manifest.supportedCategories()
-                    GlassPanel(shape = RoundedCornerShape(16.dp)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelectCategory(cats.firstOrNull() ?: AddonContentCategory.MOVIES_TV) }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            AddonBrandAvatar(
-                                manifest = addon.manifest,
-                                displayName = AddonHubConfig.displayNameFor(addon.manifest),
-                                accent = ecosystemAccentColor(addon.manifest.resolvedEcosystem),
-                                size = 34.dp,
+                Row(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = {
+                            onSwitchWorkspace(
+                                if (workspace == AddonWorkspace.REPOSITORIES) AddonWorkspace.EXTENSIONS
+                                else AddonWorkspace.REPOSITORIES,
                             )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = AddonHubConfig.displayNameFor(addon.manifest),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = ApertureColors.TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = "${addon.manifest.resolvedEcosystem.displayName} • ${cats.joinToString(", ") { it.shortLabel }}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ApertureColors.TextTertiary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (addon.isEnabled) Color(0xFF4ADE80).copy(alpha = 0.14f) else ApertureColors.CharcoalElevated,
-                            ) {
-                                Text(
-                                    text = if (addon.isEnabled) "Active" else "Off",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (addon.isEnabled) Color(0xFF4ADE80) else ApertureColors.TextTertiary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
-                            }
-                        }
+                        },
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .apertureFocusRing(shape = CircleShape)
+                            .testTag("addons_repo_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (workspace == AddonWorkspace.REPOSITORIES) {
+                                Icons.Rounded.Extension
+                            } else {
+                                Icons.Rounded.Inventory2
+                            },
+                            contentDescription = "Switch Extensions and Repositories",
+                            tint = if (workspace == AddonWorkspace.REPOSITORIES) {
+                                ApertureColors.AccentWhite
+                            } else {
+                                ApertureColors.TextSecondary
+                            },
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { onSwitchWorkspace(AddonWorkspace.TESTING) },
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .apertureFocusRing(shape = CircleShape)
+                            .testTag("addons_test_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Science,
+                            contentDescription = "Extension Testing",
+                            tint = ApertureColors.TextSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenAddRepo,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .apertureFocusRing(shape = CircleShape)
+                            .testTag("addons_add_source_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Add Addon or Repository",
+                            tint = ApertureColors.AccentWhite,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                 }
             }
@@ -495,100 +536,133 @@ private fun CategoryOverviewGrid(
 }
 
 @Composable
-private fun CategoryTileCard(
-    category: AddonContentCategory,
-    installedCount: Int,
-    activeCount: Int,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun WorkspaceModeSwitcher(
+    workspace: AddonWorkspace,
+    onSelect: (AddonWorkspace) -> Unit,
 ) {
-    val icon = categoryIcon(category)
-    GlassPanel(
-        modifier = modifier
-            .defaultMinSize(minHeight = 112.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .apertureFocusRing(shape = RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
-            .testTag("addon_category_${category.key}"),
-        shape = RoundedCornerShape(20.dp),
-        borderColor = PurpleGlassBorder,
-    ) {
-        Column(
+    GlassPanel(shape = RoundedCornerShape(16.dp)) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(PurpleGlassTint, Color.Transparent),
-                    ),
-                )
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(PurpleGlassTint)
-                        .border(0.75.dp, PurpleGlassBorder, RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = PurpleGlassAccent,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+            listOf(
+                Triple(AddonWorkspace.EXTENSIONS, "Extensions", Icons.Rounded.Extension),
+                Triple(AddonWorkspace.REPOSITORIES, "Repositories", Icons.Rounded.Inventory2),
+            ).forEach { (mode, label, icon) ->
+                val selected = workspace == mode
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = ApertureColors.PureBlack.copy(alpha = 0.55f),
-                    border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) ApertureColors.AccentWhite else Color.Transparent,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .apertureFocusRing(shape = RoundedCornerShape(12.dp))
+                        .clickable { onSelect(mode) }
+                        .testTag("workspace_tab_${mode.name.lowercase()}"),
                 ) {
-                    Text(
-                        text = "$activeCount/$installedCount",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (activeCount > 0) PurpleGlassAccent else ApertureColors.TextTertiary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = if (selected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                            maxLines = 1,
+                        )
+                    }
                 }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = category.label,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ApertureColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = category.description,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ApertureColors.TextTertiary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CategoryAddonsWorkspace(
+private fun CategorySelectorBar(
+    selectedCategory: AddonContentCategory,
+    onSelectCategory: (AddonContentCategory) -> Unit,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val showAllLabels = maxWidth >= 560.dp
+        GlassPanel(shape = RoundedCornerShape(16.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AddonContentCategory.entries.forEach { cat ->
+                    val selected = cat == selectedCategory
+                    val itemWeight = when {
+                        showAllLabels -> 1f
+                        selected -> 1.9f
+                        else -> 1f
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) ApertureColors.AccentWhite else Color.Transparent,
+                        modifier = Modifier
+                            .weight(itemWeight)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .apertureFocusRing(shape = RoundedCornerShape(12.dp))
+                            .clickable { onSelectCategory(cat) }
+                            .testTag("addon_category_${cat.key}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = categoryIcon(cat),
+                                contentDescription = cat.label,
+                                tint = if (selected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                                modifier = Modifier.size(17.dp),
+                            )
+                            if (selected || showAllLabels) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = cat.shortLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExtensionsWorkspaceContent(
     category: AddonContentCategory,
     allAddons: List<InstalledAddon>,
     repositories: List<SavedAddonRepository>,
     selectedEcosystemFilter: AddonEcosystem?,
+    showRepoCreatorBadge: Boolean,
     onSelectEcosystemFilter: (AddonEcosystem?) -> Unit,
-    onSelectCategory: (AddonContentCategory) -> Unit,
-    onBackToCategories: () -> Unit,
     onOpenRepositories: () -> Unit,
+    onOpenAddRepo: () -> Unit,
+    onInstallUri: (Uri) -> Unit,
     onInstallSelectedProviders: (String, Set<String>, String, (Result<InstalledAddon>) -> Unit) -> Unit,
     onRefresh: (String, (Result<InstalledAddon>) -> Unit) -> Unit,
     onCheckUpdates: ((Result<Int>) -> Unit) -> Unit,
@@ -602,7 +676,14 @@ private fun CategoryAddonsWorkspace(
     var activeTab by remember(category) { mutableStateOf(CategoryAddonTab.INSTALLED) }
     var searchQuery by remember(category) { mutableStateOf("") }
     var selectedLanguage by remember(category) { mutableStateOf<String?>(null) }
-    var availableInstallLanguage by remember(category) { mutableStateOf("") }
+    var showLanguageMenu by remember { mutableStateOf(false) }
+    var installingProviderKey by remember { mutableStateOf<String?>(null) }
+
+    val fileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) onInstallUri(uri)
+    }
 
     val categoryAddons = remember(allAddons, category) {
         allAddons.filter { category in it.manifest.supportedCategories() }
@@ -645,7 +726,7 @@ private fun CategoryAddonsWorkspace(
             val queryOk = q.isEmpty() ||
                 AddonHubConfig.displayNameFor(addon.manifest).lowercase(Locale.ROOT).contains(q) ||
                 addon.manifest.id.lowercase(Locale.ROOT).contains(q) ||
-                addon.manifest.description.lowercase(Locale.ROOT).contains(q)
+                addon.manifest.maintainer.lowercase(Locale.ROOT).contains(q)
             ecoOk && langOk && queryOk
         }
     }
@@ -658,7 +739,7 @@ private fun CategoryAddonsWorkspace(
                 item.provider.languages.any { it.equals(selectedLanguage, true) }
             val queryOk = q.isEmpty() ||
                 item.provider.name.lowercase(Locale.ROOT).contains(q) ||
-                item.provider.description.lowercase(Locale.ROOT).contains(q) ||
+                item.provider.maintainer.lowercase(Locale.ROOT).contains(q) ||
                 item.repo.name.lowercase(Locale.ROOT).contains(q)
             ecoOk && langOk && queryOk
         }
@@ -669,49 +750,7 @@ private fun CategoryAddonsWorkspace(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Back & Category quick-switch bar
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            item(key = "cat_back") {
-                FilterChip(
-                    selected = false,
-                    onClick = onBackToCategories,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "All Categories",
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
-                    label = { Text("Categories") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = ApertureColors.CharcoalElevated,
-                        labelColor = ApertureColors.TextPrimary,
-                        iconColor = ApertureColors.TextPrimary,
-                    ),
-                    modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp)),
-                )
-            }
-            items(AddonContentCategory.entries, key = { "cat_pill_${it.key}" }) { cat ->
-                val selected = cat == category
-                FilterChip(
-                    selected = selected,
-                    onClick = { onSelectCategory(cat) },
-                    label = { Text(cat.shortLabel) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = PurpleGlassAccent,
-                        selectedLabelColor = ApertureColors.PureBlack,
-                        containerColor = ApertureColors.Charcoal,
-                        labelColor = ApertureColors.TextSecondary,
-                    ),
-                    modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp)),
-                )
-            }
-        }
-
-        // Installed / Available segmented tabs
+        // Installed | Available Switcher
         GlassPanel(shape = RoundedCornerShape(16.dp)) {
             Row(
                 modifier = Modifier
@@ -721,21 +760,20 @@ private fun CategoryAddonsWorkspace(
             ) {
                 CategoryAddonTab.entries.forEach { tab ->
                     val isSelected = activeTab == tab
-                    val count = if (tab == CategoryAddonTab.INSTALLED) categoryAddons.size else availableFromRepos.size
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) PurpleGlassAccent else Color.Transparent,
+                        color = if (isSelected) ApertureColors.AccentWhite else Color.Transparent,
                         modifier = Modifier
                             .weight(1f)
-                            .defaultMinSize(minHeight = 42.dp)
+                            .defaultMinSize(minHeight = 48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .apertureFocusRing(shape = RoundedCornerShape(12.dp))
                             .clickable { activeTab = tab }
                             .testTag("category_tab_${tab.name.lowercase()}"),
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
                             Text(
-                                text = "${tab.label} ($count)",
+                                text = tab.label,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (isSelected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
@@ -746,105 +784,114 @@ private fun CategoryAddonsWorkspace(
             }
         }
 
-        // Pending Updates section & Update All button
-        if (activeTab == CategoryAddonTab.INSTALLED) {
-            GlassPanel(
-                shape = RoundedCornerShape(16.dp),
-                borderColor = if (pendingUpdates.isNotEmpty()) PurpleGlassBorder else ApertureColors.GlassBorderSubtle,
-            ) {
+        // Rounded Search Bar with Inline Import File & Language Filter icons
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = {
+                Text(
+                    text = "Search extensions...",
+                    color = ApertureColors.TextTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            leadingIcon = {
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = ApertureColors.TextTertiary)
+            },
+            trailingIcon = {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(end = 4.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (pendingUpdates.isNotEmpty()) {
-                                "${pendingUpdates.size} Pending Update${if (pendingUpdates.size == 1) "" else "s"}"
-                            } else {
-                                "Updates"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = ApertureColors.TextPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = if (pendingUpdates.isNotEmpty()) {
-                                pendingUpdates.joinToString(", ") {
-                                    "${AddonHubConfig.displayNameFor(it.manifest)} → v${it.availableUpdateVersion}"
-                                }
-                            } else {
-                                "Check remote repositories & manifests for newer versions"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ApertureColors.TextTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear search",
+                                tint = ApertureColors.TextSecondary,
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = {
+                            runCatching { fileLauncher.launch(arrayOf("*/*")) }
+                                .onFailure { onOpenAddRepo() }
+                        },
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("addons_import_file_inline_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.UploadFile,
+                            contentDescription = "Import extension file",
+                            tint = ApertureColors.TextSecondary,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                onCheckUpdates { res ->
-                                    res.onSuccess { count ->
-                                        onStatusMessage(
-                                            if (count > 0) "$count update(s) available" else "All addons are up to date",
-                                        )
-                                    }.onFailure {
-                                        onStatusMessage(it.message ?: "Could not check updates.")
-                                    }
-                                }
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                    Box {
+                        IconButton(
+                            onClick = { showLanguageMenu = true },
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("addons_language_filter_button"),
                         ) {
-                            Text("Check", color = ApertureColors.TextPrimary, style = MaterialTheme.typography.labelSmall)
-                        }
-                        if (pendingUpdates.isNotEmpty()) {
-                            Button(
-                                onClick = {
-                                    onUpdateAll { res ->
-                                        res.onSuccess { count ->
-                                            onStatusMessage("Updated $count addon(s)")
-                                        }.onFailure {
-                                            onStatusMessage(it.message ?: "Update failed.")
-                                        }
-                                    }
+                            Icon(
+                                imageVector = Icons.Rounded.Translate,
+                                contentDescription = "Filter by language",
+                                tint = if (selectedLanguage != null) {
+                                    ApertureColors.AccentWhite
+                                } else {
+                                    ApertureColors.TextSecondary
                                 },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = PurpleGlassAccent,
-                                    contentColor = ApertureColors.PureBlack,
-                                ),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.testTag("addons_update_all_button"),
-                            ) {
-                                Text("Update All", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showLanguageMenu,
+                            onDismissRequest = { showLanguageMenu = false },
+                            containerColor = ApertureColors.CharcoalElevated,
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "All Languages",
+                                        color = if (selectedLanguage == null) ApertureColors.AccentWhite else ApertureColors.TextPrimary,
+                                        fontWeight = if (selectedLanguage == null) FontWeight.Bold else FontWeight.Normal,
+                                    )
+                                },
+                                onClick = {
+                                    selectedLanguage = null
+                                    showLanguageMenu = false
+                                },
+                            )
+                            availableLanguages.forEach { lang ->
+                                val isChosen = selectedLanguage.equals(lang, true)
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = displayLanguageHeading(lang),
+                                            color = if (isChosen) ApertureColors.AccentWhite else ApertureColors.TextPrimary,
+                                            fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Normal,
+                                        )
+                                    },
+                                    onClick = {
+                                        selectedLanguage = if (isChosen) null else lang
+                                        showLanguageMenu = false
+                                    },
+                                )
                             }
                         }
                     }
                 }
-            }
-        }
-
-        // Rounded Search Bar
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = { Text("Search ${category.shortLabel} providers...", color = ApertureColors.TextTertiary) },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ApertureColors.TextTertiary) },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = ApertureColors.TextSecondary)
-                    }
-                }
             },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(24.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = PurpleGlassAccent,
+                focusedBorderColor = ApertureColors.AccentWhite.copy(alpha = 0.7f),
                 unfocusedBorderColor = ApertureColors.GlassBorder,
                 focusedContainerColor = ApertureColors.Charcoal,
                 unfocusedContainerColor = ApertureColors.Charcoal,
@@ -856,25 +903,51 @@ private fun CategoryAddonsWorkspace(
                 .testTag("addons_search_input"),
         )
 
-        // Ecosystem Filter Chips with Official/Distinct Logos
+        // Ecosystem Filter Strip
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "eco_filter_all") {
                 val selected = selectedEcosystemFilter == null
                 FilterChip(
                     selected = selected,
                     onClick = { onSelectEcosystemFilter(null) },
-                    label = { Text("All Ecosystems") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Extension,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    label = { Text("All") },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = ApertureColors.AccentWhite,
                         selectedLabelColor = ApertureColors.PureBlack,
+                        selectedLeadingIconColor = ApertureColors.PureBlack,
                         containerColor = ApertureColors.Charcoal,
                         labelColor = ApertureColors.TextSecondary,
+                        iconColor = ApertureColors.TextSecondary,
                     ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(12.dp)),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected,
+                        borderColor = ApertureColors.GlassBorderSubtle,
+                        selectedBorderColor = ApertureColors.AccentWhite,
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(14.dp)),
                 )
             }
-            items(AddonEcosystem.entries, key = { "eco_chip_${it.key}" }) { eco ->
+            val orderedEcosystems = listOf(
+                AddonEcosystem.ANIYOMI,
+                AddonEcosystem.CLOUDSTREAM,
+                AddonEcosystem.SORA,
+                AddonEcosystem.STREMIO,
+                AddonEcosystem.NUVIO,
+                AddonEcosystem.ZANGETSU,
+                AddonEcosystem.APERTURE,
+            )
+            items(orderedEcosystems, key = { "eco_chip_${it.key}" }) { eco ->
                 val selected = selectedEcosystemFilter == eco
                 FilterChip(
                     selected = selected,
@@ -890,56 +963,124 @@ private fun CategoryAddonsWorkspace(
                     },
                     label = { Text(eco.displayName) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = PurpleGlassAccent,
+                        selectedContainerColor = ApertureColors.AccentWhite,
                         selectedLabelColor = ApertureColors.PureBlack,
                         containerColor = ApertureColors.Charcoal,
                         labelColor = ApertureColors.TextPrimary,
                     ),
-                    shape = RoundedCornerShape(12.dp),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected,
+                        borderColor = ApertureColors.GlassBorderSubtle,
+                        selectedBorderColor = ApertureColors.AccentWhite,
+                    ),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
-                        .apertureFocusRing(shape = RoundedCornerShape(12.dp))
+                        .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(14.dp))
                         .testTag("ecosystem_filter_${eco.key}"),
                 )
             }
         }
 
-        // Language Filter Chips (from actual provider/addon languages)
-        if (availableLanguages.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                item(key = "lang_all") {
-                    FilterChip(
-                        selected = selectedLanguage == null,
-                        onClick = { selectedLanguage = null },
-                        label = { Text("All Languages") },
-                        shape = RoundedCornerShape(10.dp),
-                    )
-                }
-                items(availableLanguages, key = { "lang_$it" }) { lang ->
-                    FilterChip(
-                        selected = selectedLanguage == lang,
-                        onClick = { selectedLanguage = if (selectedLanguage == lang) null else lang },
-                        label = { Text(lang.uppercase()) },
-                        shape = RoundedCornerShape(10.dp),
-                    )
-                }
-            }
-        }
-
-        // Content List: Installed vs Available
         when (activeTab) {
             CategoryAddonTab.INSTALLED -> {
+                // Updates Pending + Update All Banner
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (pendingUpdates.isNotEmpty()) {
+                            "Updates Pending (${pendingUpdates.size})"
+                        } else {
+                            "Updates Pending"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ApertureColors.TextPrimary,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = {
+                                onCheckUpdates { res ->
+                                    res.onSuccess { count ->
+                                        onStatusMessage(
+                                            if (count > 0) "$count update(s) available" else "All extensions are up to date",
+                                        )
+                                    }.onFailure {
+                                        onStatusMessage(it.message ?: "Could not check updates.")
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("addons_check_updates_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Check updates",
+                                tint = ApertureColors.TextSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Surface(
+                            onClick = {
+                                if (pendingUpdates.isNotEmpty()) {
+                                    onUpdateAll { res ->
+                                        res.onSuccess { count ->
+                                            onStatusMessage("Updated $count extension(s)")
+                                        }.onFailure {
+                                            onStatusMessage(it.message ?: "Update failed.")
+                                        }
+                                    }
+                                } else {
+                                    onCheckUpdates { res ->
+                                        res.onSuccess { count ->
+                                            onStatusMessage(
+                                                if (count > 0) "$count update(s) found" else "All extensions are up to date",
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = ApertureColors.AccentWhite,
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 40.dp)
+                                .testTag("addons_update_all_button"),
+                        ) {
+                            Text(
+                                text = "Update All",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ApertureColors.PureBlack,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+
                 if (filteredInstalled.isEmpty()) {
                     EmptyAddonStateCard(
-                        title = "No ${category.shortLabel} addons installed",
-                        subtitle = "Add a repository or manifest to discover ${category.shortLabel.lowercase()} providers.",
-                        actionLabel = "Open Repositories",
-                        onAction = onOpenRepositories,
+                        title = "No ${category.shortLabel} extensions installed",
+                        subtitle = "Open Repositories or use the + button above to add a URL, JSON, JS, CS3, or APK extension.",
+                        primaryLabel = "Open Repositories",
+                        onPrimaryAction = onOpenRepositories,
+                        secondaryLabel = "Add Source",
+                        onSecondaryAction = onOpenAddRepo,
                     )
                 } else {
                     DraggableInstalledAddonsList(
                         addons = filteredInstalled,
+                        showRepoCreatorBadge = showRepoCreatorBadge,
                         onReorder = { reorderedIds ->
-                            // Merge reordered subset back into full list order
                             val fullIds = allAddons.map { it.manifest.id }.toMutableList()
                             val subsetPositions = fullIds.indices.filter { fullIds[it] in reorderedIds }
                             subsetPositions.forEachIndexed { i, pos ->
@@ -963,6 +1104,7 @@ private fun CategoryAddonsWorkspace(
                             onStatusMessage("Removed $name")
                         },
                         onSettings = { addon -> onOpenSettings(addon.manifest.id) },
+                        onStatusMessage = onStatusMessage,
                     )
                 }
             }
@@ -973,37 +1115,693 @@ private fun CategoryAddonsWorkspace(
                         title = if (repositories.isEmpty()) {
                             "No repositories added yet"
                         } else {
-                            "No uninstalled ${category.shortLabel} providers"
+                            "No uninstalled ${category.shortLabel} extensions"
                         },
-                        subtitle = "Add a repository URL or manifest in Repository Management to browse and select individual providers.",
-                        actionLabel = "Manage Repositories",
-                        onAction = onOpenRepositories,
+                        subtitle = "Add a repository in the Repositories workspace to browse and install ${category.shortLabel.lowercase()} extensions.",
+                        primaryLabel = "Open Repositories",
+                        onPrimaryAction = onOpenRepositories,
+                        secondaryLabel = "Add Repository",
+                        onSecondaryAction = onOpenAddRepo,
                     )
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        filteredAvailable.forEach { item ->
-                            AvailableProviderCard(
-                                item = item,
-                                selectedLanguage = availableInstallLanguage,
-                                onSelectLanguage = { availableInstallLanguage = it },
-                                onInstall = {
-                                    val chosenLang = availableInstallLanguage.ifBlank {
-                                        item.provider.languages.firstOrNull().orEmpty()
-                                    }
-                                    onInstallSelectedProviders(
-                                        item.repo.id,
-                                        setOf(item.provider.id),
-                                        chosenLang,
-                                    ) { res ->
-                                        res.onSuccess {
-                                            onStatusMessage("Installed ${item.provider.name}")
-                                        }.onFailure { err ->
-                                            onStatusMessage(err.message ?: "Install failed.")
-                                        }
-                                    }
-                                },
+                    val groupedByLanguage = remember(filteredAvailable) {
+                        filteredAvailable
+                            .groupBy { item ->
+                                displayLanguageHeading(item.provider.languages.firstOrNull().orEmpty())
+                            }
+                            .toSortedMap()
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        groupedByLanguage.forEach { (languageHeading, items) ->
+                            Text(
+                                text = languageHeading,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ApertureColors.TextPrimary,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items.forEach { item ->
+                                    val installKey = "${item.repo.id}:${item.provider.id}"
+                                    AvailableProviderRowCard(
+                                        item = item,
+                                        showRepoCreatorBadge = showRepoCreatorBadge,
+                                        isInstalling = installingProviderKey == installKey,
+                                        onInstall = {
+                                            installingProviderKey = installKey
+                                            val chosenLang = item.provider.languages.firstOrNull().orEmpty()
+                                            onInstallSelectedProviders(
+                                                item.repo.id,
+                                                setOf(item.provider.id),
+                                                chosenLang,
+                                            ) { res ->
+                                                installingProviderKey = null
+                                                res.onSuccess {
+                                                    onStatusMessage("Installed ${item.provider.name}")
+                                                }.onFailure { err ->
+                                                    onStatusMessage(err.message ?: "Install failed.")
+                                                }
+                                            }
+                                        },
+                                        onStatusMessage = onStatusMessage,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RepositoriesWorkspaceContent(
+    repositories: List<SavedAddonRepository>,
+    showRepoCreatorBadge: Boolean,
+    onToggleShowCreatorBadge: (Boolean) -> Unit,
+    onRefreshRepo: (String, (Result<SavedAddonRepository>) -> Unit) -> Unit,
+    onRemoveRepo: (String) -> Unit,
+    onInspectRepo: (SavedAddonRepository) -> Unit,
+    onAddRepoToEcosystem: (AddonEcosystem) -> Unit,
+    onStatusMessage: (String) -> Unit,
+) {
+    val clipboard = LocalClipboardManager.current
+    val reposByEco = remember(repositories) {
+        repositories.groupBy { it.resolvedEcosystem }
+    }
+    val orderedEcosystems = listOf(
+        AddonEcosystem.ANIYOMI,
+        AddonEcosystem.CLOUDSTREAM,
+        AddonEcosystem.NUVIO,
+        AddonEcosystem.STREMIO,
+        AddonEcosystem.SORA,
+        AddonEcosystem.ZANGETSU,
+        AddonEcosystem.APERTURE,
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Show Repo Creator Badge Card
+        GlassPanel(shape = RoundedCornerShape(18.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggleShowCreatorBadge(!showRepoCreatorBadge) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(0.75.dp, ApertureColors.GlassBorderSubtle, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "@",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = ApertureColors.TextPrimary,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Show Repo Creator Badge",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ApertureColors.TextPrimary,
+                    )
+                    Text(
+                        text = "Display the repository maintainer badge next to extension versions (tap to copy repo URL)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ApertureColors.TextTertiary,
+                    )
+                }
+                Switch(
+                    checked = showRepoCreatorBadge,
+                    onCheckedChange = onToggleShowCreatorBadge,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = ApertureColors.PureBlack,
+                        checkedTrackColor = ApertureColors.AccentWhite,
+                    ),
+                    modifier = Modifier.testTag("repo_creator_badge_switch"),
+                )
+            }
+        }
+
+        // Per-Ecosystem Repository Groups
+        orderedEcosystems.forEach { eco ->
+            val ecoRepos = reposByEco[eco].orEmpty()
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(ApertureColors.CharcoalElevated)
+                                .border(0.75.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(8.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                painter = painterResource(id = ecosystemLogoRes(eco)),
+                                contentDescription = eco.displayName,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
+                        Text(
+                            text = eco.displayName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ApertureColors.TextPrimary,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = ApertureColors.CharcoalElevated,
+                        border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
+                    ) {
+                        Text(
+                            text = "${ecoRepos.size} installed",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ApertureColors.TextSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
+                GlassPanel(shape = RoundedCornerShape(18.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (ecoRepos.isEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LinkOff,
+                                    contentDescription = null,
+                                    tint = ApertureColors.TextTertiary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "No repositories added yet",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ApertureColors.TextSecondary,
+                                )
+                            }
+                        } else {
+                            ecoRepos.forEachIndexed { idx, repo ->
+                                if (idx > 0) {
+                                    HorizontalDivider(color = ApertureColors.GlassBorderSubtle, thickness = 0.5.dp)
+                                }
+                                val parsedUrl = repo.url.toHttpUrlOrNull()
+                                val repoPath = parsedUrl?.encodedPath?.takeIf { it.isNotBlank() && it != "/" } ?: repo.name
+                                val repoHost = parsedUrl?.host ?: "${repo.providers.size} extensions"
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onInspectRepo(repo) }
+                                        .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(ApertureColors.PureBlack)
+                                            .border(0.6.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(10.dp)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (repo.logoUrl.isNotBlank()) {
+                                            AsyncImage(
+                                                model = repo.logoUrl,
+                                                contentDescription = repo.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        } else {
+                                            Image(
+                                                painter = painterResource(id = ecosystemLogoRes(eco)),
+                                                contentDescription = eco.displayName,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = repoPath,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Medium,
+                                            color = ApertureColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "$repoHost • ${repo.providers.size} ext",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ApertureColors.TextTertiary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (repo.url.isNotBlank()) {
+                                        IconButton(
+                                            onClick = {
+                                                clipboard.setText(AnnotatedString(repo.url))
+                                                onStatusMessage("Copied repository URL")
+                                            },
+                                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ContentCopy,
+                                                contentDescription = "Copy repository URL",
+                                                tint = ApertureColors.TextSecondary,
+                                                modifier = Modifier.size(17.dp),
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                onRefreshRepo(repo.id) { res ->
+                                                    res.onSuccess {
+                                                        onStatusMessage("Refreshed ${it.name}")
+                                                    }.onFailure { err ->
+                                                        onStatusMessage(err.message ?: "Refresh failed.")
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Refresh,
+                                                contentDescription = "Refresh repository",
+                                                tint = ApertureColors.TextSecondary,
+                                                modifier = Modifier.size(17.dp),
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            onRemoveRepo(repo.id)
+                                            onStatusMessage("Removed repository ${repo.name}")
+                                        },
+                                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Remove repository",
+                                            tint = ApertureColors.ErrorRed,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = ApertureColors.GlassBorderSubtle, thickness = 0.5.dp)
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clickable { onAddRepoToEcosystem(eco) }
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .testTag("add_repo_${eco.key}"),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = ApertureColors.AccentWhite,
+                                modifier = Modifier.size(17.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Add Repository to ${eco.displayName}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = ApertureColors.TextPrimary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExtensionTestingWorkspaceContent(
+    category: AddonContentCategory,
+    addons: List<InstalledAddon>,
+    testResults: Map<String, AddonTestResult>,
+    testingAddonIds: Set<String>,
+    onRunTests: (List<String>, AddonTestMode, String) -> Unit,
+) {
+    val categoryAddons = remember(addons, category) {
+        addons.filter { category in it.manifest.supportedCategories() }
+    }
+    var selectedMode by remember { mutableStateOf(AddonTestMode.BASIC) }
+    var testQuery by remember(category) {
+        mutableStateOf(
+            when (category) {
+                AddonContentCategory.MOVIES_TV -> "Inception"
+                AddonContentCategory.ANIME -> "Chainsaw Man"
+                AddonContentCategory.MANGA -> "Chainsaw Man"
+                AddonContentCategory.NOVELS -> "Solo Leveling"
+            },
+        )
+    }
+    var selectedAddonIds by remember(category, categoryAddons) {
+        mutableStateOf(categoryAddons.map { it.manifest.id }.toSet())
+    }
+
+    val allSelected = categoryAddons.isNotEmpty() && selectedAddonIds.size == categoryAddons.size
+    val isTesting = testingAddonIds.any { id -> categoryAddons.any { it.manifest.id == id } }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = "Test Type",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = ApertureColors.TextPrimary,
+        )
+
+        // Ping | Basic | Full Segmented Bar
+        GlassPanel(shape = RoundedCornerShape(16.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                AddonTestMode.entries.forEach { mode ->
+                    val selected = selectedMode == mode
+                    val icon = when (mode) {
+                        AddonTestMode.PING -> Icons.Rounded.Speed
+                        AddonTestMode.BASIC -> Icons.Rounded.Tune
+                        AddonTestMode.FULL -> Icons.Rounded.FactCheck
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) ApertureColors.AccentWhite else Color.Transparent,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .apertureFocusRing(shape = RoundedCornerShape(12.dp))
+                            .clickable { selectedMode = mode }
+                            .testTag("test_mode_${mode.key}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = mode.label,
+                                tint = if (selected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Query Field
+        OutlinedTextField(
+            value = testQuery,
+            onValueChange = { testQuery = it },
+            placeholder = { Text("Enter test search title...", color = ApertureColors.TextTertiary) },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ApertureColors.TextTertiary) },
+            trailingIcon = {
+                if (testQuery.isNotEmpty()) {
+                    IconButton(
+                        onClick = { testQuery = "" },
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Clear query", tint = ApertureColors.TextSecondary)
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(24.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = ApertureColors.AccentWhite.copy(alpha = 0.7f),
+                unfocusedBorderColor = ApertureColors.GlassBorder,
+                focusedContainerColor = ApertureColors.Charcoal,
+                unfocusedContainerColor = ApertureColors.Charcoal,
+                focusedTextColor = ApertureColors.TextPrimary,
+                unfocusedTextColor = ApertureColors.TextPrimary,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("test_query_input"),
+        )
+
+        // Select Extensions + Select All
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Select Extensions",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = ApertureColors.TextPrimary,
+            )
+            Surface(
+                onClick = {
+                    selectedAddonIds = if (allSelected) emptySet() else categoryAddons.map { it.manifest.id }.toSet()
+                },
+                shape = RoundedCornerShape(50),
+                color = ApertureColors.CharcoalElevated,
+                border = BorderStroke(0.6.dp, ApertureColors.GlassBorderSubtle),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 40.dp)
+                    .testTag("test_select_all_button"),
+            ) {
+                Text(
+                    text = if (allSelected) "Clear all" else "Select all",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ApertureColors.TextPrimary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                )
+            }
+        }
+
+        if (categoryAddons.isEmpty()) {
+            GlassPanel(shape = RoundedCornerShape(18.dp)) {
+                Text(
+                    text = "No ${category.shortLabel} extensions installed to test.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ApertureColors.TextSecondary,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                categoryAddons.forEach { addon ->
+                    val id = addon.manifest.id
+                    val name = AddonHubConfig.displayNameFor(addon.manifest)
+                    val checked = id in selectedAddonIds
+                    val result = testResults[id]
+                    val running = id in testingAddonIds
+                    val langBadge = addon.preferredLanguage.ifBlank {
+                        addon.manifest.supportedLanguages().firstOrNull().orEmpty()
+                    }.ifBlank { "ALL" }.uppercase()
+
+                    GlassPanel(
+                        shape = RoundedCornerShape(18.dp),
+                        borderColor = when {
+                            result?.isSuccess == true -> Color(0xFF4ADE80).copy(alpha = 0.45f)
+                            result?.isSuccess == false -> ApertureColors.ErrorRed.copy(alpha = 0.45f)
+                            checked -> ApertureColors.GlassBorder
+                            else -> ApertureColors.GlassBorderSubtle
+                        },
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selectedAddonIds = if (checked) selectedAddonIds - id else selectedAddonIds + id
+                                }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                AddonAvatarWithEcosystemBadge(
+                                    manifest = addon.manifest,
+                                    displayName = name,
+                                    size = 38.dp,
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ApertureColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = langBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ApertureColors.TextTertiary,
+                                    )
+                                }
+                                if (running) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        strokeWidth = 2.dp,
+                                        color = ApertureColors.AccentWhite,
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(if (checked) ApertureColors.AccentWhite else Color.Transparent)
+                                            .border(
+                                                width = 1.5.dp,
+                                                color = if (checked) ApertureColors.AccentWhite else ApertureColors.TextTertiary,
+                                                shape = CircleShape,
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (checked) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "Selected",
+                                                tint = ApertureColors.PureBlack,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (result != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (result.isSuccess) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = if (result.isSuccess) Color(0xFF4ADE80) else ApertureColors.ErrorRed,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Text(
+                                        text = result.message,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (result.isSuccess) Color(0xFF4ADE80) else ApertureColors.ErrorRed,
+                                    )
+                                }
+                                if (result.capabilities.isNotEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        result.capabilities.forEach { cap ->
+                                            MetadataBadgePill(text = cap)
+                                        }
+                                        MetadataBadgePill(
+                                            text = "${result.enabledProviders}/${result.totalProviders} providers",
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Start Test Pill CTA
+        GlassPanel(shape = RoundedCornerShape(26.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Science,
+                    contentDescription = null,
+                    tint = ApertureColors.TextSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Button(
+                    enabled = selectedAddonIds.isNotEmpty() && !isTesting,
+                    onClick = {
+                        onRunTests(
+                            selectedAddonIds.toList(),
+                            selectedMode,
+                            testQuery.trim().ifBlank { "Chainsaw Man" },
+                        )
+                    },
+                    shape = RoundedCornerShape(24.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ApertureColors.AccentWhite,
+                        contentColor = ApertureColors.PureBlack,
+                        disabledContainerColor = ApertureColors.CharcoalElevated,
+                        disabledContentColor = ApertureColors.TextTertiary,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 50.dp)
+                        .testTag("start_extension_test_button"),
+                ) {
+                    if (isTesting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = ApertureColors.PureBlack,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Testing...", fontWeight = FontWeight.SemiBold)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Start Test", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -1014,19 +1812,21 @@ private fun CategoryAddonsWorkspace(
 @Composable
 private fun DraggableInstalledAddonsList(
     addons: List<InstalledAddon>,
+    showRepoCreatorBadge: Boolean,
     onReorder: (List<String>) -> Unit,
     onToggle: (String, Boolean) -> Unit,
     onUpdate: (InstalledAddon) -> Unit,
     onDelete: (InstalledAddon) -> Unit,
     onSettings: (InstalledAddon) -> Unit,
+    onStatusMessage: (String) -> Unit,
 ) {
     val density = LocalDensity.current
-    val itemHeightPx = with(density) { 126.dp.toPx() }
+    val itemHeightPx = with(density) { 104.dp.toPx() }
     var draggingId by remember { mutableStateOf<String?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var localOrder by remember(addons) { mutableStateOf(addons) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         localOrder.forEachIndexed { index, addon ->
             val id = addon.manifest.id
             val isDragging = draggingId == id
@@ -1036,12 +1836,14 @@ private fun DraggableInstalledAddonsList(
                     .zIndex(if (isDragging) 1f else 0f)
                     .offset { IntOffset(0, if (isDragging) dragOffsetY.roundToInt() else 0) },
             ) {
-                InstalledAddonHorizontalCard(
+                InstalledAddonRowCard(
                     addon = addon,
+                    showRepoCreatorBadge = showRepoCreatorBadge,
                     onToggle = { onToggle(id, it) },
                     onUpdate = { onUpdate(addon) },
                     onDelete = { onDelete(addon) },
                     onSettings = { onSettings(addon) },
+                    onStatusMessage = onStatusMessage,
                     dragHandleModifier = Modifier.pointerInput(id, localOrder.size) {
                         detectDragGestures(
                             onDragStart = {
@@ -1078,43 +1880,52 @@ private fun DraggableInstalledAddonsList(
                     },
                 )
             }
+
+            if (index == 0 && localOrder.size > 1) {
+                Text(
+                    text = "Hold and drag any item to reorder",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ApertureColors.TextTertiary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun InstalledAddonHorizontalCard(
+private fun InstalledAddonRowCard(
     addon: InstalledAddon,
+    showRepoCreatorBadge: Boolean,
     onToggle: (Boolean) -> Unit,
     onUpdate: () -> Unit,
     onDelete: () -> Unit,
     onSettings: () -> Unit,
+    onStatusMessage: (String) -> Unit,
     dragHandleModifier: Modifier,
 ) {
+    val clipboard = LocalClipboardManager.current
     val manifest = addon.manifest
     val displayName = AddonHubConfig.displayNameFor(manifest)
-    val ecosystem = manifest.resolvedEcosystem
-    val accent = ecosystemAccentColor(ecosystem)
-    val languages = remember(manifest, addon.preferredLanguage) {
-        buildList {
-            if (addon.preferredLanguage.isNotBlank()) add(addon.preferredLanguage)
-            addAll(manifest.supportedLanguages())
-        }.distinct()
+    val primaryLang = remember(manifest, addon.preferredLanguage) {
+        addon.preferredLanguage.ifBlank {
+            manifest.supportedLanguages().firstOrNull().orEmpty()
+        }
     }
-    val categories = remember(manifest) { manifest.supportedCategories() }
     val hasPendingUpdate = addon.availableUpdateVersion.isNotBlank()
+    val repoUrlToCopy = addon.sourceUrl.ifBlank { manifest.websiteUrl.ifBlank { manifest.baseUrl } }
 
     GlassPanel(
         shape = RoundedCornerShape(18.dp),
-        borderColor = if (hasPendingUpdate) PurpleGlassBorder else ApertureColors.GlassBorder,
+        borderColor = if (hasPendingUpdate) ApertureColors.AccentWhite.copy(alpha = 0.45f) else ApertureColors.GlassBorderSubtle,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
                 .testTag("addon_item_${manifest.id}"),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1125,67 +1936,57 @@ private fun InstalledAddonHorizontalCard(
                     imageVector = Icons.Rounded.DragHandle,
                     contentDescription = "Reorder $displayName",
                     tint = ApertureColors.TextTertiary,
-                    modifier = dragHandleModifier.size(22.dp),
+                    modifier = dragHandleModifier
+                        .defaultMinSize(minWidth = 28.dp, minHeight = 40.dp)
+                        .size(20.dp),
                 )
 
-                AddonBrandAvatar(
+                AddonAvatarWithEcosystemBadge(
                     manifest = manifest,
                     displayName = displayName,
-                    accent = accent,
-                    size = 42.dp,
+                    size = 44.dp,
                 )
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    Text(
+                        text = displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (addon.isEnabled) ApertureColors.TextPrimary else ApertureColors.TextTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text(
-                            text = displayName,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = ApertureColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
+                        MetadataBadgePill(
+                            text = languageChipText(primaryLang),
+                            highlighted = true,
                         )
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = ApertureColors.CharcoalElevated,
-                        ) {
-                            Text(
-                                text = "v${manifest.version}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ApertureColors.TextSecondary,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        MetadataBadgePill(
+                            text = "V${manifest.version}",
+                        )
+                        if (showRepoCreatorBadge && manifest.maintainer.isNotBlank()) {
+                            MetadataBadgePill(
+                                text = "@${manifest.maintainer.removePrefix("@")}",
+                                onClick = {
+                                    if (repoUrlToCopy.isNotBlank()) {
+                                        clipboard.setText(AnnotatedString(repoUrlToCopy))
+                                        onStatusMessage("Copied repository URL")
+                                    }
+                                },
                             )
                         }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(if (addon.isEnabled) Color(0xFF4ADE80) else ApertureColors.TextTertiary),
-                        )
-                        Text(
-                            text = if (addon.isEnabled) {
-                                "${ecosystem.displayName} • Enabled"
-                            } else {
-                                "${ecosystem.displayName} • Disabled"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ApertureColors.TextTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (manifest.isNsfw) {
+                            MetadataBadgePill(
+                                text = "18+",
+                                isWarning = true,
+                            )
+                        }
                     }
                 }
 
@@ -1197,102 +1998,61 @@ private fun InstalledAddonHorizontalCard(
                         .testTag("addon_toggle_${manifest.id}"),
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = ApertureColors.PureBlack,
-                        checkedTrackColor = PurpleGlassAccent,
+                        checkedTrackColor = ApertureColors.AccentWhite,
                     ),
                 )
             }
 
-            // Supported categories & languages badges
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                categories.forEach { cat ->
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = PurpleGlassTint,
-                        border = BorderStroke(0.5.dp, PurpleGlassBorder),
-                    ) {
-                        Text(
-                            text = cat.shortLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = PurpleGlassAccent,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
-                }
-                languages.take(4).forEach { lang ->
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = ApertureColors.PureBlack.copy(alpha = 0.5f),
-                        border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
-                    ) {
-                        Text(
-                            text = lang.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ApertureColors.TextSecondary,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                        )
-                    }
-                }
-            }
-
-            // Action row: Update, Settings, Delete
+            // Compact square/pill action icons row
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (addon.sourceUrl.isNotBlank()) {
-                    TextButton(
-                        onClick = onUpdate,
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 40.dp)
-                            .apertureFocusRing(shape = RoundedCornerShape(10.dp))
-                            .testTag("addon_refresh_${manifest.id}"),
-                    ) {
-                        Icon(
-                            imageVector = if (hasPendingUpdate) Icons.Rounded.SystemUpdateAlt else Icons.Rounded.Refresh,
+                val activeCount = manifest.resolvedProviders.count { it.isEnabled }
+                val totalCount = manifest.resolvedProviders.size
+                Text(
+                    text = if (totalCount > 1) {
+                        "${manifest.resolvedEcosystem.displayName} • $activeCount/$totalCount providers"
+                    } else {
+                        manifest.resolvedEcosystem.displayName
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ApertureColors.TextTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (addon.sourceUrl.isNotBlank()) {
+                        CompactSquareActionIcon(
+                            icon = if (hasPendingUpdate) Icons.Rounded.SystemUpdateAlt else Icons.Rounded.Refresh,
                             contentDescription = "Update $displayName",
-                            tint = if (hasPendingUpdate) PurpleGlassAccent else ApertureColors.TextSecondary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = if (hasPendingUpdate) "Update v${addon.availableUpdateVersion}" else "Update",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (hasPendingUpdate) PurpleGlassAccent else ApertureColors.TextSecondary,
+                            tint = if (hasPendingUpdate) ApertureColors.AccentWhite else ApertureColors.TextSecondary,
+                            containerColor = Color.White.copy(alpha = 0.08f),
+                            onClick = onUpdate,
+                            testTag = "addon_refresh_${manifest.id}",
                         )
                     }
-                }
-                TextButton(
-                    onClick = onSettings,
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 40.dp)
-                        .apertureFocusRing(shape = RoundedCornerShape(10.dp))
-                        .testTag("addon_settings_${manifest.id}"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Settings for $displayName",
-                        tint = ApertureColors.TextPrimary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("Settings", style = MaterialTheme.typography.labelMedium, color = ApertureColors.TextPrimary)
-                }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 40.dp, minHeight = 40.dp)
-                        .apertureFocusRing(shape = CircleShape)
-                        .testTag("addon_remove_${manifest.id}"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
+                    CompactSquareActionIcon(
+                        icon = Icons.Rounded.DeleteOutline,
                         contentDescription = "Delete $displayName",
                         tint = ApertureColors.ErrorRed,
-                        modifier = Modifier.size(18.dp),
+                        containerColor = ApertureColors.ErrorRed.copy(alpha = 0.14f),
+                        onClick = onDelete,
+                        testTag = "addon_remove_${manifest.id}",
+                    )
+                    CompactSquareActionIcon(
+                        icon = Icons.Rounded.Settings,
+                        contentDescription = "Settings for $displayName",
+                        tint = ApertureColors.TextPrimary,
+                        containerColor = Color.White.copy(alpha = 0.08f),
+                        onClick = onSettings,
+                        testTag = "addon_settings_${manifest.id}",
                     )
                 }
             }
@@ -1302,96 +2062,112 @@ private fun InstalledAddonHorizontalCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AvailableProviderCard(
+private fun AvailableProviderRowCard(
     item: AvailableRepoProvider,
-    selectedLanguage: String,
-    onSelectLanguage: (String) -> Unit,
+    showRepoCreatorBadge: Boolean,
+    isInstalling: Boolean,
     onInstall: () -> Unit,
+    onStatusMessage: (String) -> Unit,
 ) {
+    val clipboard = LocalClipboardManager.current
     val provider = item.provider
     val ecosystem = item.repo.resolvedEcosystem
-    val categories = remember(provider, item.repo) { provider.supportedCategories(item.repo.manifest) }
+    val primaryLang = provider.languages.firstOrNull().orEmpty()
+    val versionMatch = remember(provider.description) {
+        Regex("""v?\d+(?:\.\d+)+""", RegexOption.IGNORE_CASE).find(provider.description)?.value.orEmpty()
+    }
+    val maintainer = provider.maintainer.ifBlank { item.repo.manifest?.maintainer.orEmpty() }
 
     GlassPanel(shape = RoundedCornerShape(18.dp)) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            Box(modifier = Modifier.size(44.dp)) {
                 ProviderEntryLogo(
                     provider = provider,
                     ecosystem = ecosystem,
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.fillMaxSize(),
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = provider.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = ApertureColors.TextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${ecosystem.displayName} • ${item.repo.name}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ApertureColors.TextTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Button(
-                    onClick = onInstall,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PurpleGlassAccent,
-                        contentColor = ApertureColors.PureBlack,
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Text("Install", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
-                }
+                EcosystemBadgeDot(
+                    ecosystem = ecosystem,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 3.dp, y = 3.dp),
+                )
             }
 
-            if (provider.description.isNotBlank()) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
                 Text(
-                    text = provider.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ApertureColors.TextSecondary,
-                    maxLines = 2,
+                    text = provider.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ApertureColors.TextPrimary,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                categories.forEach { cat ->
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = PurpleGlassTint,
-                    ) {
-                        Text(
-                            text = cat.shortLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = PurpleGlassAccent,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    MetadataBadgePill(
+                        text = languageChipText(primaryLang),
+                        highlighted = true,
+                    )
+                    if (versionMatch.isNotBlank()) {
+                        MetadataBadgePill(text = versionMatch.uppercase())
+                    } else if (provider.format.isNotBlank()) {
+                        MetadataBadgePill(text = provider.format.uppercase())
+                    }
+                    if (showRepoCreatorBadge && maintainer.isNotBlank()) {
+                        MetadataBadgePill(
+                            text = "@${maintainer.removePrefix("@")}",
+                            onClick = {
+                                if (item.repo.url.isNotBlank()) {
+                                    clipboard.setText(AnnotatedString(item.repo.url))
+                                    onStatusMessage("Copied repository URL")
+                                }
+                            },
                         )
                     }
+                    if (provider.isNsfw) {
+                        MetadataBadgePill(text = "18+", isWarning = true)
+                    }
                 }
-                provider.languages.forEach { lang ->
-                    val clean = lang.trim().lowercase(Locale.ROOT)
-                    if (clean.isNotEmpty()) {
-                        FilterChip(
-                            selected = selectedLanguage.equals(clean, true),
-                            onClick = { onSelectLanguage(if (selectedLanguage.equals(clean, true)) "" else clean) },
-                            label = { Text(clean.uppercase()) },
+            }
+
+            IconButton(
+                enabled = !isInstalling,
+                onClick = onInstall,
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("install_provider_${provider.id}"),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(ApertureColors.AccentWhite),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isInstalling) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = ApertureColors.PureBlack,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = "Install ${provider.name}",
+                            tint = ApertureColors.PureBlack,
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 }
@@ -1401,18 +2177,95 @@ private fun AvailableProviderCard(
 }
 
 @Composable
+private fun CompactSquareActionIcon(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    containerColor: Color,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .apertureFocusRing(shape = RoundedCornerShape(10.dp))
+            .testTag(testTag),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(containerColor)
+                .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(17.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MetadataBadgePill(
+    text: String,
+    highlighted: Boolean = false,
+    isWarning: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    val bgColor = when {
+        isWarning -> ApertureColors.ErrorRed.copy(alpha = 0.22f)
+        highlighted -> ApertureColors.AccentWhite
+        else -> Color.White.copy(alpha = 0.12f)
+    }
+    val textColor = when {
+        isWarning -> ApertureColors.ErrorRed
+        highlighted -> ApertureColors.PureBlack
+        else -> ApertureColors.TextPrimary
+    }
+    val shape = RoundedCornerShape(6.dp)
+    val mod = if (onClick != null) {
+        Modifier
+            .clip(shape)
+            .clickable(onClick = onClick)
+    } else {
+        Modifier
+    }
+    Surface(
+        shape = shape,
+        color = bgColor,
+        modifier = mod,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            fontWeight = FontWeight.Bold,
+            color = textColor,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+        )
+    }
+}
+
+@Composable
 private fun EmptyAddonStateCard(
     title: String,
     subtitle: String,
-    actionLabel: String,
-    onAction: () -> Unit,
+    primaryLabel: String,
+    onPrimaryAction: () -> Unit,
+    secondaryLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
 ) {
     GlassPanel(shape = RoundedCornerShape(18.dp)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1421,27 +2274,90 @@ private fun EmptyAddonStateCard(
                 Icon(
                     imageVector = Icons.Rounded.Extension,
                     contentDescription = null,
-                    tint = PurpleGlassAccent,
+                    tint = ApertureColors.AccentWhite,
                 )
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     color = ApertureColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = ApertureColors.TextTertiary,
             )
-            OutlinedButton(
-                onClick = onAction,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(0.75.dp, PurpleGlassBorder),
-            ) {
-                Text(actionLabel, color = PurpleGlassAccent)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onPrimaryAction,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ApertureColors.AccentWhite,
+                        contentColor = ApertureColors.PureBlack,
+                    ),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(primaryLabel, fontWeight = FontWeight.SemiBold)
+                }
+                if (secondaryLabel != null && onSecondaryAction != null) {
+                    OutlinedButton(
+                        onClick = onSecondaryAction,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    ) {
+                        Text(secondaryLabel, color = ApertureColors.TextPrimary)
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun AddonAvatarWithEcosystemBadge(
+    manifest: AddonManifest,
+    displayName: String,
+    size: Dp,
+) {
+    val ecosystem = manifest.resolvedEcosystem
+    Box(modifier = Modifier.size(size)) {
+        AddonBrandAvatar(
+            manifest = manifest,
+            displayName = displayName,
+            accent = ecosystemAccentColor(ecosystem),
+            size = size,
+        )
+        EcosystemBadgeDot(
+            ecosystem = ecosystem,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = 3.dp, y = 3.dp),
+        )
+    }
+}
+
+@Composable
+private fun EcosystemBadgeDot(
+    ecosystem: AddonEcosystem,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(18.dp)
+            .clip(CircleShape)
+            .background(ApertureColors.PureBlack)
+            .border(1.dp, ApertureColors.CharcoalElevated, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(id = ecosystemLogoRes(ecosystem)),
+            contentDescription = ecosystem.displayName,
+            modifier = Modifier
+                .size(12.dp)
+                .clip(CircleShape),
+        )
     }
 }
 
@@ -1456,7 +2372,7 @@ internal fun AddonBrandAvatar(
         .size(size)
         .clip(RoundedCornerShape(11.dp))
         .background(ApertureColors.PureBlack)
-        .border(0.75.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(11.dp))
+        .border(0.75.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(11.dp))
 
     when {
         manifest.logoUrl.isNotBlank() -> {
@@ -1509,13 +2425,43 @@ private fun categoryIcon(category: AddonContentCategory): ImageVector = when (ca
     AddonContentCategory.NOVELS -> Icons.Rounded.Book
 }
 
+private fun languageChipText(rawCode: String): String {
+    val clean = rawCode.trim().lowercase(Locale.ROOT)
+    return when (clean) {
+        "", "all", "multi" -> "ALL"
+        "en", "eng", "english" -> "ENGLISH"
+        "de", "deu", "ger", "deutsch" -> "DEUTSCH"
+        "es", "spa", "spanish" -> "ESPAÑOL"
+        "fr", "fra", "french" -> "FRANÇAIS"
+        "ja", "jp", "jpn", "japanese" -> "日本語"
+        "hi", "hin", "hindi" -> "हिन्दी"
+        "pt", "pt-br", "por", "portuguese" -> "PORTUGUÊS"
+        "id", "ind", "indonesian" -> "INDONESIA"
+        "ar", "ara", "arabic" -> "ARABIC"
+        "it", "ita", "italian" -> "ITALIANO"
+        else -> clean.uppercase(Locale.ROOT)
+    }
+}
+
+private fun displayLanguageHeading(rawCode: String): String {
+    val clean = rawCode.trim().lowercase(Locale.ROOT)
+    if (clean.isEmpty() || clean == "all" || clean == "multi") return "All Languages"
+    val locale = Locale.forLanguageTag(clean)
+    val name = locale.getDisplayLanguage(Locale.ENGLISH)
+    return if (name.isNotBlank() && !name.equals(clean, ignoreCase = true)) {
+        name.replaceFirstChar { it.uppercase() }
+    } else {
+        clean.uppercase(Locale.ROOT)
+    }
+}
+
 @Composable
 internal fun ecosystemAccentColor(ecosystem: AddonEcosystem): Color = when (ecosystem) {
-    AddonEcosystem.STREMIO -> Color(0xFFA78BFA)
-    AddonEcosystem.NUVIO -> Color(0xFF38BDF8)
-    AddonEcosystem.CLOUDSTREAM -> Color(0xFF60A5FA)
-    AddonEcosystem.ZANGETSU -> Color(0xFFF97316)
-    AddonEcosystem.ANIYOMI -> Color(0xFF818CF8)
-    AddonEcosystem.SORA -> Color(0xFFC084FC)
+    AddonEcosystem.STREMIO -> Color(0xFFD4D4D8)
+    AddonEcosystem.NUVIO -> Color(0xFF93C5FD)
+    AddonEcosystem.CLOUDSTREAM -> Color(0xFFBFDBFE)
+    AddonEcosystem.ZANGETSU -> Color(0xFFFCA5A5)
+    AddonEcosystem.ANIYOMI -> Color(0xFFE4E4E7)
+    AddonEcosystem.SORA -> Color(0xFFD4D4D8)
     AddonEcosystem.APERTURE -> Color(0xFF4ADE80)
 }

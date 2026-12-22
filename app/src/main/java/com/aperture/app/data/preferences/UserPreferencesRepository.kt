@@ -51,6 +51,8 @@ class UserPreferencesRepository @Inject constructor(
         val PLAYER_TARGET_NAME = stringPreferencesKey("player_target_name")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         val SKIPPED_UPDATE_VERSION = stringPreferencesKey("skipped_update_version")
+        val SHOW_REPO_CREATOR_BADGE = booleanPreferencesKey("show_repo_creator_badge")
+        val HOME_CATALOG_MODE = stringPreferencesKey("home_catalog_mode")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -85,6 +87,8 @@ class UserPreferencesRepository @Inject constructor(
             playerTargetName = prefs[Keys.PLAYER_TARGET_NAME]?.takeIf { it.isNotBlank() } ?: defaultName,
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             skippedUpdateVersion = prefs[Keys.SKIPPED_UPDATE_VERSION] ?: "",
+            showRepoCreatorBadge = prefs[Keys.SHOW_REPO_CREATOR_BADGE] ?: true,
+            homeCatalogMode = prefs[Keys.HOME_CATALOG_MODE] ?: "",
         )
     }
 
@@ -184,5 +188,13 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun updateSkippedUpdateVersion(version: String) {
         context.dataStore.edit { it[Keys.SKIPPED_UPDATE_VERSION] = version.trim() }
+    }
+
+    suspend fun updateShowRepoCreatorBadge(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_REPO_CREATOR_BADGE] = enabled }
+    }
+
+    suspend fun updateHomeCatalogMode(mode: String) {
+        context.dataStore.edit { it[Keys.HOME_CATALOG_MODE] = mode.trim() }
     }
 }

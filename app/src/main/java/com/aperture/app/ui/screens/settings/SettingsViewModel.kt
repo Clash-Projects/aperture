@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil.Coil
 import com.aperture.app.data.addon.AddonRepository
+import com.aperture.app.data.addon.AddonTestMode
 import com.aperture.app.data.addon.AddonTestResult
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.SavedAddonRepository
@@ -171,6 +172,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setPlayerTarget(target: String, label: String) = viewModelScope.launch {
         preferencesRepository.updatePlayerTarget(target, label)
+    }
+
+    fun setShowRepoCreatorBadge(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.updateShowRepoCreatorBadge(enabled)
     }
 
     fun setAutoCheckUpdates(enabled: Boolean) = viewModelScope.launch {
@@ -396,20 +401,32 @@ class SettingsViewModel @Inject constructor(
         onResult(addonRepository.updateAllPendingAddons())
     }
 
-    fun testAddon(addonId: String) = viewModelScope.launch {
+    fun testAddon(
+        addonId: String,
+        mode: AddonTestMode = AddonTestMode.BASIC,
+        query: String = "Chainsaw Man",
+    ) = viewModelScope.launch {
         _testingAddonIds.value = _testingAddonIds.value + addonId
-        val result = addonRepository.testAddon(addonId)
+        val result = addonRepository.testAddon(addonId = addonId, mode = mode, query = query)
         _addonTestResults.value = _addonTestResults.value + (addonId to result)
         _testingAddonIds.value = _testingAddonIds.value - addonId
     }
 
-    fun testAllAddons() = viewModelScope.launch {
-        val addons = installedAddons.value
+    fun testAllAddons(
+        addonIds: List<String> = emptyList(),
+        mode: AddonTestMode = AddonTestMode.BASIC,
+        query: String = "Chainsaw Man",
+    ) = viewModelScope.launch {
+        val addons = if (addonIds.isNotEmpty()) {
+            installedAddons.value.filter { it.manifest.id in addonIds }
+        } else {
+            installedAddons.value
+        }
         if (addons.isEmpty()) return@launch
         val ids = addons.map { it.manifest.id }.toSet()
         _testingAddonIds.value = _testingAddonIds.value + ids
         addons.forEach { addon ->
-            val result = addonRepository.testAddon(addon.manifest.id)
+            val result = addonRepository.testAddon(addonId = addon.manifest.id, mode = mode, query = query)
             _addonTestResults.value = _addonTestResults.value + (addon.manifest.id to result)
             _testingAddonIds.value = _testingAddonIds.value - addon.manifest.id
         }

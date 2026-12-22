@@ -121,9 +121,9 @@ class NuvioJsRunner @Inject constructor(
         if (provider.inlineScript.isNotBlank()) {
             return@withContext Result.success(provider.inlineScript)
         }
-        val url = AddonValidator.validateHttpsPublicUrl(provider.sourceUrl)
+        val url = AddonValidator.validateAddonEndpointUrl(provider.sourceUrl)
             ?: return@withContext Result.failure(
-                IllegalArgumentException("${provider.name} has no valid HTTPS script URL."),
+                IllegalArgumentException("${provider.name} has no valid script URL."),
             )
 
         scriptCache[url]?.let { cached -> return@withContext Result.success(cached) }
@@ -184,7 +184,7 @@ class NuvioJsRunner @Inject constructor(
                     settings.allowContentAccess = false
                     settings.domStorageEnabled = false
                     settings.databaseEnabled = false
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     webViewClient = object : WebViewClient() {
                         override fun shouldInterceptRequest(
                             view: WebView?,
@@ -192,7 +192,7 @@ class NuvioJsRunner @Inject constructor(
                         ): WebResourceResponse? {
                             val reqUrl = request?.url?.toString().orEmpty()
                             if (reqUrl.startsWith("https://sandbox.aperture.local")) return null
-                            if (TrackerBlocker.isBlockedUrl(reqUrl) || AddonValidator.validateHttpsPublicUrl(reqUrl) == null) {
+                            if (TrackerBlocker.isBlockedUrl(reqUrl) || AddonValidator.validateAddonEndpointUrl(reqUrl) == null) {
                                 return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                             }
                             return super.shouldInterceptRequest(view, request)
@@ -465,9 +465,9 @@ class NuvioJsRunner @Inject constructor(
         @JavascriptInterface
         fun fetchAsync(requestId: Int, rawUrl: String, optionsJson: String) {
             scope.launch {
-                val safeUrl = AddonValidator.validateHttpsPublicUrl(rawUrl)
+                val safeUrl = AddonValidator.validateAddonEndpointUrl(rawUrl)
                 if (safeUrl == null || TrackerBlocker.isBlockedUrl(safeUrl)) {
-                    dispatchFetchDone(requestId, false, 403, safeUrl.orEmpty(), "{}", "", "Blocked or non-HTTPS URL")
+                    dispatchFetchDone(requestId, false, 403, safeUrl.orEmpty(), "{}", "", "Blocked or invalid URL")
                     return@launch
                 }
                 runCatching {
@@ -574,7 +574,7 @@ class NuvioJsRunner @Inject constructor(
                     ?: (obj["stream"] as? JsonPrimitive)?.contentOrNull)
                     ?.trim()
                     .orEmpty()
-                val safeUrl = AddonValidator.validateHttpsPublicUrl(rawUrl) ?: continue
+                val safeUrl = AddonValidator.validateStreamUrl(rawUrl) ?: continue
                 val rawTitle = ((obj["title"] as? JsonPrimitive)?.contentOrNull
                     ?: (obj["name"] as? JsonPrimitive)?.contentOrNull
                     ?: (obj["quality"] as? JsonPrimitive)?.contentOrNull)
@@ -593,6 +593,7 @@ class NuvioJsRunner @Inject constructor(
                         if (valStr.isEmpty()) null else k to valStr
                     }?.toMap().orEmpty()
                 val format = when {
+                    safeUrl.startsWith("magnet:", ignoreCase = true) -> "MAGNET"
                     safeUrl.contains(".m3u8", ignoreCase = true) -> "HLS"
                     safeUrl.contains(".mpd", ignoreCase = true) -> "DASH"
                     safeUrl.contains(".ism", ignoreCase = true) -> "SMOOTH"

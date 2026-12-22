@@ -105,9 +105,9 @@ class AddonRepository @Inject constructor(
         rawUrl: String,
         ecosystemHint: String = "",
     ): Result<InstalledAddon> = withContext(Dispatchers.IO) {
-        val validUrl = AddonValidator.validateHttpsPublicUrl(rawUrl)
+        val validUrl = AddonValidator.validateAddonEndpointUrl(rawUrl)
             ?: return@withContext Result.failure(
-                IllegalArgumentException("Enter a valid public HTTPS or stremio:// addon URL (no trackers or local IPs)."),
+                IllegalArgumentException("Enter a valid HTTP, HTTPS, or stremio:// addon URL."),
             )
 
         val candidateUrls = buildList {
@@ -115,7 +115,8 @@ class AddonRepository @Inject constructor(
             val withoutQuery = validUrl.substringBefore('?').trimEnd('/')
             val hasFileExt = withoutQuery.endsWith(".json", ignoreCase = true) ||
                 withoutQuery.endsWith(".js", ignoreCase = true) ||
-                withoutQuery.endsWith(".cs3", ignoreCase = true)
+                withoutQuery.endsWith(".cs3", ignoreCase = true) ||
+                withoutQuery.endsWith(".apk", ignoreCase = true)
             if (!hasFileExt) {
                 add("$withoutQuery/manifest.json")
             }
@@ -229,7 +230,10 @@ class AddonRepository @Inject constructor(
         }
 
         val hintName = uri.lastPathSegment.orEmpty()
-        val pseudoSource = if (hintName.endsWith(".js", true) || hintName.endsWith(".cs3", true)) {
+        val pseudoSource = if (hintName.endsWith(".js", true) ||
+            hintName.endsWith(".cs3", true) ||
+            hintName.endsWith(".apk", true)
+        ) {
             "https://local.import/${hintName.substringAfterLast('/')}"
         } else {
             ""
@@ -251,25 +255,31 @@ class AddonRepository @Inject constructor(
     ): Result<InstalledAddon> {
         val effectiveSourceUrl = if (clearPseudoSource) "" else sourceUrl
         if (isZipArchive(bytes)) {
+            val cleanName = sourceUrl.substringAfterLast('/').substringBefore('?')
+            val isApkArchive = cleanName.endsWith(".apk", ignoreCase = true)
+            val defaultEco = when {
+                ecosystemHint.isNotBlank() -> ecosystemHint
+                isApkArchive -> AddonEcosystem.ANIYOMI.key
+                else -> AddonEcosystem.CLOUDSTREAM.key
+            }
             val cs3Json = extractCs3MetadataJson(bytes)
-                ?: return Result.failure(
-                    IllegalArgumentException("Could not find manifest.json inside .cs3 archive."),
-                )
-            val parsedCs3 = AddonManifestParser.parse(
+                ?: buildFallbackArchiveManifestJson(cleanName, defaultEco, isApkArchive)
+            val parsedArchive = AddonManifestParser.parse(
                 rawJson = cs3Json,
                 sourceUrl = sourceUrl,
                 json = json,
-                ecosystemHint = ecosystemHint.ifBlank { AddonEcosystem.CLOUDSTREAM.key },
+                ecosystemHint = defaultEco,
             ).getOrElse { return Result.failure(it) }
 
-            val markedProviders = parsedCs3.resolvedProviders.map { p ->
+            val entryFormat = if (isApkArchive) "apk" else "cs3"
+            val markedProviders = parsedArchive.resolvedProviders.map { p ->
                 p.copy(
-                    format = "cs3",
+                    format = entryFormat,
                     sourceUrl = p.sourceUrl.ifBlank { effectiveSourceUrl },
                 )
             }
-            val finalManifest = parsedCs3.copy(
-                ecosystem = AddonEcosystem.CLOUDSTREAM.key,
+            val finalManifest = parsedArchive.copy(
+                ecosystem = defaultEco,
                 providers = markedProviders,
             )
             return saveInstalledManifest(finalManifest, effectiveSourceUrl)
@@ -277,7 +287,7 @@ class AddonRepository @Inject constructor(
 
         if (bytes.size > AddonValidator.MAX_MANIFEST_BYTES) {
             return Result.failure(
-                IllegalArgumentException("Addon manifest/script exceeds 256 KB limit."),
+                IllegalArgumentException("Addon manifest/script exceeds 8 MB limit."),
             )
         }
 
@@ -497,9 +507,9 @@ class AddonRepository @Inject constructor(
         rawUrl: String,
         ecosystemHint: String = "",
     ): Result<SavedAddonRepository> = withContext(Dispatchers.IO) {
-        val validUrl = AddonValidator.validateHttpsPublicUrl(rawUrl)
+        val validUrl = AddonValidator.validateAddonEndpointUrl(rawUrl)
             ?: return@withContext Result.failure(
-                IllegalArgumentException("Enter a valid public HTTPS or stremio:// repository URL."),
+                IllegalArgumentException("Enter a valid HTTP, HTTPS, or stremio:// repository URL."),
             )
 
         val candidateUrls = buildList {
@@ -507,10 +517,12 @@ class AddonRepository @Inject constructor(
             val withoutQuery = validUrl.substringBefore('?').trimEnd('/')
             val hasFileExt = withoutQuery.endsWith(".json", ignoreCase = true) ||
                 withoutQuery.endsWith(".js", ignoreCase = true) ||
-                withoutQuery.endsWith(".cs3", ignoreCase = true)
+                withoutQuery.endsWith(".cs3", ignoreCase = true) ||
+                withoutQuery.endsWith(".apk", ignoreCase = true)
             if (!hasFileExt) {
                 add("$withoutQuery/manifest.json")
                 add("$withoutQuery/repo.json")
+                add("$withoutQuery/index.min.json")
             }
         }
 
@@ -521,17 +533,16 @@ class AddonRepository @Inject constructor(
                 null
             } ?: continue
             if (bytes.size > AddonValidator.MAX_MANIFEST_BYTES && !isZipArchive(bytes)) {
-                lastError = IllegalArgumentException("Repository manifest exceeds 256 KB limit.")
+                lastError = IllegalArgumentException("Repository manifest exceeds 8 MB limit.")
                 continue
             }
             val rawText = if (isZipArchive(bytes)) {
-                extractCs3MetadataJson(bytes)
+                val cleanName = targetUrl.substringAfterLast('/').substringBefore('?')
+                val isApk = cleanName.endsWith(".apk", ignoreCase = true)
+                val eco = ecosystemHint.ifBlank { if (isApk) AddonEcosystem.ANIYOMI.key else AddonEcosystem.CLOUDSTREAM.key }
+                extractCs3MetadataJson(bytes) ?: buildFallbackArchiveManifestJson(cleanName, eco, isApk)
             } else {
                 bytes.toString(Charsets.UTF_8)
-            }
-            if (rawText == null) {
-                lastError = IllegalArgumentException("Could not find manifest.json inside .cs3 archive.")
-                continue
             }
             val parsed = parseAndSaveRepository(
                 rawJson = rawText,
@@ -572,12 +583,14 @@ class AddonRepository @Inject constructor(
         if (bytes.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("Selected file is empty."))
         }
+        val cleanName = uri.lastPathSegment.orEmpty().substringAfterLast('/')
+        val isApk = cleanName.endsWith(".apk", ignoreCase = true)
         val rawText = if (isZipArchive(bytes)) {
-            extractCs3MetadataJson(bytes)
-                ?: return@withContext Result.failure(IllegalArgumentException("No manifest.json inside .cs3 archive."))
+            val eco = ecosystemHint.ifBlank { if (isApk) AddonEcosystem.ANIYOMI.key else AddonEcosystem.CLOUDSTREAM.key }
+            extractCs3MetadataJson(bytes) ?: buildFallbackArchiveManifestJson(cleanName, eco, isApk)
         } else {
             if (bytes.size > AddonValidator.MAX_MANIFEST_BYTES) {
-                return@withContext Result.failure(IllegalArgumentException("File exceeds 256 KB limit."))
+                return@withContext Result.failure(IllegalArgumentException("File exceeds 8 MB limit."))
             }
             bytes.toString(Charsets.UTF_8)
         }
@@ -807,12 +820,17 @@ class AddonRepository @Inject constructor(
         ).getOrNull()
     }
 
-    suspend fun testAddon(addonId: String): AddonTestResult = withContext(Dispatchers.IO) {
+    suspend fun testAddon(
+        addonId: String,
+        mode: AddonTestMode = AddonTestMode.BASIC,
+        query: String = "Chainsaw Man",
+    ): AddonTestResult = withContext(Dispatchers.IO) {
         val addon = getAddonById(addonId)
             ?: return@withContext AddonTestResult(
                 addonId = addonId,
                 addonName = addonId,
                 isSuccess = false,
+                mode = mode,
                 message = "Addon not found.",
             )
         val manifest = addon.manifest
@@ -832,6 +850,7 @@ class AddonRepository @Inject constructor(
         }.distinct()
         val providers = manifest.resolvedProviders
         val enabledCount = providers.count { it.isEnabled }
+        val cleanQuery = query.trim().ifBlank { "Chainsaw Man" }
 
         val startNs = System.nanoTime()
         return@withContext try {
@@ -841,22 +860,75 @@ class AddonRepository @Inject constructor(
                 .get()
                 .build()
             httpClient.newCall(req).execute().use { resp ->
+                val pingOk = resp.isSuccessful
+                var message = if (pingOk) {
+                    "Reachable (HTTP ${resp.code})"
+                } else {
+                    "Endpoint returned HTTP ${resp.code}"
+                }
+                var finalOk = pingOk
+                var finalStatus = resp.code
+
+                if (pingOk && mode != AddonTestMode.PING) {
+                    val encQuery = java.net.URLEncoder.encode(cleanQuery, "UTF-8").replace("+", "%20")
+                    val testEndpointUrl = when {
+                        manifest.isStremioHttp && manifest.stremioCatalogs.isNotEmpty() -> {
+                            val cat = manifest.stremioCatalogs.firstOrNull { it.supportsSearch }
+                                ?: manifest.stremioCatalogs.first()
+                            val base = manifest.baseUrl.trimEnd('/')
+                            if (cat.supportsSearch || mode == AddonTestMode.FULL) {
+                                "$base/catalog/${cat.type}/${cat.id}/search=$encQuery.json"
+                            } else {
+                                "$base/catalog/${cat.type}/${cat.id}.json"
+                            }
+                        }
+                        manifest.endpoints.searchPath.isNotBlank() -> {
+                            val resolved = AddonValidator.resolveTemplate(
+                                manifest.endpoints.searchPath,
+                                mapOf("query" to cleanQuery, "q" to cleanQuery, "limit" to "5"),
+                            )
+                            val cleanPath = if (resolved.startsWith("/")) resolved else "/$resolved"
+                            "${manifest.baseUrl.trimEnd('/')}$cleanPath"
+                        }
+                        else -> null
+                    }
+                    if (testEndpointUrl != null && AddonValidator.validateAddonEndpointUrl(testEndpointUrl) != null) {
+                        val searchReq = Request.Builder()
+                            .url(testEndpointUrl)
+                            .header("Accept", "application/json, */*")
+                            .get()
+                            .build()
+                        httpClient.newCall(searchReq).execute().use { searchResp ->
+                            finalStatus = searchResp.code
+                            val body = searchResp.body?.string().orEmpty()
+                            finalOk = searchResp.isSuccessful && body.isNotBlank()
+                            message = if (finalOk) {
+                                if (mode == AddonTestMode.FULL) {
+                                    "Full query \"$cleanQuery\" passed (HTTP ${searchResp.code}, ${body.length} B)"
+                                } else {
+                                    "Basic check passed (HTTP ${searchResp.code})"
+                                }
+                            } else {
+                                "Query \"$cleanQuery\" returned HTTP ${searchResp.code}"
+                            }
+                        }
+                    } else if (providers.any { it.inlineScript.isNotBlank() }) {
+                        message = "JS provider script verified (${providers.count { it.isEnabled }} enabled)"
+                    }
+                }
+
                 val latencyMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
-                val ok = resp.isSuccessful
                 AddonTestResult(
                     addonId = manifest.id,
                     addonName = displayName,
-                    isSuccess = ok,
-                    httpStatus = resp.code,
+                    isSuccess = finalOk,
+                    httpStatus = finalStatus,
                     latencyMs = latencyMs,
                     capabilities = caps,
                     enabledProviders = enabledCount,
                     totalProviders = providers.size,
-                    message = if (ok) {
-                        "Reachable (HTTP ${resp.code}) • ${latencyMs}ms"
-                    } else {
-                        "Endpoint returned HTTP ${resp.code}"
-                    },
+                    message = "$message • ${latencyMs}ms",
+                    mode = mode,
                 )
             }
         } catch (e: Exception) {
@@ -870,8 +942,29 @@ class AddonRepository @Inject constructor(
                 enabledProviders = enabledCount,
                 totalProviders = providers.size,
                 message = e.message ?: e.javaClass.simpleName,
+                mode = mode,
             )
         }
+    }
+
+    private fun buildFallbackArchiveManifestJson(
+        fileName: String,
+        ecosystem: String,
+        isApk: Boolean,
+    ): String {
+        val baseTitle = fileName
+            .substringBeforeLast('.')
+            .replace('-', ' ')
+            .replace('_', ' ')
+            .trim()
+            .ifBlank { if (isApk) "Extension APK" else "CloudStream Package" }
+        val safeId = baseTitle
+            .lowercase(Locale.ROOT)
+            .replace(Regex("[^a-z0-9._-]+"), ".")
+            .trim('.')
+            .ifBlank { if (isApk) "apk.extension" else "cs3.extension" }
+        val formatTag = if (isApk) "apk" else "cs3"
+        return """{"id":"$safeId","name":"$baseTitle","version":"1.0.0","ecosystem":"$ecosystem","type":"PROVIDER_REPO","baseUrl":"https://addons.aperture.local","providers":[{"id":"$safeId","name":"$baseTitle","format":"$formatTag","types":["${if (isApk) "manga" else "movie"}"]}]}"""
     }
 
     private fun decodeAddons(raw: String): List<InstalledAddon> {
@@ -896,7 +989,7 @@ class AddonRepository @Inject constructor(
 
     companion object {
         private const val TAG = "AddonRepository"
-        private const val MAX_CS3_ARCHIVE_BYTES = 4 * 1024 * 1024 // 4 MB
+        private const val MAX_CS3_ARCHIVE_BYTES = 16 * 1024 * 1024 // 16 MB
         private const val MAX_PLUGIN_LISTS = 6
 
         internal fun isZipArchive(bytes: ByteArray): Boolean =

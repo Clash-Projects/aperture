@@ -7,13 +7,17 @@ enum class MediaCategory(val label: String, val subjectTypeValue: Int, val tabId
     ALL("All", 0, 0),
     MOVIE("Movies", 1, 2),
     TV_SERIES("TV Shows", 2, 5),
-    ANIME("Anime", 10, 8);
+    ANIME("Anime", 10, 8),
+    MANGA("Manga", 11, 9),
+    NOVEL("Novels", 12, 10);
 
     companion object {
         fun fromSubjectType(value: Int): MediaCategory = when (value) {
             1 -> MOVIE
             2 -> TV_SERIES
             10, 5 -> ANIME
+            11 -> MANGA
+            12 -> NOVEL
             else -> ALL
         }
     }
@@ -230,4 +234,6 @@ data class UserPreferences(
     val playerTargetName: String = "Aperture Player",
     val autoCheckUpdates: Boolean = true,
     val skippedUpdateVersion: String = "",
+    val showRepoCreatorBadge: Boolean = true,
+    val homeCatalogMode: String = "",
 )

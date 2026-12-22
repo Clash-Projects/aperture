@@ -29,7 +29,7 @@ object AddonManifestParser {
         val trimmed = rawJson.trim()
         if (trimmed.isEmpty() || trimmed.toByteArray(Charsets.UTF_8).size > AddonValidator.MAX_MANIFEST_BYTES) {
             return Result.failure(
-                IllegalArgumentException("Addon file/manifest must be non-empty and under 256 KB."),
+                IllegalArgumentException("Addon file/manifest must be non-empty and under 8 MB."),
             )
         }
 
@@ -126,11 +126,15 @@ object AddonManifestParser {
                     add("stream")
                 }
             }
+            val detectedMaintainer = extractMaintainer(obj, sourceUrl).ifBlank { parsed.maintainer }
+            val detectedNsfw = extractNsfwFlag(obj) || parsed.isNsfw
             return AddonValidator.validateManifest(
                 parsed.copy(
                     ecosystem = detectedEco.key,
                     providers = mergedProviders,
                     capabilities = enrichedCaps,
+                    maintainer = detectedMaintainer,
+                    isNsfw = detectedNsfw,
                 ),
             )
         }
@@ -185,7 +189,7 @@ object AddonManifestParser {
         val resolvedBaseUrl = resolveStremioBaseUrl(obj, sourceUrl)
             ?: return Result.failure(
                 IllegalArgumentException(
-                    "This addon manifest has no server baseUrl inside the file. Install it via its HTTPS manifest.json URL, or add \"baseUrl\": \"https://...\" to the JSON.",
+                    "This addon manifest has no server baseUrl inside the file. Install it via its manifest.json URL, or add \"baseUrl\" to the JSON.",
                 ),
             )
 
@@ -193,6 +197,8 @@ object AddonManifestParser {
         val types = parseStringArray(obj["types"]).map { it.lowercase(Locale.ROOT) }
         val idPrefixes = parseStringArray(obj["idPrefixes"])
         val catalogs = parseStremioCatalogs(obj["catalogs"])
+        val maintainer = extractMaintainer(obj, sourceUrl)
+        val isNsfw = extractNsfwFlag(obj)
 
         val detectedEcosystem = AddonEcosystem.detect(
             explicitEcosystem = explicitEcosystem,
@@ -226,6 +232,8 @@ object AddonManifestParser {
             stremioCatalogs = catalogs,
             stremioIdPrefixes = idPrefixes,
             logoUrl = logoUrl,
+            maintainer = maintainer,
+            isNsfw = isNsfw,
         )
 
         return AddonValidator.validateManifest(manifest)
@@ -237,9 +245,18 @@ object AddonManifestParser {
         ecosystemHint: String,
     ): Result<AddonManifest> {
         val baseFromSource = sourceUrl.takeIf { it.isNotBlank() }?.let {
-            AddonValidator.validateHttpsPublicUrl(stripManifestSuffix(it))?.trimEnd('/')
+            AddonValidator.validateAddonEndpointUrl(stripManifestSuffix(it))?.trimEnd('/')
         }
-        val parsedProviders = parseProviderEntries(array, baseFromSource.orEmpty())
+        val repoMaintainer = extractMaintainerFromUrl(sourceUrl)
+        val looksLikeKeiyoushiOrAniyomi = array.any { elem ->
+            val obj = elem as? JsonObject ?: return@any false
+            obj.containsKey("pkg") && (obj.containsKey("apk") || obj.containsKey("sources"))
+        }
+        val parsedProviders = if (looksLikeKeiyoushiOrAniyomi) {
+            parseKeiyoushiAniyomiEntries(array, baseFromSource.orEmpty(), sourceUrl, repoMaintainer)
+        } else {
+            parseProviderEntries(array, baseFromSource.orEmpty(), repoMaintainer)
+        }
         if (parsedProviders.isEmpty()) {
             return Result.failure(IllegalArgumentException("Provider list is empty or contains no valid providers."))
         }
@@ -251,9 +268,11 @@ object AddonManifestParser {
 
         val hasCs3 = parsedProviders.any { it.format == "cs3" }
         val hasJs = parsedProviders.any { it.format == "js" }
+        val hasApk = parsedProviders.any { it.format == "apk" } || looksLikeKeiyoushiOrAniyomi
         val detectedEco = AddonEcosystem.detect(
             explicitEcosystem = ecosystemHint.ifBlank {
                 when {
+                    hasApk -> AddonEcosystem.ANIYOMI.key
                     hasCs3 -> AddonEcosystem.CLOUDSTREAM.key
                     hasJs -> AddonEcosystem.NUVIO.key
                     else -> ""
@@ -293,6 +312,8 @@ object AddonManifestParser {
                 capabilities = listOf("stream", "providers"),
                 providers = parsedProviders,
                 supportsDirectDownload = true,
+                maintainer = repoMaintainer,
+                isNsfw = parsedProviders.any { it.isNsfw },
             ),
         )
     }
@@ -399,7 +420,7 @@ object AddonManifestParser {
             sourceUrl = sourceUrl,
         )
 
-        val validBase = AddonValidator.validateHttpsPublicUrl(inferredBaseUrl)?.trimEnd('/')
+        val validBase = AddonValidator.validateAddonEndpointUrl(inferredBaseUrl)?.trimEnd('/')
             ?: effectiveProviders.firstNotNullOfOrNull { p ->
                 p.sourceUrl.toHttpUrlOrNull()?.let { "${it.scheme}://${it.host}" }
             }
@@ -407,6 +428,9 @@ object AddonManifestParser {
                 listUrl.toHttpUrlOrNull()?.let { "${it.scheme}://${it.host}" }
             }
             ?: "https://addons.aperture.local"
+
+        val repoMaintainer = extractMaintainer(obj, sourceUrl)
+        val isNsfw = extractNsfwFlag(obj)
 
         return AddonValidator.validateManifest(
             AddonManifest(
@@ -423,6 +447,8 @@ object AddonManifestParser {
                 pluginLists = pluginListUrls,
                 supportsDirectDownload = true,
                 logoUrl = logoUrl,
+                maintainer = repoMaintainer,
+                isNsfw = isNsfw,
             ),
         )
     }
@@ -460,7 +486,7 @@ object AddonManifestParser {
         }.ifEmpty { listOf("movie", "series") }
 
         val baseFromSource = sourceUrl.takeIf { it.isNotBlank() }?.let {
-            AddonValidator.validateHttpsPublicUrl(stripManifestSuffix(it))?.trimEnd('/')
+            AddonValidator.validateAddonEndpointUrl(stripManifestSuffix(it))?.trimEnd('/')
         } ?: "https://addons.aperture.local"
 
         val eco = AddonEcosystem.detect(
@@ -473,16 +499,22 @@ object AddonManifestParser {
             sourceUrl = sourceUrl,
         )
 
+        val maintainerMatch = Regex("""(?:@author|author\s*:)\s*['"]?([^\r\n'"]+)['"]?""", RegexOption.IGNORE_CASE)
+            .find(rawScript)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            .ifBlank { extractMaintainerFromUrl(sourceUrl) }
+        val safeSource = AddonValidator.validateAddonEndpointUrl(sourceUrl).orEmpty()
+
         val provider = AddonProviderEntry(
             id = resolvedId,
             name = resolvedName.take(64),
             types = detectedTypes,
             languages = listOf("en"),
-            sourceUrl = AddonValidator.validateHttpsPublicUrl(sourceUrl).orEmpty(),
+            sourceUrl = safeSource,
             format = "js",
-            description = descMatch.ifBlank { "Nuvio JavaScript provider" },
+            description = descMatch.ifBlank { "JavaScript provider" },
             isEnabled = true,
             inlineScript = rawScript.take(AddonValidator.MAX_INLINE_SCRIPT_CHARS),
+            maintainer = maintainerMatch,
         )
 
         return AddonValidator.validateManifest(
@@ -494,10 +526,11 @@ object AddonManifestParser {
                 type = AddonManifest.TYPE_PROVIDER_REPO,
                 ecosystem = eco.key,
                 baseUrl = baseFromSource,
-                websiteUrl = AddonValidator.validateHttpsPublicUrl(sourceUrl).orEmpty(),
+                websiteUrl = safeSource,
                 capabilities = listOf("stream", "providers"),
                 providers = listOf(provider),
                 supportsDirectDownload = true,
+                maintainer = maintainerMatch,
             ),
         )
     }
@@ -517,16 +550,98 @@ object AddonManifestParser {
             trimmed.startsWith("/*")
     }
 
+    private fun parseKeiyoushiAniyomiEntries(
+        arr: JsonArray,
+        fallbackBaseUrl: String,
+        sourceUrl: String,
+        defaultMaintainer: String,
+    ): List<AddonProviderEntry> {
+        val isMangaSource = sourceUrl.contains("keiyoushi", ignoreCase = true) ||
+            sourceUrl.contains("tachiyomi", ignoreCase = true) ||
+            sourceUrl.contains("manga", ignoreCase = true)
+        return arr.mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val rawName = (obj["name"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val cleanName = rawName
+                .removePrefix("Tachiyomi:")
+                .removePrefix("Aniyomi:")
+                .trim()
+                .ifBlank { rawName }
+            val pkg = (obj["pkg"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val apk = (obj["apk"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val lang = (obj["lang"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val version = (obj["version"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val nsfwFlag = ((obj["nsfw"] as? JsonPrimitive)?.intOrNull ?: 0) > 0
+            val sources = obj["sources"] as? JsonArray
+            val firstSourceObj = sources?.firstOrNull() as? JsonObject
+            val firstSourceBase = (firstSourceObj?.get("baseUrl") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val sourceLang = (firstSourceObj?.get("lang") as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase(Locale.ROOT).orEmpty()
+
+            if (cleanName.isEmpty() && pkg.isEmpty()) return@mapNotNull null
+
+            val isAnimePkg = pkg.contains("animeextension", ignoreCase = true) ||
+                (!isMangaSource && rawName.startsWith("Aniyomi:", ignoreCase = true))
+            val inferredTypes = when {
+                isAnimePkg -> listOf("anime")
+                isMangaSource || pkg.contains("tachiyomi.extension", ignoreCase = true) -> listOf("manga")
+                else -> listOf("manga")
+            }
+
+            val apkDownloadUrl = if (apk.isNotBlank() && fallbackBaseUrl.isNotBlank()) {
+                val repoRoot = fallbackBaseUrl.trimEnd('/')
+                resolveRelativeOrAbsoluteUrl("apk/$apk", repoRoot)
+                    ?: resolveRelativeOrAbsoluteUrl(apk, repoRoot)
+            } else {
+                null
+            }
+            val resolvedUrl = AddonValidator.validateAddonEndpointUrl(firstSourceBase)
+                ?: apkDownloadUrl
+                ?: fallbackBaseUrl
+            val iconUrl = if (pkg.isNotBlank() && fallbackBaseUrl.isNotBlank()) {
+                resolveRelativeOrAbsoluteUrl("icon/$pkg.png", fallbackBaseUrl.trimEnd('/')).orEmpty()
+            } else {
+                ""
+            }
+            val languages = listOf(lang, sourceLang).filter { it.isNotBlank() }.distinct()
+            val descText = buildString {
+                if (version.isNotBlank()) append("v$version")
+                if (firstSourceBase.isNotBlank()) {
+                    if (isNotEmpty()) append(" • ")
+                    append(firstSourceBase.removePrefix("https://").removePrefix("http://"))
+                }
+            }
+
+            AddonProviderEntry(
+                id = pkg.ifBlank { cleanName.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._-]+"), "-") },
+                name = cleanName,
+                types = inferredTypes,
+                languages = languages,
+                sourceUrl = resolvedUrl,
+                format = "apk",
+                logoUrl = iconUrl,
+                description = descText,
+                isEnabled = true,
+                maintainer = defaultMaintainer,
+                isNsfw = nsfwFlag,
+            )
+        }.distinctBy { it.id }
+    }
+
     private fun parseProviderEntries(
         elem: JsonElement?,
         fallbackBaseUrl: String = "",
+        defaultMaintainer: String = "",
     ): List<AddonProviderEntry> {
         val arr = elem as? JsonArray ?: return emptyList()
         return arr.mapNotNull { entry ->
             when (entry) {
                 is JsonPrimitive -> {
                     val label = entry.contentOrNull?.trim().orEmpty()
-                    if (label.isEmpty()) null else AddonProviderEntry(id = label.lowercase(Locale.ROOT), name = label)
+                    if (label.isEmpty()) null else AddonProviderEntry(
+                        id = label.lowercase(Locale.ROOT),
+                        name = label,
+                        maintainer = defaultMaintainer,
+                    )
                 }
                 is JsonObject -> {
                     val pId = ((entry["id"] as? JsonPrimitive)?.contentOrNull
@@ -576,6 +691,8 @@ object AddonManifestParser {
                     val detectedFormat = explicitFormat.ifBlank {
                         detectProviderFormat(resolvedEntryUrl.ifBlank { rawEntryUrl }, streamPath)
                     }
+                    val entryMaintainer = extractMaintainer(entry, resolvedEntryUrl).ifBlank { defaultMaintainer }
+                    val entryNsfw = extractNsfwFlag(entry)
 
                     if (pId.isEmpty() && pName.isEmpty()) {
                         null
@@ -591,6 +708,8 @@ object AddonManifestParser {
                             logoUrl = logo,
                             description = desc,
                             isEnabled = enabledFlag,
+                            maintainer = entryMaintainer,
+                            isNsfw = entryNsfw,
                         )
                     }
                 }
@@ -617,24 +736,24 @@ object AddonManifestParser {
             ?: (obj["repositoryUrl"] as? JsonPrimitive)?.contentOrNull
             ?: (obj["url"] as? JsonPrimitive)?.contentOrNull)
             ?.trim()
-            ?.takeIf { it.isNotBlank() && !it.endsWith(".cs3", true) && !it.endsWith(".js", true) }
+            ?.takeIf { it.isNotBlank() && !it.endsWith(".cs3", true) && !it.endsWith(".js", true) && !it.endsWith(".apk", true) }
 
         val candidate = explicit ?: sourceUrl.takeIf { it.isNotBlank() } ?: return "https://addons.aperture.local"
-        return AddonValidator.validateHttpsPublicUrl(stripManifestSuffix(candidate))?.trimEnd('/')
+        return AddonValidator.validateAddonEndpointUrl(stripManifestSuffix(candidate))?.trimEnd('/')
             ?: "https://addons.aperture.local"
     }
 
     private fun resolveRelativeOrAbsoluteUrl(raw: String, baseUrl: String): String? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
-        AddonValidator.validateHttpsPublicUrl(trimmed)?.let { return it }
+        AddonValidator.validateAddonEndpointUrl(trimmed)?.let { return it }
         if (baseUrl.isBlank() || baseUrl == "https://addons.aperture.local") return null
         val joined = if (trimmed.startsWith("/")) {
             "${baseUrl.trimEnd('/')}$trimmed"
         } else {
             "${baseUrl.trimEnd('/')}/$trimmed"
         }
-        return AddonValidator.validateHttpsPublicUrl(joined)
+        return AddonValidator.validateAddonEndpointUrl(joined)
     }
 
     private fun sanitizeIdToken(raw: String): String =
@@ -660,12 +779,12 @@ object AddonManifestParser {
 
         if (explicit != null) {
             val cleaned = stripManifestSuffix(explicit)
-            return AddonValidator.validateHttpsPublicUrl(cleaned)?.trimEnd('/')
+            return AddonValidator.validateAddonEndpointUrl(cleaned)?.trimEnd('/')
         }
 
         if (sourceUrl.isNotBlank()) {
             val cleaned = stripManifestSuffix(sourceUrl)
-            return AddonValidator.validateHttpsPublicUrl(cleaned)?.trimEnd('/')
+            return AddonValidator.validateAddonEndpointUrl(cleaned)?.trimEnd('/')
         }
 
         return null
@@ -678,10 +797,39 @@ object AddonManifestParser {
                 noQueryOrFragment.dropLast("/manifest.json".length)
             noQueryOrFragment.endsWith(".json", ignoreCase = true) ||
                 noQueryOrFragment.endsWith(".js", ignoreCase = true) ||
-                noQueryOrFragment.endsWith(".cs3", ignoreCase = true) ->
+                noQueryOrFragment.endsWith(".cs3", ignoreCase = true) ||
+                noQueryOrFragment.endsWith(".apk", ignoreCase = true) ->
                 noQueryOrFragment.substringBeforeLast('/')
             else -> noQueryOrFragment.trimEnd('/')
         }
+    }
+
+    private fun extractMaintainer(obj: JsonObject, sourceUrl: String): String {
+        val raw = ((obj["maintainer"] as? JsonPrimitive)?.contentOrNull
+            ?: (obj["author"] as? JsonPrimitive)?.contentOrNull
+            ?: (obj["creator"] as? JsonPrimitive)?.contentOrNull
+            ?: (obj["owner"] as? JsonPrimitive)?.contentOrNull)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+        if (raw != null) return raw.removePrefix("@").take(48)
+        return extractMaintainerFromUrl(sourceUrl)
+    }
+
+    private fun extractMaintainerFromUrl(rawUrl: String): String {
+        val parsed = rawUrl.trim().toHttpUrlOrNull() ?: return ""
+        val host = parsed.host.lowercase(Locale.ROOT)
+        val firstSeg = parsed.pathSegments.firstOrNull { it.isNotBlank() } ?: return ""
+        return when {
+            host == "raw.githubusercontent.com" || host == "github.com" || host == "codeberg.org" ->
+                firstSeg.removePrefix("@").take(48)
+            else -> ""
+        }
+    }
+
+    private fun extractNsfwFlag(obj: JsonObject): Boolean {
+        val prim = (obj["nsfw"] ?: obj["isNsfw"] ?: obj["isAdult"] ?: obj["adult"]) as? JsonPrimitive
+            ?: return false
+        return prim.booleanOrNull == true || (prim.intOrNull ?: 0) > 0
     }
 
     private fun parseStremioResources(elem: JsonElement?): List<String> {

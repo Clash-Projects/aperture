@@ -185,6 +185,8 @@ data class AddonProviderEntry(
     val description: String = "",
     val isEnabled: Boolean = true,
     val inlineScript: String = "",
+    val maintainer: String = "",
+    val isNsfw: Boolean = false,
 )
 
 @Serializable
@@ -231,6 +233,8 @@ data class AddonManifest(
     val stremioIdPrefixes: List<String> = emptyList(),
     val pluginLists: List<String> = emptyList(),
     val logoUrl: String = "",
+    val maintainer: String = "",
+    val isNsfw: Boolean = false,
 ) {
     val isEmbedOnly: Boolean
         get() = type.equals(TYPE_REST_EMBED, ignoreCase = true) ||
@@ -321,6 +325,11 @@ object AddonHubConfig {
     const val ANIPM_ADDON_NAME = "Ani.pm"
     const val MOVIEBOX_ADDON_ID = "ph.moviebox.aperture"
     const val MOVIEBOX_DISPLAY_NAME = "MovieBox Aperture"
+    const val ANILIST_ANIME_CATALOG_ID = "anilist_anime"
+    const val ANILIST_MANGA_CATALOG_ID = "anilist_manga"
+
+    fun isBuiltInAniListCatalog(id: String?): Boolean =
+        id == ANILIST_ANIME_CATALOG_ID || id == ANILIST_MANGA_CATALOG_ID
 
     fun isAniPmAddon(id: String, name: String): Boolean =
         id == ANIPM_ADDON_ID ||
@@ -371,6 +380,12 @@ data class SavedAddonRepository(
         )
 }
 
+enum class AddonTestMode(val key: String, val label: String) {
+    PING("ping", "Ping"),
+    BASIC("basic", "Basic"),
+    FULL("full", "Full"),
+}
+
 data class AddonTestResult(
     val addonId: String,
     val addonName: String,
@@ -381,6 +396,7 @@ data class AddonTestResult(
     val enabledProviders: Int = 0,
     val totalProviders: Int = 0,
     val message: String = "",
+    val mode: AddonTestMode = AddonTestMode.BASIC,
     val testedAtMs: Long = System.currentTimeMillis(),
 )
 
@@ -427,8 +443,8 @@ fun AddonManifest.supportedLanguages(): List<String> =
  */
 object AddonValidator {
 
-    const val MAX_MANIFEST_BYTES = 256 * 1024 // 256 KB (supports large provider repos & scripts)
-    const val MAX_INLINE_SCRIPT_CHARS = 128 * 1024
+    const val MAX_MANIFEST_BYTES = 8 * 1024 * 1024 // 8 MB (supports large repos, scripts & multi-provider packs)
+    const val MAX_INLINE_SCRIPT_CHARS = 512 * 1024
     private val ID_REGEX = Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]{2,79}\$")
     private val ALLOWED_TYPES = setOf(
         AddonManifest.TYPE_REST_EMBED,
@@ -461,6 +477,32 @@ object AddonValidator {
         return parsed.toString()
     }
 
+    /**
+     * Permissive validator for user-installed addons: accepts HTTPS, HTTP, stremio://,
+     * and local/self-hosted LAN addresses without blocking private hosts.
+     */
+    fun validateAddonEndpointUrl(rawUrl: String): String? {
+        val trimmed = normalizeManifestInputUrl(rawUrl)
+        if (trimmed.isEmpty() || trimmed.length > 2048) return null
+        val parsed = trimmed.toHttpUrlOrNull() ?: return null
+        val host = parsed.host.lowercase(Locale.ROOT).trimEnd('.')
+        if (host.isEmpty()) return null
+        if (TrackerBlocker.isBlocked(parsed)) return null
+        return parsed.toString()
+    }
+
+    /**
+     * Permissive stream validator: accepts HTTP/HTTPS direct streams, LAN hosts, and magnet URIs.
+     */
+    fun validateStreamUrl(rawUrl: String): String? {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty() || trimmed.length > 4096) return null
+        if (trimmed.startsWith("magnet:?", ignoreCase = true) && trimmed.length > 16) {
+            return trimmed
+        }
+        return validateAddonEndpointUrl(trimmed)
+    }
+
     fun validateManifest(manifest: AddonManifest): Result<AddonManifest> {
         val cleanId = manifest.id.trim()
         if (!ID_REGEX.matches(cleanId)) {
@@ -477,21 +519,21 @@ object AddonValidator {
             return Result.failure(IllegalArgumentException("Unsupported addon type: ${manifest.type}."))
         }
 
-        val validBaseUrl = validateHttpsPublicUrl(manifest.baseUrl)?.trimEnd('/')
-            ?: return Result.failure(IllegalArgumentException("Addon baseUrl must be a public HTTPS URL (no trackers or local IPs)."))
+        val validBaseUrl = validateAddonEndpointUrl(manifest.baseUrl)?.trimEnd('/')
+            ?: return Result.failure(IllegalArgumentException("Addon baseUrl must be a valid HTTP or HTTPS URL."))
 
         val rawWebsiteUrl = manifest.websiteUrl.trim()
         val validWebsiteUrl = if (rawWebsiteUrl.isNotEmpty()) {
-            validateHttpsPublicUrl(rawWebsiteUrl)
-                ?: return Result.failure(IllegalArgumentException("Addon websiteUrl must be a public HTTPS URL."))
+            validateAddonEndpointUrl(rawWebsiteUrl)
+                ?: return Result.failure(IllegalArgumentException("Addon websiteUrl must be a valid HTTP or HTTPS URL."))
         } else {
             ""
         }
 
         val sdkUrl = manifest.endpoints.embedSdkUrl.trim()
         val validSdkUrl = if (sdkUrl.isNotEmpty()) {
-            validateHttpsPublicUrl(sdkUrl)
-                ?: return Result.failure(IllegalArgumentException("embedSdkUrl must be a public HTTPS URL."))
+            validateAddonEndpointUrl(sdkUrl)
+                ?: return Result.failure(IllegalArgumentException("embedSdkUrl must be a valid HTTP or HTTPS URL."))
         } else {
             ""
         }
@@ -506,14 +548,14 @@ object AddonValidator {
                 .replace("{episode}", "1")
                 .replace("{season}", "1")
                 .replace("{lang}", "sub")
-            if (validateHttpsPublicUrl(probeUrl) == null) {
-                return Result.failure(IllegalArgumentException("embedPageTemplate must resolve to a public HTTPS URL."))
+            if (validateAddonEndpointUrl(probeUrl) == null) {
+                return Result.failure(IllegalArgumentException("embedPageTemplate must resolve to a valid HTTP or HTTPS URL."))
             }
         }
 
         val sanitizedHosts = manifest.allowedEmbedHosts
             .map { it.trim().lowercase(Locale.ROOT).trimEnd('.') }
-            .filter { it.isNotEmpty() && !isPrivateOrLocalHost(it) && !TrackerBlocker.isBlockedHost(it) }
+            .filter { it.isNotEmpty() && !TrackerBlocker.isBlockedHost(it) }
             .distinct()
 
         // Ensure base host (and website/SDK hosts if provided) are included in allowed embed hosts when absent
@@ -526,7 +568,7 @@ object AddonValidator {
             if (validSdkUrl.isNotEmpty()) {
                 validSdkUrl.toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT)?.let(::add)
             }
-        }.filter { !isPrivateOrLocalHost(it) && !TrackerBlocker.isBlockedHost(it) }
+        }.filter { !TrackerBlocker.isBlockedHost(it) }
 
         val cleanSafety = manifest.safetyParam?.let { sp ->
             val key = sp.query.trim()
@@ -539,7 +581,7 @@ object AddonValidator {
         }
 
         val validLogoUrl = manifest.logoUrl.trim().takeIf { it.isNotEmpty() }?.let { rawLogo ->
-            validateHttpsPublicUrl(rawLogo).orEmpty()
+            validateAddonEndpointUrl(rawLogo).orEmpty()
         }.orEmpty()
 
         val cleanStremioCatalogs = manifest.stremioCatalogs
@@ -564,10 +606,10 @@ object AddonValidator {
                     null
                 } else {
                     val safeSourceUrl = entry.sourceUrl.trim().takeIf { it.isNotEmpty() }?.let {
-                        validateHttpsPublicUrl(it).orEmpty()
+                        validateAddonEndpointUrl(it).orEmpty()
                     }.orEmpty()
                     val safeLogoUrl = entry.logoUrl.trim().takeIf { it.isNotEmpty() }?.let {
-                        validateHttpsPublicUrl(it).orEmpty()
+                        validateAddonEndpointUrl(it).orEmpty()
                     }.orEmpty()
                     val safeInlineScript = if (entry.inlineScript.length <= MAX_INLINE_SCRIPT_CHARS) {
                         entry.inlineScript
@@ -586,6 +628,8 @@ object AddonValidator {
                         description = entry.description.trim().take(240),
                         isEnabled = entry.isEnabled,
                         inlineScript = safeInlineScript,
+                        maintainer = entry.maintainer.trim().take(48),
+                        isNsfw = entry.isNsfw,
                     )
                 }
             }
@@ -641,9 +685,11 @@ object AddonValidator {
                     .filter { it.isNotEmpty() }
                     .distinct(),
                 pluginLists = manifest.pluginLists
-                    .mapNotNull { validateHttpsPublicUrl(it) }
+                    .mapNotNull { validateAddonEndpointUrl(it) }
                     .distinct(),
                 logoUrl = validLogoUrl,
+                maintainer = manifest.maintainer.trim().take(48),
+                isNsfw = manifest.isNsfw || cleanProviders.any { it.isNsfw },
             ),
         )
     }
@@ -654,6 +700,18 @@ object AddonValidator {
         val host = parsed.host.lowercase(Locale.ROOT).trimEnd('.')
         if (isPrivateOrLocalHost(host) || TrackerBlocker.isBlocked(parsed)) return false
         if (allowedHosts.isEmpty()) return false
+        return allowedHosts.any { rawAllowed ->
+            val allowed = rawAllowed.lowercase(Locale.ROOT).trimEnd('.')
+            host == allowed || host.endsWith(".$allowed")
+        }
+    }
+
+    fun isPermissiveEmbedAllowed(urlString: String, allowedHosts: List<String>): Boolean {
+        val parsed = urlString.trim().toHttpUrlOrNull() ?: return false
+        if (TrackerBlocker.isBlocked(parsed)) return false
+        val host = parsed.host.lowercase(Locale.ROOT).trimEnd('.')
+        if (host.isEmpty()) return false
+        if (allowedHosts.isEmpty()) return true
         return allowedHosts.any { rawAllowed ->
             val allowed = rawAllowed.lowercase(Locale.ROOT).trimEnd('.')
             host == allowed || host.endsWith(".$allowed")
@@ -689,11 +747,11 @@ object AddonValidator {
             .replace("{season}", "1")
             .replace("{lang}", "en")
             .toHttpUrlOrNull() ?: return null
-        if (!parsed.isHttps) return null
         val host = parsed.host.lowercase(Locale.ROOT).trimEnd('.')
-        if (host.isEmpty() || isPrivateOrLocalHost(host) || TrackerBlocker.isBlocked(parsed)) return null
-        val defaultPort = parsed.port == 443
-        return if (defaultPort) "https://$host" else "https://$host:${parsed.port}"
+        if (host.isEmpty() || TrackerBlocker.isBlocked(parsed)) return null
+        val scheme = parsed.scheme.lowercase(Locale.ROOT)
+        val isDefaultPort = (scheme == "https" && parsed.port == 443) || (scheme == "http" && parsed.port == 80)
+        return if (isDefaultPort) "$scheme://$host" else "$scheme://$host:${parsed.port}"
     }
 
     fun resolveTemplate(template: String, params: Map<String, String>): String {

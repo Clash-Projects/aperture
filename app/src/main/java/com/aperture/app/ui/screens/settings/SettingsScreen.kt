@@ -108,7 +108,7 @@ private enum class SettingsSubMenu(
     APPEARANCE("Appearance & UI", "Switch between Glass and Classic styles"),
     PLAYBACK("Playback & Subtitles", "Quality, audio, speed, aspect ratio, and captions"),
     GESTURES("Gestures & Controls", "Touch swipes, hold for 2x, seek step, and timer"),
-    ADDONS("Addons", "Movies & TV, Anime, Manga, Novels, Repositories & Testing"),
+    ADDONS("Extensions", "Movies & Series, Anime, Manga, Novels & Repositories"),
     SAFETY("Content & Safety", "NSFW / 18+ content filtering"),
     STORAGE("Storage & Diagnostics", "Cache, watch history, hidden categories, and logs"),
     ABOUT("About & Developer", "App version, links, and creator channels"),
@@ -310,9 +310,9 @@ fun SettingsScreen(
                     item(key = "box_addons") {
                         val enabledCount = installedAddons.count { it.isEnabled }
                         SettingsHubBoxCard(
-                            title = "Addons",
+                            title = "Extensions & Addons",
                             summary = if (installedAddons.isEmpty()) {
-                                "Stremio, Nuvio, CloudStream, Zangetsu & Aperture JSON"
+                                "Movies & Series, Anime, Manga & Novels"
                             } else {
                                 val ecoCount = installedAddons.map { it.manifest.resolvedEcosystem }.distinct().size
                                 "$enabledCount of ${installedAddons.size} active • $ecoCount ecosystem${if (ecoCount == 1) "" else "s"}"
@@ -400,12 +400,14 @@ fun SettingsScreen(
                     contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 118.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    item(key = "submenu_header") {
-                        SettingsSubMenuHeader(
-                            title = menu.title,
-                            subtitle = statusBanner ?: menu.subtitle,
-                            onBack = { activeMenu = SettingsSubMenu.HUB },
-                        )
+                    if (menu != SettingsSubMenu.ADDONS) {
+                        item(key = "submenu_header") {
+                            SettingsSubMenuHeader(
+                                title = menu.title,
+                                subtitle = statusBanner ?: menu.subtitle,
+                                onBack = { activeMenu = SettingsSubMenu.HUB },
+                            )
+                        }
                     }
 
                     item(key = "submenu_body") {
@@ -501,6 +503,10 @@ fun SettingsScreen(
                                     repositories = addonRepositories,
                                     testResults = addonTestResults,
                                     testingAddonIds = testingAddonIds,
+                                    showRepoCreatorBadge = prefs.showRepoCreatorBadge,
+                                    statusMessage = statusBanner,
+                                    onNavigateBack = { activeMenu = SettingsSubMenu.HUB },
+                                    onSetShowRepoCreatorBadge = viewModel::setShowRepoCreatorBadge,
                                     onInstallUrl = { url, eco, cb -> viewModel.installAddonFromUrl(url, eco, cb) },
                                     onInstallJson = { json, eco, cb -> viewModel.installAddonFromJson(json, eco, cb) },
                                     onInstallUri = { uri, eco, cb -> viewModel.installAddonFromUri(uri, eco, cb) },

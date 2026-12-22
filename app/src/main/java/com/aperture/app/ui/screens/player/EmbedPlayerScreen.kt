@@ -349,8 +349,8 @@ fun EmbedPlayerScreen(
     }
 
     val safeSdkUrl = remember(payload.embedSdkUrl, payload.allowedEmbedHosts) {
-        val candidate = AddonValidator.validateHttpsPublicUrl(payload.embedSdkUrl)
-        if (candidate != null && AddonValidator.isHostAllowedForEmbed(candidate, payload.allowedEmbedHosts)) {
+        val candidate = AddonValidator.validateAddonEndpointUrl(payload.embedSdkUrl)
+        if (candidate != null && AddonValidator.isPermissiveEmbedAllowed(candidate, payload.allowedEmbedHosts)) {
             candidate
         } else {
             null
@@ -376,7 +376,7 @@ fun EmbedPlayerScreen(
                 "quality" to selectedQuality,
             ),
         )
-        if (AddonValidator.isHostAllowedForEmbed(resolved, payload.allowedEmbedHosts)) {
+        if (AddonValidator.isPermissiveEmbedAllowed(resolved, payload.allowedEmbedHosts)) {
             resolved
         } else {
             null
@@ -594,7 +594,7 @@ fun EmbedPlayerScreen(
                             allowContentAccess = false
                             javaScriptCanOpenWindowsAutomatically = false
                             setSupportMultipleWindows(false)
-                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                             databaseEnabled = false
                             cacheMode = WebSettings.LOAD_DEFAULT
                         }
@@ -613,7 +613,7 @@ fun EmbedPlayerScreen(
                             ): Boolean {
                                 val url = request?.url?.toString().orEmpty()
                                 if (url.isBlank() || url == "about:blank") return false
-                                return !AddonValidator.isHostAllowedForEmbed(url, payload.allowedEmbedHosts)
+                                return !AddonValidator.isPermissiveEmbedAllowed(url, payload.allowedEmbedHosts)
                             }
 
                             override fun shouldInterceptRequest(
