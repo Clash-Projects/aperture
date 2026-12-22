@@ -490,7 +490,7 @@ fun DetailsScreen(
                                     shape = ctaShape,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = ApertureColors.AccentWhite,
-                                        contentColor = ApertureColors.PureBlack,
+                                        contentColor = ApertureColors.OnAccent,
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
@@ -501,7 +501,7 @@ fun DetailsScreen(
                                     if (state.isResolvingSources) {
                                         ApertureLoadingIndicator(
                                             size = 20.dp,
-                                            color = ApertureColors.PureBlack,
+                                            color = ApertureColors.OnAccent,
                                             strokeWidth = 2.dp,
                                         )
                                     } else {
@@ -867,7 +867,7 @@ fun DetailsScreen(
                                             shape = if (isExpressive) CircleShape else FilterChipDefaults.shape,
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = ApertureColors.AccentWhite,
-                                                selectedLabelColor = ApertureColors.PureBlack,
+                                                selectedLabelColor = ApertureColors.OnAccent,
                                                 containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
                                                 labelColor = ApertureColors.TextSecondary,
                                             ),

@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.aperture.app.BuildConfig
 import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.domain.model.ExpressiveColorTheme
 import com.aperture.app.domain.model.PlayerTarget
 import com.aperture.app.domain.model.UserPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -47,6 +48,7 @@ class UserPreferencesRepository @Inject constructor(
         val SUBTLE_BLUR = booleanPreferencesKey("subtle_blur")
         val ALLOW_NSFW_CONTENT = booleanPreferencesKey("allow_nsfw_content")
         val UI_STYLE = stringPreferencesKey("ui_style")
+        val EXPRESSIVE_COLOR_THEME = stringPreferencesKey("expressive_color_theme")
         val PLAYER_TARGET = stringPreferencesKey("player_target")
         val PLAYER_TARGET_NAME = stringPreferencesKey("player_target_name")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
@@ -83,6 +85,7 @@ class UserPreferencesRepository @Inject constructor(
             subtleBlurEnabled = prefs[Keys.SUBTLE_BLUR] ?: true,
             allowNsfwContent = if (BuildConfig.SAFE_ONLY) false else (prefs[Keys.ALLOW_NSFW_CONTENT] ?: false),
             uiStyle = ApertureUiStyle.fromKey(prefs[Keys.UI_STYLE]).key,
+            expressiveColorTheme = ExpressiveColorTheme.fromKey(prefs[Keys.EXPRESSIVE_COLOR_THEME]).key,
             playerTarget = resolvedTarget,
             playerTargetName = prefs[Keys.PLAYER_TARGET_NAME]?.takeIf { it.isNotBlank() } ?: defaultName,
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
@@ -171,6 +174,12 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun updateUiStyle(style: String) {
         context.dataStore.edit { it[Keys.UI_STYLE] = ApertureUiStyle.fromKey(style).key }
+    }
+
+    suspend fun updateExpressiveColorTheme(theme: String) {
+        context.dataStore.edit {
+            it[Keys.EXPRESSIVE_COLOR_THEME] = ExpressiveColorTheme.fromKey(theme).key
+        }
     }
 
     suspend fun updatePlayerTarget(target: String, label: String) {

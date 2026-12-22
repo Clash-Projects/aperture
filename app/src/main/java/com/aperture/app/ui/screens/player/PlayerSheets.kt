@@ -137,7 +137,7 @@ fun AudioTrackSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = if (isExpressive) 28.dp else 20.dp, topEnd = if (isExpressive) 28.dp else 20.dp),
-        containerColor = if (isExpressive) Color(0xFF101218) else Color(0xFF0C0D10),
+        containerColor = if (isExpressive) ApertureColors.ModalSurface else Color(0xFF0C0D10),
         contentColor = ApertureColors.TextPrimary,
     ) {
         Column(
@@ -252,7 +252,7 @@ fun SubtitleSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = if (isExpressive) 28.dp else 20.dp, topEnd = if (isExpressive) 28.dp else 20.dp),
-        containerColor = if (isExpressive) Color(0xFF101218) else Color(0xFF0C0D10),
+        containerColor = if (isExpressive) ApertureColors.ModalSurface else Color(0xFF0C0D10),
         contentColor = ApertureColors.TextPrimary,
     ) {
         Column(
@@ -428,7 +428,7 @@ fun QualitySheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = if (isExpressive) 28.dp else 20.dp, topEnd = if (isExpressive) 28.dp else 20.dp),
-        containerColor = if (isExpressive) Color(0xFF101218) else Color(0xFF0C0D10),
+        containerColor = if (isExpressive) ApertureColors.ModalSurface else Color(0xFF0C0D10),
         contentColor = ApertureColors.TextPrimary,
     ) {
         Column(
@@ -465,7 +465,7 @@ fun SpeedSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = if (isExpressive) 28.dp else 20.dp, topEnd = if (isExpressive) 28.dp else 20.dp),
-        containerColor = if (isExpressive) Color(0xFF101218) else Color(0xFF0C0D10),
+        containerColor = if (isExpressive) ApertureColors.ModalSurface else Color(0xFF0C0D10),
         contentColor = ApertureColors.TextPrimary,
     ) {
         Column(
@@ -570,7 +570,7 @@ fun MoreSettingsSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = if (isExpressive) 28.dp else 20.dp, topEnd = if (isExpressive) 28.dp else 20.dp),
-        containerColor = if (isExpressive) Color(0xFF101218) else Color(0xFF0C0D10),
+        containerColor = if (isExpressive) ApertureColors.ModalSurface else Color(0xFF0C0D10),
         contentColor = ApertureColors.TextPrimary,
     ) {
         Column(
@@ -778,9 +778,9 @@ private fun SheetOptionRow(
             .clip(rowShape)
             .background(
                 when {
-                    selected && isExpressive -> Color(0xFF222532)
+                    selected && isExpressive -> ApertureColors.ExpressiveContainer
                     selected -> Color(0xFF1E2028)
-                    isExpressive -> Color(0xCC151720)
+                    isExpressive -> ApertureColors.ExpressiveSurface
                     else -> ApertureColors.Charcoal
                 },
             )

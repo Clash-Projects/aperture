@@ -57,12 +57,14 @@ private const val MORPH_SAMPLES = 72
 fun ApertureLoadingIndicator(
     modifier: Modifier = Modifier,
     size: Dp = 36.dp,
-    color: Color = ApertureColors.AccentWhite,
-    containerColor: Color = Color(0xB8181A22),
+    color: Color = Color.Unspecified,
+    containerColor: Color = Color.Unspecified,
     contained: Boolean = false,
     strokeWidth: Dp = 2.5.dp,
 ) {
     val uiStyle = LocalUiStyle.current
+    val resolvedColor = if (color == Color.Unspecified) ApertureColors.AccentWhite else color
+    val resolvedContainer = if (containerColor == Color.Unspecified) ApertureColors.ExpressiveSurface else containerColor
     if (uiStyle != ApertureUiStyle.EXPRESSIVE) {
         if (contained) {
             Box(
@@ -70,19 +72,19 @@ fun ApertureLoadingIndicator(
                 modifier = modifier
                     .size(size)
                     .clip(CircleShape)
-                    .background(containerColor)
+                    .background(resolvedContainer)
                     .border(0.75.dp, ApertureColors.GlassBorder, CircleShape),
             ) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(size * 0.56f),
-                    color = color,
+                    color = resolvedColor,
                     strokeWidth = strokeWidth,
                 )
             }
         } else {
             CircularProgressIndicator(
                 modifier = modifier.size(size),
-                color = color,
+                color = resolvedColor,
                 strokeWidth = strokeWidth,
             )
         }
@@ -135,7 +137,7 @@ fun ApertureLoadingIndicator(
             path.close()
 
             rotate(degrees = rotationDeg, pivot = Offset(cx, cy)) {
-                drawPath(path = path, color = color)
+                drawPath(path = path, color = resolvedColor)
             }
         }
     }
@@ -147,11 +149,11 @@ fun ApertureLoadingIndicator(
             modifier = modifier
                 .size(outerSize)
                 .clip(CircleShape)
-                .background(containerColor)
+                .background(resolvedContainer)
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.14f),
+                            ApertureColors.AccentWhite.copy(alpha = 0.14f),
                             Color.Transparent,
                         ),
                     ),
@@ -160,7 +162,7 @@ fun ApertureLoadingIndicator(
                     width = 0.85.dp,
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.34f),
+                            ApertureColors.AccentWhite.copy(alpha = 0.34f),
                             Color.White.copy(alpha = 0.08f),
                         ),
                     ),
@@ -196,7 +198,7 @@ private fun expressiveShapeRadius(shapeIndex: Int, theta: Float): Float {
 fun ApertureWavyProgressBar(
     progress: Float? = null,
     modifier: Modifier = Modifier,
-    color: Color = ApertureColors.AccentWhite,
+    color: Color = Color.Unspecified,
     trackColor: Color = Color.White.copy(alpha = 0.18f),
     height: Dp = 10.dp,
     strokeWidth: Dp = 3.2.dp,
@@ -205,11 +207,12 @@ fun ApertureWavyProgressBar(
     animateWave: Boolean = true,
 ) {
     val uiStyle = LocalUiStyle.current
+    val resolvedColor = if (color == Color.Unspecified) ApertureColors.AccentWhite else color
     if (uiStyle != ApertureUiStyle.EXPRESSIVE) {
         if (progress != null) {
             LinearProgressIndicator(
                 progress = { progress.coerceIn(0f, 1f) },
-                color = color,
+                color = resolvedColor,
                 trackColor = trackColor,
                 modifier = modifier
                     .fillMaxWidth()
@@ -218,7 +221,7 @@ fun ApertureWavyProgressBar(
             )
         } else {
             LinearProgressIndicator(
-                color = color,
+                color = resolvedColor,
                 trackColor = trackColor,
                 modifier = modifier
                     .fillMaxWidth()
@@ -296,7 +299,7 @@ fun ApertureWavyProgressBar(
             // M3 Expressive end-of-track stop dot
             if (animatedDeterminate < 0.985f) {
                 drawCircle(
-                    color = color.copy(alpha = 0.85f),
+                    color = resolvedColor.copy(alpha = 0.85f),
                     radius = strokePx * 0.55f,
                     center = Offset(size.width - pad, cy),
                 )
@@ -326,7 +329,7 @@ fun ApertureWavyProgressBar(
             }
             drawPath(
                 path = path,
-                color = color,
+                color = resolvedColor,
                 style = Stroke(
                     width = strokePx,
                     cap = StrokeCap.Round,

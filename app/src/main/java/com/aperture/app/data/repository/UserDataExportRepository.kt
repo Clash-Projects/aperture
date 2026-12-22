@@ -18,6 +18,7 @@ import com.aperture.app.data.preferences.AddonWatchAttribution
 import com.aperture.app.data.preferences.AddonWatchHistoryRepository
 import com.aperture.app.data.preferences.HiddenCategoriesRepository
 import com.aperture.app.data.preferences.UserPreferencesRepository
+import com.aperture.app.domain.model.ExpressiveColorTheme
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.UserPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -117,6 +118,7 @@ data class ExportedDownloadEntry(
 @Serializable
 data class ExportedPreferences(
     val uiStyle: String,
+    val expressiveColorTheme: String = ExpressiveColorTheme.BLACK.key,
     val amoledBlackMode: Boolean,
     val preferredQuality: String,
     val preferredAudioLanguage: String,
@@ -322,6 +324,7 @@ class UserDataExportRepository @Inject constructor(
                 downloads = exportedDownloads,
                 preferences = ExportedPreferences(
                     uiStyle = preferences.uiStyle,
+                    expressiveColorTheme = preferences.expressiveColorTheme,
                     amoledBlackMode = preferences.amoledBlackMode,
                     preferredQuality = preferences.preferredQuality,
                     preferredAudioLanguage = preferences.preferredAudioLanguage,

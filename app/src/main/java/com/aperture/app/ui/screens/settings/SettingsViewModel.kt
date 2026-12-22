@@ -170,6 +170,10 @@ class SettingsViewModel @Inject constructor(
         preferencesRepository.updateUiStyle(style)
     }
 
+    fun setExpressiveColorTheme(theme: String) = viewModelScope.launch {
+        preferencesRepository.updateExpressiveColorTheme(theme)
+    }
+
     fun setPlayerTarget(target: String, label: String) = viewModelScope.launch {
         preferencesRepository.updatePlayerTarget(target, label)
     }

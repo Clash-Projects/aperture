@@ -521,7 +521,7 @@ private fun ApertureGlassNavigationRail(
     ) {
         GlassPanel(
             shape = railShape,
-            backgroundColor = if (useGlassUi) Color(0xA6131318) else Color(0xE00C0C0E),
+            backgroundColor = if (useGlassUi) ApertureColors.DockSurface else Color(0xE00C0C0E),
             borderColor = ApertureColors.GlassBorder,
             modifier = Modifier
                 .fillMaxHeight()
@@ -641,13 +641,13 @@ private fun ApertureGlassNavigationBar(
                     .height(62.dp)
                     .clip(CircleShape)
                     .background(
-                        if (isExpressive) Color(0xBD151720) else Color(0xB314151B),
+                        if (isExpressive) ApertureColors.DockSurface else Color(0xB314151B),
                         CircleShape,
                     )
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (isExpressive) 0.16f else 0.14f),
+                                (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (isExpressive) 0.14f else 0.14f),
                                 Color.White.copy(alpha = 0.03f),
                             ),
                         ),
@@ -657,7 +657,7 @@ private fun ApertureGlassNavigationBar(
                         width = if (isExpressive) 0.95.dp else 0.85.dp,
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (isExpressive) 0.40f else 0.36f),
+                                (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (isExpressive) 0.36f else 0.36f),
                                 Color.White.copy(alpha = 0.09f),
                             ),
                         ),
@@ -704,9 +704,9 @@ private fun ApertureGlassNavigationBar(
                     .clip(searchShape)
                     .background(
                         color = when {
-                            isSearchSelected && useGlassUi -> Color.White.copy(alpha = if (isExpressive) 0.26f else 0.22f)
+                            isSearchSelected && useGlassUi -> (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (isExpressive) 0.24f else 0.22f)
                             isSearchSelected -> ApertureColors.CharcoalElevated
-                            isExpressive -> Color(0xBD151720)
+                            isExpressive -> ApertureColors.DockSurface
                             useGlassUi -> Color(0xB314151B)
                             else -> Color(0xEB0E0E12)
                         },
@@ -717,7 +717,7 @@ private fun ApertureGlassNavigationBar(
                         brush = if (useGlassUi) {
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.White.copy(alpha = if (isSearchSelected) 0.48f else 0.36f),
+                                    (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (isSearchSelected) 0.48f else 0.34f),
                                     Color.White.copy(alpha = 0.08f),
                                 ),
                             )
@@ -818,8 +818,8 @@ private fun SlidingNavigationBarContent(
                     brush = if (useGlassUi) {
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (isScrubbingBar) 0.26f else 0.18f),
-                                Color.White.copy(alpha = if (isScrubbingBar) 0.12f else 0.08f),
+                                (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (isScrubbingBar) 0.26f else 0.20f),
+                                (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (isScrubbingBar) 0.14f else 0.09f),
                             ),
                         )
                     } else {
@@ -837,7 +837,7 @@ private fun SlidingNavigationBarContent(
                     brush = if (useGlassUi) {
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (isScrubbingBar) 0.44f else 0.30f),
+                                (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (isScrubbingBar) 0.44f else 0.32f),
                                 Color.White.copy(alpha = 0.08f),
                             ),
                         )

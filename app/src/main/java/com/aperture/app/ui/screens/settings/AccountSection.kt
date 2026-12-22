@@ -534,7 +534,7 @@ private fun AnimatedProfileMenuDialog(
                                                         Icon(
                                                             imageVector = Icons.Rounded.Check,
                                                             contentDescription = "Active",
-                                                            tint = ApertureColors.PureBlack,
+                                                            tint = ApertureColors.OnAccent,
                                                             modifier = Modifier.size(12.dp),
                                                         )
                                                     }
@@ -629,7 +629,7 @@ private fun AnimatedProfileMenuDialog(
                                         enabled = !session.syncing && !session.busy,
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = ApertureColors.AccentWhite,
-                                            contentColor = ApertureColors.PureBlack,
+                                            contentColor = ApertureColors.OnAccent,
                                         ),
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
@@ -641,7 +641,7 @@ private fun AnimatedProfileMenuDialog(
                                         if (session.syncing) {
                                             ApertureLoadingIndicator(
                                                 size = 18.dp,
-                                                color = ApertureColors.PureBlack,
+                                                color = ApertureColors.OnAccent,
                                                 strokeWidth = 2.dp,
                                             )
                                         } else {
@@ -759,7 +759,7 @@ private fun SignedOutAccountCard(
             enabled = !busy,
             colors = ButtonDefaults.buttonColors(
                 containerColor = ApertureColors.AccentWhite,
-                contentColor = ApertureColors.PureBlack,
+                contentColor = ApertureColors.OnAccent,
             ),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
@@ -771,7 +771,7 @@ private fun SignedOutAccountCard(
             if (busy) {
                 ApertureLoadingIndicator(
                     size = 20.dp,
-                    color = ApertureColors.PureBlack,
+                    color = ApertureColors.OnAccent,
                     strokeWidth = 2.dp,
                 )
                 Spacer(Modifier.width(10.dp))
@@ -995,7 +995,7 @@ private fun ProfileEditorDialog(
                         enabled = !saving,
                         onCheckedChange = { kidsProfile = it },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = ApertureColors.PureBlack,
+                            checkedThumbColor = ApertureColors.OnAccent,
                             checkedTrackColor = ApertureColors.AccentWhite,
                         ),
                     )

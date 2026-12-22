@@ -57,7 +57,7 @@ fun UpdateAvailableDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(if (isExpressive) 30.dp else 24.dp),
         containerColor = when {
-            isExpressive -> Color(0xF0151720)
+            isExpressive -> ApertureColors.ModalSurface
             useGlass -> Color(0xEC16161C)
             else -> ApertureColors.CharcoalElevated
         },
@@ -169,7 +169,7 @@ fun UpdateAvailableDialog(
                         onClick = onDownloadHere,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ApertureColors.AccentWhite,
-                            contentColor = ApertureColors.PureBlack,
+                            contentColor = ApertureColors.OnAccent,
                         ),
                         shape = RoundedCornerShape(if (isExpressive) 50 else 12),
                         modifier = Modifier

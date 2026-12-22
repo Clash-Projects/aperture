@@ -98,11 +98,13 @@ import com.aperture.app.R
 import com.aperture.app.data.update.AppUpdateChecker
 import com.aperture.app.data.update.UpdateCheckState
 import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.domain.model.ExpressiveColorTheme
 import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.domain.model.PlayerTarget
 import com.aperture.app.domain.model.UserPreferences
 import com.aperture.app.ui.components.ApertureWavyProgressBar
 import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.ui.components.LocalExpressiveColorTheme
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.apertureFocusRing
@@ -111,6 +113,7 @@ import com.aperture.app.ui.screens.player.ExternalVideoApp
 import com.aperture.app.ui.screens.player.queryInstalledVideoPlayers
 import com.aperture.app.ui.theme.ApertureColors
 import com.aperture.app.ui.theme.ApertureMotion
+import com.aperture.app.ui.theme.expressivePaletteFor
 
 @Composable
 internal fun SettingsSubMenuHeader(
@@ -174,10 +177,12 @@ internal fun SettingsSubMenuHeader(
 internal fun AppearanceSubMenu(
     prefs: UserPreferences,
     onSelectUiStyle: (ApertureUiStyle) -> Unit,
+    onSelectExpressiveColor: (ExpressiveColorTheme) -> Unit,
     onSetAmoledBlack: (Boolean) -> Unit,
     onSetSubtleBlur: (Boolean) -> Unit,
 ) {
     val selectedStyle = ApertureUiStyle.fromKey(prefs.uiStyle)
+    val selectedColorTheme = ExpressiveColorTheme.fromKey(prefs.expressiveColorTheme)
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SettingsSection(title = "UI Style") {
@@ -195,6 +200,7 @@ internal fun AppearanceSubMenu(
                 UiStyleOptionCard(
                     style = ApertureUiStyle.EXPRESSIVE,
                     selected = selectedStyle == ApertureUiStyle.EXPRESSIVE,
+                    expressiveColorTheme = selectedColorTheme,
                     onClick = { onSelectUiStyle(ApertureUiStyle.EXPRESSIVE) },
                     isFeatured = true,
                     modifier = Modifier
@@ -208,6 +214,7 @@ internal fun AppearanceSubMenu(
                     UiStyleOptionCard(
                         style = ApertureUiStyle.GLASS,
                         selected = selectedStyle == ApertureUiStyle.GLASS,
+                        expressiveColorTheme = selectedColorTheme,
                         onClick = { onSelectUiStyle(ApertureUiStyle.GLASS) },
                         modifier = Modifier
                             .weight(1f)
@@ -216,6 +223,7 @@ internal fun AppearanceSubMenu(
                     UiStyleOptionCard(
                         style = ApertureUiStyle.CLASSIC,
                         selected = selectedStyle == ApertureUiStyle.CLASSIC,
+                        expressiveColorTheme = selectedColorTheme,
                         onClick = { onSelectUiStyle(ApertureUiStyle.CLASSIC) },
                         modifier = Modifier
                             .weight(1f)
@@ -225,11 +233,46 @@ internal fun AppearanceSubMenu(
             }
         }
 
+        SettingsSection(title = "M3 Expressive Color Palette") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = if (selectedStyle == ApertureUiStyle.EXPRESSIVE) {
+                        "Pick a surface and tonal accent palette for Material 3 Expressive"
+                    } else {
+                        "Tap any palette below to activate M3 Expressive with that color theme"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ApertureColors.TextTertiary,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ExpressiveColorTheme.entries.forEach { colorTheme ->
+                        ExpressiveColorOptionCard(
+                            colorTheme = colorTheme,
+                            selected = selectedStyle == ApertureUiStyle.EXPRESSIVE &&
+                                selectedColorTheme == colorTheme,
+                            onClick = { onSelectExpressiveColor(colorTheme) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_expressive_color_${colorTheme.key}"),
+                        )
+                    }
+                }
+            }
+        }
+
         SettingsSection(title = "Display & Surface") {
             SettingsToggleRow(
                 icon = Icons.Rounded.Contrast,
                 title = "AMOLED Pure Black",
-                subtitle = "Use true #000000 background for deep contrast on OLED panels",
+                subtitle = "Use true #000000 canvas on Black theme, Glass, and Classic UI",
                 checked = prefs.amoledBlackMode,
                 onCheckedChange = onSetAmoledBlack,
                 modifier = Modifier.testTag("settings_amoled_black"),
@@ -248,15 +291,131 @@ internal fun AppearanceSubMenu(
 }
 
 @Composable
+private fun ExpressiveColorOptionCard(
+    colorTheme: ExpressiveColorTheme,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = remember(colorTheme) { expressivePaletteFor(colorTheme, amoledBlack = true) }
+    val shape = RoundedCornerShape(18.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) palette.accentWhite else ApertureColors.GlassBorderSubtle,
+        animationSpec = ApertureMotion.spatialDefault(),
+        label = "expressive_color_border",
+    )
+
+    Column(
+        modifier = modifier
+            .defaultMinSize(minHeight = 112.dp)
+            .aperturePressScale(interactionSource = interactionSource)
+            .clip(shape)
+            .background(
+                if (selected) palette.expressiveContainer else palette.expressiveSurface,
+            )
+            .border(
+                width = if (selected) 1.5.dp else 0.75.dp,
+                color = borderColor,
+                shape = shape,
+            )
+            .apertureFocusRing(shape = shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick,
+            )
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // Mini color preview showing canvas + elevated container + M3 primary pill
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.pureBlack)
+                .border(0.5.dp, palette.glassBorder, RoundedCornerShape(12.dp))
+                .padding(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.align(Alignment.TopStart),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(palette.accentWhite),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(palette.tertiaryAccent),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(palette.charcoalElevated),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .width(28.dp)
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(palette.accentWhite),
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = colorTheme.label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = "Selected",
+                    tint = palette.accentWhite,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun UiStyleOptionCard(
     style: ApertureUiStyle,
     selected: Boolean,
+    expressiveColorTheme: ExpressiveColorTheme,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isFeatured: Boolean = false,
 ) {
     val isExpressiveOption = style == ApertureUiStyle.EXPRESSIVE
     val isGlassLike = style == ApertureUiStyle.EXPRESSIVE || style == ApertureUiStyle.GLASS
+    val previewPalette = remember(style, expressiveColorTheme) {
+        if (isExpressiveOption) {
+            expressivePaletteFor(expressiveColorTheme, amoledBlack = true)
+        } else {
+            expressivePaletteFor(ExpressiveColorTheme.BLACK, amoledBlack = true)
+        }
+    }
     val shape = RoundedCornerShape(if (isExpressiveOption) 22.dp else 18.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val borderColor by animateColorAsState(
@@ -265,8 +424,8 @@ private fun UiStyleOptionCard(
         label = "ui_style_border",
     )
     val bgColor = when {
-        selected && isExpressiveOption -> Color(0xBD1E212E)
-        isExpressiveOption -> Color(0x88151720)
+        selected && isExpressiveOption -> previewPalette.expressiveContainer
+        isExpressiveOption -> previewPalette.expressiveSurface
         selected && isGlassLike -> Color(0xAA1C1C24)
         isGlassLike -> Color(0x7014141A)
         selected -> ApertureColors.CharcoalElevated
@@ -302,7 +461,7 @@ private fun UiStyleOptionCard(
                 .background(
                     when {
                         isExpressiveOption -> Brush.verticalGradient(
-                            colors = listOf(Color(0xFF1E2230), Color(0xFF0A0B10)),
+                            colors = listOf(previewPalette.heroTopScrim, previewPalette.pureBlack),
                         )
                         isGlassLike -> Brush.verticalGradient(
                             colors = listOf(Color(0xFF1A1B24), Color(0xFF0A0A0E)),
@@ -312,7 +471,7 @@ private fun UiStyleOptionCard(
                         )
                     },
                 )
-                .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(12.dp))
+                .border(0.5.dp, previewPalette.glassBorderSubtle, RoundedCornerShape(12.dp))
                 .padding(8.dp),
         ) {
             Row(
@@ -327,10 +486,16 @@ private fun UiStyleOptionCard(
                         .weight(0.68f)
                         .height(14.dp)
                         .clip(RoundedCornerShape(if (isGlassLike) 8.dp else 5.dp))
-                        .background(if (isGlassLike) Color.White.copy(alpha = 0.14f) else ApertureColors.CharcoalElevated)
+                        .background(
+                            if (isExpressiveOption) previewPalette.accentWhite.copy(alpha = 0.16f)
+                            else if (isGlassLike) Color.White.copy(alpha = 0.14f)
+                            else ApertureColors.CharcoalElevated,
+                        )
                         .border(
                             0.5.dp,
-                            if (isGlassLike) Color.White.copy(alpha = 0.28f) else ApertureColors.GlassBorderSubtle,
+                            if (isExpressiveOption) previewPalette.glassBorder
+                            else if (isGlassLike) Color.White.copy(alpha = 0.28f)
+                            else ApertureColors.GlassBorderSubtle,
                             RoundedCornerShape(if (isGlassLike) 8.dp else 5.dp),
                         ),
                 )
@@ -342,7 +507,7 @@ private fun UiStyleOptionCard(
                         strokeWidth = 2.dp,
                         waveAmplitude = 1.4.dp,
                         wavelength = 14.dp,
-                        color = ApertureColors.ExpressiveSilver,
+                        color = previewPalette.accentWhite,
                         trackColor = Color.White.copy(alpha = 0.2f),
                         modifier = Modifier.weight(0.32f),
                     )
@@ -360,10 +525,16 @@ private fun UiStyleOptionCard(
                         .weight(1f)
                         .height(18.dp)
                         .clip(RoundedCornerShape(if (isGlassLike) 12.dp else 7.dp))
-                        .background(if (isGlassLike) Color(0xB31B1B22) else Color(0xFF151517))
+                        .background(
+                            if (isExpressiveOption) previewPalette.dockSurface
+                            else if (isGlassLike) Color(0xB31B1B22)
+                            else Color(0xFF151517),
+                        )
                         .border(
                             0.75.dp,
-                            if (isGlassLike) Color.White.copy(alpha = 0.32f) else ApertureColors.GlassBorderSubtle,
+                            if (isExpressiveOption) previewPalette.glassBorder
+                            else if (isGlassLike) Color.White.copy(alpha = 0.32f)
+                            else ApertureColors.GlassBorderSubtle,
                             RoundedCornerShape(if (isGlassLike) 12.dp else 7.dp),
                         ),
                     contentAlignment = Alignment.CenterStart,
@@ -374,7 +545,11 @@ private fun UiStyleOptionCard(
                             .width(24.dp)
                             .height(10.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(if (isGlassLike) Color.White.copy(alpha = 0.30f) else ApertureColors.CharcoalElevated),
+                            .background(
+                                if (isExpressiveOption) previewPalette.accentWhite.copy(alpha = 0.42f)
+                                else if (isGlassLike) Color.White.copy(alpha = 0.30f)
+                                else ApertureColors.CharcoalElevated,
+                            ),
                     )
                 }
                 if (isExpressiveOption) {
@@ -382,8 +557,8 @@ private fun UiStyleOptionCard(
                         modifier = Modifier
                             .size(18.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color.White.copy(alpha = 0.22f))
-                            .border(0.75.dp, Color.White.copy(alpha = 0.36f), RoundedCornerShape(6.dp)),
+                            .background(previewPalette.accentWhite.copy(alpha = 0.24f))
+                            .border(0.75.dp, previewPalette.accentWhite.copy(alpha = 0.42f), RoundedCornerShape(6.dp)),
                     )
                 }
             }
@@ -647,7 +822,7 @@ private fun SelectVideoPlayerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (useGlass) Color(0xEC16161C) else ApertureColors.CharcoalElevated,
+        containerColor = if (useGlass) ApertureColors.ModalSurface else ApertureColors.CharcoalElevated,
         title = {
             Text(
                 text = "Default Video Player",
@@ -1231,9 +1406,9 @@ internal fun SettingsToggleRow(
                 null
             },
             colors = SwitchDefaults.colors(
-                checkedThumbColor = ApertureColors.PureBlack,
+                checkedThumbColor = ApertureColors.OnAccent,
                 checkedTrackColor = ApertureColors.AccentWhite,
-                checkedIconColor = ApertureColors.PureBlack,
+                checkedIconColor = ApertureColors.OnAccent,
             ),
         )
     }
@@ -1247,8 +1422,9 @@ internal fun SettingsValueRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    valueColor: Color = ApertureColors.TextSecondary,
+    valueColor: Color = Color.Unspecified,
 ) {
+    val resolvedValueColor = if (valueColor == Color.Unspecified) ApertureColors.TextSecondary else valueColor
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     Row(
         modifier = modifier
@@ -1275,7 +1451,7 @@ internal fun SettingsValueRow(
             Text(
                 text = value,
                 style = MaterialTheme.typography.labelMedium,
-                color = valueColor,
+                color = resolvedValueColor,
                 modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
             )
         }

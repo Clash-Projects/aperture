@@ -37,7 +37,10 @@ fun ProfileAvatar(
     showBorder: Boolean = false,
     contentDescriptionText: String? = null,
 ) {
-    val accentColor = remember(accentColorHex) { parseHexColorOrDefault(accentColorHex) }
+    val fallbackAccent = ApertureColors.AccentWhite
+    val accentColor = remember(accentColorHex, fallbackAccent) {
+        parseHexColorOrDefault(accentColorHex, fallbackAccent)
+    }
     val decodedBitmap = remember(avatarData) {
         if (avatarData.startsWith("data:image/")) {
             AvatarImageHelper.decodeAvatarBitmap(avatarData)
@@ -106,8 +109,8 @@ fun ProfileAvatar(
     }
 }
 
-private fun parseHexColorOrDefault(hex: String): Color {
+private fun parseHexColorOrDefault(hex: String, fallback: Color): Color {
     return runCatching {
         Color(android.graphics.Color.parseColor(hex))
-    }.getOrDefault(ApertureColors.AccentWhite)
+    }.getOrDefault(fallback)
 }

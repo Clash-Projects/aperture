@@ -219,7 +219,7 @@ fun SearchScreen(
                     shape = if (isExpressive) CircleShape else FilterChipDefaults.shape,
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = ApertureColors.AccentWhite,
-                        selectedLabelColor = ApertureColors.PureBlack,
+                        selectedLabelColor = ApertureColors.OnAccent,
                         containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
                         labelColor = ApertureColors.TextSecondary,
                     ),

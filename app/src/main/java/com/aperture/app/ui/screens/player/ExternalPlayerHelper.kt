@@ -235,7 +235,7 @@ fun ExternalQualityPickerDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(if (isExpressive) 30.dp else 24.dp),
         containerColor = when {
-            isExpressive -> Color(0xF0151720)
+            isExpressive -> ApertureColors.ModalSurface
             useGlass -> Color(0xEC16161C)
             else -> ApertureColors.CharcoalElevated
         },
@@ -518,7 +518,7 @@ fun ExternalQualityPickerDialog(
                                 Icon(
                                     imageVector = Icons.Rounded.PlayArrow,
                                     contentDescription = "Play ${stream.qualityLabel}",
-                                    tint = ApertureColors.PureBlack,
+                                    tint = ApertureColors.OnAccent,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }

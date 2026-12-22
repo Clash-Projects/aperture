@@ -103,13 +103,13 @@ fun LiquidGlassSurface(
 ) {
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val resolvedBg = if (isExpressive && backgroundColor == Color(0xBD101114)) {
-        Color(0xC6141720)
+        ApertureColors.DockSurface
     } else {
         backgroundColor
     }
     val borderBrush = Brush.verticalGradient(
         colors = listOf(
-            Color.White.copy(alpha = if (isExpressive) 0.32f else 0.24f),
+            (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (isExpressive) 0.32f else 0.24f),
             Color.White.copy(alpha = 0.08f),
         )
     )
@@ -225,9 +225,9 @@ fun ExpressiveGlassPill(
             .clip(RoundedCornerShape(50))
             .background(
                 when {
-                    active && isExpressive -> Color.White.copy(alpha = 0.25f)
+                    active && isExpressive -> ApertureColors.AccentWhite.copy(alpha = 0.26f)
                     active -> Color.White.copy(alpha = 0.22f)
-                    isExpressive -> Color(0xAD151822)
+                    isExpressive -> ApertureColors.DockSurface.copy(alpha = 0.78f)
                     else -> Color(0x99121318)
                 }
             )
@@ -235,7 +235,7 @@ fun ExpressiveGlassPill(
                 if (isExpressive) 0.85.dp else 0.75.dp,
                 Brush.verticalGradient(
                     listOf(
-                        Color.White.copy(alpha = if (active) 0.44f else 0.28f),
+                        (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (active) 0.46f else 0.28f),
                         Color.White.copy(alpha = 0.08f),
                     )
                 ),

@@ -747,8 +747,8 @@ private fun NativeAddonHomeContent(
                                 shape = chipShape,
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = ApertureColors.AccentWhite,
-                                    selectedLabelColor = ApertureColors.PureBlack,
-                                    containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else if (useGlassUi) Color(0x8A17171D) else ApertureColors.Charcoal,
+                                    selectedLabelColor = ApertureColors.OnAccent,
+                                    containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else if (useGlassUi) ApertureColors.CardSurfaceTranslucent else ApertureColors.Charcoal,
                                     labelColor = ApertureColors.TextSecondary,
                                 ),
                                 border = FilterChipDefaults.filterChipBorder(
@@ -1120,7 +1120,7 @@ private fun AddonHeroBannerPager(
                             shape = heroCtaShape,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ApertureColors.AccentWhite,
-                                contentColor = ApertureColors.PureBlack,
+                                contentColor = ApertureColors.OnAccent,
                             ),
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
@@ -1142,7 +1142,7 @@ private fun AddonHeroBannerPager(
                             shape = heroCtaShape,
                             border = BorderStroke(1.dp, ApertureColors.GlassBorder),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (isExpressiveHero) Color(0x99161822) else Color.Black.copy(alpha = 0.45f),
+                                containerColor = if (isExpressiveHero) ApertureColors.CardSurfaceTranslucent else Color.Black.copy(alpha = 0.45f),
                                 contentColor = ApertureColors.TextPrimary,
                             ),
                             modifier = Modifier
@@ -1343,7 +1343,7 @@ private fun AddonGateScreen(
                         Icon(
                             imageVector = Icons.Rounded.Extension,
                             contentDescription = null,
-                            tint = ApertureColors.PureBlack,
+                            tint = ApertureColors.OnAccent,
                             modifier = Modifier.size(28.dp),
                         )
                     }
@@ -1368,7 +1368,7 @@ private fun AddonGateScreen(
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ApertureColors.AccentWhite,
-                            contentColor = ApertureColors.PureBlack,
+                            contentColor = ApertureColors.OnAccent,
                         ),
                         modifier = Modifier
                             .fillMaxWidth()

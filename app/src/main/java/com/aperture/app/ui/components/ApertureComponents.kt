@@ -77,6 +77,7 @@ import com.aperture.app.R
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ContentSafetyFilter
+import com.aperture.app.domain.model.ExpressiveColorTheme
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.theme.ApertureColors
 import com.aperture.app.ui.theme.ApertureMotion
@@ -88,6 +89,8 @@ val LocalIsTv = compositionLocalOf { false }
 val LocalUseGlassUi = compositionLocalOf { true }
 
 val LocalUiStyle = compositionLocalOf { ApertureUiStyle.EXPRESSIVE }
+
+val LocalExpressiveColorTheme = compositionLocalOf { ExpressiveColorTheme.BLACK }
 
 val LocalSubtleBlur = compositionLocalOf { true }
 
@@ -102,12 +105,17 @@ fun adaptivePosterColumns(availableWidth: Dp): Int =
 fun Modifier.apertureFocusRing(
     shape: Shape = RoundedCornerShape(14.dp),
     @Suppress("UNUSED_PARAMETER") focusedScale: Float = 1.04f,
-    focusedBorderColor: Color = ApertureColors.AccentWhite,
+    focusedBorderColor: Color = Color.Unspecified,
     borderWidth: Dp = 2.5.dp,
 ): Modifier = composed {
     var isFocused by remember { mutableStateOf(false) }
     val isTv = LocalIsTv.current
     val resolvedWidth = if (isTv) 3.dp else borderWidth
+    val resolvedFocusedColor = if (focusedBorderColor == Color.Unspecified) {
+        ApertureColors.AccentWhite
+    } else {
+        focusedBorderColor
+    }
     this
         .onFocusChanged { focusState ->
             val next = focusState.isFocused || focusState.hasFocus
@@ -126,7 +134,7 @@ fun Modifier.apertureFocusRing(
                 )
                 drawOutline(
                     outline = outline,
-                    color = focusedBorderColor,
+                    color = resolvedFocusedColor,
                     style = Stroke(width = strokePx),
                 )
             }
@@ -165,8 +173,8 @@ fun Modifier.aperturePressScale(
 fun GlassPanel(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(20.dp),
-    backgroundColor: Color = ApertureColors.GlassSurface,
-    borderColor: Color = ApertureColors.GlassBorder,
+    backgroundColor: Color = Color.Unspecified,
+    borderColor: Color = Color.Unspecified,
     content: @Composable () -> Unit,
 ) {
     val useGlass = LocalUseGlassUi.current
@@ -174,9 +182,12 @@ fun GlassPanel(
     val subtleBlur = LocalSubtleBlur.current
     val isExpressive = uiStyle == ApertureUiStyle.EXPRESSIVE
     val isTv = LocalIsTv.current
+    val isDefaultBg = backgroundColor == Color.Unspecified || backgroundColor == ApertureColors.GlassSurface
+    val isDefaultBorder = borderColor == Color.Unspecified || borderColor == ApertureColors.GlassBorder
     val resolvedBackground = when {
-        isExpressive && backgroundColor == ApertureColors.GlassSurface -> ApertureColors.ExpressiveSurface
-        useGlass && backgroundColor == ApertureColors.GlassSurface -> Color(0xA6121318)
+        isExpressive && isDefaultBg -> ApertureColors.ExpressiveSurface
+        useGlass && isDefaultBg -> ApertureColors.GlassSurface
+        isDefaultBg -> ApertureColors.GlassSurface
         else -> backgroundColor
     }
     val topBorderAlpha = when {
@@ -184,12 +195,13 @@ fun GlassPanel(
         useGlass -> 0.28f
         else -> 0.16f
     }
-    val borderModifier = if (useGlass && borderColor == ApertureColors.GlassBorder) {
+    val resolvedBorderColor = if (isDefaultBorder) ApertureColors.GlassBorder else borderColor
+    val borderModifier = if (useGlass && isDefaultBorder) {
         Modifier.border(
             width = if (isExpressive) 0.85.dp else 0.75.dp,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = topBorderAlpha),
+                    ApertureColors.AccentWhite.copy(alpha = topBorderAlpha),
                     Color.White.copy(alpha = 0.11f),
                     Color.White.copy(alpha = 0.04f),
                 ),
@@ -197,7 +209,7 @@ fun GlassPanel(
             shape = shape,
         )
     } else {
-        Modifier.border(BorderStroke(0.65.dp, borderColor), shape)
+        Modifier.border(BorderStroke(0.65.dp, resolvedBorderColor), shape)
     }
 
     Surface(
@@ -880,7 +892,7 @@ fun ErrorStateView(
                     onClick = onRetry,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ApertureColors.AccentWhite,
-                        contentColor = ApertureColors.PureBlack,
+                        contentColor = ApertureColors.OnAccent,
                     ),
                 ) {
                     Icon(
@@ -1113,7 +1125,7 @@ fun InlineErrorRetryCard(
                 onClick = onRetry,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ApertureColors.AccentWhite,
-                    contentColor = ApertureColors.PureBlack,
+                    contentColor = ApertureColors.OnAccent,
                 ),
             ) {
                 Icon(

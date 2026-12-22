@@ -452,7 +452,7 @@ fun HomeScreen(
                                             color = when {
                                                 selected -> ApertureColors.AccentWhite
                                                 isExpressive -> ApertureColors.ExpressiveSurface
-                                                useGlassUi -> Color(0x8A17171D)
+                                                useGlassUi -> ApertureColors.CardSurfaceTranslucent
                                                 else -> ApertureColors.Charcoal
                                             },
                                             border = if (selected) {
@@ -468,7 +468,7 @@ fun HomeScreen(
                                                 text = chip,
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                color = if (selected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                                                color = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
                                                 maxLines = 1,
                                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                                             )
@@ -1042,7 +1042,7 @@ private fun NoAddonHomeEmptyState(
                 shape = emptyActionShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ApertureColors.AccentWhite,
-                    contentColor = ApertureColors.PureBlack,
+                    contentColor = ApertureColors.OnAccent,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1462,14 +1462,14 @@ private fun ActiveAddonSwitcherDialog(
                                 Icon(
                                     imageVector = icon,
                                     contentDescription = null,
-                                    tint = if (isSelected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                                    tint = if (isSelected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
                                     modifier = Modifier.size(15.dp),
                                 )
                                 Text(
                                     text = category.shortLabel,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (isSelected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                                    color = if (isSelected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
                                 )
                             }
                         }
@@ -1819,7 +1819,7 @@ private fun ActiveAddonSwitcherDialog(
                                                         onToggleProvider(manifest.id, provider.id, checked)
                                                     },
                                                     colors = SwitchDefaults.colors(
-                                                        checkedThumbColor = ApertureColors.PureBlack,
+                                                        checkedThumbColor = ApertureColors.OnAccent,
                                                         checkedTrackColor = ApertureColors.AccentWhite,
                                                     ),
                                                 )
@@ -1837,7 +1837,7 @@ private fun ActiveAddonSwitcherDialog(
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ApertureColors.AccentWhite,
-                        contentColor = ApertureColors.PureBlack,
+                        contentColor = ApertureColors.OnAccent,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1956,7 +1956,7 @@ private fun HomeQuickAddAddonDialog(
                             label = { Text("Auto") },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = ApertureColors.AccentWhite,
-                                selectedLabelColor = ApertureColors.PureBlack,
+                                selectedLabelColor = ApertureColors.OnAccent,
                             ),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         )
@@ -1968,7 +1968,7 @@ private fun HomeQuickAddAddonDialog(
                             label = { Text(eco.displayName) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = ApertureColors.AccentWhite,
-                                selectedLabelColor = ApertureColors.PureBlack,
+                                selectedLabelColor = ApertureColors.OnAccent,
                             ),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         )
@@ -1982,7 +1982,7 @@ private fun HomeQuickAddAddonDialog(
                             label = { Text(option) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = ApertureColors.AccentWhite,
-                                selectedLabelColor = ApertureColors.PureBlack,
+                                selectedLabelColor = ApertureColors.OnAccent,
                             ),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         )
@@ -2151,7 +2151,7 @@ private fun FeaturedBannerPager(
                             shape = heroCtaShape,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ApertureColors.AccentWhite,
-                                contentColor = ApertureColors.PureBlack,
+                                contentColor = ApertureColors.OnAccent,
                             ),
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
@@ -2173,7 +2173,7 @@ private fun FeaturedBannerPager(
                             shape = heroCtaShape,
                             border = BorderStroke(if (isExpressiveHero) 1.dp else 1.dp, ApertureColors.GlassBorder),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (isExpressiveHero) Color(0x99161822) else Color.Black.copy(alpha = 0.45f),
+                                containerColor = if (isExpressiveHero) ApertureColors.CardSurfaceTranslucent else Color.Black.copy(alpha = 0.45f),
                                 contentColor = ApertureColors.TextPrimary,
                             ),
                             modifier = Modifier

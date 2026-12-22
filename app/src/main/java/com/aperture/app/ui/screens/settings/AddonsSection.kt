@@ -431,7 +431,7 @@ private fun ExtensionsWorkspaceTopBar(
                             text = installedCount.toString(),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = ApertureColors.PureBlack,
+                            color = ApertureColors.OnAccent,
                         )
                     }
                 }
@@ -571,7 +571,7 @@ private fun WorkspaceModeSwitcher(
                         Icon(
                             imageVector = icon,
                             contentDescription = label,
-                            tint = if (selected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                            tint = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -579,7 +579,7 @@ private fun WorkspaceModeSwitcher(
                             text = label,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (selected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                            color = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
                             maxLines = 1,
                         )
                     }
@@ -630,7 +630,7 @@ private fun CategorySelectorBar(
                             Icon(
                                 imageVector = categoryIcon(cat),
                                 contentDescription = cat.label,
-                                tint = if (selected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                                tint = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
                                 modifier = Modifier.size(17.dp),
                             )
                             if (selected || showAllLabels) {
@@ -639,7 +639,7 @@ private fun CategorySelectorBar(
                                     text = cat.shortLabel,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                                    color = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -776,7 +776,7 @@ private fun ExtensionsWorkspaceContent(
                                 text = tab.label,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isSelected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                                color = if (isSelected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
                             )
                         }
                     }
@@ -920,8 +920,8 @@ private fun ExtensionsWorkspaceContent(
                     label = { Text("All") },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = ApertureColors.AccentWhite,
-                        selectedLabelColor = ApertureColors.PureBlack,
-                        selectedLeadingIconColor = ApertureColors.PureBlack,
+                        selectedLabelColor = ApertureColors.OnAccent,
+                        selectedLeadingIconColor = ApertureColors.OnAccent,
                         containerColor = ApertureColors.Charcoal,
                         labelColor = ApertureColors.TextSecondary,
                         iconColor = ApertureColors.TextSecondary,
@@ -964,7 +964,7 @@ private fun ExtensionsWorkspaceContent(
                     label = { Text(eco.displayName) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = ApertureColors.AccentWhite,
-                        selectedLabelColor = ApertureColors.PureBlack,
+                        selectedLabelColor = ApertureColors.OnAccent,
                         containerColor = ApertureColors.Charcoal,
                         labelColor = ApertureColors.TextPrimary,
                     ),
@@ -1060,7 +1060,7 @@ private fun ExtensionsWorkspaceContent(
                                 text = "Update All",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = ApertureColors.PureBlack,
+                                color = ApertureColors.OnAccent,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                             )
                         }
@@ -1243,7 +1243,7 @@ private fun RepositoriesWorkspaceContent(
                     checked = showRepoCreatorBadge,
                     onCheckedChange = onToggleShowCreatorBadge,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = ApertureColors.PureBlack,
+                        checkedThumbColor = ApertureColors.OnAccent,
                         checkedTrackColor = ApertureColors.AccentWhite,
                     ),
                     modifier = Modifier.testTag("repo_creator_badge_switch"),
@@ -1538,7 +1538,7 @@ private fun ExtensionTestingWorkspaceContent(
                             Icon(
                                 imageVector = icon,
                                 contentDescription = mode.label,
-                                tint = if (selected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                                tint = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -1546,7 +1546,7 @@ private fun ExtensionTestingWorkspaceContent(
                                 text = mode.label,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (selected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                                color = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
                             )
                         }
                     }
@@ -1705,7 +1705,7 @@ private fun ExtensionTestingWorkspaceContent(
                                             Icon(
                                                 imageVector = Icons.Rounded.Check,
                                                 contentDescription = "Selected",
-                                                tint = ApertureColors.PureBlack,
+                                                tint = ApertureColors.OnAccent,
                                                 modifier = Modifier.size(15.dp),
                                             )
                                         }
@@ -1777,7 +1777,7 @@ private fun ExtensionTestingWorkspaceContent(
                     shape = RoundedCornerShape(24.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ApertureColors.AccentWhite,
-                        contentColor = ApertureColors.PureBlack,
+                        contentColor = ApertureColors.OnAccent,
                         disabledContainerColor = ApertureColors.CharcoalElevated,
                         disabledContentColor = ApertureColors.TextTertiary,
                     ),
@@ -1790,7 +1790,7 @@ private fun ExtensionTestingWorkspaceContent(
                         ApertureLoadingIndicator(
                             size = 20.dp,
                             strokeWidth = 2.dp,
-                            color = ApertureColors.PureBlack,
+                            color = ApertureColors.OnAccent,
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Testing...", fontWeight = FontWeight.SemiBold)
@@ -1997,7 +1997,7 @@ private fun InstalledAddonRowCard(
                         .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
                         .testTag("addon_toggle_${manifest.id}"),
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = ApertureColors.PureBlack,
+                        checkedThumbColor = ApertureColors.OnAccent,
                         checkedTrackColor = ApertureColors.AccentWhite,
                     ),
                 )
@@ -2160,13 +2160,13 @@ private fun AvailableProviderRowCard(
                         ApertureLoadingIndicator(
                             size = 20.dp,
                             strokeWidth = 2.dp,
-                            color = ApertureColors.PureBlack,
+                            color = ApertureColors.OnAccent,
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.Download,
                             contentDescription = "Install ${provider.name}",
-                            tint = ApertureColors.PureBlack,
+                            tint = ApertureColors.OnAccent,
                             modifier = Modifier.size(19.dp),
                         )
                     }
@@ -2224,7 +2224,7 @@ private fun MetadataBadgePill(
     }
     val textColor = when {
         isWarning -> ApertureColors.ErrorRed
-        highlighted -> ApertureColors.PureBlack
+        highlighted -> ApertureColors.OnAccent
         else -> ApertureColors.TextPrimary
     }
     val shape = RoundedCornerShape(6.dp)
@@ -2294,7 +2294,7 @@ private fun EmptyAddonStateCard(
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ApertureColors.AccentWhite,
-                        contentColor = ApertureColors.PureBlack,
+                        contentColor = ApertureColors.OnAccent,
                     ),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {

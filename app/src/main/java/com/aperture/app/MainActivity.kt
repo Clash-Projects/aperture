@@ -33,10 +33,12 @@ import com.aperture.app.data.cloud.AccountRepository
 import com.aperture.app.data.tracker.TraktAuthRepository
 import com.aperture.app.data.update.AppUpdateChecker
 import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.domain.model.ExpressiveColorTheme
 import com.aperture.app.ui.components.ApertureBrandMark
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.AppOpenRefreshHintPopup
 import com.aperture.app.ui.components.LocalAllowNsfw
+import com.aperture.app.ui.components.LocalExpressiveColorTheme
 import com.aperture.app.ui.components.LocalSubtleBlur
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
@@ -119,13 +121,16 @@ class MainActivity : ComponentActivity() {
             }
 
             val uiStyle = ApertureUiStyle.fromKey(prefs.uiStyle)
+            val expressiveColorTheme = ExpressiveColorTheme.fromKey(prefs.expressiveColorTheme)
             ApertureTheme(
                 amoledBlack = prefs.amoledBlackMode,
                 uiStyle = uiStyle,
+                expressiveColorTheme = expressiveColorTheme,
             ) {
                 CompositionLocalProvider(
                     LocalAllowNsfw provides prefs.allowNsfwContent,
                     LocalUiStyle provides uiStyle,
+                    LocalExpressiveColorTheme provides expressiveColorTheme,
                     LocalUseGlassUi provides (uiStyle == ApertureUiStyle.EXPRESSIVE || uiStyle == ApertureUiStyle.GLASS),
                     LocalSubtleBlur provides prefs.subtleBlurEnabled,
                 ) {

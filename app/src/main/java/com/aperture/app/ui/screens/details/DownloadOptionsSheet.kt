@@ -136,7 +136,7 @@ fun DownloadOptionsSheet(
         onDismissRequest = { if (!state.isQueueingDownloads) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = if (isExpressive) 28.dp else 20.dp, topEnd = if (isExpressive) 28.dp else 20.dp),
-        containerColor = if (isExpressive) androidx.compose.ui.graphics.Color(0xFF101218) else ApertureColors.SurfaceDark,
+        containerColor = if (isExpressive) ApertureColors.ModalSurface else ApertureColors.SurfaceDark,
         contentColor = ApertureColors.TextPrimary,
     ) {
         Column(
@@ -230,7 +230,7 @@ fun DownloadOptionsSheet(
                                         .testTag("download_season_chip_${season.seasonNumber}"),
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = ApertureColors.AccentWhite,
-                                        selectedLabelColor = ApertureColors.PureBlack,
+                                        selectedLabelColor = ApertureColors.OnAccent,
                                         containerColor = ApertureColors.Charcoal,
                                         labelColor = ApertureColors.TextSecondary,
                                     ),
@@ -317,7 +317,7 @@ fun DownloadOptionsSheet(
                                     .testTag("download_episode_chip_$epNum"),
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = ApertureColors.AccentWhite,
-                                    selectedLabelColor = ApertureColors.PureBlack,
+                                    selectedLabelColor = ApertureColors.OnAccent,
                                     containerColor = ApertureColors.Charcoal,
                                     labelColor = ApertureColors.TextSecondary,
                                 ),
@@ -372,7 +372,7 @@ fun DownloadOptionsSheet(
                                     .testTag("download_dub_chip_${dub.languageCode.lowercase()}"),
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = ApertureColors.AccentWhite,
-                                    selectedLabelColor = ApertureColors.PureBlack,
+                                    selectedLabelColor = ApertureColors.OnAccent,
                                     containerColor = ApertureColors.Charcoal,
                                     labelColor = ApertureColors.TextSecondary,
                                 ),
@@ -518,7 +518,7 @@ fun DownloadOptionsSheet(
                                 .testTag("download_subtitle_none"),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = ApertureColors.AccentWhite,
-                                selectedLabelColor = ApertureColors.PureBlack,
+                                selectedLabelColor = ApertureColors.OnAccent,
                                 containerColor = ApertureColors.Charcoal,
                                 labelColor = ApertureColors.TextSecondary,
                             ),
@@ -534,7 +534,7 @@ fun DownloadOptionsSheet(
                                     .testTag("download_subtitle_${sub.languageCode.lowercase().ifBlank { "track" }}"),
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = ApertureColors.AccentWhite,
-                                    selectedLabelColor = ApertureColors.PureBlack,
+                                    selectedLabelColor = ApertureColors.OnAccent,
                                     containerColor = ApertureColors.Charcoal,
                                     labelColor = ApertureColors.TextSecondary,
                                 ),
@@ -578,7 +578,7 @@ fun DownloadOptionsSheet(
                 border = BorderStroke(0.dp, ApertureColors.PureBlack),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ApertureColors.AccentWhite,
-                    contentColor = ApertureColors.PureBlack,
+                    contentColor = ApertureColors.OnAccent,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -588,7 +588,7 @@ fun DownloadOptionsSheet(
                 if (state.isQueueingDownloads) {
                     ApertureLoadingIndicator(
                         size = 20.dp,
-                        color = ApertureColors.PureBlack,
+                        color = ApertureColors.OnAccent,
                         strokeWidth = 2.dp,
                     )
                 } else {

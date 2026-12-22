@@ -199,7 +199,7 @@ fun LibraryScreen(
                         color = when {
                             selected -> ApertureColors.AccentWhite
                             isExpressive -> ApertureColors.ExpressiveSurface
-                            else -> Color(0x8A17171D)
+                            else -> ApertureColors.CardSurfaceTranslucent
                         },
                         border = if (selected) {
                             null
@@ -223,7 +223,7 @@ fun LibraryScreen(
                                 text = title,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (selected) ApertureColors.PureBlack else ApertureColors.TextSecondary,
+                                color = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
                                 maxLines = 1,
                             )
                         }

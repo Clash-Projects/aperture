@@ -94,7 +94,7 @@ internal fun EmbedPlayerSettingsSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = if (isExpressive) 28.dp else 20.dp, topEnd = if (isExpressive) 28.dp else 20.dp),
-        containerColor = if (isExpressive) Color(0xFF101218) else Color(0xFF0C0D10),
+        containerColor = if (isExpressive) ApertureColors.ModalSurface else Color(0xFF0C0D10),
         contentColor = Color.White,
         dragHandle = {
             Box(
@@ -254,7 +254,7 @@ internal fun EmbedPlayerSettingsSheet(
                     checked = passThroughTouches,
                     onCheckedChange = onTogglePassThroughTouches,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = ApertureColors.PureBlack,
+                        checkedThumbColor = ApertureColors.OnAccent,
                         checkedTrackColor = ApertureColors.AccentWhite,
                     ),
                 )

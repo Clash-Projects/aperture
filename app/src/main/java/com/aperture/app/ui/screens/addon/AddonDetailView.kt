@@ -426,9 +426,9 @@ fun AddonDetailView(
                         shape = primaryCtaShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ApertureColors.AccentWhite,
-                            contentColor = ApertureColors.PureBlack,
+                            contentColor = ApertureColors.OnAccent,
                             disabledContainerColor = ApertureColors.AccentWhite.copy(alpha = 0.72f),
-                            disabledContentColor = ApertureColors.PureBlack,
+                            disabledContentColor = ApertureColors.OnAccent,
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -440,7 +440,7 @@ fun AddonDetailView(
                         if (isResolvingPlayback) {
                             ApertureLoadingIndicator(
                                 size = 18.dp,
-                                color = ApertureColors.PureBlack,
+                                color = ApertureColors.OnAccent,
                                 strokeWidth = 2.dp,
                             )
                             Spacer(Modifier.size(8.dp))
@@ -715,7 +715,7 @@ fun AddonDetailView(
                                             shape = chipShape,
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = ApertureColors.AccentWhite,
-                                                selectedLabelColor = ApertureColors.PureBlack,
+                                                selectedLabelColor = ApertureColors.OnAccent,
                                                 containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
                                                 labelColor = ApertureColors.TextSecondary,
                                             ),
@@ -749,7 +749,7 @@ fun AddonDetailView(
                                             shape = chipShape,
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = ApertureColors.AccentWhite,
-                                                selectedLabelColor = ApertureColors.PureBlack,
+                                                selectedLabelColor = ApertureColors.OnAccent,
                                                 containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
                                                 labelColor = ApertureColors.TextSecondary,
                                             ),
@@ -870,7 +870,7 @@ fun AddonDetailView(
                                     shape = chipShape,
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = ApertureColors.AccentWhite,
-                                        selectedLabelColor = ApertureColors.PureBlack,
+                                        selectedLabelColor = ApertureColors.OnAccent,
                                         containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
                                         labelColor = ApertureColors.TextSecondary,
                                     ),

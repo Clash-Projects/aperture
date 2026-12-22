@@ -198,7 +198,7 @@ internal fun RepositoryManagementDialog(
                             label = { Text("Auto") },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = ApertureColors.AccentWhite,
-                                selectedLabelColor = ApertureColors.PureBlack,
+                                selectedLabelColor = ApertureColors.OnAccent,
                             ),
                             modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp)),
                         )
@@ -210,7 +210,7 @@ internal fun RepositoryManagementDialog(
                             label = { Text(eco.displayName) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = ApertureColors.AccentWhite,
-                                selectedLabelColor = ApertureColors.PureBlack,
+                                selectedLabelColor = ApertureColors.OnAccent,
                             ),
                             modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp)),
                         )
@@ -226,7 +226,7 @@ internal fun RepositoryManagementDialog(
                             label = { Text(option) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = ApertureColors.AccentWhite,
-                                selectedLabelColor = ApertureColors.PureBlack,
+                                selectedLabelColor = ApertureColors.OnAccent,
                             ),
                             modifier = Modifier
                                 .apertureFocusRing(shape = RoundedCornerShape(10.dp))
@@ -314,7 +314,7 @@ internal fun RepositoryManagementDialog(
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ApertureColors.AccentWhite,
-                            contentColor = ApertureColors.PureBlack,
+                            contentColor = ApertureColors.OnAccent,
                         ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
@@ -325,7 +325,7 @@ internal fun RepositoryManagementDialog(
                             ApertureLoadingIndicator(
                                 size = 18.dp,
                                 strokeWidth = 2.dp,
-                                color = ApertureColors.PureBlack,
+                                color = ApertureColors.OnAccent,
                             )
                         } else {
                             Text("Fetch Repository", fontWeight = FontWeight.SemiBold)
@@ -375,7 +375,7 @@ internal fun RepositoryManagementDialog(
                                 label = { Text("${repo.name} (${repo.providers.size})") },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = ApertureColors.AccentWhite,
-                                    selectedLabelColor = ApertureColors.PureBlack,
+                                    selectedLabelColor = ApertureColors.OnAccent,
                                     containerColor = ApertureColors.PureBlack.copy(alpha = 0.5f),
                                 ),
                             )
@@ -536,7 +536,7 @@ internal fun RepositoryManagementDialog(
                                         },
                                         colors = CheckboxDefaults.colors(
                                             checkedColor = ApertureColors.AccentWhite,
-                                            checkmarkColor = ApertureColors.PureBlack,
+                                            checkmarkColor = ApertureColors.OnAccent,
                                         ),
                                     )
                                     ProviderEntryLogo(
@@ -621,7 +621,7 @@ internal fun RepositoryManagementDialog(
                                 },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = ApertureColors.AccentWhite,
-                                    contentColor = ApertureColors.PureBlack,
+                                    contentColor = ApertureColors.OnAccent,
                                 ),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
@@ -867,7 +867,7 @@ internal fun AddonSettingsAndDetailsDialog(
                     checked = addon.isEnabled,
                     onCheckedChange = onToggleEnabled,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = ApertureColors.PureBlack,
+                        checkedThumbColor = ApertureColors.OnAccent,
                         checkedTrackColor = ApertureColors.AccentWhite,
                     ),
                 )
@@ -1069,7 +1069,7 @@ internal fun AddonSettingsAndDetailsDialog(
                                         checked = prov.isEnabled,
                                         onCheckedChange = { onToggleProvider(prov.id, it) },
                                         colors = SwitchDefaults.colors(
-                                            checkedThumbColor = ApertureColors.PureBlack,
+                                            checkedThumbColor = ApertureColors.OnAccent,
                                             checkedTrackColor = ApertureColors.AccentWhite,
                                         ),
                                     )

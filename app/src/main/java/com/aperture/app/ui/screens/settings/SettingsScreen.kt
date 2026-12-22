@@ -92,7 +92,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.BuildConfig
 import com.aperture.app.data.update.UpdateCheckState
 import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.domain.model.ExpressiveColorTheme
 import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.ui.components.LocalExpressiveColorTheme
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
@@ -183,8 +185,8 @@ fun SettingsScreen(
         Modifier.background(
             Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xFF101218),
-                    Color(0xFF060608),
+                    ApertureColors.HeroTopScrim,
+                    ApertureColors.HeroBottomScrim,
                     ApertureColors.PureBlack,
                 ),
             ),
@@ -288,11 +290,17 @@ fun SettingsScreen(
 
                     // Appearance & UI Style Box (M3 Expressive vs Glass vs Classic)
                     item(key = "box_appearance") {
+                        val activeColorTheme = ExpressiveColorTheme.fromKey(prefs.expressiveColorTheme)
+                        val surfaceSummary = when {
+                            currentUiStyle == ApertureUiStyle.EXPRESSIVE -> "${activeColorTheme.label} palette"
+                            prefs.amoledBlackMode -> "AMOLED Black"
+                            else -> "Dark Surface"
+                        }
                         SettingsHubBoxCard(
                             title = "Appearance & UI",
-                            summary = "${currentUiStyle.label} interface • ${if (prefs.amoledBlackMode) "AMOLED Black" else "Dark Surface"}",
+                            summary = "${currentUiStyle.label} interface • $surfaceSummary",
                             icon = if (currentUiStyle == ApertureUiStyle.CLASSIC) Icons.Rounded.Layers else Icons.Rounded.AutoAwesome,
-                            badge = currentUiStyle.label,
+                            badge = if (currentUiStyle == ApertureUiStyle.EXPRESSIVE) activeColorTheme.label else currentUiStyle.label,
                             onClick = { activeMenu = SettingsSubMenu.APPEARANCE },
                             modifier = Modifier.testTag("settings_box_appearance"),
                         )
@@ -496,6 +504,13 @@ fun SettingsScreen(
                                     onSelectUiStyle = { style ->
                                         viewModel.setUiStyle(style.key)
                                         statusBanner = "${style.label} UI enabled"
+                                    },
+                                    onSelectExpressiveColor = { colorTheme ->
+                                        viewModel.setExpressiveColorTheme(colorTheme.key)
+                                        if (ApertureUiStyle.fromKey(prefs.uiStyle) != ApertureUiStyle.EXPRESSIVE) {
+                                            viewModel.setUiStyle(ApertureUiStyle.EXPRESSIVE.key)
+                                        }
+                                        statusBanner = "M3 Expressive • ${colorTheme.label} colors applied"
                                     },
                                     onSetAmoledBlack = viewModel::setAmoledBlack,
                                     onSetSubtleBlur = viewModel::setSubtleBlur,

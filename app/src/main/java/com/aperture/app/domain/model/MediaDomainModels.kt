@@ -206,6 +206,33 @@ enum class ApertureUiStyle(
     }
 }
 
+enum class ExpressiveColorTheme(
+    val key: String,
+    val label: String,
+    val description: String,
+) {
+    BLACK(
+        key = "black",
+        label = "Black",
+        description = "Deep OLED black canvas with frosted silver glass",
+    ),
+    GRAY(
+        key = "gray",
+        label = "Gray",
+        description = "Neutral smoky graphite surfaces & platinum accents",
+    ),
+    GOOGLE_DEFAULT(
+        key = "google_default",
+        label = "Google Default",
+        description = "Official Material 3 baseline lavender & plum tonal palette",
+    );
+
+    companion object {
+        fun fromKey(key: String?): ExpressiveColorTheme =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: BLACK
+    }
+}
+
 object PlayerTarget {
     const val APERTURE = "aperture"
     const val EXTERNAL_ASK = "external_ask"
@@ -235,6 +262,7 @@ data class UserPreferences(
     val subtleBlurEnabled: Boolean = true,
     val allowNsfwContent: Boolean = false,
     val uiStyle: String = ApertureUiStyle.EXPRESSIVE.key,
+    val expressiveColorTheme: String = ExpressiveColorTheme.BLACK.key,
     val playerTarget: String = PlayerTarget.APERTURE,
     val playerTargetName: String = "Aperture Player",
     val autoCheckUpdates: Boolean = true,

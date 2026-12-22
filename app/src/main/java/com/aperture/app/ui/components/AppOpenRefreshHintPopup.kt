@@ -91,7 +91,7 @@ fun AppOpenRefreshHintPopup(
                     .clip(bannerShape)
                     .background(
                         when {
-                            isExpressive -> Color(0xDC151720)
+                            isExpressive -> ApertureColors.ModalSurface
                             useGlass -> Color(0xD8141418)
                             else -> Color(0xEB141417)
                         },
@@ -100,7 +100,7 @@ fun AppOpenRefreshHintPopup(
                         width = if (isExpressive) 0.9.dp else 0.75.dp,
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (isExpressive) 0.36f else 0.24f),
+                                (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (isExpressive) 0.36f else 0.24f),
                                 Color.White.copy(alpha = 0.08f),
                             ),
                         ),
