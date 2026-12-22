@@ -70,7 +70,7 @@ object AddonManifestParser {
 
         val inferredBaseUrl = resolveBaseUrlOrFallback(obj, sourceUrl)
         val combinedProviders = parseProviderEntries(
-            elem = obj["providers"] ?: obj["scrapers"] ?: obj["plugins"] ?: obj["sources"],
+            elem = obj["providers"] ?: obj["scrapers"] ?: obj["plugins"] ?: obj["sources"] ?: obj["addons"],
             fallbackBaseUrl = inferredBaseUrl,
         )
         val pluginListUrls = parseStringArray(obj["pluginLists"])
@@ -83,6 +83,7 @@ object AddonManifestParser {
             obj.containsKey("plugins") ||
             obj.containsKey("sources") ||
             obj.containsKey("providers") ||
+            obj.containsKey("addons") ||
             obj.containsKey("extractors") ||
             rawType.equals("JS_PLUGIN", ignoreCase = true) ||
             rawType.equals(AddonManifest.TYPE_PROVIDER_REPO, ignoreCase = true) ||
@@ -873,6 +874,7 @@ object AddonManifestParser {
                     val resolvedEntryUrl = resolveRelativeOrAbsoluteUrl(rawEntryUrl, fallbackBaseUrl).orEmpty()
                     val streamPath = (entry["streamPath"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
                     val rawLogo = ((entry["logo"] as? JsonPrimitive)?.contentOrNull
+                        ?: (entry["logoUrl"] as? JsonPrimitive)?.contentOrNull
                         ?: (entry["iconUrl"] as? JsonPrimitive)?.contentOrNull
                         ?: (entry["icon"] as? JsonPrimitive)?.contentOrNull)
                         ?.trim()

@@ -771,36 +771,70 @@ class AddonRepository @Inject constructor(
         }
 
         val cleanLang = preferredLanguage.trim().lowercase(Locale.ROOT)
-        val normalizedProviders = chosenProviders.map { prov ->
-            val langs = if (cleanLang.isNotEmpty() && prov.languages.none { it.equals(cleanLang, true) }) {
-                (listOf(cleanLang) + prov.languages).distinct()
-            } else {
-                prov.languages
+        val (manifestEntries, directProviderEntries) = chosenProviders.partition { prov ->
+            val cleanUrl = prov.sourceUrl.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+            cleanUrl.endsWith(".json") && prov.sourceUrl.isNotBlank()
+        }
+
+        var lastInstalled: InstalledAddon? = null
+        var lastError: Throwable? = null
+
+        for (entry in manifestEntries) {
+            val installRes = installFromUrl(
+                rawUrl = entry.sourceUrl,
+                ecosystemHint = repo.ecosystem,
+            )
+            installRes.onSuccess { addon ->
+                val enriched = addon.copy(
+                    repositoryId = repo.id,
+                    preferredLanguage = cleanLang.ifBlank { addon.preferredLanguage },
+                )
+                upsertAddon(enriched)
+                lastInstalled = enriched
+            }.onFailure { err ->
+                lastError = err
             }
-            prov.copy(isEnabled = true, languages = langs)
         }
 
-        val existingAddon = getAddonById(baseManifest.id)
-        val mergedProviders = if (existingAddon != null) {
-            val existingById = existingAddon.manifest.resolvedProviders.associateBy { it.id }
-            (existingById + normalizedProviders.associateBy { it.id }).values.toList()
+        if (directProviderEntries.isNotEmpty()) {
+            val normalizedProviders = directProviderEntries.map { prov ->
+                val langs = if (cleanLang.isNotEmpty() && prov.languages.none { it.equals(cleanLang, true) }) {
+                    (listOf(cleanLang) + prov.languages).distinct()
+                } else {
+                    prov.languages
+                }
+                prov.copy(isEnabled = true, languages = langs)
+            }
+
+            val existingAddon = getAddonById(baseManifest.id)
+            val mergedProviders = if (existingAddon != null) {
+                val existingById = existingAddon.manifest.resolvedProviders.associateBy { it.id }
+                (existingById + normalizedProviders.associateBy { it.id }).values.toList()
+            } else {
+                normalizedProviders
+            }
+
+            val finalManifest = baseManifest.copy(providers = mergedProviders)
+            val now = System.currentTimeMillis()
+            val entry = InstalledAddon(
+                manifest = finalManifest,
+                sourceUrl = repo.url,
+                isEnabled = existingAddon?.isEnabled ?: true,
+                installedAtMs = existingAddon?.installedAtMs?.takeIf { it > 0L } ?: now,
+                lastRefreshedAtMs = now,
+                repositoryId = repo.id,
+                preferredLanguage = cleanLang.ifBlank { existingAddon?.preferredLanguage.orEmpty() },
+            )
+            upsertAddon(entry)
+            lastInstalled = entry
+        }
+
+        val finalEntry = lastInstalled
+        if (finalEntry != null) {
+            Result.success(finalEntry)
         } else {
-            normalizedProviders
+            Result.failure(lastError ?: IllegalStateException("Could not install selected addon."))
         }
-
-        val finalManifest = baseManifest.copy(providers = mergedProviders)
-        val now = System.currentTimeMillis()
-        val entry = InstalledAddon(
-            manifest = finalManifest,
-            sourceUrl = repo.url,
-            isEnabled = existingAddon?.isEnabled ?: true,
-            installedAtMs = existingAddon?.installedAtMs?.takeIf { it > 0L } ?: now,
-            lastRefreshedAtMs = now,
-            repositoryId = repo.id,
-            preferredLanguage = cleanLang.ifBlank { existingAddon?.preferredLanguage.orEmpty() },
-        )
-        upsertAddon(entry)
-        Result.success(entry)
     }
 
     suspend fun setAddonPreferredLanguage(addonId: String, language: String) {

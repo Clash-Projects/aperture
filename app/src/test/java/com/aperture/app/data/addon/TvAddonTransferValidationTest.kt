@@ -1,6 +1,7 @@
 package com.aperture.app.data.addon
 
 import com.aperture.app.domain.model.PlayerUiScale
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -58,5 +59,53 @@ class TvAddonTransferValidationTest {
         assertTrue(TvTransferSecurity.isDisallowedIp(InetAddress.getByName("169.254.169.254")))
         assertTrue(TvTransferSecurity.isDisallowedIp(InetAddress.getByName("::1")))
         assertFalse(TvTransferSecurity.isDisallowedIp(InetAddress.getByName("93.184.216.34")))
+    }
+
+    @Test
+    fun parseRepository_withAddonsArray_extractsManifestUrlsAndLogos() {
+        val sample = """
+            {
+              "id": "com.aperture.addons.official",
+              "name": "Aperture Official Addons Repo",
+              "description": "All-in-one repository feed",
+              "version": "1.0",
+              "addons": [
+                {
+                  "id": "com.aperture.moviebox",
+                  "name": "MovieBox Aperture",
+                  "type": "REST_DIRECT",
+                  "ecosystem": "aperture",
+                  "logoUrl": "https://raw.githubusercontent.com/Ayush9942/Aperture-addons-/main/addons/moviebox/logo.png",
+                  "manifestUrl": "https://raw.githubusercontent.com/Ayush9942/Aperture-addons-/main/addons/moviebox/manifest.json"
+                },
+                {
+                  "id": "pm.ani.official",
+                  "name": "Ani.pm (Official Anime API)",
+                  "type": "REST_EMBED",
+                  "ecosystem": "aperture",
+                  "logoUrl": "https://raw.githubusercontent.com/Ayush9942/Aperture-addons-/main/addons/anipm/logo.png",
+                  "manifestUrl": "https://raw.githubusercontent.com/Ayush9942/Aperture-addons-/main/addons/anipm/manifest.json"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = AddonManifestParser.parse(
+            rawJson = sample,
+            sourceUrl = "https://raw.githubusercontent.com/Ayush9942/Aperture-addons-/main/repo.json",
+            json = Json { ignoreUnknownKeys = true },
+        ).getOrThrow()
+
+        assertEquals("com.aperture.addons.official", parsed.id)
+        assertEquals(AddonManifest.TYPE_PROVIDER_REPO, parsed.type)
+        assertEquals(2, parsed.providers.size)
+        assertEquals(
+            "https://raw.githubusercontent.com/Ayush9942/Aperture-addons-/main/addons/moviebox/manifest.json",
+            parsed.providers[0].sourceUrl,
+        )
+        assertEquals(
+            "https://raw.githubusercontent.com/Ayush9942/Aperture-addons-/main/addons/moviebox/logo.png",
+            parsed.providers[0].logoUrl,
+        )
+        assertEquals(setOf(AddonContentCategory.ANIME), parsed.providers[1].supportedCategories(parsed))
     }
 }

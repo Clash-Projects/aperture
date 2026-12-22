@@ -750,7 +750,12 @@ private fun ExtensionsWorkspaceContent(
     }
 
     val installedProviderIds = remember(allAddons) {
-        allAddons.flatMap { it.manifest.resolvedProviders.map { p -> p.id } }.toSet()
+        buildSet {
+            allAddons.forEach { addon ->
+                add(addon.manifest.id)
+                addon.manifest.resolvedProviders.forEach { add(it.id) }
+            }
+        }
     }
 
     val availableFromRepos = remember(repositories, category, installedProviderIds) {
