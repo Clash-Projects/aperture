@@ -634,10 +634,12 @@ class AddonBrowserViewModel @Inject constructor(
             if (manifest.isProviderRepo) {
                 val activeJsProv = pickActiveJsProvider(manifest)
                 val shouldTryJsHome = activeJsProv != null && activeJsProv.scriptFormat != "nuvio"
+                var jsHomeError: String? = null
                 if (shouldTryJsHome && activeJsProv != null) {
                     _uiState.update { it.copy(activeJsProviderId = activeJsProv.id, isJsCatalog = true) }
-                    val jsSections = nuvioJsRunner.fetchJsHomeSections(manifest, activeJsProv)
-                        .getOrDefault(emptyList())
+                    val jsResult = nuvioJsRunner.fetchJsHomeSections(manifest, activeJsProv)
+                    jsHomeError = jsResult.exceptionOrNull()?.message
+                    val jsSections = jsResult.getOrDefault(emptyList())
                         .mapNotNull { sec ->
                             val mapped = sanitize(sec.items.map { it.toMediaItem(manifest, activeJsProv) }, safe)
                             if (mapped.isEmpty()) null else HomeSection(sec.title, mapped)
@@ -659,6 +661,9 @@ class AddonBrowserViewModel @Inject constructor(
                             )
                         }
                         return@launch
+                    }
+                    if (jsHomeError == null) {
+                        jsHomeError = "${activeJsProv.name} returned an empty catalog."
                     }
                 }
                 if (isManga) {
@@ -727,7 +732,11 @@ class AddonBrowserViewModel @Inject constructor(
                         isRefreshing = false,
                         featuredBanners = emptyList(),
                         sections = emptyList(),
-                        feedError = "${manifest.name} (${manifest.resolvedEcosystem.displayName}) has $enabledProviderCount/$totalProviderCount providers active in the addon bar. Search or switch to a catalog addon—enabled providers resolve streams automatically when playing.",
+                        feedError = if (!jsHomeError.isNullOrBlank()) {
+                            "${manifest.name} failed to load catalog: $jsHomeError"
+                        } else {
+                            "${manifest.name} (${manifest.resolvedEcosystem.displayName}) has $enabledProviderCount/$totalProviderCount providers active in the addon bar. Search or switch to a catalog addon—enabled providers resolve streams automatically when playing."
+                        },
                     )
                 }
                 return@launch
@@ -1107,9 +1116,11 @@ class AddonBrowserViewModel @Inject constructor(
                 }
             } else if (manifest != null && manifest.isProviderRepo) {
                 val activeJsProv = pickActiveJsProvider(manifest)
+                var jsSearchError: String? = null
                 if (activeJsProv != null && activeJsProv.scriptFormat != "nuvio") {
-                    val jsItems = nuvioJsRunner.fetchJsSearch(manifest, activeJsProv, query, page)
-                        .getOrDefault(emptyList())
+                    val jsSearchRes = nuvioJsRunner.fetchJsSearch(manifest, activeJsProv, query, page)
+                    jsSearchError = jsSearchRes.exceptionOrNull()?.message
+                    val jsItems = jsSearchRes.getOrDefault(emptyList())
                         .map { it.toMediaItem(manifest, activeJsProv) }
                     val sanitizedJs = sanitize(jsItems, safe)
                     if (sanitizedJs.isNotEmpty()) {
@@ -1122,6 +1133,18 @@ class AddonBrowserViewModel @Inject constructor(
                                 searchResults = sanitizedJs,
                                 searchHasNextPage = false,
                                 searchError = null,
+                            )
+                        }
+                        return@launch
+                    }
+                    if (jsSearchError != null && !jsSearchError.contains("No search method", ignoreCase = true)) {
+                        _uiState.update {
+                            it.copy(
+                                isSearching = false,
+                                isLoadingMoreSearch = false,
+                                searchResults = emptyList(),
+                                searchHasNextPage = false,
+                                searchError = "${activeJsProv.name}: $jsSearchError",
                             )
                         }
                         return@launch

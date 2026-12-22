@@ -264,7 +264,7 @@ class NuvioJsRunner @Inject constructor(
         provider: AddonProviderEntry,
         page: Int = 1,
         settings: Map<String, String> = emptyMap(),
-        timeoutMs: Long = DEFAULT_EXECUTION_TIMEOUT_MS,
+        timeoutMs: Long = CATALOG_EXECUTION_TIMEOUT_MS,
     ): Result<List<JsHomeSection>> {
         val scriptCode = loadProviderScript(manifest.id, provider).getOrElse {
             return Result.failure(it)
@@ -302,7 +302,7 @@ class NuvioJsRunner @Inject constructor(
         query: String,
         page: Int = 1,
         settings: Map<String, String> = emptyMap(),
-        timeoutMs: Long = DEFAULT_EXECUTION_TIMEOUT_MS,
+        timeoutMs: Long = CATALOG_EXECUTION_TIMEOUT_MS,
     ): Result<List<JsCatalogItem>> {
         val cleanQuery = query.trim()
         if (cleanQuery.isEmpty()) return Result.success(emptyList())
@@ -345,7 +345,7 @@ class NuvioJsRunner @Inject constructor(
         fallbackTitle: String = "",
         category: String = "sub",
         settings: Map<String, String> = emptyMap(),
-        timeoutMs: Long = DEFAULT_EXECUTION_TIMEOUT_MS,
+        timeoutMs: Long = CATALOG_EXECUTION_TIMEOUT_MS,
     ): Result<JsMediaDetail> {
         val scriptCode = loadProviderScript(manifest.id, provider).getOrElse {
             return Result.failure(it)
@@ -582,6 +582,7 @@ class NuvioJsRunner @Inject constructor(
         )
 
         var webView: WebView? = null
+        var bridgeRef: JsSandboxBridge? = null
         return try {
             withContext(Dispatchers.Main) {
                 val wv = WebView(context).apply {
@@ -616,6 +617,7 @@ class NuvioJsRunner @Inject constructor(
                         if (!deferred.isCompleted) deferred.complete(payload)
                     },
                 )
+                bridgeRef = bridge
                 wv.addJavascriptInterface(bridge, "ApertureBridge")
                 wv.loadDataWithBaseURL(
                     "https://sandbox.aperture.local/",
@@ -634,6 +636,7 @@ class NuvioJsRunner @Inject constructor(
             appLogger.w(TAG, "JS sandbox error: ${t.javaClass.simpleName}")
             null
         } finally {
+            bridgeRef?.clearBuffers()
             withContext(Dispatchers.Main) {
                 runCatching {
                     webView?.stopLoading()
@@ -664,11 +667,48 @@ class NuvioJsRunner @Inject constructor(
               const __settings = $escapedSettings;
               const __extractorsByHost = $escapedExtractors;
 
-              window.__onApertureFetchDone = function(id, ok, status, statusText, finalUrl, headersJson, text, base64Body, err) {
+              function __readFetchText(id) {
+                try {
+                  const total = window.ApertureBridge.getFetchTextLength(id) || 0;
+                  if (total <= 0) return "";
+                  const chunk = 131072;
+                  let out = "";
+                  for (let pos = 0; pos < total; pos += chunk) {
+                    out += window.ApertureBridge.readFetchTextChunk(id, pos, Math.min(chunk, total - pos));
+                  }
+                  return out;
+                } catch (_) {
+                  return "";
+                }
+              }
+
+              function __readFetchBase64(id) {
+                try {
+                  const total = window.ApertureBridge.getFetchBase64Length(id) || 0;
+                  if (total <= 0) return "";
+                  const chunk = 131072;
+                  let out = "";
+                  for (let pos = 0; pos < total; pos += chunk) {
+                    out += window.ApertureBridge.readFetchBase64Chunk(id, pos, Math.min(chunk, total - pos));
+                  }
+                  return out;
+                } catch (_) {
+                  return "";
+                }
+              }
+
+              window.__onApertureFetchDone = function(id, ok, status, statusText, finalUrl, headersJson, err) {
                 const entry = __pending[id];
-                if (!entry) return;
+                if (!entry) {
+                  try { window.ApertureBridge.releaseFetch(id); } catch (_) {}
+                  return;
+                }
                 delete __pending[id];
-                if (err) { entry.reject(new Error(err)); return; }
+                if (err) {
+                  try { window.ApertureBridge.releaseFetch(id); } catch (_) {}
+                  entry.reject(new Error(err));
+                  return;
+                }
                 let hdrObj = {};
                 try { hdrObj = JSON.parse(headersJson || "{}"); } catch (_) {}
                 const hdrMap = {};
@@ -685,8 +725,12 @@ class NuvioJsRunner @Inject constructor(
                     headersApi[k] = hdrMap[k];
                   }
                 });
-                const rawStr = text || "";
-                const b64Str = base64Body || "";
+                const rawStr = __readFetchText(id);
+                let cachedB64 = null;
+                function __getB64() {
+                  if (cachedB64 === null) cachedB64 = __readFetchBase64(id);
+                  return cachedB64;
+                }
                 entry.resolve({
                   ok: ok,
                   status: status,
@@ -702,7 +746,7 @@ class NuvioJsRunner @Inject constructor(
                   },
                   arrayBuffer: function() {
                     try {
-                      const bin = atob(b64Str || "");
+                      const bin = atob(__getB64() || "");
                       const buf = new Uint8Array(bin.length);
                       for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
                       return Promise.resolve(buf.buffer);
@@ -711,7 +755,15 @@ class NuvioJsRunner @Inject constructor(
                     }
                   }
                 });
+                try { window.ApertureBridge.releaseFetch(id); } catch (_) {}
               };
+
+              window.addEventListener("error", function(ev) {
+                try { window.ApertureBridge.log("E", "onerror: " + (ev && ev.message ? ev.message : "unknown")); } catch (_) {}
+              });
+              window.addEventListener("unhandledrejection", function(ev) {
+                try { window.ApertureBridge.log("E", "unhandledrejection: " + String(ev && ev.reason || "unknown")); } catch (_) {}
+              });
 
               window.fetch = function(url, options) {
                 return new Promise(function(resolve, reject) {
@@ -1362,6 +1414,17 @@ class NuvioJsRunner @Inject constructor(
         """.trimIndent()
     }
 
+    private class FetchBuffer(
+        val text: String,
+        val rawBytes: ByteArray,
+    ) {
+        @Volatile
+        var cachedBase64: String? = null
+
+        fun base64(): String =
+            cachedBase64 ?: Base64.getEncoder().encodeToString(rawBytes).also { cachedBase64 = it }
+    }
+
     private class JsSandboxBridge(
         private val webView: WebView,
         private val httpClient: OkHttpClient,
@@ -1371,12 +1434,47 @@ class NuvioJsRunner @Inject constructor(
         private val appLogger: AppLogger,
         private val onResult: (String) -> Unit,
     ) {
+        private val fetchBuffers = ConcurrentHashMap<Int, FetchBuffer>()
+
+        fun clearBuffers() {
+            fetchBuffers.clear()
+        }
+
+        @JavascriptInterface
+        fun getFetchTextLength(requestId: Int): Int =
+            fetchBuffers[requestId]?.text?.length ?: 0
+
+        @JavascriptInterface
+        fun readFetchTextChunk(requestId: Int, offset: Int, length: Int): String {
+            val txt = fetchBuffers[requestId]?.text ?: return ""
+            if (offset < 0 || offset >= txt.length || length <= 0) return ""
+            val end = minOf(offset + length, txt.length)
+            return txt.substring(offset, end)
+        }
+
+        @JavascriptInterface
+        fun getFetchBase64Length(requestId: Int): Int =
+            fetchBuffers[requestId]?.base64()?.length ?: 0
+
+        @JavascriptInterface
+        fun readFetchBase64Chunk(requestId: Int, offset: Int, length: Int): String {
+            val b64 = fetchBuffers[requestId]?.base64() ?: return ""
+            if (offset < 0 || offset >= b64.length || length <= 0) return ""
+            val end = minOf(offset + length, b64.length)
+            return b64.substring(offset, end)
+        }
+
+        @JavascriptInterface
+        fun releaseFetch(requestId: Int) {
+            fetchBuffers.remove(requestId)
+        }
+
         @JavascriptInterface
         fun fetchAsync(requestId: Int, rawUrl: String, optionsJson: String) {
             scope.launch {
                 val safeUrl = AddonValidator.validateAddonEndpointUrl(rawUrl)
                 if (safeUrl == null || TrackerBlocker.isBlockedUrl(safeUrl)) {
-                    dispatchFetchDone(requestId, false, 403, "Forbidden", safeUrl.orEmpty(), "{}", "", "", "Blocked or invalid URL")
+                    dispatchFetchDone(requestId, false, 403, "Forbidden", safeUrl.orEmpty(), "{}", "Blocked or invalid URL")
                     return@launch
                 }
                 runCatching {
@@ -1430,11 +1528,18 @@ class NuvioJsRunner @Inject constructor(
                             rawBytes
                         }
                         val text = cappedBytes.toString(Charsets.UTF_8)
-                        val b64 = Base64.getEncoder().encodeToString(cappedBytes)
+                        fetchBuffers[requestId] = FetchBuffer(text = text, rawBytes = cappedBytes)
                         val finalUrl = resp.request.url.toString()
                         val respHeaders = JSONObject()
                         for (i in 0 until resp.headers.size) {
-                            respHeaders.put(resp.headers.name(i), resp.headers.value(i))
+                            val name = resp.headers.name(i)
+                            if (name.equals("Set-Cookie", ignoreCase = true)) {
+                                val existing = respHeaders.optString("set-cookie", "")
+                                val next = resp.headers.value(i)
+                                respHeaders.put("set-cookie", if (existing.isEmpty()) next else "$existing, $next")
+                            } else {
+                                respHeaders.put(name, resp.headers.value(i))
+                            }
                         }
                         dispatchFetchDone(
                             requestId = requestId,
@@ -1443,13 +1548,12 @@ class NuvioJsRunner @Inject constructor(
                             statusText = resp.message,
                             finalUrl = finalUrl,
                             headersJson = respHeaders.toString(),
-                            text = text,
-                            base64Body = b64,
                             error = null,
                         )
                     }
                 }.onFailure { err ->
-                    dispatchFetchDone(requestId, false, 0, "", safeUrl, "{}", "", "", err.message ?: "Network error")
+                    appLogger.w(TAG, "JS fetch failed ($safeUrl): ${err.javaClass.simpleName}: ${err.message}")
+                    dispatchFetchDone(requestId, false, 0, "", safeUrl, "{}", err.message ?: "Network error")
                 }
             }
         }
@@ -1461,13 +1565,15 @@ class NuvioJsRunner @Inject constructor(
             statusText: String,
             finalUrl: String,
             headersJson: String,
-            text: String,
-            base64Body: String,
             error: String?,
         ) {
-            val js = "window.__onApertureFetchDone($requestId, $ok, $status, ${JSONObject.quote(statusText)}, ${JSONObject.quote(finalUrl)}, ${JSONObject.quote(headersJson)}, ${JSONObject.quote(text)}, ${JSONObject.quote(base64Body)}, ${if (error == null) "null" else JSONObject.quote(error)});"
+            val js = "window.__onApertureFetchDone($requestId, $ok, $status, ${JSONObject.quote(statusText)}, ${JSONObject.quote(finalUrl)}, ${JSONObject.quote(headersJson)}, ${if (error == null) "null" else JSONObject.quote(error)});"
             webView.post {
                 runCatching { webView.evaluateJavascript(js, null) }
+                    .onFailure { err ->
+                        appLogger.w(TAG, "evaluateJavascript failed for fetch #$requestId: ${err.message}")
+                        fetchBuffers.remove(requestId)
+                    }
             }
         }
 
@@ -1606,6 +1712,7 @@ class NuvioJsRunner @Inject constructor(
     companion object {
         private const val TAG = "NuvioJsRunner"
         const val DEFAULT_EXECUTION_TIMEOUT_MS = 12_000L
+        const val CATALOG_EXECUTION_TIMEOUT_MS = 22_000L
         const val FAST_EXECUTION_TIMEOUT_MS = 8_000L
         private const val MAX_FETCH_BYTES = 2 * 1024 * 1024 // 2 MiB
         private const val MAX_EXTRACTORS_PER_ADDON = 24
