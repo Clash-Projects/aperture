@@ -13,13 +13,20 @@ import com.aperture.app.R
 import com.aperture.app.data.local.LibraryItemEntity
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.preferences.HiddenCategoriesRepository
+import com.aperture.app.data.preferences.ReadingProgressRepository
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.ProfileMutationEvent
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -49,12 +56,15 @@ class AccountRepository @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val libraryRepository: LibraryRepository,
     private val hiddenCategoriesRepository: HiddenCategoriesRepository,
+    private val readingProgressRepository: ReadingProgressRepository,
     private val activeProfileStore: ActiveProfileStore,
 ) {
     companion object {
         const val MAX_PROFILES = 6
+        const val RECENT_AUTH_WINDOW_MS = 4 * 60 * 1000L
+        private const val FIRESTORE_BATCH_LIMIT = 450
         private const val TAG = "AccountRepository"
-        private val SAFE_ID_REGEX = Regex("^[a-zA-Z0-9_-]{1,128}$")
+        internal val SAFE_ID_REGEX = Regex("^[a-zA-Z0-9_-]{1,128}$")
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -66,7 +76,11 @@ class AccountRepository @Inject constructor(
     private var profilesListener: ListenerRegistration? = null
     private var attachedUid: String? = null
 
+    @Volatile
+    private var isDeletingAccount: Boolean = false
+
     private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+        if (isDeletingAccount) return@AuthStateListener
         val user = firebaseAuth.currentUser
         if (user == null || user.uid.isBlank()) {
             detachListeners()
@@ -102,6 +116,7 @@ class AccountRepository @Inject constructor(
     private fun observeLocalProfileMutations() {
         scope.launch {
             libraryRepository.mutationEvents.collect { event ->
+                if (isDeletingAccount) return@collect
                 val uid = auth.currentUser?.uid ?: return@collect
                 val activeProfileId = _sessionState.value.activeProfileId
                 if (activeProfileId.isBlank() || !SAFE_ID_REGEX.matches(uid) || !SAFE_ID_REGEX.matches(activeProfileId)) {
@@ -147,6 +162,7 @@ class AccountRepository @Inject constructor(
     private fun observeHiddenCategoryChanges() {
         scope.launch {
             hiddenCategoriesRepository.changes.collect { event ->
+                if (isDeletingAccount) return@collect
                 val uid = auth.currentUser?.uid ?: return@collect
                 val activeProfileId = _sessionState.value.activeProfileId
                 if (activeProfileId.isBlank() || !SAFE_ID_REGEX.matches(uid) || !SAFE_ID_REGEX.matches(activeProfileId)) {
@@ -177,42 +193,25 @@ class AccountRepository @Inject constructor(
 
         _sessionState.update { it.copy(busy = true, errorMessage = null, statusMessage = null) }
         return try {
-            val credentialManager = CredentialManager.create(activity)
-            val googleOption = GetSignInWithGoogleOption.Builder(webClientId).build()
-            val request = GetCredentialRequest.Builder()
-                .addCredentialOption(googleOption)
-                .build()
+            val googleIdTokenCredential = fetchGoogleIdTokenCredential(activity, webClientId)
+            val firebaseCred = GoogleAuthProvider.getCredential(googleIdTokenCredential.idToken, null)
+            val authResult = auth.signInWithCredential(firebaseCred).await()
+            val user = authResult.user
+                ?: error("Google Sign-In completed without a user account.")
 
-            val result = credentialManager.getCredential(
-                context = activity,
-                request = request,
-            )
-            val credential = result.credential
-            if (credential is CustomCredential &&
-                credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-            ) {
-                val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
-                val firebaseCred = GoogleAuthProvider.getCredential(googleIdTokenCredential.idToken, null)
-                val authResult = auth.signInWithCredential(firebaseCred).await()
-                val user = authResult.user
-                    ?: error("Google Sign-In completed without a user account.")
-
-                val activeId = ensureAccountAndDefaultProfile(user)
-                if (!activeId.isNullOrBlank()) {
-                    activeProfileStore.setCloudProfile(user.uid, activeId)
-                    syncProfile(user.uid, activeId)
-                }
-                _sessionState.update {
-                    it.copy(
-                        busy = false,
-                        statusMessage = "Signed in as ${user.displayName ?: user.email ?: "Aperture User"}",
-                        errorMessage = null,
-                    )
-                }
-                Result.success(Unit)
-            } else {
-                error("Unexpected credential type received.")
+            val activeId = ensureAccountAndDefaultProfile(user)
+            if (!activeId.isNullOrBlank()) {
+                activeProfileStore.setCloudProfile(user.uid, activeId)
+                syncProfile(user.uid, activeId)
             }
+            _sessionState.update {
+                it.copy(
+                    busy = false,
+                    statusMessage = "Signed in as ${user.displayName ?: user.email ?: "Aperture User"}",
+                    errorMessage = null,
+                )
+            }
+            Result.success(Unit)
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google sign-in cancelled by user", e)
             _sessionState.update { it.copy(busy = false) }
@@ -245,6 +244,211 @@ class AccountRepository @Inject constructor(
             }
             auth.signOut()
             _sessionState.value = AccountSessionState(statusMessage = "Signed out")
+        }
+    }
+
+    /**
+     * Permanently deletes the signed-in Google user's Firestore account/profiles/library/progress,
+     * clears local per-profile Room & DataStore partitions, revokes/deletes the Firebase Auth user
+     * (with Google Credential Manager re-authentication if required), and clears Credential state.
+     */
+    suspend fun deleteAccount(activityContext: Context): Result<Unit> {
+        if (isDeletingAccount) {
+            return Result.failure(IllegalStateException("Account deletion is already in progress."))
+        }
+        val activity = activityContext.findActivity()
+        val cachedProfileIds = _sessionState.value.profiles.map { it.id }
+        val activeProfileId = _sessionState.value.activeProfileId
+
+        isDeletingAccount = true
+        _sessionState.update { it.copy(busy = true, errorMessage = null, statusMessage = null) }
+
+        val gateway = object : AccountDeletionGateway {
+            override val currentUid: String?
+                get() = auth.currentUser?.uid
+            override val currentEmail: String?
+                get() = auth.currentUser?.email
+            override val lastSignInTimestampMs: Long?
+                get() = auth.currentUser?.metadata?.lastSignInTimestamp
+
+            override fun hasActivity(): Boolean = activity != null
+
+            override suspend fun reauthenticateWithGoogle() {
+                val hostActivity = activity
+                    ?: error("Unable to open Google verification from this screen.")
+                val user = auth.currentUser
+                    ?: error("No signed-in Google account found.")
+                val webClientId = runCatching { appContext.getString(R.string.default_web_client_id) }.getOrNull()
+                if (webClientId.isNullOrBlank()) {
+                    error("Google Sign-In configuration is missing.")
+                }
+                val googleIdTokenCredential = fetchGoogleIdTokenCredential(hostActivity, webClientId)
+                val expectedEmail = user.email?.trim().orEmpty()
+                val chosenEmail = googleIdTokenCredential.id.trim()
+                if (expectedEmail.isNotBlank() && chosenEmail.isNotBlank() &&
+                    !expectedEmail.equals(chosenEmail, ignoreCase = true)
+                ) {
+                    throw AccountVerificationMismatchException(
+                        "Selected account ($chosenEmail) doesn't match $expectedEmail. Choose your signed-in Google account to delete it."
+                    )
+                }
+                val firebaseCred: AuthCredential =
+                    GoogleAuthProvider.getCredential(googleIdTokenCredential.idToken, null)
+                user.reauthenticate(firebaseCred).await()
+            }
+
+            override fun detachRealtimeListeners() {
+                detachListeners()
+            }
+
+            override suspend fun deleteCloudDataAndCollectProfileIds(uid: String): List<String> {
+                return deleteAllCloudUserData(uid)
+            }
+
+            override suspend fun clearLocalPartitions(profileKeys: List<String>) {
+                for (key in profileKeys) {
+                    libraryRepository.clearLocalDataForProfile(key)
+                    hiddenCategoriesRepository.clearForProfile(key)
+                    readingProgressRepository.clearForProfile(key)
+                }
+            }
+
+            override suspend fun deleteAuthUser() {
+                val user = auth.currentUser ?: return
+                try {
+                    user.delete().await()
+                } catch (e: FirebaseAuthRecentLoginRequiredException) {
+                    throw RecentLoginRequiredException(e)
+                } catch (e: FirebaseAuthInvalidUserException) {
+                    Log.w(TAG, "Auth user already deleted or disabled remotely", e)
+                }
+            }
+
+            override suspend fun clearSessionAndSignOut() {
+                withContext(NonCancellable) {
+                    detachListeners()
+                    activeProfileStore.setLocal()
+                    runCatching {
+                        val credentialManager = CredentialManager.create(activity ?: activityContext)
+                        credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                    }.onFailure { err ->
+                        Log.w(TAG, "clearCredentialState warning after account deletion", err)
+                    }
+                    runCatching { auth.signOut() }
+                }
+            }
+
+            override fun restoreListenersIfSignedIn() {
+                val remainingUid = auth.currentUser?.uid
+                if (!remainingUid.isNullOrBlank() && attachedUid != remainingUid) {
+                    attachListeners(remainingUid)
+                }
+            }
+        }
+
+        return try {
+            val result = AccountDeletionCoordinator.execute(
+                gateway = gateway,
+                cachedProfileIds = cachedProfileIds,
+                activeProfileId = activeProfileId,
+            )
+            result.onSuccess {
+                _sessionState.value = AccountSessionState(
+                    statusMessage = "Google account and cloud data permanently deleted",
+                )
+            }.onFailure { err ->
+                val message = mapDeletionErrorMessage(err)
+                _sessionState.update {
+                    it.copy(
+                        busy = false,
+                        errorMessage = message,
+                    )
+                }
+            }
+            if (result.isFailure) {
+                Result.failure(IllegalStateException(mapDeletionErrorMessage(result.exceptionOrNull()!!), result.exceptionOrNull()))
+            } else {
+                result
+            }
+        } catch (e: CancellationException) {
+            _sessionState.update { it.copy(busy = false) }
+            gateway.restoreListenersIfSignedIn()
+            throw e
+        } finally {
+            isDeletingAccount = false
+        }
+    }
+
+    private suspend fun fetchGoogleIdTokenCredential(
+        activity: Activity,
+        webClientId: String,
+    ): GoogleIdTokenCredential {
+        val credentialManager = CredentialManager.create(activity)
+        val googleOption = GetSignInWithGoogleOption.Builder(webClientId).build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(googleOption)
+            .build()
+
+        val result = credentialManager.getCredential(
+            context = activity,
+            request = request,
+        )
+        val credential = result.credential
+        if (credential is CustomCredential &&
+            credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+        ) {
+            return GoogleIdTokenCredential.createFrom(credential.data)
+        }
+        error("Unexpected credential type received.")
+    }
+
+    private suspend fun deleteAllCloudUserData(uid: String): List<String> {
+        val path = "users/$uid"
+        return try {
+            val userRef = firestore.collection("users").document(uid)
+            val profileDocs = userRef.collection("profiles").get().await().documents
+            val profileIds = profileDocs.map { it.id }
+            val refsToDelete = mutableListOf<DocumentReference>()
+
+            for (profileDoc in profileDocs) {
+                val libraryDocs = profileDoc.reference.collection("library").get().await().documents
+                libraryDocs.forEach { refsToDelete.add(it.reference) }
+                val progressDocs = profileDoc.reference.collection("progress").get().await().documents
+                progressDocs.forEach { refsToDelete.add(it.reference) }
+                refsToDelete.add(profileDoc.reference)
+            }
+            refsToDelete.add(userRef)
+
+            for (chunk in refsToDelete.chunked(FIRESTORE_BATCH_LIMIT)) {
+                val batch = firestore.batch()
+                chunk.forEach { ref -> batch.delete(ref) }
+                batch.commit().await()
+            }
+            profileIds
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.logNonFatal(e, OperationType.DELETE, path)
+            throw e
+        }
+    }
+
+    private fun mapDeletionErrorMessage(err: Throwable): String {
+        return when (err) {
+            is GetCredentialCancellationException ->
+                "Google verification cancelled. Your account was not deleted."
+            is AccountVerificationMismatchException ->
+                err.message ?: "Selected Google account doesn't match the signed-in account."
+            is RecentLoginRequiredException,
+            is FirebaseAuthRecentLoginRequiredException ->
+                "Please confirm your Google sign-in and try deleting again."
+            is FirebaseAuthUserCollisionException,
+            is FirebaseAuthInvalidCredentialsException ->
+                "Google account verification didn't match this account. Please try again."
+            is Exception ->
+                friendlyErrorMessage(err, "Failed to delete Google account. Please try again.")
+            else ->
+                err.localizedMessage ?: "Failed to delete Google account. Please try again."
         }
     }
 
@@ -1152,4 +1356,100 @@ private tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+internal class AccountVerificationMismatchException(message: String) : IllegalStateException(message)
+
+internal class RecentLoginRequiredException(cause: Throwable? = null) :
+    IllegalStateException("Recent Google sign-in verification required.", cause)
+
+internal interface AccountDeletionGateway {
+    val currentUid: String?
+    val currentEmail: String?
+    val lastSignInTimestampMs: Long?
+
+    fun hasActivity(): Boolean
+    suspend fun reauthenticateWithGoogle()
+    fun detachRealtimeListeners()
+    suspend fun deleteCloudDataAndCollectProfileIds(uid: String): List<String>
+    suspend fun clearLocalPartitions(profileKeys: List<String>)
+    suspend fun deleteAuthUser()
+    suspend fun clearSessionAndSignOut()
+    fun restoreListenersIfSignedIn()
+}
+
+internal object AccountDeletionCoordinator {
+    fun needsRecentSignInReauth(
+        lastSignInTimestampMs: Long?,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (lastSignInTimestampMs == null || lastSignInTimestampMs <= 0L) return true
+        val elapsedMs = nowMs - lastSignInTimestampMs
+        return elapsedMs < 0L || elapsedMs >= AccountRepository.RECENT_AUTH_WINDOW_MS
+    }
+
+    fun collectProfileKeysToClean(
+        uid: String,
+        remoteProfileIds: List<String>,
+        cachedProfileIds: List<String>,
+        activeProfileId: String,
+    ): List<String> {
+        if (uid.isBlank() || !AccountRepository.SAFE_ID_REGEX.matches(uid)) return emptyList()
+        val ids = LinkedHashSet<String>()
+        remoteProfileIds.forEach { if (it.isNotBlank()) ids.add(it) }
+        cachedProfileIds.forEach { if (it.isNotBlank()) ids.add(it) }
+        if (activeProfileId.isNotBlank()) ids.add(activeProfileId)
+        ids.add("main")
+        return ids.map { ActiveProfileStore.cloudKey(uid, it) }
+    }
+
+    suspend fun execute(
+        gateway: AccountDeletionGateway,
+        cachedProfileIds: List<String>,
+        activeProfileId: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Result<Unit> {
+        val uid = gateway.currentUid?.trim().orEmpty()
+        if (uid.isBlank() || !AccountRepository.SAFE_ID_REGEX.matches(uid)) {
+            return Result.failure(IllegalStateException("Not signed in."))
+        }
+        if (!gateway.hasActivity()) {
+            return Result.failure(IllegalStateException("Unable to verify your Google account from this screen."))
+        }
+
+        return try {
+            if (needsRecentSignInReauth(gateway.lastSignInTimestampMs, nowMs)) {
+                gateway.reauthenticateWithGoogle()
+            }
+
+            gateway.detachRealtimeListeners()
+            val remoteProfileIds = gateway.deleteCloudDataAndCollectProfileIds(uid)
+            val profileKeys = collectProfileKeysToClean(
+                uid = uid,
+                remoteProfileIds = remoteProfileIds,
+                cachedProfileIds = cachedProfileIds,
+                activeProfileId = activeProfileId,
+            )
+            gateway.clearLocalPartitions(profileKeys)
+
+            try {
+                gateway.deleteAuthUser()
+            } catch (_: RecentLoginRequiredException) {
+                gateway.reauthenticateWithGoogle()
+                gateway.deleteAuthUser()
+            } catch (_: FirebaseAuthRecentLoginRequiredException) {
+                gateway.reauthenticateWithGoogle()
+                gateway.deleteAuthUser()
+            }
+
+            gateway.clearSessionAndSignOut()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            gateway.restoreListenersIfSignedIn()
+            throw e
+        } catch (e: Exception) {
+            gateway.restoreListenersIfSignedIn()
+            Result.failure(e)
+        }
+    }
 }

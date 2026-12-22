@@ -471,6 +471,13 @@ class SettingsViewModel @Inject constructor(
         accountRepository.signOut(activityContext)
     }
 
+    fun deleteAccount(
+        activityContext: Context,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) = viewModelScope.launch {
+        onResult(accountRepository.deleteAccount(activityContext))
+    }
+
     fun syncNow() = viewModelScope.launch {
         accountRepository.syncNow()
     }

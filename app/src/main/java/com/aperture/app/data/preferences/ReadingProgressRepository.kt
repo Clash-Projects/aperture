@@ -94,6 +94,13 @@ class ReadingProgressRepository @Inject constructor(
         }
     }
 
+    suspend fun clearForProfile(profileId: String) {
+        val prefKey = keyFor(profileId)
+        context.readingProgressDataStore.edit { prefs ->
+            prefs.remove(prefKey)
+        }
+    }
+
     private fun decode(raw: String?): Map<String, ReadingProgressRecord> {
         if (raw.isNullOrBlank()) return emptyMap()
         return runCatching { json.decodeFromString<Map<String, ReadingProgressRecord>>(raw) }

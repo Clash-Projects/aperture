@@ -377,6 +377,14 @@ fun SettingsScreen(
                             session = accountSession,
                             onSignInClick = { viewModel.signInWithGoogle(context) },
                             onSignOutClick = { viewModel.signOut(context) },
+                            onDeleteAccount = { onResult ->
+                                viewModel.deleteAccount(context) { result ->
+                                    if (result.isSuccess) {
+                                        statusBanner = "Google account and cloud data deleted"
+                                    }
+                                    onResult(result)
+                                }
+                            },
                             onSyncNow = viewModel::syncNow,
                             onSelectProfile = viewModel::selectProfile,
                             onCreateProfile = viewModel::createProfile,

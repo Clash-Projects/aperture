@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -94,8 +95,10 @@ import com.aperture.app.data.cloud.AccountSessionState
 import com.aperture.app.data.cloud.AvatarImageHelper
 import com.aperture.app.data.cloud.ProfileAccentColors
 import com.aperture.app.data.cloud.WatchProfile
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.ProfileAvatar
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
@@ -129,10 +132,15 @@ fun AccountSection(
         onResult: (Result<Unit>) -> Unit,
     ) -> Unit,
     modifier: Modifier = Modifier,
+    onDeleteAccount: (onResult: (Result<Unit>) -> Unit) -> Unit = {},
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     var showProfileMenu by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<WatchProfile?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var deletingAccount by remember { mutableStateOf(false) }
+    var deleteAccountError by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -146,7 +154,7 @@ fun AccountSection(
             modifier = Modifier.padding(start = 4.dp),
         )
 
-        GlassPanel(shape = RoundedCornerShape(18.dp)) {
+        GlassPanel(shape = RoundedCornerShape(if (isExpressive) 22.dp else 18.dp)) {
             if (!session.signedIn) {
                 SignedOutAccountCard(
                     busy = session.busy,
@@ -162,6 +170,64 @@ fun AccountSection(
                 )
             }
         }
+
+        if (session.signedIn) {
+            GlassPanel(shape = RoundedCornerShape(if (isExpressive) 20.dp else 16.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 56.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(if (isExpressive) 20.dp else 16.dp))
+                        .clickable(enabled = !session.busy && !deletingAccount) {
+                            deleteAccountError = null
+                            showDeleteAccountDialog = true
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("delete_account_entry_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(if (isExpressive) 12.dp else 10.dp))
+                            .background(ApertureColors.ErrorRed.copy(alpha = 0.14f))
+                            .border(
+                                0.75.dp,
+                                ApertureColors.ErrorRed.copy(alpha = 0.35f),
+                                RoundedCornerShape(if (isExpressive) 12.dp else 10.dp),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteForever,
+                            contentDescription = "Delete Google Account",
+                            tint = ApertureColors.ErrorRed,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Delete Google Account",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ApertureColors.ErrorRed,
+                        )
+                        Text(
+                            text = "Permanently remove your cloud profiles, synced library & Google link",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ApertureColors.TextTertiary,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = ApertureColors.ErrorRed.copy(alpha = 0.8f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
     }
 
     if (showProfileMenu && session.signedIn) {
@@ -175,6 +241,39 @@ fun AccountSection(
             onSignOutClick = {
                 showProfileMenu = false
                 onSignOutClick()
+            },
+            onDeleteAccountClick = {
+                deleteAccountError = null
+                showDeleteAccountDialog = true
+            },
+        )
+    }
+
+    if (showDeleteAccountDialog && session.signedIn) {
+        DeleteAccountConfirmDialog(
+            accountLabel = session.email.ifBlank { session.displayName.ifBlank { "Google Account" } },
+            profileCount = session.profiles.size,
+            deleting = deletingAccount || session.busy,
+            errorMessage = deleteAccountError,
+            onDismiss = {
+                if (!deletingAccount) {
+                    showDeleteAccountDialog = false
+                    deleteAccountError = null
+                }
+            },
+            onConfirmDelete = {
+                deletingAccount = true
+                deleteAccountError = null
+                onDeleteAccount { result ->
+                    deletingAccount = false
+                    result.onSuccess {
+                        showDeleteAccountDialog = false
+                        showProfileMenu = false
+                    }.onFailure { err ->
+                        deleteAccountError = err.localizedMessage
+                            ?: "Couldn't delete account. Please try again."
+                    }
+                }
             },
         )
     }
@@ -273,6 +372,7 @@ private fun AnimatedProfileMenuDialog(
     onAddProfileClick: () -> Unit,
     onSyncNow: () -> Unit,
     onSignOutClick: () -> Unit,
+    onDeleteAccountClick: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var revealed by remember { mutableStateOf(false) }
@@ -676,6 +776,33 @@ private fun AnimatedProfileMenuDialog(
                                         Text("Sign Out", color = ApertureColors.TextPrimary)
                                     }
                                 }
+
+                                OutlinedButton(
+                                    onClick = onDeleteAccountClick,
+                                    enabled = !session.busy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = ApertureColors.ErrorRed,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .apertureFocusRing(shape = RoundedCornerShape(12.dp))
+                                        .testTag("delete_account_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteForever,
+                                        contentDescription = null,
+                                        tint = ApertureColors.ErrorRed,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "Delete Google Account",
+                                        color = ApertureColors.ErrorRed,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
                             }
                         }
 
@@ -1055,6 +1182,115 @@ private fun ProfileEditorDialog(
                 TextButton(enabled = !saving, onClick = onDismiss) {
                     Text("Cancel", color = ApertureColors.TextSecondary)
                 }
+            }
+        },
+    )
+}
+
+@Composable
+private fun DeleteAccountConfirmDialog(
+    accountLabel: String,
+    profileCount: Int,
+    deleting: Boolean,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onConfirmDelete: () -> Unit,
+) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val dialogShape = RoundedCornerShape(if (isExpressive) 28.dp else 20.dp)
+    val buttonShape = RoundedCornerShape(if (isExpressive) 16.dp else 12.dp)
+
+    AlertDialog(
+        onDismissRequest = { if (!deleting) onDismiss() },
+        shape = dialogShape,
+        containerColor = if (isExpressive) ApertureColors.ModalSurface else ApertureColors.CharcoalElevated,
+        icon = {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(if (isExpressive) 16.dp else 12.dp))
+                    .background(ApertureColors.ErrorRed.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteForever,
+                    contentDescription = "Delete Google Account",
+                    tint = ApertureColors.ErrorRed,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+        },
+        title = {
+            Text(
+                text = "Delete Google Account?",
+                color = ApertureColors.TextPrimary,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "You are about to permanently delete the Aperture account linked to $accountLabel.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ApertureColors.TextPrimary,
+                )
+                Text(
+                    text = "• Removes $profileCount cloud watch profile(s), watchlists, favorites, watch progress, and hidden categories.\n" +
+                        "• Deletes your synced account from Firebase and disconnects Google Sign-In.\n" +
+                        "• Google may ask you to verify your sign-in before deletion.\n" +
+                        "• Local-only addons and device settings stay on this device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ApertureColors.TextSecondary,
+                )
+
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ApertureColors.ErrorRed,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmDelete,
+                enabled = !deleting,
+                shape = buttonShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ApertureColors.ErrorRed,
+                    contentColor = Color.White,
+                ),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("confirm_delete_account_button"),
+            ) {
+                if (deleting) {
+                    ApertureLoadingIndicator(
+                        size = 18.dp,
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Deleting...", fontWeight = FontWeight.SemiBold)
+                } else {
+                    Text("Delete Forever", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !deleting,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("cancel_delete_account_button"),
+            ) {
+                Text("Cancel", color = ApertureColors.TextSecondary)
             }
         },
     )

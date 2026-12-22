@@ -117,6 +117,13 @@ class HiddenCategoriesRepository @Inject constructor(
         }
     }
 
+    suspend fun clearForProfile(profileKey: String) {
+        val prefKey = keyFor(profileKey)
+        context.hiddenCategoriesStore.edit { prefs ->
+            prefs.remove(prefKey)
+        }
+    }
+
     private fun decode(raw: String?): List<String> {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching { json.decodeFromString<List<String>>(raw) }
