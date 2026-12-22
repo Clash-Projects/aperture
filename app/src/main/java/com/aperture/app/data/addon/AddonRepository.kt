@@ -44,6 +44,7 @@ class AddonRepository @Inject constructor(
     baseOkHttpClient: OkHttpClient,
     private val json: Json,
     private val appLogger: AppLogger,
+    private val scriptStore: AddonScriptStore,
 ) {
     private object Keys {
         val INSTALLED_ADDONS_JSON = stringPreferencesKey("installed_addons_json")
@@ -350,8 +351,32 @@ class AddonRepository @Inject constructor(
         sourceUrl: String,
     ): Result<InstalledAddon> {
         val now = System.currentTimeMillis()
+        val compactedProviders = validated.providers.map { prov ->
+            if (prov.inlineScript.isNotBlank()) {
+                runCatching {
+                    scriptStore.saveScript(validated.id, prov.id, prov.inlineScript)
+                    prov.copy(inlineScript = "")
+                }.getOrDefault(prov)
+            } else {
+                prov
+            }
+        }
+        val compactedExtractors = validated.extractors.map { ext ->
+            if (ext.inlineScript.isNotBlank()) {
+                runCatching {
+                    scriptStore.saveExtractorScript(validated.id, ext.id, ext.inlineScript)
+                    ext.copy(inlineScript = "")
+                }.getOrDefault(ext)
+            } else {
+                ext
+            }
+        }
+        val compactedManifest = validated.copy(
+            providers = compactedProviders,
+            extractors = compactedExtractors,
+        )
         val entry = InstalledAddon(
-            manifest = validated,
+            manifest = compactedManifest,
             sourceUrl = sourceUrl,
             isEnabled = true,
             installedAtMs = now,
@@ -463,6 +488,7 @@ class AddonRepository @Inject constructor(
     }
 
     suspend fun removeAddon(addonId: String) {
+        scriptStore.deleteScriptsForAddon(addonId)
         context.addonsDataStore.edit { prefs ->
             val current = decodeAddons(prefs[Keys.INSTALLED_ADDONS_JSON].orEmpty())
             val updated = current.filterNot { it.manifest.id == addonId }

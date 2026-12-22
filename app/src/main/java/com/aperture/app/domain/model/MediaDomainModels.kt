@@ -1,5 +1,6 @@
 package com.aperture.app.domain.model
 
+import com.aperture.app.data.addon.ProviderFailureReason
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -170,6 +171,7 @@ data class ProviderResolutionResult(
     val subtitles: List<SubtitleTrack>,
     val skipSegments: List<SkipSegment> = emptyList(),
     val error: String? = null,
+    val failureReason: ProviderFailureReason = ProviderFailureReason.NONE,
 )
 
 data class SearchPage(

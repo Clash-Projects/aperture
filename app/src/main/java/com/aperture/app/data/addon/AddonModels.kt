@@ -181,12 +181,39 @@ data class AddonProviderEntry(
     val sourceUrl: String = "",
     val streamPath: String = "",
     val format: String = "",
+    val scriptFormat: String = "",
     val logoUrl: String = "",
     val description: String = "",
     val isEnabled: Boolean = true,
     val inlineScript: String = "",
     val maintainer: String = "",
     val isNsfw: Boolean = false,
+)
+
+@Serializable
+data class AddonExtractorEntry(
+    val id: String = "",
+    val name: String = "",
+    val hosts: List<String> = emptyList(),
+    val sourceUrl: String = "",
+    val inlineScript: String = "",
+)
+
+@Serializable
+data class AddonSettingSpec(
+    val key: String = "",
+    val title: String = "",
+    val type: String = "text",
+    val defaultValue: String = "",
+    val options: List<String> = emptyList(),
+    val required: Boolean = false,
+)
+
+@Serializable
+data class StremioResourceSpec(
+    val name: String = "",
+    val types: List<String> = emptyList(),
+    val idPrefixes: List<String> = emptyList(),
 )
 
 @Serializable
@@ -209,6 +236,10 @@ data class StremioCatalogEntry(
     val id: String = "",
     val name: String = "",
     val supportsSearch: Boolean = false,
+    val supportsGenre: Boolean = false,
+    val supportsSkip: Boolean = false,
+    val requiresSearch: Boolean = false,
+    val genres: List<String> = emptyList(),
 )
 
 @Serializable
@@ -223,11 +254,14 @@ data class AddonManifest(
     val websiteUrl: String = "",
     val capabilities: List<String> = emptyList(),
     val providers: List<AddonProviderEntry> = emptyList(),
+    val extractors: List<AddonExtractorEntry> = emptyList(),
+    val configFields: List<AddonSettingSpec> = emptyList(),
     val safetyParam: AddonSafetyParam? = null,
     val endpoints: AddonEndpoints = AddonEndpoints(),
     val allowedEmbedHosts: List<String> = emptyList(),
     val supportsDirectDownload: Boolean = false,
     val stremioResources: List<String> = emptyList(),
+    val stremioResourceSpecs: List<StremioResourceSpec> = emptyList(),
     val stremioTypes: List<String> = emptyList(),
     val stremioCatalogs: List<StremioCatalogEntry> = emptyList(),
     val stremioIdPrefixes: List<String> = emptyList(),
@@ -261,6 +295,48 @@ data class AddonManifest(
     val supportsStremioSubtitles: Boolean
         get() = isStremioHttp && stremioResources.any { it.equals("subtitles", ignoreCase = true) }
 
+    fun supportsStremioResource(resourceName: String, mediaType: String, contentId: String): Boolean {
+        if (!isStremioHttp) return false
+        val target = resourceName.trim().lowercase(Locale.ROOT)
+        if (target == "catalog") {
+            return stremioCatalogs.any { cat ->
+                cat.type.equals(mediaType, ignoreCase = true) ||
+                    (mediaType.equals("tv", true) && cat.type.equals("series", true)) ||
+                    (mediaType.equals("series", true) && cat.type.equals("tv", true))
+            }
+        }
+        val specs = stremioResourceSpecs.filter { it.name.equals(target, ignoreCase = true) }
+        if (specs.isEmpty()) {
+            // Fall back to flat manifest fields for manifests saved prior to resource specs
+            val hasName = stremioResources.any { it.equals(target, ignoreCase = true) } ||
+                (target == "stream" && stremioResources.isEmpty() && stremioCatalogs.isEmpty())
+            if (!hasName) return false
+            val typeOk = stremioTypes.isEmpty() || matchesStremioType(stremioTypes, mediaType)
+            val prefixOk = stremioIdPrefixes.isEmpty() ||
+                stremioIdPrefixes.any { contentId.startsWith(it, ignoreCase = true) }
+            return typeOk && prefixOk
+        }
+        return specs.any { spec ->
+            val effectiveTypes = spec.types.ifEmpty { stremioTypes }
+            val effectivePrefixes = spec.idPrefixes.ifEmpty { stremioIdPrefixes }
+            val typeOk = effectiveTypes.isEmpty() || matchesStremioType(effectiveTypes, mediaType)
+            val prefixOk = effectivePrefixes.isEmpty() ||
+                effectivePrefixes.any { contentId.startsWith(it, ignoreCase = true) }
+            typeOk && prefixOk
+        }
+    }
+
+    private fun matchesStremioType(declaredTypes: List<String>, targetType: String): Boolean {
+        val target = targetType.trim().lowercase(Locale.ROOT)
+        return declaredTypes.any { raw ->
+            val t = raw.trim().lowercase(Locale.ROOT)
+            t == target ||
+                (target == "tv" && t == "series") ||
+                (target == "series" && t == "tv") ||
+                (target == "anime" && (t == "series" || t == "tv" || t == "movie"))
+        }
+    }
+
     val supportsRestStreamBridge: Boolean
         get() = !isStremioHttp && endpoints.streamPath.isNotBlank()
 
@@ -271,6 +347,7 @@ data class AddonManifest(
             resolvedProviders.any {
                 it.isEnabled && (
                     it.format.equals("js", ignoreCase = true) ||
+                        it.scriptFormat.isNotBlank() ||
                         it.streamPath.isNotBlank() ||
                         it.format.equals("stremio", ignoreCase = true) ||
                         it.format.equals("cs3", ignoreCase = true)
@@ -444,7 +521,7 @@ fun AddonManifest.supportedLanguages(): List<String> =
 object AddonValidator {
 
     const val MAX_MANIFEST_BYTES = 8 * 1024 * 1024 // 8 MB (supports large repos, scripts & multi-provider packs)
-    const val MAX_INLINE_SCRIPT_CHARS = 512 * 1024
+    const val MAX_INLINE_SCRIPT_CHARS = 2 * 1024 * 1024 // 2 MB max per JS plugin script
     private val ID_REGEX = Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]{2,79}\$")
     private val ALLOWED_TYPES = setOf(
         AddonManifest.TYPE_REST_EMBED,
@@ -594,6 +671,10 @@ object AddonValidator {
                     id = catId,
                     name = cat.name.trim().ifBlank { "$catType ($catId)" },
                     supportsSearch = cat.supportsSearch,
+                    supportsGenre = cat.supportsGenre,
+                    supportsSkip = cat.supportsSkip,
+                    requiresSearch = cat.requiresSearch,
+                    genres = cat.genres.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
                 )
             }
             .distinctBy { "${it.type}:${it.id}" }
@@ -611,10 +692,10 @@ object AddonValidator {
                     val safeLogoUrl = entry.logoUrl.trim().takeIf { it.isNotEmpty() }?.let {
                         validateAddonEndpointUrl(it).orEmpty()
                     }.orEmpty()
-                    val safeInlineScript = if (entry.inlineScript.length <= MAX_INLINE_SCRIPT_CHARS) {
-                        entry.inlineScript
-                    } else {
-                        entry.inlineScript.take(MAX_INLINE_SCRIPT_CHARS)
+                    if (entry.inlineScript.length > MAX_INLINE_SCRIPT_CHARS) {
+                        return Result.failure(
+                            IllegalArgumentException("Plugin script '${cleanEntryName.ifBlank { cleanEntryId }}' exceeds ${MAX_INLINE_SCRIPT_CHARS / 1024} KB limit."),
+                        )
                     }
                     AddonProviderEntry(
                         id = cleanEntryId.ifBlank { cleanEntryName.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._-]+"), "-") },
@@ -624,16 +705,72 @@ object AddonValidator {
                         sourceUrl = safeSourceUrl,
                         streamPath = entry.streamPath.trim().take(256),
                         format = entry.format.trim().lowercase(Locale.ROOT).take(24),
+                        scriptFormat = entry.scriptFormat.trim().lowercase(Locale.ROOT).take(24),
                         logoUrl = safeLogoUrl,
                         description = entry.description.trim().take(240),
                         isEnabled = entry.isEnabled,
-                        inlineScript = safeInlineScript,
+                        inlineScript = entry.inlineScript,
                         maintainer = entry.maintainer.trim().take(48),
                         isNsfw = entry.isNsfw,
                     )
                 }
             }
             .distinctBy { it.id.ifBlank { it.name.lowercase(Locale.ROOT) } }
+
+        val cleanExtractors = manifest.extractors
+            .mapNotNull { ext ->
+                val cleanExtId = ext.id.trim().take(64)
+                val cleanExtName = ext.name.trim().take(64)
+                val safeUrl = ext.sourceUrl.trim().takeIf { it.isNotEmpty() }?.let {
+                    validateAddonEndpointUrl(it).orEmpty()
+                }.orEmpty()
+                val cleanHosts = ext.hosts
+                    .map { it.trim().lowercase(Locale.ROOT).removePrefix("https://").removePrefix("http://").substringBefore('/').trimEnd('.') }
+                    .filter { it.isNotEmpty() && !TrackerBlocker.isBlockedHost(it) }
+                    .distinct()
+                if (cleanExtId.isEmpty() && cleanExtName.isEmpty() && safeUrl.isEmpty()) {
+                    null
+                } else {
+                    if (ext.inlineScript.length > MAX_INLINE_SCRIPT_CHARS) {
+                        return Result.failure(
+                            IllegalArgumentException("Extractor '${cleanExtName.ifBlank { cleanExtId }}' exceeds size limit."),
+                        )
+                    }
+                    AddonExtractorEntry(
+                        id = cleanExtId.ifBlank { cleanExtName.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._-]+"), "-") },
+                        name = cleanExtName.ifBlank { cleanExtId },
+                        hosts = cleanHosts,
+                        sourceUrl = safeUrl,
+                        inlineScript = ext.inlineScript,
+                    )
+                }
+            }
+            .distinctBy { it.id.ifBlank { it.name.lowercase(Locale.ROOT) } }
+
+        val cleanConfigFields = manifest.configFields
+            .mapNotNull { field ->
+                val k = field.key.trim().take(64)
+                if (k.isEmpty()) null else AddonSettingSpec(
+                    key = k,
+                    title = field.title.trim().ifBlank { k }.take(80),
+                    type = field.type.trim().lowercase(Locale.ROOT).ifBlank { "text" }.take(24),
+                    defaultValue = field.defaultValue.take(256),
+                    options = field.options.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+                    required = field.required,
+                )
+            }
+            .distinctBy { it.key }
+
+        val cleanResourceSpecs = manifest.stremioResourceSpecs
+            .mapNotNull { spec ->
+                val n = spec.name.trim().lowercase(Locale.ROOT)
+                if (n.isEmpty()) null else StremioResourceSpec(
+                    name = n,
+                    types = spec.types.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.distinct(),
+                    idPrefixes = spec.idPrefixes.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+                )
+            }
+            .distinctBy { "${it.name}:${it.types.joinToString(",")}:${it.idPrefixes.joinToString(",")}" }
 
         val resolvedEcosystemKey = AddonEcosystem.detect(
             explicitEcosystem = manifest.ecosystem,
@@ -657,6 +794,8 @@ object AddonValidator {
                 websiteUrl = validWebsiteUrl,
                 capabilities = manifest.capabilities.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.distinct(),
                 providers = cleanProviders,
+                extractors = cleanExtractors,
+                configFields = cleanConfigFields,
                 safetyParam = cleanSafety,
                 endpoints = manifest.endpoints.copy(
                     searchPath = manifest.endpoints.searchPath.trim(),
@@ -675,6 +814,7 @@ object AddonValidator {
                     .map { it.trim().lowercase(Locale.ROOT) }
                     .filter { it.isNotEmpty() }
                     .distinct(),
+                stremioResourceSpecs = cleanResourceSpecs,
                 stremioTypes = manifest.stremioTypes
                     .map { it.trim().lowercase(Locale.ROOT) }
                     .filter { it.isNotEmpty() }

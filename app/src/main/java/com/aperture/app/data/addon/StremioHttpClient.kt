@@ -77,7 +77,7 @@ class StremioHttpClient @Inject constructor(
         allowNsfwContent: Boolean,
     ): Pair<List<MediaItem>, List<HomeSection>> = coroutineScope {
         val catalogs = manifest.stremioCatalogs
-            .filter { it.id.isNotBlank() }
+            .filter { it.id.isNotBlank() && !it.requiresSearch }
             .distinctBy { "${it.type}:${it.id}" }
             .take(6)
         if (catalogs.isEmpty()) return@coroutineScope emptyList<MediaItem>() to emptyList()
@@ -108,17 +108,17 @@ class StremioHttpClient @Inject constructor(
         manifest: AddonManifest,
         catalog: StremioCatalogEntry,
         searchQuery: String? = null,
+        genre: String? = null,
+        skip: Int? = null,
         allowNsfwContent: Boolean,
     ): List<MediaItem> = withContext(Dispatchers.IO) {
-        val base = manifest.baseUrl.trimEnd('/')
-        val encType = encodeSegment(catalog.type.ifBlank { "movie" })
-        val encId = encodeSegment(catalog.id)
-        val url = if (!searchQuery.isNullOrBlank()) {
-            val encQuery = encodeSegment(searchQuery.trim())
-            "$base/catalog/$encType/$encId/search=$encQuery.json"
-        } else {
-            "$base/catalog/$encType/$encId.json"
-        }
+        val url = buildCatalogUrl(
+            baseUrl = manifest.baseUrl,
+            catalog = catalog,
+            searchQuery = searchQuery,
+            genre = genre,
+            skip = skip,
+        )
         val safeUrl = AddonValidator.validateAddonEndpointUrl(url) ?: return@withContext emptyList()
         val body = executeGet(safeUrl) ?: return@withContext emptyList()
         parseCatalogMetas(body, allowNsfwContent)
@@ -244,7 +244,9 @@ class StremioHttpClient @Inject constructor(
     private fun parseCatalogMetas(body: String, allowNsfwContent: Boolean): List<MediaItem> {
         val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
             ?: return emptyList()
-        val metas = root["metas"] as? JsonArray ?: return emptyList()
+        val metas = (root["metas"] as? JsonArray)
+            ?: (root["metasDetailed"] as? JsonArray)
+            ?: return emptyList()
         return metas.mapNotNull { elem ->
             val obj = elem as? JsonObject ?: return@mapNotNull null
             val id = obj.str("id")
@@ -312,6 +314,9 @@ class StremioHttpClient @Inject constructor(
             }
             if (rawUrl.isBlank()) {
                 return@forEachIndexed
+            }
+            if (directUrl.isBlank() && infoHash.isNotBlank()) {
+                hadTorrentOnly = true
             }
             val safeStreamUrl = AddonValidator.validateStreamUrl(rawUrl) ?: return@forEachIndexed
 
@@ -455,6 +460,36 @@ class StremioHttpClient @Inject constructor(
 
     companion object {
         private const val TAG = "StremioHttpClient"
+
+        internal fun buildCatalogUrl(
+            baseUrl: String,
+            catalog: StremioCatalogEntry,
+            searchQuery: String? = null,
+            genre: String? = null,
+            skip: Int? = null,
+        ): String {
+            val base = baseUrl.trimEnd('/')
+            val encType = URLEncoder.encode(catalog.type.ifBlank { "movie" }, StandardCharsets.UTF_8.name()).replace("+", "%20")
+            val encId = URLEncoder.encode(catalog.id, StandardCharsets.UTF_8.name()).replace("+", "%20")
+            val extras = buildList {
+                if (!searchQuery.isNullOrBlank()) {
+                    val encQ = URLEncoder.encode(searchQuery.trim(), StandardCharsets.UTF_8.name()).replace("+", "%20")
+                    add("search=$encQ")
+                }
+                if (!genre.isNullOrBlank()) {
+                    val encG = URLEncoder.encode(genre.trim(), StandardCharsets.UTF_8.name()).replace("+", "%20")
+                    add("genre=$encG")
+                }
+                if (skip != null && skip > 0) {
+                    add("skip=$skip")
+                }
+            }
+            return if (extras.isEmpty()) {
+                "$base/catalog/$encType/$encId.json"
+            } else {
+                "$base/catalog/$encType/$encId/${extras.joinToString("&")}.json"
+            }
+        }
 
         private fun buildMagnetUri(
             infoHash: String,

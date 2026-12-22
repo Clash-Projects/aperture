@@ -4,8 +4,11 @@ import com.aperture.app.data.addon.AddonManifest
 import com.aperture.app.data.addon.AddonProviderEntry
 import com.aperture.app.data.addon.AddonRepository
 import com.aperture.app.data.addon.AddonValidator
+import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.NuvioJsRunner
+import com.aperture.app.data.addon.ProviderFailureReason
 import com.aperture.app.data.addon.RestEmbedAddonClient
+import com.aperture.app.data.addon.SourceHealthStore
 import com.aperture.app.data.addon.StremioHttpClient
 import com.aperture.app.data.local.ProviderDao
 import com.aperture.app.data.local.ProviderEntity
@@ -22,9 +25,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -335,6 +341,7 @@ class StremioAddonPlaybackProvider(
     private val manifest: AddonManifest,
     private val stremioClient: StremioHttpClient,
     private val resolvedImdbPair: Pair<String, String>?,
+    private val allSubtitleAddons: List<InstalledAddon> = emptyList(),
 ) : PlaybackProvider {
     override val id: String = manifest.id
     override val name: String = "${manifest.resolvedEcosystem.displayName} • ${manifest.name}"
@@ -371,6 +378,18 @@ class StremioAddonPlaybackProvider(
                 streams = emptyList(),
                 subtitles = emptyList(),
                 error = "No matching ID for $name",
+                failureReason = ProviderFailureReason.NO_MATCH,
+            )
+        }
+
+        if (!manifest.supportsStremioResource("stream", targetType, targetBaseId)) {
+            return@runCatching ProviderResolutionResult(
+                providerId = id,
+                providerName = name,
+                streams = emptyList(),
+                subtitles = emptyList(),
+                error = "$name does not support $targetType IDs ($targetBaseId)",
+                failureReason = ProviderFailureReason.NO_MATCH,
             )
         }
 
@@ -381,12 +400,32 @@ class StremioAddonPlaybackProvider(
         }
 
         val streamsResult = stremioClient.fetchStreams(manifest, targetType, videoId)
-        val externalSubs = if (manifest.supportsStremioSubtitles) {
+        val externalSubs = if (allSubtitleAddons.isNotEmpty()) {
+            coroutineScope {
+                allSubtitleAddons
+                    .filter { it.isEnabled && it.manifest.supportsStremioSubtitles }
+                    .map { subAddon ->
+                        async {
+                            runCatching {
+                                stremioClient.fetchSubtitles(subAddon.manifest, targetType, videoId)
+                            }.getOrDefault(emptyList())
+                        }
+                    }
+                    .awaitAll()
+                    .flatten()
+            }
+        } else if (manifest.supportsStremioSubtitles) {
             stremioClient.fetchSubtitles(manifest, targetType, videoId)
         } else {
             emptyList()
         }
         val allSubs = (streamsResult.subtitles + externalSubs).distinctBy { it.url }
+
+        val reason = when {
+            streamsResult.streams.isNotEmpty() -> ProviderFailureReason.NONE
+            streamsResult.hadTorrentOnlyStreams -> ProviderFailureReason.TORRENT_ONLY
+            else -> ProviderFailureReason.NO_STREAMS
+        }
 
         ProviderResolutionResult(
             providerId = id,
@@ -398,6 +437,7 @@ class StremioAddonPlaybackProvider(
                 streamsResult.hadTorrentOnlyStreams -> "$name returned P2P torrent-only results (HTTP/HTTPS streams required)"
                 else -> "No playable streams returned by $name"
             },
+            failureReason = reason,
         )
     }.getOrElse { err ->
         ProviderResolutionResult(
@@ -406,6 +446,7 @@ class StremioAddonPlaybackProvider(
             streams = emptyList(),
             subtitles = emptyList(),
             error = err.message ?: "$name error",
+            failureReason = ProviderFailureReason.NETWORK_ERROR,
         )
     }
 }
@@ -448,6 +489,7 @@ class PlaybackProviderManager @Inject constructor(
     private val stremioHttpClient: StremioHttpClient,
     private val restEmbedAddonClient: RestEmbedAddonClient,
     private val nuvioJsRunner: NuvioJsRunner,
+    private val healthStore: SourceHealthStore,
 ) {
     fun observeProviders(): Flow<List<ProviderEntity>> = providerDao.observeProviders()
 
@@ -478,13 +520,19 @@ class PlaybackProviderManager @Inject constructor(
         providerDao.delete(id)
     }
 
-    suspend fun resolveAll(
+    /**
+     * Progressively emits each addon/provider result as soon as it finishes,
+     * ordered by [SourceHealthStore] speed/success history and skipping cooling
+     * providers after repeated timeouts.
+     */
+    fun resolveProgressive(
         subjectId: String,
         detailPath: String,
         season: Int,
         episode: Int,
         title: String,
-    ): List<ProviderResolutionResult> = coroutineScope {
+        perProviderTimeoutMs: Long = NuvioJsRunner.DEFAULT_EXECUTION_TIMEOUT_MS,
+    ): Flow<ProviderResolutionResult> = channelFlow {
         ensureDefaultProviders()
         val enabledAddons = addonRepository.getEnabledAddons()
         val activeCatalog = addonRepository.getActiveCatalogAddon()
@@ -497,6 +545,7 @@ class PlaybackProviderManager @Inject constructor(
         }
 
         val stremioStreamAddons = enabledAddons.filter { it.manifest.supportsStremioStream }
+        val subtitleAddons = enabledAddons.filter { it.manifest.supportsStremioSubtitles }
         val hasRepoStreamAddons = enabledAddons.any { it.manifest.providers.any { p -> p.isEnabled } || it.manifest.isProviderRepo }
         val resolvedImdbPair = if (
             (stremioStreamAddons.isNotEmpty() || hasRepoStreamAddons) &&
@@ -526,6 +575,7 @@ class PlaybackProviderManager @Inject constructor(
                 manifest = addon.manifest,
                 stremioClient = stremioHttpClient,
                 resolvedImdbPair = resolvedImdbPair,
+                allSubtitleAddons = subtitleAddons,
             )
         }
 
@@ -557,34 +607,113 @@ class PlaybackProviderManager @Inject constructor(
                 }
             }
 
-        val repoResults = resolveProviderRepoAddons(
-            enabledAddons = enabledAddons.map { it.manifest },
-            subjectId = resolvedImdbPair?.second ?: subjectId,
-            season = season,
-            episode = episode,
-            title = title,
+        val orderedProviders = healthStore.rank(
+            addonProviders + stremioProviders + bridgeProviders + customProviders,
+            keyOf = { it.id },
         )
 
-        val allProviders = addonProviders + stremioProviders + bridgeProviders + customProviders
-        if (allProviders.isEmpty() && repoResults.isEmpty()) {
-            return@coroutineScope listOf(
+        val hasAnyRepo = enabledAddons.any { it.manifest.isProviderRepo || it.manifest.providers.any { p -> p.isEnabled } }
+        if (orderedProviders.isEmpty() && !hasAnyRepo) {
+            send(
                 ProviderResolutionResult(
                     providerId = "none",
                     providerName = "No streaming addon",
                     streams = emptyList(),
                     subtitles = emptyList(),
-                    error = "No streaming addon enabled. Install a Stremio, Nuvio, CloudStream, Zangetsu, or Aperture addon in Settings → Addons.",
-                )
+                    error = "No streaming addon enabled. Install a Stremio, Nuvio, CloudStream, Zangetsu, Sora, or Aperture addon in Settings → Addons.",
+                    failureReason = ProviderFailureReason.NO_STREAMS,
+                ),
             )
+            return@channelFlow
         }
 
-        val providerResults = allProviders.map { provider ->
-            async {
-                provider.resolveStreams(subjectId, detailPath, season, episode, title)
+        coroutineScope {
+            orderedProviders.forEach { provider ->
+                launch {
+                    val result = runWithHealthAndTimeout(
+                        providerKey = provider.id,
+                        providerName = provider.name,
+                        timeoutMs = perProviderTimeoutMs,
+                    ) {
+                        provider.resolveStreams(subjectId, detailPath, season, episode, title)
+                    }
+                    send(result)
+                }
             }
-        }.awaitAll()
+            if (hasAnyRepo) {
+                launch {
+                    val repoResults = resolveProviderRepoAddons(
+                        enabledAddons = enabledAddons.map { it.manifest },
+                        subjectId = resolvedImdbPair?.second ?: subjectId,
+                        season = season,
+                        episode = episode,
+                        title = title,
+                        perProviderTimeoutMs = perProviderTimeoutMs,
+                    )
+                    repoResults.forEach { send(it) }
+                }
+            }
+        }
+    }
 
-        providerResults + repoResults
+    suspend fun resolveAll(
+        subjectId: String,
+        detailPath: String,
+        season: Int,
+        episode: Int,
+        title: String,
+    ): List<ProviderResolutionResult> = coroutineScope {
+        val collected = mutableListOf<ProviderResolutionResult>()
+        resolveProgressive(subjectId, detailPath, season, episode, title).collect { res ->
+            collected.add(res)
+        }
+        collected
+    }
+
+    private suspend fun runWithHealthAndTimeout(
+        providerKey: String,
+        providerName: String,
+        timeoutMs: Long,
+        block: suspend () -> ProviderResolutionResult,
+    ): ProviderResolutionResult {
+        if (healthStore.isCoolingDown(providerKey)) {
+            return ProviderResolutionResult(
+                providerId = providerKey,
+                providerName = providerName,
+                streams = emptyList(),
+                subtitles = emptyList(),
+                error = "$providerName skipped temporarily after recent timeouts",
+                failureReason = ProviderFailureReason.COOLDOWN,
+            )
+        }
+        val startNs = System.nanoTime()
+        val result = withTimeoutOrNull(timeoutMs) {
+            runCatching { block() }.getOrElse { err ->
+                ProviderResolutionResult(
+                    providerId = providerKey,
+                    providerName = providerName,
+                    streams = emptyList(),
+                    subtitles = emptyList(),
+                    error = err.message ?: "$providerName error",
+                    failureReason = ProviderFailureReason.NETWORK_ERROR,
+                )
+            }
+        } ?: ProviderResolutionResult(
+            providerId = providerKey,
+            providerName = providerName,
+            streams = emptyList(),
+            subtitles = emptyList(),
+            error = "$providerName timed out after ${timeoutMs / 1000}s",
+            failureReason = ProviderFailureReason.TIMED_OUT,
+        )
+
+        val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+        if (result.streams.isNotEmpty()) {
+            healthStore.recordSuccess(providerKey, elapsedMs)
+        } else {
+            healthStore.recordFailure(providerKey, result.failureReason)
+        }
+        return result
     }
 
     suspend fun resolveProviderRepoAddons(
@@ -593,30 +722,45 @@ class PlaybackProviderManager @Inject constructor(
         season: Int,
         episode: Int,
         title: String,
+        perProviderTimeoutMs: Long = NuvioJsRunner.DEFAULT_EXECUTION_TIMEOUT_MS,
     ): List<ProviderResolutionResult> = coroutineScope {
         val jsSemaphore = Semaphore(6)
         val tasks = mutableListOf<kotlinx.coroutines.Deferred<ProviderResolutionResult>>()
         val cs3MetadataOnlyNames = mutableListOf<String>()
+        val allSubtitleAddons = enabledAddons.filter { it.supportsStremioSubtitles }
 
         for (manifest in enabledAddons) {
             val enabledEntries = manifest.providers.filter { it.isEnabled }
             if (enabledEntries.isEmpty() && !manifest.isProviderRepo) continue
-            val entriesToRun = if (enabledEntries.isNotEmpty()) enabledEntries else manifest.resolvedProviders.filter { it.isEnabled }
+            val entriesToRun = healthStore.rank(
+                if (enabledEntries.isNotEmpty()) enabledEntries else manifest.resolvedProviders.filter { it.isEnabled },
+                keyOf = { "${manifest.id}:${it.id}" },
+            )
 
             for (entry in entriesToRun) {
+                val entryKey = "${manifest.id}:${entry.id}"
+                val entryLabel = "${manifest.resolvedEcosystem.displayName} • ${entry.name}"
                 when {
-                    entry.format.equals("js", ignoreCase = true) || entry.inlineScript.isNotBlank() -> {
+                    entry.scriptFormat == "lnreader" || entry.scriptFormat == "legado" -> {
+                        // Reading-only sources never resolve video streams.
+                    }
+                    entry.format.equals("js", ignoreCase = true) ||
+                        entry.inlineScript.isNotBlank() ||
+                        entry.scriptFormat in setOf("nuvio", "zangetsu", "sora", "seanime") -> {
                         tasks.add(
                             async {
                                 jsSemaphore.withPermit {
-                                    nuvioJsRunner.resolveProviderStreams(
-                                        manifest = manifest,
-                                        provider = entry,
-                                        subjectId = subjectId,
-                                        season = season,
-                                        episode = episode,
-                                        title = title,
-                                    )
+                                    runWithHealthAndTimeout(entryKey, entryLabel, perProviderTimeoutMs) {
+                                        nuvioJsRunner.resolveProviderStreams(
+                                            manifest = manifest,
+                                            provider = entry,
+                                            subjectId = subjectId,
+                                            season = season,
+                                            episode = episode,
+                                            title = title,
+                                            timeoutMs = perProviderTimeoutMs,
+                                        )
+                                    }
                                 }
                             },
                         )
@@ -633,19 +777,22 @@ class PlaybackProviderManager @Inject constructor(
                         )
                         tasks.add(
                             async {
-                                restEmbedAddonClient.fetchBridgeStreams(
-                                    manifest = subManifest,
-                                    subjectId = subjectId,
-                                    season = season,
-                                    episode = episode,
-                                    title = title,
-                                ) ?: ProviderResolutionResult(
-                                    providerId = "${manifest.id}:${entry.id}",
-                                    providerName = "${manifest.resolvedEcosystem.displayName} • ${entry.name}",
-                                    streams = emptyList(),
-                                    subtitles = emptyList(),
-                                    error = "No streams returned by ${entry.name}",
-                                )
+                                runWithHealthAndTimeout(entryKey, entryLabel, perProviderTimeoutMs) {
+                                    restEmbedAddonClient.fetchBridgeStreams(
+                                        manifest = subManifest,
+                                        subjectId = subjectId,
+                                        season = season,
+                                        episode = episode,
+                                        title = title,
+                                    ) ?: ProviderResolutionResult(
+                                        providerId = entryKey,
+                                        providerName = entryLabel,
+                                        streams = emptyList(),
+                                        subtitles = emptyList(),
+                                        error = "No streams returned by ${entry.name}",
+                                        failureReason = ProviderFailureReason.NO_STREAMS,
+                                    )
+                                }
                             },
                         )
                     }
@@ -660,21 +807,45 @@ class PlaybackProviderManager @Inject constructor(
                         )
                         tasks.add(
                             async {
-                                val isSeries = season > 0 && episode > 0
-                                val type = if (isSeries) "series" else "movie"
-                                val videoId = if (isSeries && !subjectId.contains(':')) "$subjectId:$season:$episode" else subjectId
-                                val res = stremioHttpClient.fetchStreams(subManifest, type, videoId)
-                                ProviderResolutionResult(
-                                    providerId = "${manifest.id}:${entry.id}",
-                                    providerName = "${manifest.resolvedEcosystem.displayName} • ${entry.name}",
-                                    streams = res.streams,
-                                    subtitles = res.subtitles,
-                                    error = if (res.streams.isEmpty()) "No streams returned by ${entry.name}" else null,
-                                )
+                                runWithHealthAndTimeout(entryKey, entryLabel, perProviderTimeoutMs) {
+                                    val isSeries = season > 0 && episode > 0
+                                    val type = if (isSeries) "series" else "movie"
+                                    val videoId = if (isSeries && !subjectId.contains(':')) "$subjectId:$season:$episode" else subjectId
+                                    val res = stremioHttpClient.fetchStreams(subManifest, type, videoId)
+                                    val extraSubs = if (allSubtitleAddons.isNotEmpty()) {
+                                        coroutineScope {
+                                            allSubtitleAddons.map { subManifestExt ->
+                                                async {
+                                                    runCatching {
+                                                        stremioHttpClient.fetchSubtitles(subManifestExt, type, videoId)
+                                                    }.getOrDefault(emptyList())
+                                                }
+                                            }.awaitAll().flatten()
+                                        }
+                                    } else {
+                                        emptyList()
+                                    }
+                                    ProviderResolutionResult(
+                                        providerId = entryKey,
+                                        providerName = entryLabel,
+                                        streams = res.streams,
+                                        subtitles = (res.subtitles + extraSubs).distinctBy { it.url },
+                                        error = when {
+                                            res.streams.isNotEmpty() -> null
+                                            res.hadTorrentOnlyStreams -> "${entry.name} returned P2P torrent-only results"
+                                            else -> "No streams returned by ${entry.name}"
+                                        },
+                                        failureReason = when {
+                                            res.streams.isNotEmpty() -> ProviderFailureReason.NONE
+                                            res.hadTorrentOnlyStreams -> ProviderFailureReason.TORRENT_ONLY
+                                            else -> ProviderFailureReason.NO_STREAMS
+                                        },
+                                    )
+                                }
                             },
                         )
                     }
-                    entry.format.equals("cs3", ignoreCase = true) -> {
+                    entry.format.equals("cs3", ignoreCase = true) || entry.format.equals("apk", ignoreCase = true) -> {
                         cs3MetadataOnlyNames.add(entry.name)
                     }
                 }
@@ -687,11 +858,12 @@ class PlaybackProviderManager @Inject constructor(
             val extra = if (cs3MetadataOnlyNames.size > 3) " +${cs3MetadataOnlyNames.size - 3} more" else ""
             resolved.add(
                 ProviderResolutionResult(
-                    providerId = "cloudstream_cs3_meta",
-                    providerName = "CloudStream • $preview$extra",
+                    providerId = "compiled_ext_meta",
+                    providerName = "Compiled Package • $preview$extra",
                     streams = emptyList(),
                     subtitles = emptyList(),
-                    error = "CloudStream package ($preview$extra) has no direct stream endpoint yet; pair with an HTTP, Stremio, or Nuvio JS provider to resolve streams.",
+                    error = "Compiled package metadata loaded ($preview$extra); pair with an HTTP, Stremio, or JS provider to resolve streams.",
+                    failureReason = ProviderFailureReason.UNSUPPORTED_RUNTIME,
                 ),
             )
         }

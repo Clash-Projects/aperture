@@ -194,9 +194,11 @@ object AddonManifestParser {
             )
 
         val resources = parseStremioResources(obj["resources"])
+        val resourceSpecs = parseStremioResourceSpecs(obj["resources"])
         val types = parseStringArray(obj["types"]).map { it.lowercase(Locale.ROOT) }
         val idPrefixes = parseStringArray(obj["idPrefixes"])
         val catalogs = parseStremioCatalogs(obj["catalogs"])
+        val configFields = parseConfigFields(obj["config"] ?: obj["settings"])
         val maintainer = extractMaintainer(obj, sourceUrl)
         val isNsfw = extractNsfwFlag(obj)
 
@@ -226,8 +228,10 @@ object AddonManifestParser {
                 if ("subtitles" in resources) add("subtitles")
             },
             providers = combinedProviders,
+            configFields = configFields,
             supportsDirectDownload = true,
             stremioResources = resources,
+            stremioResourceSpecs = resourceSpecs,
             stremioTypes = types,
             stremioCatalogs = catalogs,
             stremioIdPrefixes = idPrefixes,
@@ -248,14 +252,18 @@ object AddonManifestParser {
             AddonValidator.validateAddonEndpointUrl(stripManifestSuffix(it))?.trimEnd('/')
         }
         val repoMaintainer = extractMaintainerFromUrl(sourceUrl)
-        val looksLikeKeiyoushiOrAniyomi = array.any { elem ->
+        val looksLikeLegado = array.any { elem ->
+            val obj = elem as? JsonObject ?: return@any false
+            obj.containsKey("bookSourceUrl") && (obj.containsKey("ruleSearch") || obj.containsKey("ruleContent") || obj.containsKey("bookSourceName"))
+        }
+        val looksLikeKeiyoushiOrAniyomi = !looksLikeLegado && array.any { elem ->
             val obj = elem as? JsonObject ?: return@any false
             obj.containsKey("pkg") && (obj.containsKey("apk") || obj.containsKey("sources"))
         }
-        val parsedProviders = if (looksLikeKeiyoushiOrAniyomi) {
-            parseKeiyoushiAniyomiEntries(array, baseFromSource.orEmpty(), sourceUrl, repoMaintainer)
-        } else {
-            parseProviderEntries(array, baseFromSource.orEmpty(), repoMaintainer)
+        val parsedProviders = when {
+            looksLikeLegado -> parseLegadoBookSourceEntries(array, repoMaintainer)
+            looksLikeKeiyoushiOrAniyomi -> parseKeiyoushiAniyomiEntries(array, baseFromSource.orEmpty(), sourceUrl, repoMaintainer)
+            else -> parseProviderEntries(array, baseFromSource.orEmpty(), repoMaintainer)
         }
         if (parsedProviders.isEmpty()) {
             return Result.failure(IllegalArgumentException("Provider list is empty or contains no valid providers."))
@@ -299,6 +307,13 @@ object AddonManifestParser {
             prefix = detectedEco.key,
         )
 
+        val capabilities = buildList {
+            if (parsedProviders.any { "novel" in it.types || it.scriptFormat == "lnreader" || it.scriptFormat == "legado" }) add("novel")
+            if (parsedProviders.any { "manga" in it.types }) add("manga")
+            if (parsedProviders.any { it.scriptFormat != "lnreader" && it.scriptFormat != "legado" && "novel" !in it.types }) add("stream")
+            add("providers")
+        }.distinct()
+
         return AddonValidator.validateManifest(
             AddonManifest(
                 id = derivedId,
@@ -309,7 +324,7 @@ object AddonManifestParser {
                 ecosystem = detectedEco.key,
                 baseUrl = baseUrl,
                 websiteUrl = sourceUrl,
-                capabilities = listOf("stream", "providers"),
+                capabilities = capabilities,
                 providers = parsedProviders,
                 supportsDirectDownload = true,
                 maintainer = repoMaintainer,
@@ -403,10 +418,14 @@ object AddonManifestParser {
         val hasJs = effectiveProviders.any { it.format == "js" } ||
             singleScriptUrl.endsWith(".js", ignoreCase = true) ||
             obj.containsKey("scrapers")
+        val parsedExtractors = parseExtractors(obj["extractors"], inferredBaseUrl)
+        val parsedConfigFields = parseConfigFields(obj["config"] ?: obj["settings"] ?: obj["userConfig"])
+        val hasExtractors = parsedExtractors.isNotEmpty()
 
         val detectedEco = AddonEcosystem.detect(
             explicitEcosystem = explicitEcosystem.ifBlank {
                 when {
+                    hasExtractors -> AddonEcosystem.ZANGETSU.key
                     hasCs3 -> AddonEcosystem.CLOUDSTREAM.key
                     hasJs -> AddonEcosystem.NUVIO.key
                     else -> ""
@@ -444,6 +463,8 @@ object AddonManifestParser {
                 websiteUrl = websiteUrl,
                 capabilities = listOf("stream", "providers"),
                 providers = effectiveProviders,
+                extractors = parsedExtractors,
+                configFields = parsedConfigFields,
                 pluginLists = pluginListUrls,
                 supportsDirectDownload = true,
                 logoUrl = logoUrl,
@@ -483,14 +504,25 @@ object AddonManifestParser {
             if (rawScript.contains("movie", ignoreCase = true)) add("movie")
             if (rawScript.contains("series", ignoreCase = true) || rawScript.contains("\"tv\"", ignoreCase = true)) add("series")
             if (rawScript.contains("anime", ignoreCase = true)) add("anime")
-        }.ifEmpty { listOf("movie", "series") }
+            if (rawScript.contains("manga", ignoreCase = true) || rawScript.contains("findChapters", ignoreCase = false)) add("manga")
+            if (rawScript.contains("novel", ignoreCase = true) || rawScript.contains("parseNovel", ignoreCase = false) || rawScript.contains("parseChapter", ignoreCase = false)) add("novel")
+        }.distinct().ifEmpty { listOf("movie", "series") }
+
+        val detectedScriptFormat = detectJsScriptFormat(rawScript, ecosystemHint)
 
         val baseFromSource = sourceUrl.takeIf { it.isNotBlank() }?.let {
             AddonValidator.validateAddonEndpointUrl(stripManifestSuffix(it))?.trimEnd('/')
         } ?: "https://addons.aperture.local"
 
         val eco = AddonEcosystem.detect(
-            explicitEcosystem = ecosystemHint.ifBlank { AddonEcosystem.NUVIO.key },
+            explicitEcosystem = ecosystemHint.ifBlank {
+                when (detectedScriptFormat) {
+                    "zangetsu" -> AddonEcosystem.ZANGETSU.key
+                    "sora" -> AddonEcosystem.SORA.key
+                    "lnreader" -> AddonEcosystem.ANIYOMI.key
+                    else -> AddonEcosystem.NUVIO.key
+                }
+            },
             type = AddonManifest.TYPE_PROVIDER_REPO,
             id = resolvedId,
             name = resolvedName,
@@ -511,9 +543,10 @@ object AddonManifestParser {
             languages = listOf("en"),
             sourceUrl = safeSource,
             format = "js",
-            description = descMatch.ifBlank { "JavaScript provider" },
+            scriptFormat = detectedScriptFormat,
+            description = descMatch.ifBlank { "JavaScript provider ($detectedScriptFormat)" },
             isEnabled = true,
-            inlineScript = rawScript.take(AddonValidator.MAX_INLINE_SCRIPT_CHARS),
+            inlineScript = rawScript,
             maintainer = maintainerMatch,
         )
 
@@ -522,17 +555,46 @@ object AddonManifestParser {
                 id = resolvedId,
                 name = resolvedName.take(80),
                 version = versionMatch.ifBlank { "1.0.0" }.take(32),
-                description = descMatch.ifBlank { "JavaScript provider installed in ${eco.displayName} mode." }.take(240),
+                description = descMatch.ifBlank { "JavaScript provider ($detectedScriptFormat) in ${eco.displayName} mode." }.take(240),
                 type = AddonManifest.TYPE_PROVIDER_REPO,
                 ecosystem = eco.key,
                 baseUrl = baseFromSource,
                 websiteUrl = safeSource,
-                capabilities = listOf("stream", "providers"),
+                capabilities = buildList {
+                    if (detectedScriptFormat == "lnreader" || "novel" in detectedTypes) add("novel")
+                    if ("manga" in detectedTypes) add("manga")
+                    if (detectedScriptFormat != "lnreader") add("stream")
+                    add("providers")
+                }.distinct(),
                 providers = listOf(provider),
                 supportsDirectDownload = true,
                 maintainer = maintainerMatch,
             ),
         )
+    }
+
+    internal fun detectJsScriptFormat(rawScript: String, ecosystemHint: String = ""): String {
+        val hint = ecosystemHint.trim().lowercase(Locale.ROOT)
+        return when {
+            rawScript.contains("popularNovels", false) ||
+                rawScript.contains("parseNovel", false) ||
+                rawScript.contains("parseChapter", false) -> "lnreader"
+            rawScript.contains("findEpisodeServer", false) ||
+                rawScript.contains("findChapterPages", false) ||
+                (rawScript.contains("findEpisodes", false) && rawScript.contains("search(", false)) -> "seanime"
+            rawScript.contains("extractEpisodes", false) ||
+                rawScript.contains("extractChapters", false) ||
+                rawScript.contains("extractStreamUrl", false) ||
+                rawScript.contains("searchResults", false) -> "sora"
+            rawScript.contains("getVideoSources", false) &&
+                (rawScript.contains("getInfo", false) || rawScript.contains("getDetail", false)) -> "zangetsu"
+            rawScript.contains("getStreams", false) -> "nuvio"
+            hint.contains("zangetsu") -> "zangetsu"
+            hint.contains("sora") -> "sora"
+            hint.contains("seanime") -> "seanime"
+            hint.contains("lnreader") -> "lnreader"
+            else -> "nuvio"
+        }
     }
 
     private fun looksLikeJavaScriptPlugin(trimmed: String, sourceUrl: String): Boolean {
@@ -542,12 +604,47 @@ object AddonManifestParser {
         }
         if (trimmed.startsWith("{") || trimmed.startsWith("[")) return false
         return trimmed.contains("getStreams", ignoreCase = false) ||
+            trimmed.contains("getVideoSources", ignoreCase = false) ||
+            trimmed.contains("extractEpisodes", ignoreCase = false) ||
+            trimmed.contains("extractChapters", ignoreCase = false) ||
+            trimmed.contains("findEpisodes", ignoreCase = false) ||
+            trimmed.contains("popularNovels", ignoreCase = false) ||
+            trimmed.contains("parseChapter", ignoreCase = false) ||
             trimmed.contains("module.exports", ignoreCase = false) ||
             trimmed.contains("exports.", ignoreCase = false) ||
             trimmed.contains("async function", ignoreCase = false) ||
             trimmed.contains("function ", ignoreCase = false) ||
             trimmed.startsWith("//") ||
             trimmed.startsWith("/*")
+    }
+
+    private fun parseLegadoBookSourceEntries(
+        arr: JsonArray,
+        defaultMaintainer: String,
+    ): List<AddonProviderEntry> {
+        return arr.mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val name = (obj["bookSourceName"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val url = (obj["bookSourceUrl"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            if (name.isEmpty() && url.isEmpty()) return@mapNotNull null
+            val safeUrl = AddonValidator.validateAddonEndpointUrl(url).orEmpty()
+            val group = (obj["bookSourceGroup"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val enabled = (obj["enabled"] as? JsonPrimitive)?.booleanOrNull ?: true
+            val isNsfw = extractNsfwFlag(obj) || group.contains("18+", true) || group.contains("nsfw", true)
+            AddonProviderEntry(
+                id = buildStableId(url.ifBlank { name }, prefix = "legado"),
+                name = name.ifBlank { url }.take(64),
+                types = listOf("novel"),
+                languages = listOf("en"),
+                sourceUrl = safeUrl,
+                format = "legado",
+                scriptFormat = "legado",
+                description = group.ifBlank { "Legado book source descriptor" }.take(240),
+                isEnabled = enabled,
+                maintainer = defaultMaintainer,
+                isNsfw = isNsfw,
+            )
+        }.distinctBy { it.id }
     }
 
     private fun parseKeiyoushiAniyomiEntries(
@@ -843,6 +940,86 @@ object AddonManifestParser {
         }.filter { it.isNotEmpty() }.distinct()
     }
 
+    private fun parseStremioResourceSpecs(elem: JsonElement?): List<StremioResourceSpec> {
+        val arr = elem as? JsonArray ?: return emptyList()
+        return arr.mapNotNull { entry ->
+            when (entry) {
+                is JsonPrimitive -> {
+                    val name = entry.contentOrNull?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                    if (name.isEmpty()) null else StremioResourceSpec(name = name)
+                }
+                is JsonObject -> {
+                    val name = (entry["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                    if (name.isEmpty()) null else StremioResourceSpec(
+                        name = name,
+                        types = parseStringArray(entry["types"]).map { it.lowercase(Locale.ROOT) },
+                        idPrefixes = parseStringArray(entry["idPrefixes"]),
+                    )
+                }
+                else -> null
+            }
+        }
+    }
+
+    private fun parseExtractors(elem: JsonElement?, fallbackBaseUrl: String): List<AddonExtractorEntry> {
+        val arr = elem as? JsonArray ?: return emptyList()
+        return arr.mapNotNull { entry ->
+            val obj = entry as? JsonObject ?: return@mapNotNull null
+            val rawUrl = ((obj["url"] as? JsonPrimitive)?.contentOrNull
+                ?: (obj["scriptUrl"] as? JsonPrimitive)?.contentOrNull
+                ?: (obj["filename"] as? JsonPrimitive)?.contentOrNull)
+                ?.trim()
+                .orEmpty()
+            val resolvedUrl = resolveRelativeOrAbsoluteUrl(rawUrl, fallbackBaseUrl).orEmpty()
+            val id = (obj["id"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val name = ((obj["name"] as? JsonPrimitive)?.contentOrNull
+                ?: (obj["title"] as? JsonPrimitive)?.contentOrNull)
+                ?.trim()
+                .orEmpty()
+            val hosts = parseStringArray(obj["hosts"] ?: obj["domains"])
+            if (id.isEmpty() && name.isEmpty() && resolvedUrl.isEmpty()) null
+            else AddonExtractorEntry(
+                id = id.ifBlank { name.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._-]+"), "-") },
+                name = name.ifBlank { id },
+                hosts = hosts,
+                sourceUrl = resolvedUrl,
+            )
+        }.distinctBy { it.id.ifBlank { it.sourceUrl } }
+    }
+
+    private fun parseConfigFields(elem: JsonElement?): List<AddonSettingSpec> {
+        val arr = when (elem) {
+            is JsonArray -> elem
+            is JsonObject -> elem["fields"] as? JsonArray
+            else -> null
+        } ?: return emptyList()
+        return arr.mapNotNull { entry ->
+            val obj = entry as? JsonObject ?: return@mapNotNull null
+            val key = ((obj["key"] as? JsonPrimitive)?.contentOrNull
+                ?: (obj["name"] as? JsonPrimitive)?.contentOrNull)
+                ?.trim()
+                .orEmpty()
+            if (key.isEmpty()) return@mapNotNull null
+            val title = ((obj["title"] as? JsonPrimitive)?.contentOrNull
+                ?: (obj["label"] as? JsonPrimitive)?.contentOrNull)
+                ?.trim()
+                .orEmpty()
+                .ifBlank { key }
+            val type = (obj["type"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase(Locale.ROOT).orEmpty().ifBlank { "text" }
+            val defaultVal = (obj["default"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val options = parseStringArray(obj["options"])
+            val required = (obj["required"] as? JsonPrimitive)?.booleanOrNull == true
+            AddonSettingSpec(
+                key = key,
+                title = title,
+                type = type,
+                defaultValue = defaultVal,
+                options = options,
+                required = required,
+            )
+        }.distinctBy { it.key }
+    }
+
     private fun parseStringArray(elem: JsonElement?): List<String> {
         val arr = elem as? JsonArray ?: return emptyList()
         return arr.mapNotNull { entry ->
@@ -863,21 +1040,59 @@ object AddonManifestParser {
             if (catId.isEmpty()) return@mapNotNull null
 
             val extraArr = obj["extra"] as? JsonArray
-            val extraHasSearch = extraArr?.any { ex ->
+            var hasSearch = false
+            var hasGenre = false
+            var hasSkip = false
+            var requiresSearch = false
+            val genreOptions = mutableListOf<String>()
+
+            extraArr?.forEach { ex ->
                 when (ex) {
-                    is JsonObject -> (ex["name"] as? JsonPrimitive)?.contentOrNull.equals("search", ignoreCase = true)
-                    is JsonPrimitive -> ex.contentOrNull.equals("search", ignoreCase = true)
-                    else -> false
+                    is JsonObject -> {
+                        val exName = (ex["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                        val isReq = (ex["isRequired"] as? JsonPrimitive)?.booleanOrNull == true
+                        when (exName) {
+                            "search" -> {
+                                hasSearch = true
+                                if (isReq) requiresSearch = true
+                            }
+                            "genre" -> {
+                                hasGenre = true
+                                genreOptions.addAll(parseStringArray(ex["options"]))
+                            }
+                            "skip" -> hasSkip = true
+                        }
+                    }
+                    is JsonPrimitive -> {
+                        when (ex.contentOrNull?.trim()?.lowercase(Locale.ROOT)) {
+                            "search" -> hasSearch = true
+                            "genre" -> hasGenre = true
+                            "skip" -> hasSkip = true
+                        }
+                    }
+                    else -> Unit
                 }
-            } == true
-            val extraSupportedHasSearch = parseStringArray(obj["extraSupported"])
-                .any { it.equals("search", ignoreCase = true) }
+            }
+            val extraSupported = parseStringArray(obj["extraSupported"]).map { it.lowercase(Locale.ROOT) }
+            val extraRequired = parseStringArray(obj["extraRequired"]).map { it.lowercase(Locale.ROOT) }
+            if ("search" in extraSupported) hasSearch = true
+            if ("genre" in extraSupported) hasGenre = true
+            if ("skip" in extraSupported) hasSkip = true
+            if ("search" in extraRequired) {
+                hasSearch = true
+                requiresSearch = true
+            }
+            genreOptions.addAll(parseStringArray(obj["genres"]))
 
             StremioCatalogEntry(
                 type = catType,
                 id = catId,
                 name = catName.ifBlank { "${catType.replaceFirstChar { it.uppercase() }} ($catId)" },
-                supportsSearch = extraHasSearch || extraSupportedHasSearch,
+                supportsSearch = hasSearch,
+                supportsGenre = hasGenre,
+                supportsSkip = hasSkip,
+                requiresSearch = requiresSearch,
+                genres = genreOptions.distinct(),
             )
         }.distinctBy { "${it.type}:${it.id}" }
     }
