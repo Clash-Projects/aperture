@@ -136,13 +136,12 @@ import kotlin.math.roundToInt
 
 private enum class AddonWorkspace {
     EXTENSIONS,
-    REPOSITORIES,
     TESTING,
 }
 
 private enum class CategoryAddonTab(val label: String) {
     INSTALLED("Installed"),
-    AVAILABLE("Available"),
+    DOWNLOAD("Download"),
 }
 
 private data class AvailableRepoProvider(
@@ -189,13 +188,11 @@ fun AddonsSection(
 ) {
     val isTv = LocalIsTv.current
     var workspace by remember { mutableStateOf(AddonWorkspace.EXTENSIONS) }
-    var selectedCategory by remember { mutableStateOf(AddonContentCategory.ANIME) }
+    var selectedCategory by remember { mutableStateOf(AddonContentCategory.MOVIES_TV) }
     var activeCategoryTab by remember { mutableStateOf(CategoryAddonTab.INSTALLED) }
     var selectedEcosystemFilter by remember { mutableStateOf<AddonEcosystem?>(null) }
-    var showRepoDialog by remember { mutableStateOf(false) }
+    var showAddAddonDialog by remember { mutableStateOf(false) }
     var showQrTransferDialog by remember { mutableStateOf(false) }
-    var repoDialogInitialEco by remember { mutableStateOf<AddonEcosystem?>(null) }
-    var repoDialogInitialId by remember { mutableStateOf<String?>(null) }
     var settingsTargetAddonId by remember { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = workspace != AddonWorkspace.EXTENSIONS) {
@@ -203,7 +200,7 @@ fun AddonsSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Header Bar matching the monochrome pill cluster
+        // Clean monochrome top bar
         ExtensionsWorkspaceTopBar(
             workspace = workspace,
             installedCount = addons.size,
@@ -217,29 +214,15 @@ fun AddonsSection(
                 }
             },
             onSwitchWorkspace = { workspace = it },
-            onOpenAddRepo = {
-                repoDialogInitialEco = selectedEcosystemFilter
-                repoDialogInitialId = null
-                showRepoDialog = true
-            },
+            onOpenAddAddon = { showAddAddonDialog = true },
             onOpenQrTransfer = { showQrTransferDialog = true },
         )
 
-        // Clean single workspace switcher (Addons | Repositories)
-        if (workspace != AddonWorkspace.TESTING) {
-            WorkspaceModeSwitcher(
-                workspace = workspace,
-                onSelect = { workspace = it },
-            )
-        }
-
-        // Category selector applies to Addons & Testing workspaces
-        if (workspace != AddonWorkspace.REPOSITORIES) {
-            CategorySelectorBar(
-                selectedCategory = selectedCategory,
-                onSelectCategory = { selectedCategory = it },
-            )
-        }
+        // Category bar: Movie | Anime | Manga | Novel
+        CategorySelectorBar(
+            selectedCategory = selectedCategory,
+            onSelectCategory = { selectedCategory = it },
+        )
 
         AnimatedContent(
             targetState = workspace,
@@ -263,12 +246,7 @@ fun AddonsSection(
                         selectedEcosystemFilter = selectedEcosystemFilter,
                         showRepoCreatorBadge = showRepoCreatorBadge,
                         onSelectEcosystemFilter = { selectedEcosystemFilter = it },
-                        onOpenRepositories = { workspace = AddonWorkspace.REPOSITORIES },
-                        onOpenAddRepo = {
-                            repoDialogInitialEco = selectedEcosystemFilter
-                            repoDialogInitialId = null
-                            showRepoDialog = true
-                        },
+                        onOpenAddAddon = { showAddAddonDialog = true },
                         onInstallUri = { uri ->
                             onInstallUri(uri, selectedEcosystemFilter?.key.orEmpty()) { res ->
                                 res.onSuccess { installed ->
@@ -286,27 +264,6 @@ fun AddonsSection(
                         onReorderAddons = onReorderAddons,
                         onRemove = onRemove,
                         onOpenSettings = { settingsTargetAddonId = it },
-                        onStatusMessage = onStatusMessage,
-                    )
-                }
-
-                AddonWorkspace.REPOSITORIES -> {
-                    RepositoriesWorkspaceContent(
-                        repositories = repositories,
-                        showRepoCreatorBadge = showRepoCreatorBadge,
-                        onToggleShowCreatorBadge = onSetShowRepoCreatorBadge,
-                        onRefreshRepo = onRefreshRepo,
-                        onRemoveRepo = onRemoveRepo,
-                        onInspectRepo = { repo ->
-                            repoDialogInitialEco = repo.resolvedEcosystem
-                            repoDialogInitialId = repo.id
-                            showRepoDialog = true
-                        },
-                        onAddRepoToEcosystem = { eco ->
-                            repoDialogInitialEco = eco
-                            repoDialogInitialId = null
-                            showRepoDialog = true
-                        },
                         onStatusMessage = onStatusMessage,
                     )
                 }
@@ -330,32 +287,21 @@ fun AddonsSection(
         }
     }
 
-    if (showRepoDialog) {
-        RepositoryManagementDialog(
-            repositories = repositories,
-            installedAddons = addons,
-            initialEcosystem = repoDialogInitialEco,
-            initialRepoId = repoDialogInitialId,
-            onDismiss = { showRepoDialog = false },
-            onFetchRepoUrl = onFetchRepoUrl,
-            onFetchRepoJson = onFetchRepoJson,
-            onFetchRepoUri = onFetchRepoUri,
-            onInstallDirectUrl = onInstallUrl,
-            onRefreshRepo = onRefreshRepo,
-            onRemoveRepo = onRemoveRepo,
-            onInstallSelectedProviders = onInstallSelectedProviders,
-            onStatusMessage = onStatusMessage,
-            onRepoAdded = { repo ->
-                showRepoDialog = false
-                workspace = AddonWorkspace.EXTENSIONS
-                selectedEcosystemFilter = null
-                val supportedByRepo = repo.providers
-                    .flatMap { it.supportedCategories(repo.manifest) }
-                    .distinct()
-                if (supportedByRepo.isNotEmpty() && selectedCategory !in supportedByRepo) {
-                    selectedCategory = supportedByRepo.first()
+    if (showAddAddonDialog) {
+        DirectAddAddonDialog(
+            initialEcosystem = selectedEcosystemFilter,
+            onDismiss = { showAddAddonDialog = false },
+            onInstallUrl = onInstallUrl,
+            onInstallJson = onInstallJson,
+            onInstallUri = onInstallUri,
+            onInstalled = { installed ->
+                showAddAddonDialog = false
+                onStatusMessage("Installed ${AddonHubConfig.displayNameFor(installed.manifest)}")
+                val supported = installed.manifest.supportedCategories()
+                if (supported.isNotEmpty() && selectedCategory !in supported) {
+                    selectedCategory = supported.first()
                 }
-                activeCategoryTab = CategoryAddonTab.AVAILABLE
+                activeCategoryTab = CategoryAddonTab.INSTALLED
             },
         )
     }
@@ -420,7 +366,7 @@ private fun ExtensionsWorkspaceTopBar(
     showBackButton: Boolean = true,
     onBackClick: () -> Unit,
     onSwitchWorkspace: (AddonWorkspace) -> Unit,
-    onOpenAddRepo: () -> Unit,
+    onOpenAddAddon: () -> Unit,
     onOpenQrTransfer: () -> Unit,
 ) {
     Row(
@@ -490,7 +436,6 @@ private fun ExtensionsWorkspaceTopBar(
                     Text(
                         text = when (workspace) {
                             AddonWorkspace.EXTENSIONS -> "Addons"
-                            AddonWorkspace.REPOSITORIES -> "Repositories"
                             AddonWorkspace.TESTING -> "Addon Testing"
                         },
                         style = MaterialTheme.typography.titleMedium,
@@ -501,7 +446,7 @@ private fun ExtensionsWorkspaceTopBar(
                     )
                     if (workspace != AddonWorkspace.TESTING) {
                         Text(
-                            text = statusMessage ?: "Manage addons & sources",
+                            text = statusMessage ?: "Installed & downloadable addons",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (statusMessage != null) ApertureColors.AccentWhite else ApertureColors.TextTertiary,
                             maxLines = 1,
@@ -553,7 +498,7 @@ private fun ExtensionsWorkspaceTopBar(
                         )
                     }
                     IconButton(
-                        onClick = onOpenAddRepo,
+                        onClick = onOpenAddAddon,
                         modifier = Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .apertureFocusRing(shape = CircleShape)
@@ -561,63 +506,9 @@ private fun ExtensionsWorkspaceTopBar(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
-                            contentDescription = "Add Addon or Repository",
+                            contentDescription = "Add Addon",
                             tint = ApertureColors.AccentWhite,
                             modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WorkspaceModeSwitcher(
-    workspace: AddonWorkspace,
-    onSelect: (AddonWorkspace) -> Unit,
-) {
-    GlassPanel(shape = RoundedCornerShape(16.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            listOf(
-                Triple(AddonWorkspace.EXTENSIONS, "Addons", Icons.Rounded.Extension),
-                Triple(AddonWorkspace.REPOSITORIES, "Repositories", Icons.Rounded.Inventory2),
-            ).forEach { (mode, label, icon) ->
-                val selected = workspace == mode
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (selected) ApertureColors.AccentWhite else Color.Transparent,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .apertureFocusRing(shape = RoundedCornerShape(12.dp))
-                        .clickable { onSelect(mode) }
-                        .testTag("workspace_tab_${mode.name.lowercase()}"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = label,
-                            tint = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
-                            maxLines = 1,
                         )
                     }
                 }
@@ -632,7 +523,7 @@ private fun CategorySelectorBar(
     onSelectCategory: (AddonContentCategory) -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val showAllLabels = maxWidth >= 560.dp
+        val showIcons = maxWidth >= 460.dp
         GlassPanel(shape = RoundedCornerShape(16.dp)) {
             Row(
                 modifier = Modifier
@@ -643,16 +534,12 @@ private fun CategorySelectorBar(
             ) {
                 AddonContentCategory.entries.forEach { cat ->
                     val selected = cat == selectedCategory
-                    val itemWeight = when {
-                        showAllLabels -> 1f
-                        selected -> 1.9f
-                        else -> 1f
-                    }
+                    val label = categoryTabLabel(cat)
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = if (selected) ApertureColors.AccentWhite else Color.Transparent,
                         modifier = Modifier
-                            .weight(itemWeight)
+                            .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .apertureFocusRing(shape = RoundedCornerShape(12.dp))
@@ -660,33 +547,40 @@ private fun CategorySelectorBar(
                             .testTag("addon_category_${cat.key}"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = categoryIcon(cat),
-                                contentDescription = cat.label,
-                                tint = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
-                                modifier = Modifier.size(17.dp),
-                            )
-                            if (selected || showAllLabels) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = cat.shortLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                            if (showIcons) {
+                                Icon(
+                                    imageVector = categoryIcon(cat),
+                                    contentDescription = label,
+                                    tint = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
+                                    modifier = Modifier.size(16.dp),
                                 )
+                                Spacer(modifier = Modifier.width(6.dp))
                             }
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
             }
         }
     }
+}
+
+private fun categoryTabLabel(category: AddonContentCategory): String = when (category) {
+    AddonContentCategory.MOVIES_TV -> "Movie"
+    AddonContentCategory.ANIME -> "Anime"
+    AddonContentCategory.MANGA -> "Manga"
+    AddonContentCategory.NOVELS -> "Novel"
 }
 
 @Composable
@@ -699,8 +593,7 @@ private fun ExtensionsWorkspaceContent(
     selectedEcosystemFilter: AddonEcosystem?,
     showRepoCreatorBadge: Boolean,
     onSelectEcosystemFilter: (AddonEcosystem?) -> Unit,
-    onOpenRepositories: () -> Unit,
-    onOpenAddRepo: () -> Unit,
+    onOpenAddAddon: () -> Unit,
     onInstallUri: (Uri) -> Unit,
     onInstallSelectedProviders: (String, Set<String>, String, (Result<InstalledAddon>) -> Unit) -> Unit,
     onRefresh: (String, (Result<InstalledAddon>) -> Unit) -> Unit,
@@ -798,7 +691,7 @@ private fun ExtensionsWorkspaceContent(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Installed | Available Switcher
+        // Installed | Download Switcher
         GlassPanel(shape = RoundedCornerShape(16.dp)) {
             Row(
                 modifier = Modifier
@@ -808,6 +701,10 @@ private fun ExtensionsWorkspaceContent(
             ) {
                 CategoryAddonTab.entries.forEach { tab ->
                     val isSelected = activeTab == tab
+                    val tabCount = when (tab) {
+                        CategoryAddonTab.INSTALLED -> categoryAddons.size
+                        CategoryAddonTab.DOWNLOAD -> availableFromRepos.size
+                    }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = if (isSelected) ApertureColors.AccentWhite else Color.Transparent,
@@ -819,13 +716,30 @@ private fun ExtensionsWorkspaceContent(
                             .clickable { onSelectTab(tab) }
                             .testTag("category_tab_${tab.name.lowercase()}"),
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
                                 text = tab.label,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (isSelected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
                             )
+                            if (tabCount > 0) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = tabCount.toString(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) {
+                                        ApertureColors.OnAccent.copy(alpha = 0.72f)
+                                    } else {
+                                        ApertureColors.TextTertiary
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -867,7 +781,7 @@ private fun ExtensionsWorkspaceContent(
                     IconButton(
                         onClick = {
                             runCatching { fileLauncher.launch(arrayOf("*/*")) }
-                                .onFailure { onOpenAddRepo() }
+                                .onFailure { onOpenAddAddon() }
                         },
                         modifier = Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -1115,13 +1029,14 @@ private fun ExtensionsWorkspaceContent(
                 }
 
                 if (filteredInstalled.isEmpty()) {
+                    val catLabel = categoryTabLabel(category)
                     EmptyAddonStateCard(
-                        title = "No ${category.shortLabel} addons installed",
-                        subtitle = "Open Repositories or use the + button above to add a URL, JSON, JS, CS3, or APK addon.",
-                        primaryLabel = "Open Repositories",
-                        onPrimaryAction = onOpenRepositories,
-                        secondaryLabel = "Add Source",
-                        onSecondaryAction = onOpenAddRepo,
+                        title = "No $catLabel addons installed",
+                        subtitle = "Install an addon from a URL, pasted JSON, or local file to get started.",
+                        primaryLabel = "Add Addon",
+                        onPrimaryAction = onOpenAddAddon,
+                        secondaryLabel = "Download",
+                        onSecondaryAction = { onSelectTab(CategoryAddonTab.DOWNLOAD) },
                     )
                 } else {
                     DraggableInstalledAddonsList(
@@ -1156,19 +1071,23 @@ private fun ExtensionsWorkspaceContent(
                 }
             }
 
-            CategoryAddonTab.AVAILABLE -> {
+            CategoryAddonTab.DOWNLOAD -> {
                 if (filteredAvailable.isEmpty()) {
+                    val catLabel = categoryTabLabel(category)
                     EmptyAddonStateCard(
-                        title = if (repositories.isEmpty()) {
-                            "No repositories added yet"
+                        title = if (availableFromRepos.isEmpty()) {
+                            "No downloadable $catLabel addons"
                         } else {
-                            "No uninstalled ${category.shortLabel} addons"
+                            "No matching $catLabel addons"
                         },
-                        subtitle = "Add a repository in the Repositories workspace to browse and install ${category.shortLabel.lowercase()} addons.",
-                        primaryLabel = "Open Repositories",
-                        onPrimaryAction = onOpenRepositories,
-                        secondaryLabel = "Add Repository",
-                        onSecondaryAction = onOpenAddRepo,
+                        subtitle = "Add an addon directly using a manifest URL, pasted JSON, or local file.",
+                        primaryLabel = "Add Addon",
+                        onPrimaryAction = onOpenAddAddon,
+                        secondaryLabel = "Import File",
+                        onSecondaryAction = {
+                            runCatching { fileLauncher.launch(arrayOf("*/*")) }
+                                .onFailure { onOpenAddAddon() }
+                        },
                     )
                 } else {
                     val groupedByLanguage = remember(filteredAvailable) {
@@ -1214,378 +1133,6 @@ private fun ExtensionsWorkspaceContent(
                                     )
                                 }
                             }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RepositoriesWorkspaceContent(
-    repositories: List<SavedAddonRepository>,
-    showRepoCreatorBadge: Boolean,
-    onToggleShowCreatorBadge: (Boolean) -> Unit,
-    onRefreshRepo: (String, (Result<SavedAddonRepository>) -> Unit) -> Unit,
-    onRemoveRepo: (String) -> Unit,
-    onInspectRepo: (SavedAddonRepository) -> Unit,
-    onAddRepoToEcosystem: (AddonEcosystem) -> Unit,
-    onStatusMessage: (String) -> Unit,
-) {
-    val clipboard = LocalClipboardManager.current
-    val uriHandler = LocalUriHandler.current
-    val reposByEco = remember(repositories) {
-        repositories.groupBy { it.resolvedEcosystem }
-    }
-    val orderedEcosystems = listOf(
-        AddonEcosystem.CLOUDSTREAM,
-        AddonEcosystem.NUVIO,
-        AddonEcosystem.STREMIO,
-        AddonEcosystem.ZANGETSU,
-        AddonEcosystem.APERTURE,
-        AddonEcosystem.OTHERS,
-    )
-
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // Community Help Banner (Telegram)
-        GlassPanel(shape = RoundedCornerShape(18.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
-                    .apertureFocusRing(shape = RoundedCornerShape(18.dp))
-                    .clickable {
-                        runCatching { uriHandler.openUri("https://t.me/Ayuuu_Release") }
-                            .onFailure { onStatusMessage("Could not open Telegram link.") }
-                    }
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                    .testTag("repo_community_help_card"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF2AABEE).copy(alpha = 0.16f))
-                        .border(0.75.dp, Color(0xFF2AABEE).copy(alpha = 0.45f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_social_telegram),
-                        contentDescription = "Telegram Community",
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Don't know about addons?",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ApertureColors.TextPrimary,
-                    )
-                    Text(
-                        text = "Get help & guides from the community on Telegram",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ApertureColors.TextTertiary,
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = ApertureColors.AccentWhite,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = "Get Help",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = ApertureColors.OnAccent,
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = ApertureColors.OnAccent,
-                            modifier = Modifier.size(13.dp),
-                        )
-                    }
-                }
-            }
-        }
-
-        // Show Repo Creator Badge Card
-        GlassPanel(shape = RoundedCornerShape(18.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onToggleShowCreatorBadge(!showRepoCreatorBadge) }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(0.75.dp, ApertureColors.GlassBorderSubtle, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "@",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = ApertureColors.TextPrimary,
-                    )
-                }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Show Repo Creator Badge",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ApertureColors.TextPrimary,
-                    )
-                    Text(
-                        text = "Display the repository maintainer badge next to addon versions (tap to copy repo URL)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ApertureColors.TextTertiary,
-                    )
-                }
-                Switch(
-                    checked = showRepoCreatorBadge,
-                    onCheckedChange = onToggleShowCreatorBadge,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = ApertureColors.OnAccent,
-                        checkedTrackColor = ApertureColors.AccentWhite,
-                    ),
-                    modifier = Modifier.testTag("repo_creator_badge_switch"),
-                )
-            }
-        }
-
-        // Per-Ecosystem Repository Groups
-        orderedEcosystems.forEach { eco ->
-            val ecoRepos = reposByEco[eco].orEmpty()
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(ApertureColors.CharcoalElevated)
-                                .border(0.75.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(8.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Image(
-                                painter = painterResource(id = ecosystemLogoRes(eco)),
-                                contentDescription = eco.displayName,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                        Column {
-                            Text(
-                                text = eco.displayName,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = ApertureColors.TextPrimary,
-                            )
-                            val creatorLabel = ecosystemCreatorLabel(eco)
-                            if (creatorLabel != null) {
-                                Text(
-                                    text = creatorLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ApertureColors.TextTertiary,
-                                )
-                            }
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = ApertureColors.CharcoalElevated,
-                        border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
-                    ) {
-                        Text(
-                            text = "${ecoRepos.size} installed",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ApertureColors.TextSecondary,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-
-                GlassPanel(shape = RoundedCornerShape(18.dp)) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        if (ecoRepos.isEmpty()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 18.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.LinkOff,
-                                    contentDescription = null,
-                                    tint = ApertureColors.TextTertiary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "No repositories added yet",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ApertureColors.TextSecondary,
-                                )
-                            }
-                        } else {
-                            ecoRepos.forEachIndexed { idx, repo ->
-                                if (idx > 0) {
-                                    HorizontalDivider(color = ApertureColors.GlassBorderSubtle, thickness = 0.5.dp)
-                                }
-                                val parsedUrl = repo.url.toHttpUrlOrNull()
-                                val repoPath = parsedUrl?.encodedPath?.takeIf { it.isNotBlank() && it != "/" } ?: repo.name
-                                val repoHost = parsedUrl?.host ?: "${repo.providers.size} addons"
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onInspectRepo(repo) }
-                                        .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(ApertureColors.PureBlack)
-                                            .border(0.6.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(10.dp)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (repo.logoUrl.isNotBlank()) {
-                                            AsyncImage(
-                                                model = repo.logoUrl,
-                                                contentDescription = repo.name,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        } else {
-                                            Image(
-                                                painter = painterResource(id = ecosystemLogoRes(eco)),
-                                                contentDescription = eco.displayName,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        }
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = repoPath,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Medium,
-                                            color = ApertureColors.TextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = "$repoHost • ${repo.providers.size} ext",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = ApertureColors.TextTertiary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    if (repo.url.isNotBlank()) {
-                                        IconButton(
-                                            onClick = {
-                                                clipboard.setText(AnnotatedString(repo.url))
-                                                onStatusMessage("Copied repository URL")
-                                            },
-                                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.ContentCopy,
-                                                contentDescription = "Copy repository URL",
-                                                tint = ApertureColors.TextSecondary,
-                                                modifier = Modifier.size(17.dp),
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                onRefreshRepo(repo.id) { res ->
-                                                    res.onSuccess {
-                                                        onStatusMessage("Refreshed ${it.name}")
-                                                    }.onFailure { err ->
-                                                        onStatusMessage(err.message ?: "Refresh failed.")
-                                                    }
-                                                }
-                                            },
-                                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Refresh,
-                                                contentDescription = "Refresh repository",
-                                                tint = ApertureColors.TextSecondary,
-                                                modifier = Modifier.size(17.dp),
-                                            )
-                                        }
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            onRemoveRepo(repo.id)
-                                            onStatusMessage("Removed repository ${repo.name}")
-                                        },
-                                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DeleteOutline,
-                                            contentDescription = "Remove repository",
-                                            tint = ApertureColors.ErrorRed,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = ApertureColors.GlassBorderSubtle, thickness = 0.5.dp)
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clickable { onAddRepoToEcosystem(eco) }
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                                .testTag("add_repo_${eco.key}"),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                tint = ApertureColors.AccentWhite,
-                                modifier = Modifier.size(17.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Add Repository to ${eco.displayName}",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Medium,
-                                color = ApertureColors.TextPrimary,
-                            )
                         }
                     }
                 }

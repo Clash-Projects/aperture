@@ -1074,3 +1074,294 @@ internal fun resolveDisplayFileName(context: Context, uri: Uri): String? = runCa
         }
     }
 }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun DirectAddAddonDialog(
+    initialEcosystem: AddonEcosystem?,
+    onDismiss: () -> Unit,
+    onInstallUrl: (String, String, (Result<InstalledAddon>) -> Unit) -> Unit,
+    onInstallJson: (String, String, (Result<InstalledAddon>) -> Unit) -> Unit,
+    onInstallUri: (Uri, String, (Result<InstalledAddon>) -> Unit) -> Unit,
+    onInstalled: (InstalledAddon) -> Unit,
+) {
+    val context = LocalContext.current
+    var mode by remember { mutableStateOf("URL") }
+    var selectedEcosystem by remember(initialEcosystem) { mutableStateOf(initialEcosystem) }
+    var urlInput by remember { mutableStateOf("") }
+    var jsonInput by remember { mutableStateOf("") }
+    var selectedFileUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedFileName by remember { mutableStateOf("") }
+    var isInstalling by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<String?>(null) }
+
+    val fileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            selectedFileUri = uri
+            selectedFileName = resolveDisplayFileName(context, uri) ?: "addon.json"
+            feedback = null
+        }
+    }
+
+    val ecoOptions = listOf(
+        AddonEcosystem.STREMIO,
+        AddonEcosystem.CLOUDSTREAM,
+        AddonEcosystem.NUVIO,
+        AddonEcosystem.ZANGETSU,
+        AddonEcosystem.APERTURE,
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xF0101218),
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Add Addon",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ApertureColors.TextPrimary,
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = ApertureColors.TextSecondary,
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 500.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Install directly from a manifest URL, pasted JSON, or local file.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ApertureColors.TextSecondary,
+                )
+
+                // URL | JSON | File pill selector
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White.copy(alpha = 0.06f),
+                    border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf("URL", "JSON", "File").forEach { option ->
+                            val selected = mode == option
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) ApertureColors.AccentWhite else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        mode = option
+                                        feedback = null
+                                    }
+                                    .testTag("add_addon_mode_${option.lowercase()}"),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = option,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Optional ecosystem hint chips
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item(key = "add_eco_auto") {
+                        val selected = selectedEcosystem == null
+                        FilterChip(
+                            selected = selected,
+                            onClick = { selectedEcosystem = null },
+                            label = { Text("Auto") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ApertureColors.AccentWhite,
+                                selectedLabelColor = ApertureColors.OnAccent,
+                                containerColor = ApertureColors.Charcoal,
+                                labelColor = ApertureColors.TextSecondary,
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        )
+                    }
+                    items(ecoOptions, key = { "add_eco_${it.key}" }) { eco ->
+                        val selected = selectedEcosystem == eco
+                        FilterChip(
+                            selected = selected,
+                            onClick = { selectedEcosystem = if (selected) null else eco },
+                            label = { Text(eco.displayName) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ApertureColors.AccentWhite,
+                                selectedLabelColor = ApertureColors.OnAccent,
+                                containerColor = ApertureColors.Charcoal,
+                                labelColor = ApertureColors.TextSecondary,
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        )
+                    }
+                }
+
+                if (!feedback.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ApertureColors.ErrorRed.copy(alpha = 0.14f),
+                        border = BorderStroke(0.75.dp, ApertureColors.ErrorRed.copy(alpha = 0.42f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = feedback!!,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ApertureColors.TextPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        )
+                    }
+                }
+
+                when (mode) {
+                    "URL" -> {
+                        OutlinedTextField(
+                            value = urlInput,
+                            onValueChange = {
+                                urlInput = it
+                                if (feedback != null) feedback = null
+                            },
+                            label = { Text("Addon URL") },
+                            placeholder = { Text("https://.../manifest.json") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("add_addon_url_input"),
+                        )
+                    }
+
+                    "JSON" -> {
+                        OutlinedTextField(
+                            value = jsonInput,
+                            onValueChange = {
+                                jsonInput = it
+                                if (feedback != null) feedback = null
+                            },
+                            label = { Text("Manifest JSON") },
+                            placeholder = { Text("{ \"id\": \"...\", \"name\": \"...\" }") },
+                            minLines = 4,
+                            maxLines = 8,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("add_addon_json_input"),
+                        )
+                    }
+
+                    "File" -> {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { fileLauncher.launch(arrayOf("*/*")) }
+                                    .onFailure { feedback = "No file picker available on this device." }
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 52.dp)
+                                .testTag("add_addon_pick_file_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.UploadFile,
+                                contentDescription = null,
+                                tint = ApertureColors.AccentWhite,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = selectedFileName.ifBlank { "Choose .json, .js, or .cs3 file" },
+                                color = ApertureColors.TextPrimary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                val canSubmit = !isInstalling && when (mode) {
+                    "URL" -> urlInput.isNotBlank()
+                    "JSON" -> jsonInput.isNotBlank()
+                    else -> selectedFileUri != null
+                }
+
+                Button(
+                    enabled = canSubmit,
+                    onClick = {
+                        isInstalling = true
+                        feedback = null
+                        val ecoHint = selectedEcosystem?.key.orEmpty()
+                        val handleResult: (Result<InstalledAddon>) -> Unit = { res ->
+                            isInstalling = false
+                            res.onSuccess { installed ->
+                                onInstalled(installed)
+                            }.onFailure { err ->
+                                feedback = err.message ?: "Failed to install addon."
+                            }
+                        }
+                        when (mode) {
+                            "URL" -> onInstallUrl(urlInput.trim(), ecoHint, handleResult)
+                            "JSON" -> onInstallJson(jsonInput.trim(), ecoHint, handleResult)
+                            else -> selectedFileUri?.let { uri -> onInstallUri(uri, ecoHint, handleResult) }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ApertureColors.AccentWhite,
+                        contentColor = ApertureColors.OnAccent,
+                    ),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("add_addon_confirm_button"),
+                ) {
+                    if (isInstalling) {
+                        ApertureLoadingIndicator(
+                            size = 18.dp,
+                            strokeWidth = 2.dp,
+                            color = ApertureColors.OnAccent,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Installing…", fontWeight = FontWeight.SemiBold)
+                    } else {
+                        Text("Install Addon", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+    )
+}
