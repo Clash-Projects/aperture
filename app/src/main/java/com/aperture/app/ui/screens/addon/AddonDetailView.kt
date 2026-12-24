@@ -1,6 +1,7 @@
 package com.aperture.app.ui.screens.addon
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,12 +29,16 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,11 +50,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,8 +68,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -74,6 +84,7 @@ import com.aperture.app.data.addon.StremioEpisodeItem
 import com.aperture.app.data.addon.StremioMetaDetail
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.EpisodeMetadata
+import com.aperture.app.domain.model.EpisodeQueryParser
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.domain.model.ProviderResolutionResult
@@ -139,6 +150,9 @@ fun AddonDetailView(
 ) {
     BackHandler(onBack = onBack)
     var showAllEpisodes by remember(item.id, selectedSeason) { mutableStateOf(false) }
+    var isEpisodeSearchOpen by remember(item.id) { mutableStateOf(false) }
+    var episodeSearchQuery by remember(item.id) { mutableStateOf("") }
+    val keyboard = LocalSoftwareKeyboardController.current
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val useGlassUi = LocalUseGlassUi.current
 
@@ -812,18 +826,96 @@ fun AddonDetailView(
         if (!isStremioMovie) {
             item(key = "addon_detail_episodes") {
                 val stremioByEp = remember(stremioEpisodes) { stremioEpisodes.associateBy { it.episode } }
+                val jsByEp = remember(jsEpisodes) { jsEpisodes.associateBy { it.number } }
                 val episodeNumbers: List<Int> = remember(stremioEpisodes, jsEpisodes, totalEpisodes) {
                     when {
                         stremioEpisodes.isNotEmpty() -> stremioEpisodes.map { it.episode }.distinct()
                         jsEpisodes.isNotEmpty() -> jsEpisodes.map { it.number }.distinct()
-                        else -> (1..totalEpisodes.coerceAtMost(200)).toList()
+                        else -> (1..totalEpisodes.coerceIn(1, 5000)).toList()
                     }
                 }
-                val displayedEpisodes = if (showAllEpisodes || episodeNumbers.size <= 24) {
-                    episodeNumbers
-                } else {
-                    episodeNumbers.take(24)
+                val availableSeasonNums = remember(stremioSeasons) { stremioSeasons.keys.toList() }
+                val mergedEpisodeTitles = remember(episodeNumbers, episodeMetadataByEp, stremioByEp, jsByEp) {
+                    buildMap {
+                        episodeNumbers.forEach { ep ->
+                            val resolved = episodeMetadataByEp[ep]?.title
+                                ?.takeIf { it.isNotBlank() && !it.equals("Episode $ep", true) }
+                                ?: stremioByEp[ep]?.title
+                                    ?.takeIf { it.isNotBlank() && !it.equals("Episode $ep", true) }
+                                ?: jsByEp[ep]?.title
+                                    ?.takeIf { it.isNotBlank() && !it.equals("Episode $ep", true) }
+                            if (!resolved.isNullOrBlank()) put(ep, resolved)
+                        }
+                    }
                 }
+                val mergedEpisodeOverviews = remember(episodeNumbers, episodeMetadataByEp, stremioByEp) {
+                    buildMap {
+                        episodeNumbers.forEach { ep ->
+                            val ov = episodeMetadataByEp[ep]?.overview?.ifBlank { null }
+                                ?: stremioByEp[ep]?.overview?.ifBlank { null }
+                            if (!ov.isNullOrBlank()) put(ep, ov)
+                        }
+                    }
+                }
+                val parsedSearch = remember(
+                    episodeSearchQuery,
+                    availableSeasonNums,
+                    selectedSeason,
+                    episodeNumbers,
+                    mergedEpisodeTitles,
+                    mergedEpisodeOverviews,
+                ) {
+                    EpisodeQueryParser.filterEpisodes(
+                        query = episodeSearchQuery,
+                        availableSeasons = availableSeasonNums,
+                        currentSeason = selectedSeason,
+                        totalEpisodes = episodeNumbers.size.coerceAtLeast(1),
+                        episodeTitles = mergedEpisodeTitles,
+                        availableEpisodes = episodeNumbers,
+                        episodeOverviews = mergedEpisodeOverviews,
+                    )
+                }
+
+                LaunchedEffect(parsedSearch.targetSeason) {
+                    val targetS = parsedSearch.targetSeason
+                    if (targetS != null && targetS != selectedSeason && targetS in availableSeasonNums) {
+                        onSelectSeason(targetS)
+                    }
+                }
+
+                val isSearching = episodeSearchQuery.isNotBlank()
+                val matchingEpisodes = if (isSearching) parsedSearch.filteredEpisodes else episodeNumbers
+                val otherSeasonMatches = remember(isSearching, episodeSearchQuery, stremioSeasons, selectedSeason) {
+                    if (!isSearching || stremioSeasons.size <= 1) {
+                        emptyList()
+                    } else {
+                        stremioSeasons.entries
+                            .filter { (seasonNum, _) -> seasonNum != selectedSeason }
+                            .mapNotNull { (seasonNum, eps) ->
+                                val epNums = eps.map { it.episode }.distinct()
+                                val titles = eps.associate { it.episode to it.title }
+                                val overviews = eps.associate { it.episode to it.overview }
+                                val res = EpisodeQueryParser.filterEpisodes(
+                                    query = episodeSearchQuery,
+                                    availableSeasons = availableSeasonNums,
+                                    currentSeason = seasonNum,
+                                    totalEpisodes = epNums.size.coerceAtLeast(1),
+                                    episodeTitles = titles,
+                                    availableEpisodes = epNums,
+                                    episodeOverviews = overviews,
+                                )
+                                if (res.filteredEpisodes.isNotEmpty()) seasonNum to res.filteredEpisodes.size else null
+                            }
+                    }
+                }
+                val pageLimit = if (isSearching) 60 else 24
+                val displayedEpisodes = if (showAllEpisodes || matchingEpisodes.size <= pageLimit) {
+                    matchingEpisodes
+                } else {
+                    matchingEpisodes.take(pageLimit)
+                }
+                val unitSingular = if (isMangaItem) "chapter" else "episode"
+                val unitPlural = if (isMangaItem) "chapters" else "episodes"
 
                 Column(
                     modifier = Modifier
@@ -854,14 +946,116 @@ fun AddonDetailView(
                                 )
                             }
                         }
-                        Text(
-                            text = if (isMangaItem) {
-                                "${episodeNumbers.size} chapter" + if (episodeNumbers.size == 1) "" else "s"
-                            } else {
-                                "${episodeNumbers.size} episode" + if (episodeNumbers.size == 1) "" else "s"
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = if (isSearching) {
+                                    "${matchingEpisodes.size} match" + if (matchingEpisodes.size == 1) "" else "es"
+                                } else {
+                                    "${episodeNumbers.size} " + if (episodeNumbers.size == 1) unitSingular else unitPlural
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ApertureColors.TextTertiary,
+                            )
+                            if (episodeNumbers.size > 1 || stremioSeasons.size > 1) {
+                                IconButton(
+                                    onClick = {
+                                        isEpisodeSearchOpen = !isEpisodeSearchOpen
+                                        if (!isEpisodeSearchOpen) {
+                                            episodeSearchQuery = ""
+                                            keyboard?.hide()
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                                        .testTag("addon_episode_search_toggle"),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isEpisodeSearchOpen) Icons.Rounded.Clear else Icons.Rounded.Search,
+                                        contentDescription = if (isEpisodeSearchOpen) {
+                                            "Close $unitSingular search"
+                                        } else {
+                                            "Search $unitPlural"
+                                        },
+                                        tint = if (isEpisodeSearchOpen) ApertureColors.AccentWhite else ApertureColors.TextSecondary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(visible = isEpisodeSearchOpen) {
+                        val searchShape = RoundedCornerShape(18.dp)
+                        OutlinedTextField(
+                            value = episodeSearchQuery,
+                            onValueChange = { episodeSearchQuery = it },
+                            placeholder = {
+                                Text(
+                                    text = if (isMangaItem) {
+                                        "Search chapter # or title (e.g. 12)"
+                                    } else {
+                                        "Search ep #, s2e5, or title"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ApertureColors.TextTertiary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ApertureColors.TextTertiary,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = ApertureColors.TextSecondary,
+                                )
+                            },
+                            trailingIcon = {
+                                if (episodeSearchQuery.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = { episodeSearchQuery = "" },
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                                            .testTag("addon_episode_search_clear"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Clear,
+                                            contentDescription = "Clear $unitSingular search",
+                                            tint = ApertureColors.TextSecondary,
+                                        )
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                            keyboardActions = KeyboardActions(
+                                onGo = {
+                                    val targetEp = parsedSearch.exactEpisode
+                                        ?: parsedSearch.filteredEpisodes.firstOrNull()
+                                    if (targetEp != null && !isResolvingPlayback) {
+                                        keyboard?.hide()
+                                        onPlayEpisode(targetEp)
+                                    } else {
+                                        keyboard?.hide()
+                                    }
+                                },
+                            ),
+                            shape = searchShape,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = ApertureColors.CharcoalElevated.copy(alpha = 0.85f),
+                                unfocusedContainerColor = ApertureColors.Charcoal.copy(alpha = 0.72f),
+                                focusedBorderColor = ApertureColors.AccentWhite.copy(alpha = 0.48f),
+                                unfocusedBorderColor = ApertureColors.GlassBorder,
+                                focusedTextColor = ApertureColors.TextPrimary,
+                                unfocusedTextColor = ApertureColors.TextPrimary,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("addon_episode_search_input"),
                         )
                     }
 
@@ -893,8 +1087,57 @@ fun AddonDetailView(
                         }
                     }
 
+                    if (isSearching && displayedEpisodes.isEmpty()) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = if (stremioSeasons.size > 1) {
+                                    "No $unitPlural matching \"$episodeSearchQuery\" in Season $selectedSeason."
+                                } else {
+                                    "No $unitPlural matching \"$episodeSearchQuery\"."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ApertureColors.TextSecondary,
+                            )
+                            if (otherSeasonMatches.isNotEmpty()) {
+                                Text(
+                                    text = "Found in other seasons:",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ApertureColors.TextTertiary,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    otherSeasonMatches.forEach { (sNum, count) ->
+                                        val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(8.dp)
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = { onSelectSeason(sNum) },
+                                            label = { Text("Season $sNum ($count)") },
+                                            shape = chipShape,
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
+                                                labelColor = ApertureColors.AccentWhite,
+                                            ),
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .apertureFocusRing(shape = chipShape, borderWidth = 2.dp)
+                                                .testTag("addon_episode_search_season_jump_$sNum"),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     displayedEpisodes.forEach { epNum ->
                         val stremioEp = stremioByEp[epNum]
+                        val jsEp = jsByEp[epNum]
                         val epMeta = episodeMetadataByEp[epNum]
                         val isEpDownloaded = epNum in downloadedEpisodes
                         val isEpDownloading = downloadingEpisode == epNum
@@ -905,6 +1148,7 @@ fun AddonDetailView(
                             ?: backdrop.ifBlank { poster }
                         val epTitle = epMeta?.title?.takeIf { it.isNotBlank() && !it.equals("Episode $epNum", true) }
                             ?: stremioEp?.title?.takeIf { it.isNotBlank() && !it.equals("Episode $epNum", true) }
+                            ?: jsEp?.title?.takeIf { it.isNotBlank() && !it.equals("Episode $epNum", true) }
                             ?: "Episode $epNum"
                         val durationMinutes = (epMeta?.durationMinutes ?: 0).takeIf { it > 0 }
                             ?: (stremioEp?.durationMinutes ?: 0).takeIf { it > 0 }
@@ -1134,7 +1378,7 @@ fun AddonDetailView(
                         }
                     }
 
-                    if (episodeNumbers.size > 24) {
+                    if (matchingEpisodes.size > pageLimit) {
                         OutlinedButton(
                             onClick = { showAllEpisodes = !showAllEpisodes },
                             shape = RoundedCornerShape(14.dp),
@@ -1151,9 +1395,11 @@ fun AddonDetailView(
                         ) {
                             Text(
                                 text = if (showAllEpisodes) {
-                                    if (isMangaItem) "Show fewer chapters" else "Show fewer episodes"
+                                    "Show fewer $unitPlural"
+                                } else if (isSearching) {
+                                    "Show all ${matchingEpisodes.size} matches"
                                 } else {
-                                    "Show all (${episodeNumbers.size})"
+                                    "Show all (${matchingEpisodes.size})"
                                 },
                                 fontWeight = FontWeight.Medium,
                             )

@@ -9,10 +9,13 @@ data class EpisodeSearchMatch(
 object EpisodeQueryParser {
 
     private val seasonEpisodeRegex = Regex(
-        """(?i)(?:s|season\s*)(\d{1,3})\s*[:x\s.-]*\s*(?:ep|episode|e)\s*#?(\d{1,4})|(\d{1,3})x(\d{1,4})"""
+        """(?i)(?:s|season\s*)(\d{1,3})\s*[:x\s.-]*\s*(?:ep|episode|e|ch|chapter)\s*#?(\d{1,4})|(\d{1,3})x(\d{1,4})"""
+    )
+    private val seasonOnlyRegex = Regex(
+        """(?i)^(?:s|season)\s*#?(\d{1,3})$"""
     )
     private val episodeOnlyRegex = Regex(
-        """(?i)^(?:ep|episode|e|#)?\s*(\d{1,4})$"""
+        """(?i)^(?:ep|episode|e|ch|chapter|#)?\s*(\d{1,4})$"""
     )
 
     fun filterEpisodes(
@@ -21,12 +24,19 @@ object EpisodeQueryParser {
         currentSeason: Int,
         totalEpisodes: Int,
         episodeTitles: Map<Int, String> = emptyMap(),
+        availableEpisodes: List<Int> = emptyList(),
+        episodeOverviews: Map<Int, String> = emptyMap(),
     ): EpisodeSearchMatch {
-        val safeTotal = totalEpisodes.coerceAtLeast(1)
+        val pool = if (availableEpisodes.isNotEmpty()) {
+            availableEpisodes.distinct()
+        } else {
+            (1..totalEpisodes.coerceAtLeast(1)).toList()
+        }
+        val poolSet = pool.toHashSet()
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
             return EpisodeSearchMatch(
-                filteredEpisodes = (1..safeTotal).toList(),
+                filteredEpisodes = pool,
             )
         }
 
@@ -37,11 +47,11 @@ object EpisodeQueryParser {
             val parsedSeason = sStr.toIntOrNull()
             val parsedEp = eStr.toIntOrNull()
             val validSeason = parsedSeason?.takeIf { it in availableSeasons }
-            val exact = parsedEp?.takeIf { it in 1..safeTotal }
+            val exact = parsedEp?.takeIf { it in poolSet }
             val matches = if (parsedEp != null) {
-                buildEpisodeList(parsedEp.toString(), safeTotal, exact)
+                buildEpisodeList(parsedEp.toString(), pool, exact)
             } else {
-                (1..safeTotal).toList()
+                pool
             }
             return EpisodeSearchMatch(
                 targetSeason = validSeason,
@@ -50,37 +60,58 @@ object EpisodeQueryParser {
             )
         }
 
+        val seasonOnlyMatch = seasonOnlyRegex.matchEntire(trimmed)
+        if (seasonOnlyMatch != null) {
+            val parsedSeason = seasonOnlyMatch.groupValues[1].toIntOrNull()
+            val validSeason = parsedSeason?.takeIf { it in availableSeasons }
+            if (validSeason != null) {
+                return EpisodeSearchMatch(
+                    targetSeason = validSeason,
+                    exactEpisode = null,
+                    filteredEpisodes = pool,
+                )
+            }
+        }
+
+        val qLower = trimmed.lowercase()
         val titleMatches = if (episodeTitles.isNotEmpty()) {
-            val qLower = trimmed.lowercase()
-            (1..safeTotal).filter { ep ->
+            pool.filter { ep ->
                 episodeTitles[ep]?.lowercase()?.contains(qLower) == true
             }
         } else {
             emptyList()
         }
+        val overviewMatches = if (episodeOverviews.isNotEmpty()) {
+            pool.filter { ep ->
+                ep !in titleMatches && episodeOverviews[ep]?.lowercase()?.contains(qLower) == true
+            }
+        } else {
+            emptyList()
+        }
+        val textMatches = titleMatches + overviewMatches
 
         val epMatch = episodeOnlyRegex.find(trimmed)
         if (epMatch != null) {
             val digits = epMatch.groupValues.getOrNull(1).orEmpty()
             val num = digits.toIntOrNull()
-            val exact = num?.takeIf { it in 1..safeTotal }
-            val numMatches = if (digits.isNotEmpty()) buildEpisodeList(digits, safeTotal, exact) else emptyList()
+            val exact = num?.takeIf { it in poolSet }
+            val numMatches = if (digits.isNotEmpty()) buildEpisodeList(digits, pool, exact) else emptyList()
             return EpisodeSearchMatch(
                 targetSeason = null,
                 exactEpisode = exact,
-                filteredEpisodes = (numMatches + titleMatches).distinct(),
+                filteredEpisodes = (numMatches + textMatches).distinct(),
             )
         }
 
-        // Non-numeric text query: match episode names directly (or fallback to embedded digits).
-        if (titleMatches.isNotEmpty()) {
+        // Non-numeric text query: match episode names first, then overview text, else embedded digits.
+        if (textMatches.isNotEmpty()) {
             val exactTitleEp = titleMatches.firstOrNull { ep ->
                 episodeTitles[ep]?.trim()?.equals(trimmed, ignoreCase = true) == true
-            } ?: titleMatches.firstOrNull()
+            } ?: textMatches.firstOrNull()
             return EpisodeSearchMatch(
                 targetSeason = null,
                 exactEpisode = exactTitleEp,
-                filteredEpisodes = titleMatches,
+                filteredEpisodes = textMatches,
             )
         }
 
@@ -90,16 +121,16 @@ object EpisodeQueryParser {
         }
 
         val num = digits.toIntOrNull()
-        val exact = num?.takeIf { it in 1..safeTotal }
+        val exact = num?.takeIf { it in poolSet }
         return EpisodeSearchMatch(
             targetSeason = null,
             exactEpisode = exact,
-            filteredEpisodes = buildEpisodeList(digits, safeTotal, exact),
+            filteredEpisodes = buildEpisodeList(digits, pool, exact),
         )
     }
 
-    private fun buildEpisodeList(digits: String, total: Int, exact: Int?): List<Int> {
-        val substringMatches = (1..total).filter { ep ->
+    private fun buildEpisodeList(digits: String, pool: List<Int>, exact: Int?): List<Int> {
+        val substringMatches = pool.filter { ep ->
             ep.toString().contains(digits)
         }
         return if (exact != null && exact in substringMatches) {

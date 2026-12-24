@@ -63,4 +63,81 @@ class EpisodeQueryParserTest {
         assertEquals(2, result.exactEpisode)
         assertEquals(listOf(2, 3), result.filteredEpisodes)
     }
+
+    @Test
+    fun `supports sparse and zero-indexed addon episode lists`() {
+        val sparse = listOf(0, 1, 2, 10, 11, 101)
+        val result = EpisodeQueryParser.filterEpisodes(
+            query = "10",
+            availableSeasons = listOf(1),
+            currentSeason = 1,
+            totalEpisodes = sparse.size,
+            availableEpisodes = sparse,
+        )
+        assertEquals(10, result.exactEpisode)
+        assertEquals(listOf(10, 101), result.filteredEpisodes)
+
+        val special = EpisodeQueryParser.filterEpisodes(
+            query = "0",
+            availableSeasons = listOf(1),
+            currentSeason = 1,
+            totalEpisodes = sparse.size,
+            availableEpisodes = sparse,
+        )
+        assertEquals(0, special.exactEpisode)
+        assertEquals(listOf(0, 10, 101), special.filteredEpisodes)
+    }
+
+    @Test
+    fun `parses season-only queries and chapter prefixes`() {
+        val seasonOnly = EpisodeQueryParser.filterEpisodes(
+            query = "season 3",
+            availableSeasons = listOf(1, 2, 3),
+            currentSeason = 1,
+            totalEpisodes = 12,
+        )
+        assertEquals(3, seasonOnly.targetSeason)
+        assertNull(seasonOnly.exactEpisode)
+        assertEquals(12, seasonOnly.filteredEpisodes.size)
+
+        val chapter = EpisodeQueryParser.filterEpisodes(
+            query = "ch 42",
+            availableSeasons = emptyList(),
+            currentSeason = 1,
+            totalEpisodes = 100,
+        )
+        assertEquals(42, chapter.exactEpisode)
+        assertEquals(listOf(42), chapter.filteredEpisodes)
+    }
+
+    @Test
+    fun `matches episode overviews after titles and handles long anime`() {
+        val titles = mapOf(
+            1 to "Dawn of Adventure",
+            2 to "The Sky Falls",
+        )
+        val overviews = mapOf(
+            1 to "A young pirate sets sail.",
+            2 to "The dawn breaks over the fortress.",
+        )
+        val textMatch = EpisodeQueryParser.filterEpisodes(
+            query = "dawn",
+            availableSeasons = listOf(1),
+            currentSeason = 1,
+            totalEpisodes = 2,
+            episodeTitles = titles,
+            episodeOverviews = overviews,
+        )
+        assertEquals(1, textMatch.exactEpisode)
+        assertEquals(listOf(1, 2), textMatch.filteredEpisodes)
+
+        val longAnime = EpisodeQueryParser.filterEpisodes(
+            query = "ep 1071",
+            availableSeasons = listOf(1),
+            currentSeason = 1,
+            totalEpisodes = 1120,
+        )
+        assertEquals(1071, longAnime.exactEpisode)
+        assertEquals(listOf(1071), longAnime.filteredEpisodes)
+    }
 }

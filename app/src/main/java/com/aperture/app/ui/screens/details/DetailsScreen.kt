@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -94,6 +95,7 @@ import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
+import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.aperturePressScale
 import com.aperture.app.ui.theme.ApertureColors
 import com.aperture.app.ui.theme.ApertureMotion
@@ -697,12 +699,16 @@ fun DetailsScreen(
                             val seasonEpisodeTitles = remember(seasonEpisodeMeta) {
                                 seasonEpisodeMeta.mapValues { it.value.title }
                             }
+                            val seasonEpisodeOverviews = remember(seasonEpisodeMeta) {
+                                seasonEpisodeMeta.mapValues { it.value.overview }
+                            }
                             val parsedSearch = remember(
                                 episodeSearchQuery,
                                 currentSeason.seasonNumber,
                                 epCount,
                                 availableSeasonNums,
                                 seasonEpisodeTitles,
+                                seasonEpisodeOverviews,
                             ) {
                                 EpisodeQueryParser.filterEpisodes(
                                     query = episodeSearchQuery,
@@ -710,7 +716,37 @@ fun DetailsScreen(
                                     currentSeason = currentSeason.seasonNumber,
                                     totalEpisodes = epCount,
                                     episodeTitles = seasonEpisodeTitles,
+                                    episodeOverviews = seasonEpisodeOverviews,
                                 )
+                            }
+                            val otherSeasonMatches = remember(
+                                episodeSearchQuery,
+                                state.episodeMetadataBySeason,
+                                detail.seasons,
+                                currentSeason.seasonNumber,
+                            ) {
+                                if (episodeSearchQuery.isBlank() || detail.seasons.size <= 1) {
+                                    emptyList()
+                                } else {
+                                    detail.seasons
+                                        .filter { it.seasonNumber != currentSeason.seasonNumber }
+                                        .mapNotNull { s ->
+                                            val metaMap = state.episodeMetadataBySeason[s.seasonNumber].orEmpty()
+                                            if (metaMap.isEmpty()) {
+                                                null
+                                            } else {
+                                                val res = EpisodeQueryParser.filterEpisodes(
+                                                    query = episodeSearchQuery,
+                                                    availableSeasons = availableSeasonNums,
+                                                    currentSeason = s.seasonNumber,
+                                                    totalEpisodes = s.totalEpisodes.coerceAtLeast(1),
+                                                    episodeTitles = metaMap.mapValues { it.value.title },
+                                                    episodeOverviews = metaMap.mapValues { it.value.overview },
+                                                )
+                                                if (res.filteredEpisodes.isNotEmpty()) s.seasonNumber to res.filteredEpisodes.size else null
+                                            }
+                                        }
+                                }
                             }
 
                             LaunchedEffect(parsedSearch.targetSeason) {
@@ -782,22 +818,36 @@ fun DetailsScreen(
                                         }
                                     }
                                     if (epCount > 1 || detail.seasons.size > 1) {
-                                        IconButton(
-                                            onClick = {
-                                                isEpisodeSearchOpen = !isEpisodeSearchOpen
-                                                if (!isEpisodeSearchOpen) {
-                                                    episodeSearchQuery = ""
-                                                    keyboard?.hide()
-                                                }
-                                            },
-                                            modifier = Modifier.testTag("episode_search_toggle_button"),
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                                         ) {
-                                            Icon(
-                                                imageVector = if (isEpisodeSearchOpen) Icons.Rounded.Clear else Icons.Rounded.Search,
-                                                contentDescription = if (isEpisodeSearchOpen) "Close episode search" else "Search episodes",
-                                                tint = ApertureColors.TextSecondary,
-                                                modifier = Modifier.size(20.dp),
-                                            )
+                                            if (episodeSearchQuery.isNotBlank()) {
+                                                Text(
+                                                    text = "${displayedEpisodes.size} match" + if (displayedEpisodes.size == 1) "" else "es",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ApertureColors.TextTertiary,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    isEpisodeSearchOpen = !isEpisodeSearchOpen
+                                                    if (!isEpisodeSearchOpen) {
+                                                        episodeSearchQuery = ""
+                                                        keyboard?.hide()
+                                                    }
+                                                },
+                                                modifier = Modifier
+                                                    .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                                                    .testTag("episode_search_toggle_button"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isEpisodeSearchOpen) Icons.Rounded.Clear else Icons.Rounded.Search,
+                                                    contentDescription = if (isEpisodeSearchOpen) "Close episode search" else "Search episodes",
+                                                    tint = if (isEpisodeSearchOpen) ApertureColors.AccentWhite else ApertureColors.TextSecondary,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -824,7 +874,10 @@ fun DetailsScreen(
                                         },
                                         trailingIcon = {
                                             if (episodeSearchQuery.isNotEmpty()) {
-                                                IconButton(onClick = { episodeSearchQuery = "" }) {
+                                                IconButton(
+                                                    onClick = { episodeSearchQuery = "" },
+                                                    modifier = Modifier.apertureFocusRing(shape = CircleShape, borderWidth = 2.dp),
+                                                ) {
                                                     Icon(
                                                         imageVector = Icons.Rounded.Clear,
                                                         contentDescription = "Clear episode search",
@@ -889,12 +942,39 @@ fun DetailsScreen(
                                 }
 
                                 if (displayedEpisodes.isEmpty()) {
-                                    Text(
-                                        text = "No episodes matching \"$episodeSearchQuery\" in Season ${currentSeason.seasonNumber} (1–$epCount).",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = ApertureColors.TextSecondary,
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                                    )
+                                    ) {
+                                        Text(
+                                            text = "No episodes matching \"$episodeSearchQuery\" in Season ${currentSeason.seasonNumber} (1–$epCount).",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = ApertureColors.TextSecondary,
+                                        )
+                                        if (otherSeasonMatches.isNotEmpty()) {
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                otherSeasonMatches.forEach { (sNum, count) ->
+                                                    val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(8.dp)
+                                                    FilterChip(
+                                                        selected = false,
+                                                        onClick = { viewModel.selectSeason(sNum) },
+                                                        label = { Text("Season $sNum ($count)") },
+                                                        shape = chipShape,
+                                                        colors = FilterChipDefaults.filterChipColors(
+                                                            containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
+                                                            labelColor = ApertureColors.AccentWhite,
+                                                        ),
+                                                        modifier = Modifier
+                                                            .defaultMinSize(minHeight = 48.dp)
+                                                            .apertureFocusRing(shape = chipShape, borderWidth = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 } else {
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = 16.dp),
