@@ -153,9 +153,9 @@ class MediaHttpClient @Inject constructor(
         }
 
         val apiBase = manifest.baseUrl.trim().trimEnd('/')
-        val searchPath = manifest.endpoints.searchPath.trim().ifBlank { MediaApiConfig.SEARCH_PATH }
-        val detailPath = manifest.endpoints.detailPath.trim().ifBlank { MediaApiConfig.DETAIL_PATH }
-        val homePath = manifest.endpoints.homePath.trim().ifBlank { MediaApiConfig.HOME_PATH }
+        val searchPath = normalizeEndpointPath(manifest.endpoints.searchPath, apiBase, MediaApiConfig.SEARCH_PATH)
+        val detailPath = normalizeEndpointPath(manifest.endpoints.detailPath, apiBase, MediaApiConfig.DETAIL_PATH)
+        val homePath = normalizeEndpointPath(manifest.endpoints.homePath, apiBase, MediaApiConfig.HOME_PATH)
         val embedTemplate = manifest.endpoints.embedPageTemplate.trim()
         val embedOrigin = AddonValidator.extractOrigin(embedTemplate).orEmpty()
         val embedHost = AddonValidator.extractHost(embedTemplate)
@@ -239,13 +239,19 @@ class MediaHttpClient @Inject constructor(
                 .build()
 
             try {
-                okHttpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use ""
+                executeBffRequest(req, bodyBytes = null).use { resp ->
+                    val rawBody = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        appLogger.w(
+                            "MediaHttpClient",
+                            "Home token fetch failed url=$url status=${resp.code} body=${rawBody.take(180)}",
+                        )
+                        return@use ""
+                    }
                     val token = extractTokenFromHeaders(resp)
                     if (token.isNotBlank()) {
                         hostTokens[host] = token
                     }
-                    val rawBody = resp.body?.string().orEmpty()
                     if (rawBody.isNotBlank()) {
                         runCatching { unwrapEnvelope(rawBody) }.onSuccess { unwrapped ->
                             responseCache[binding.homePath] = CacheEntry(
@@ -259,7 +265,8 @@ class MediaHttpClient @Inject constructor(
                 }
             } catch (ce: CancellationException) {
                 throw ce
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                appLogger.w("MediaHttpClient", "Home token fetch error url=$url msg=${t.message}")
                 ""
             }
         }
@@ -325,7 +332,8 @@ class MediaHttpClient @Inject constructor(
         customHostPool: List<String>? = null,
     ): T {
         val binding = requireBinding()
-        val fullPath = buildPathWithParams(path, params)
+        val normalizedPath = normalizeEndpointPath(path, binding.apiBase, binding.homePath)
+        val fullPath = buildPathWithParams(normalizedPath, params)
         if (useCache) {
             val cached = responseCache[fullPath]
             if (cached != null && System.currentTimeMillis() < cached.expiresAtMs) {
@@ -362,7 +370,8 @@ class MediaHttpClient @Inject constructor(
         customHostPool: List<String>? = null,
     ): T {
         val binding = requireBinding()
-        val fullPath = buildPathWithParams(path, params)
+        val normalizedPath = normalizeEndpointPath(path, binding.apiBase, binding.searchPath)
+        val fullPath = buildPathWithParams(normalizedPath, params)
         val dataJson = executeWithFallback(binding, "POST", fullPath, body = bodyJson, customHostPool = customHostPool)
         return json.decodeFromString(serializer, dataJson)
     }
@@ -402,7 +411,9 @@ class MediaHttpClient @Inject constructor(
         episode: Int,
     ): ResolvedPlayResult = withContext(Dispatchers.IO) {
         val binding = requireBinding()
-        val cacheKey = "${binding.manifest.id}_${subjectId}_${detailPath}_${season}_${episode}"
+        val se = season.coerceAtLeast(0)
+        val ep = episode.coerceAtLeast(0)
+        val cacheKey = "${binding.manifest.id}_${subjectId}_${detailPath}_${se}_${ep}"
         val cached = streamCache[cacheKey]
         if (cached != null && System.currentTimeMillis() < cached.expiresAtMs) {
             return@withContext cached.result
@@ -411,26 +422,37 @@ class MediaHttpClient @Inject constructor(
         val domain = getPlayerDomain(forceRefresh = false)
         val encodedSlug = encode(detailPath)
         val encodedSubjectId = encode(subjectId)
-        val referer = buildPlayReferer(
+        val playPageReferer = buildPlayReferer(
             binding = binding,
             domain = domain,
             subjectId = subjectId,
             detailPath = detailPath,
-            season = season,
-            episode = episode,
+            season = se,
+            episode = ep,
         )
+        val playPageOrigin = AddonValidator.extractOrigin(playPageReferer).orEmpty()
+        val playbackStreamReferer = playPageOrigin.takeIf { it.isNotBlank() }?.let { "$it/" } ?: playPageReferer
 
         val hosts = orderedHosts(binding).take(3)
         var lastError: Throwable? = null
         var lastStatus: Int? = null
+        var lastUrl = ""
+        var lastBody: String? = null
 
         for (cleanHost in hosts) {
             var token = getBearerToken(binding, cleanHost)
             val url = "${binding.apiBase}${MediaApiConfig.PLAY_PATH}" +
-                "?subjectId=$encodedSubjectId&se=$season&ep=$episode&detailPath=$encodedSlug&host=${encode(cleanHost)}"
+                "?subjectId=$encodedSubjectId&se=$se&ep=$ep&detailPath=$encodedSlug&host=${encode(cleanHost)}"
+            lastUrl = url
 
             try {
-                var resp = executePlayOnce(url, cleanHost, token)
+                var resp = executePlayOnce(
+                    url = url,
+                    host = cleanHost,
+                    token = token,
+                    refererOverride = playPageReferer.takeIf { it.isNotBlank() },
+                    originOverride = playPageOrigin.takeIf { it.isNotBlank() },
+                )
                 val rotated = extractTokenFromHeaders(resp)
                 if (rotated.isNotBlank()) {
                     hostTokens[cleanHost] = rotated
@@ -447,7 +469,13 @@ class MediaHttpClient @Inject constructor(
                     tokenAttemptTimestamps[cleanHost] = System.currentTimeMillis()
                     token = fetchToken(binding, cleanHost)
                     if (token.isNotBlank()) {
-                        resp = executePlayOnce(url, cleanHost, token)
+                        resp = executePlayOnce(
+                            url = url,
+                            host = cleanHost,
+                            token = token,
+                            refererOverride = playPageReferer.takeIf { it.isNotBlank() },
+                            originOverride = playPageOrigin.takeIf { it.isNotBlank() },
+                        )
                         val rotated2 = extractTokenFromHeaders(resp)
                         if (rotated2.isNotBlank()) hostTokens[cleanHost] = rotated2
                         raw = resp.body?.string().orEmpty()
@@ -457,7 +485,12 @@ class MediaHttpClient @Inject constructor(
 
                 if (!resp.isSuccessful) {
                     lastStatus = resp.code
+                    lastBody = raw
                     recordHostFailure(cleanHost)
+                    appLogger.w(
+                        "MediaHttpClient",
+                        "resolvePlay HTTP ${resp.code} url=$url body=${raw.take(200)}",
+                    )
                     if (resp.code == 404 || resp.code == 400 || resp.code == 429) {
                         break
                     }
@@ -466,22 +499,28 @@ class MediaHttpClient @Inject constructor(
 
                 val dataJson = unwrapEnvelope(raw)
                 val data = json.decodeFromString(H5PlayDataModel.serializer(), dataJson)
+                if (!data.hasResource && data.streams.isEmpty() && data.hls.isEmpty() && data.dash.isEmpty()) {
+                    appLogger.w(
+                        "MediaHttpClient",
+                        "resolvePlay empty streams url=$url status=${resp.code} hasResource=${data.hasResource} body=${raw.take(200)}",
+                    )
+                }
                 recordHostSuccess(cleanHost)
-                val result = ResolvedPlayResult(data = data, referer = referer, rawJson = dataJson)
+                val result = ResolvedPlayResult(data = data, referer = playbackStreamReferer, rawJson = dataJson)
                 streamCache[cacheKey] = PlayCacheEntry(result, System.currentTimeMillis() + streamCacheTtlMs)
                 return@withContext result
             } catch (e: IOException) {
                 lastError = e
                 recordHostFailure(cleanHost)
-                appLogger.w("MediaHttpClient", "resolvePlay failed on $cleanHost: ${e.message}")
+                appLogger.w("MediaHttpClient", "resolvePlay IO error url=$url msg=${e.message}")
             } catch (e: ApiException) {
                 lastError = e
                 recordHostFailure(cleanHost)
-                appLogger.w("MediaHttpClient", "resolvePlay API error on $cleanHost: ${e.message}")
+                appLogger.w("MediaHttpClient", "resolvePlay API error url=$url msg=${e.message}")
             }
         }
 
-        val errMsg = "Player resolution failed (lastStatus=$lastStatus, msg=${lastError?.message})"
+        val errMsg = "Player resolution failed (url=$lastUrl, lastStatus=$lastStatus, body=${lastBody?.take(160)}, msg=${lastError?.message})"
         appLogger.e("MediaHttpClient", errMsg, lastError)
         throw ApiException(errMsg, lastError)
     }
@@ -520,12 +559,16 @@ class MediaHttpClient @Inject constructor(
         url: String,
         host: String,
         token: String,
+        refererOverride: String? = null,
+        originOverride: String? = null,
     ): okhttp3.Response {
         val headers = buildBffHeaders(
             url = url,
             host = host,
             token = token,
             extraHeaders = mapOf("Accept-Language" to "en-US,en;q=0.9"),
+            refererOverride = refererOverride,
+            originOverride = originOverride,
         )
         val req = Request.Builder()
             .url(url)
@@ -550,9 +593,11 @@ class MediaHttpClient @Inject constructor(
         var lastError: Throwable? = null
         var lastStatus: Int? = null
         var lastBody: String? = null
+        var lastUrl = ""
 
         for (cleanHost in hosts) {
             val urlWithHost = addHostParam("${binding.apiBase}$pathAndQuery", cleanHost)
+            lastUrl = urlWithHost
             val isHomeCall = pathAndQuery.substringBefore('?') == binding.homePath
             var token = if (isHomeCall) hostTokens[cleanHost].orEmpty() else getBearerToken(binding, cleanHost)
 
@@ -587,6 +632,10 @@ class MediaHttpClient @Inject constructor(
                     lastStatus = resp.code
                     lastBody = rawBody
                     recordHostFailure(cleanHost)
+                    appLogger.w(
+                        "MediaHttpClient",
+                        "$method $urlWithHost failed status=${resp.code} body=${rawBody.take(200)}",
+                    )
                     if (resp.code == 404 || resp.code == 400 || resp.code == 429) {
                         break
                     }
@@ -598,11 +647,11 @@ class MediaHttpClient @Inject constructor(
             } catch (e: IOException) {
                 lastError = e
                 recordHostFailure(cleanHost)
-                appLogger.w("MediaHttpClient", "Host $cleanHost failed: ${e.message}")
+                appLogger.w("MediaHttpClient", "$method $urlWithHost IO error: ${e.message}")
             }
         }
 
-        val errMsg = "All hosts failed (lastStatus=$lastStatus, body=${lastBody?.take(120)})"
+        val errMsg = "All hosts failed (url=$lastUrl, lastStatus=$lastStatus, body=${lastBody?.take(200)})"
         appLogger.e("MediaHttpClient", errMsg, lastError)
         throw ApiException(errMsg, lastError)
     }
@@ -636,24 +685,29 @@ class MediaHttpClient @Inject constructor(
         return executeBffRequest(builder.build(), bodyBytes = bodyBytes)
     }
 
-    private fun executeBffRequest(req: Request, bodyBytes: ByteArray?): Response {
+    private fun executeBffRequest(
+        req: Request,
+        bodyBytes: ByteArray?,
+        rawNonAsciiHeaders: Map<String, String> = emptyMap(),
+    ): Response {
         val httpUrl = req.url
-        if (httpUrl.isHttps && requiresFetcUrlHeader(httpUrl.toString())) {
-            return executeWithExactFetcHeader(req, httpUrl, bodyBytes)
+        if (httpUrl.isHttps && rawNonAsciiHeaders.isNotEmpty()) {
+            return executeWithRawIsoHeaders(req, httpUrl, bodyBytes, rawNonAsciiHeaders)
         }
         return okHttpClient.newCall(req).execute()
     }
 
     /**
-     * OkHttp 4.12's Headers.Builder.addUnsafeNonAscii trims trailing U+00A0 (via Kotlin's
-     * String.trim()) and encodes non-ASCII header values as UTF-8 (0xC2 0xA0), both of which
-     * Aoneroom rejects with HTTP 403 invalid request. Writing the HTTP/1.1 header block in
-     * ISO-8859-1 sends the exact raw 0xA0 byte matching browser fetch() ByteString encoding.
+     * OkHttp 4.12's Headers.Builder.addUnsafeNonAscii trims trailing whitespace (including U+00A0
+     * via Kotlin's String.trim()) and encodes non-ASCII header values as UTF-8 instead of
+     * ISO-8859-1. Writing the HTTP/1.1 header block in ISO-8859-1 preserves exact byte values
+     * matching browser fetch() ByteString encoding when an addon manifest supplies such headers.
      */
-    private fun executeWithExactFetcHeader(
+    private fun executeWithRawIsoHeaders(
         req: Request,
         httpUrl: HttpUrl,
         bodyBytes: ByteArray?,
+        rawNonAsciiHeaders: Map<String, String>,
     ): Response {
         val targetHost = httpUrl.host
         val targetPort = httpUrl.port
@@ -689,7 +743,7 @@ class MediaHttpClient @Inject constructor(
                 val name = req.headers.name(i)
                 val value = req.headers.value(i)
                 if (
-                    name.equals(FETC_URL_HEADER, ignoreCase = true) ||
+                    rawNonAsciiHeaders.keys.any { it.equals(name, ignoreCase = true) } ||
                     name.equals("Host", ignoreCase = true) ||
                     name.equals("Connection", ignoreCase = true) ||
                     name.equals("Accept-Encoding", ignoreCase = true)
@@ -704,7 +758,9 @@ class MediaHttpClient @Inject constructor(
             if (bodyBytes != null && !hasContentLength) {
                 headBuilder.append("Content-Length: ").append(bodyBytes.size).append("\r\n")
             }
-            headBuilder.append(FETC_URL_HEADER).append(": ").append(FETC_URL_VALUE).append("\r\n")
+            rawNonAsciiHeaders.forEach { (name, value) ->
+                headBuilder.append(name).append(": ").append(value).append("\r\n")
+            }
             headBuilder.append("Connection: close\r\n\r\n")
 
             val out = tls.outputStream
@@ -824,19 +880,28 @@ class MediaHttpClient @Inject constructor(
         host: String,
         token: String,
         extraHeaders: Map<String, String> = emptyMap(),
+        refererOverride: String? = null,
+        originOverride: String? = null,
     ): Headers {
         val cleanHost = host.removePrefix("https://").removePrefix("http://").trimEnd('/')
+        val timezoneId = TimeZone.getDefault().id.ifBlank { "UTC" }
         val headersBuilder = Headers.Builder()
             .add("User-Agent", MediaApiConfig.USER_AGENT)
             .add("Accept", "application/json")
             .add("X-No-High-Risk-Restrict", "0")
             .add("X-Request-Lang", "en")
-            .add("X-Client-Info", """{"timezone":"${TimeZone.getDefault().id}"}""")
+            .add("X-Client-Info", """{"timezone":"$timezoneId"}""")
 
-        if (cleanHost.isNotBlank()) {
-            headersBuilder
-                .add("Referer", "https://$cleanHost/")
-                .add("Origin", "https://$cleanHost")
+        val refererValue = refererOverride?.takeIf { it.isNotBlank() }
+            ?: cleanHost.takeIf { it.isNotBlank() }?.let { "https://$it/" }
+        val originValue = originOverride?.takeIf { it.isNotBlank() }
+            ?: cleanHost.takeIf { it.isNotBlank() }?.let { "https://$it" }
+
+        if (!refererValue.isNullOrBlank()) {
+            headersBuilder.add("Referer", refererValue)
+        }
+        if (!originValue.isNullOrBlank()) {
+            headersBuilder.add("Origin", originValue)
         }
 
         extraHeaders.forEach { (key, value) ->
@@ -849,21 +914,25 @@ class MediaHttpClient @Inject constructor(
             headersBuilder.set("X-Client-Token", generateClientToken())
         }
 
-        if (requiresFetcUrlHeader(url)) {
-            headersBuilder.addUnsafeNonAscii(FETC_URL_HEADER, FETC_URL_VALUE)
-        }
-
         return headersBuilder.build()
     }
 
-    private fun requiresFetcUrlHeader(url: String): Boolean {
-        val path = url.toHttpUrlOrNull()?.encodedPath
-            ?: url.substringBefore('?').substringAfter("://", url).let { rest ->
-                val slash = rest.indexOf('/')
-                if (slash >= 0) rest.substring(slash) else ""
+    /**
+     * Prevents duplicate path prefixes when an addon manifest supplies a path that already
+     * begins with the base URL's own path segment (e.g. base ending in `/api/v1` + `/api/v1/home`).
+     */
+    private fun normalizeEndpointPath(rawPath: String, baseUrl: String, fallback: String): String {
+        var clean = rawPath.trim()
+        if (clean.isEmpty() || clean == "/") return fallback
+        if (!clean.startsWith("/")) clean = "/$clean"
+        val basePath = baseUrl.toHttpUrlOrNull()?.encodedPath?.trimEnd('/').orEmpty()
+        if (basePath.isNotEmpty() && basePath != "/") {
+            while (clean.startsWith("$basePath/") || clean == basePath) {
+                clean = clean.removePrefix(basePath)
             }
-        val normalized = path.trimEnd('/')
-        return normalized == DETAIL_BFF_PATH || normalized == PLAY_BFF_PATH
+        }
+        if (clean.isEmpty() || clean == "/") return fallback
+        return if (clean.startsWith("/")) clean else "/$clean"
     }
 
     private fun generateClientToken(epochSeconds: Long = System.currentTimeMillis() / 1000L): String {
@@ -908,9 +977,5 @@ class MediaHttpClient @Inject constructor(
 
     companion object {
         const val NO_ADDON_MESSAGE = "Download addon for streaming."
-        private const val DETAIL_BFF_PATH = "/wefeed-h5api-bff/detail"
-        private const val PLAY_BFF_PATH = "/wefeed-h5api-bff/subject/play"
-        private const val FETC_URL_HEADER = "x-fetc-url"
-        private const val FETC_URL_VALUE = "h5sec\u00a0"
     }
 }
