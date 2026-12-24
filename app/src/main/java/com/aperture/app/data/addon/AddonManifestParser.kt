@@ -1077,12 +1077,20 @@ object AddonManifestParser {
         return prim.booleanOrNull == true || (prim.intOrNull ?: 0) > 0
     }
 
+    private fun normalizeStremioResourceName(raw: String): String =
+        when (val clean = raw.trim().lowercase(Locale.ROOT)) {
+            "streams" -> "stream"
+            "subtitle" -> "subtitles"
+            "catalogs" -> "catalog"
+            else -> clean
+        }
+
     private fun parseStremioResources(elem: JsonElement?): List<String> {
         val arr = elem as? JsonArray ?: return emptyList()
         return arr.mapNotNull { entry ->
             when (entry) {
-                is JsonPrimitive -> entry.contentOrNull?.trim()?.lowercase(Locale.ROOT)
-                is JsonObject -> (entry["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase(Locale.ROOT)
+                is JsonPrimitive -> entry.contentOrNull?.let(::normalizeStremioResourceName)
+                is JsonObject -> (entry["name"] as? JsonPrimitive)?.contentOrNull?.let(::normalizeStremioResourceName)
                 else -> null
             }
         }.filter { it.isNotEmpty() }.distinct()
@@ -1093,11 +1101,11 @@ object AddonManifestParser {
         return arr.mapNotNull { entry ->
             when (entry) {
                 is JsonPrimitive -> {
-                    val name = entry.contentOrNull?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                    val name = entry.contentOrNull?.let(::normalizeStremioResourceName).orEmpty()
                     if (name.isEmpty()) null else StremioResourceSpec(name = name)
                 }
                 is JsonObject -> {
-                    val name = (entry["name"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                    val name = (entry["name"] as? JsonPrimitive)?.contentOrNull?.let(::normalizeStremioResourceName).orEmpty()
                     if (name.isEmpty()) null else StremioResourceSpec(
                         name = name,
                         types = parseStringArray(entry["types"]).map { it.lowercase(Locale.ROOT) },

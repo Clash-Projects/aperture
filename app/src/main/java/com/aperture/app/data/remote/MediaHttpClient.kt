@@ -4,6 +4,7 @@ import com.aperture.app.data.addon.AddonManifest
 import com.aperture.app.data.addon.AddonRepository
 import com.aperture.app.data.addon.AddonValidator
 import com.aperture.app.data.logging.AppLogger
+import com.aperture.app.data.network.RawIsoHttpSender
 import com.aperture.app.data.remote.model.ApiEnvelope
 import com.aperture.app.data.remote.model.H5PlayDataModel
 import kotlinx.coroutines.CancellationException
@@ -705,175 +706,16 @@ class MediaHttpClient @Inject constructor(
      */
     private fun executeWithRawIsoHeaders(
         req: Request,
-        httpUrl: HttpUrl,
+        @Suppress("UNUSED_PARAMETER") httpUrl: HttpUrl,
         bodyBytes: ByteArray?,
         rawNonAsciiHeaders: Map<String, String>,
-    ): Response {
-        val targetHost = httpUrl.host
-        val targetPort = httpUrl.port
-        val requestTarget = buildString {
-            append(httpUrl.encodedPath)
-            httpUrl.encodedQuery?.let { append('?').append(it) }
-        }
-        val hostHeader = if (targetPort == 443) targetHost else "$targetHost:$targetPort"
-
-        val socket = (okHttpClient.sslSocketFactory.createSocket() as SSLSocket)
-        return socket.use { tls ->
-            val connectTimeout = okHttpClient.connectTimeoutMillis.coerceAtLeast(1_000)
-            val readTimeout = okHttpClient.readTimeoutMillis.coerceAtLeast(1_000)
-            tls.connect(InetSocketAddress(targetHost, targetPort), connectTimeout)
-            tls.soTimeout = readTimeout
-
-            val sslParams = tls.sslParameters
-            sslParams.serverNames = listOf(SNIHostName(targetHost))
-            sslParams.endpointIdentificationAlgorithm = "HTTPS"
-            tls.sslParameters = sslParams
-            tls.startHandshake()
-
-            if (!okHttpClient.hostnameVerifier.verify(targetHost, tls.session)) {
-                throw SSLPeerUnverifiedException("Hostname $targetHost not verified")
-            }
-
-            val headBuilder = StringBuilder()
-                .append(req.method).append(' ').append(requestTarget).append(" HTTP/1.1\r\n")
-                .append("Host: ").append(hostHeader).append("\r\n")
-
-            var hasContentLength = false
-            for (i in 0 until req.headers.size) {
-                val name = req.headers.name(i)
-                val value = req.headers.value(i)
-                if (
-                    rawNonAsciiHeaders.keys.any { it.equals(name, ignoreCase = true) } ||
-                    name.equals("Host", ignoreCase = true) ||
-                    name.equals("Connection", ignoreCase = true) ||
-                    name.equals("Accept-Encoding", ignoreCase = true)
-                ) {
-                    continue
-                }
-                if (name.equals("Content-Length", ignoreCase = true)) {
-                    hasContentLength = true
-                }
-                headBuilder.append(name).append(": ").append(value).append("\r\n")
-            }
-            if (bodyBytes != null && !hasContentLength) {
-                headBuilder.append("Content-Length: ").append(bodyBytes.size).append("\r\n")
-            }
-            rawNonAsciiHeaders.forEach { (name, value) ->
-                headBuilder.append(name).append(": ").append(value).append("\r\n")
-            }
-            headBuilder.append("Connection: close\r\n\r\n")
-
-            val out = tls.outputStream
-            out.write(headBuilder.toString().toByteArray(Charsets.ISO_8859_1))
-            if (bodyBytes != null && bodyBytes.isNotEmpty()) {
-                out.write(bodyBytes)
-            }
-            out.flush()
-
-            val rawBytes = tls.inputStream.readBytes()
-            val headerEnd = findHeaderTerminator(rawBytes)
-            if (headerEnd < 0) {
-                throw IOException("Malformed HTTP response from $targetHost")
-            }
-
-            val headerText = String(rawBytes, 0, headerEnd, Charsets.ISO_8859_1)
-            val lines = headerText.split("\r\n")
-            val statusLine = lines.firstOrNull().orEmpty()
-            val statusParts = statusLine.split(' ', limit = 3)
-            val code = statusParts.getOrNull(1)?.toIntOrNull()
-                ?: throw IOException("Invalid HTTP status line: $statusLine")
-            val message = statusParts.getOrNull(2).orEmpty()
-
-            val respHeadersBuilder = Headers.Builder()
-            var isChunked = false
-            var isGzip = false
-            var contentType = "application/json; charset=utf-8"
-
-            for (idx in 1 until lines.size) {
-                val line = lines[idx]
-                val colon = line.indexOf(':')
-                if (colon <= 0) continue
-                val hName = line.substring(0, colon).trim()
-                val hValue = line.substring(colon + 1).trim()
-                runCatching { respHeadersBuilder.addUnsafeNonAscii(hName, hValue) }
-                when {
-                    hName.equals("Transfer-Encoding", ignoreCase = true) &&
-                        hValue.contains("chunked", ignoreCase = true) -> isChunked = true
-                    hName.equals("Content-Encoding", ignoreCase = true) &&
-                        hValue.contains("gzip", ignoreCase = true) -> isGzip = true
-                    hName.equals("Content-Type", ignoreCase = true) && hValue.isNotBlank() ->
-                        contentType = hValue
-                }
-            }
-
-            val bodyStart = headerEnd + 4
-            var bodyRaw = if (bodyStart <= rawBytes.size) {
-                rawBytes.copyOfRange(bodyStart, rawBytes.size)
-            } else {
-                ByteArray(0)
-            }
-            if (isChunked) {
-                bodyRaw = decodeChunkedBody(bodyRaw)
-            }
-            if (isGzip && bodyRaw.isNotEmpty()) {
-                bodyRaw = GZIPInputStream(ByteArrayInputStream(bodyRaw)).use { it.readBytes() }
-            }
-
-            Response.Builder()
-                .request(req)
-                .protocol(Protocol.HTTP_1_1)
-                .code(code)
-                .message(message)
-                .headers(respHeadersBuilder.build())
-                .body(bodyRaw.toResponseBody(contentType.toMediaType()))
-                .build()
-        }
-    }
-
-    private fun findHeaderTerminator(data: ByteArray): Int {
-        for (i in 0..data.size - 4) {
-            if (
-                data[i] == '\r'.code.toByte() &&
-                data[i + 1] == '\n'.code.toByte() &&
-                data[i + 2] == '\r'.code.toByte() &&
-                data[i + 3] == '\n'.code.toByte()
-            ) {
-                return i
-            }
-        }
-        return -1
-    }
-
-    private fun decodeChunkedBody(chunked: ByteArray): ByteArray {
-        val out = ByteArrayOutputStream(chunked.size)
-        var pos = 0
-        while (pos < chunked.size) {
-            var lineEnd = pos
-            while (lineEnd + 1 < chunked.size) {
-                if (chunked[lineEnd] == '\r'.code.toByte() && chunked[lineEnd + 1] == '\n'.code.toByte()) {
-                    break
-                }
-                lineEnd++
-            }
-            if (lineEnd + 1 >= chunked.size) break
-            val sizeLine = String(chunked, pos, lineEnd - pos, Charsets.ISO_8859_1)
-                .substringBefore(';')
-                .trim()
-            val chunkSize = sizeLine.toIntOrNull(16) ?: break
-            pos = lineEnd + 2
-            if (chunkSize == 0) break
-            val available = (chunked.size - pos).coerceAtMost(chunkSize)
-            out.write(chunked, pos, available)
-            pos += available
-            if (pos + 1 < chunked.size &&
-                chunked[pos] == '\r'.code.toByte() &&
-                chunked[pos + 1] == '\n'.code.toByte()
-            ) {
-                pos += 2
-            }
-        }
-        return out.toByteArray()
-    }
+    ): Response = RawIsoHttpSender.execute(
+        okHttpClient = okHttpClient,
+        req = req,
+        bodyBytes = bodyBytes,
+        rawNonAsciiHeaders = rawNonAsciiHeaders,
+        followRedirects = false,
+    )
 
     private fun buildBffHeaders(
         url: String,

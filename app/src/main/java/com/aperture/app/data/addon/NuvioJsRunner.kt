@@ -17,6 +17,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.annotation.Keep
 import com.aperture.app.data.logging.AppLogger
+import com.aperture.app.data.network.RawIsoHttpSender
 import com.aperture.app.data.network.TrackerBlocker
 import com.aperture.app.domain.model.ProviderResolutionResult
 import com.aperture.app.domain.model.SkipSegment
@@ -1668,15 +1669,24 @@ class NuvioJsRunner @Inject constructor(
                     val opts = runCatching { JSONObject(optionsJson) }.getOrNull()
                     val method = opts?.optString("method", "GET")?.uppercase(Locale.ROOT).orEmpty().ifBlank { "GET" }
                     val hdrBuilder = Headers.Builder()
+                    val rawNonAsciiHeaders = linkedMapOf<String, String>()
                     var hasUserAgent = false
+                    var explicitContentType: String? = null
                     opts?.optJSONObject("headers")?.let { hdrObj ->
                         val keys = hdrObj.keys()
                         while (keys.hasNext()) {
-                            val k = keys.next()
-                            val v = hdrObj.optString(k, "")
-                            if (v.isNotBlank()) {
+                            val rawKey = keys.next()
+                            val k = rawKey.trim()
+                            // Preserve exact header value bytes (do NOT trim trailing ISO-8859-1 whitespace such as 0xA0).
+                            val v = hdrObj.optString(rawKey, "")
+                            if (k.isNotEmpty() && v.isNotEmpty()) {
                                 if (k.equals("User-Agent", ignoreCase = true)) hasUserAgent = true
-                                hdrBuilder.add(k, v)
+                                if (k.equals("Content-Type", ignoreCase = true)) explicitContentType = v
+                                if (RawIsoHttpSender.containsNonAsciiIsoByte(v)) {
+                                    rawNonAsciiHeaders[k] = v
+                                } else {
+                                    hdrBuilder.add(k, v)
+                                }
                             }
                         }
                     }
@@ -1686,13 +1696,22 @@ class NuvioJsRunner @Inject constructor(
                             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
                         )
                     }
+                    var bodyBytes: ByteArray? = null
+                    val hasBody = method == "POST" || method == "PUT" || method == "PATCH"
+                    if (hasBody) {
+                        val bodyStr = opts?.optString("body", "").orEmpty()
+                        val contentType = explicitContentType?.takeIf { it.isNotBlank() } ?: "application/json"
+                        bodyBytes = bodyStr.toByteArray(Charsets.UTF_8)
+                        if (rawNonAsciiHeaders.isNotEmpty() && explicitContentType == null) {
+                            hdrBuilder.add("Content-Type", contentType)
+                        }
+                    }
                     val reqBuilder = Request.Builder()
                         .url(safeUrl)
                         .headers(hdrBuilder.build())
-                    if (method == "POST" || method == "PUT" || method == "PATCH") {
+                    if (hasBody) {
                         val bodyStr = opts?.optString("body", "").orEmpty()
-                        val contentType = opts?.optJSONObject("headers")?.optString("Content-Type", "")
-                            ?.takeIf { it.isNotBlank() } ?: "application/json"
+                        val contentType = explicitContentType?.takeIf { it.isNotBlank() } ?: "application/json"
                         reqBuilder.method(method, bodyStr.toRequestBody(contentType.toMediaTypeOrNull()))
                     } else {
                         reqBuilder.get()
@@ -1703,14 +1722,31 @@ class NuvioJsRunner @Inject constructor(
                         httpClient.newBuilder().apply {
                             if (!followRedirects) followRedirects(false)
                             if (reqTimeoutMs in 500L..30_000L) {
-                            readTimeout(reqTimeoutMs, TimeUnit.MILLISECONDS)
-                            callTimeout(reqTimeoutMs + 4_000L, TimeUnit.MILLISECONDS)
-                        }
+                                readTimeout(reqTimeoutMs, TimeUnit.MILLISECONDS)
+                                callTimeout(reqTimeoutMs + 4_000L, TimeUnit.MILLISECONDS)
+                            }
                         }.build()
                     } else {
                         httpClient
                     }
-                    callClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    val builtRequest = reqBuilder.build()
+                    val response = if (rawNonAsciiHeaders.isNotEmpty()) {
+                        RawIsoHttpSender.execute(
+                            okHttpClient = callClient,
+                            req = builtRequest,
+                            bodyBytes = bodyBytes,
+                            rawNonAsciiHeaders = rawNonAsciiHeaders,
+                            followRedirects = followRedirects,
+                            maxResponseBytes = MAX_FETCH_BYTES,
+                            allowRedirectUrl = { url ->
+                                AddonValidator.validateAddonEndpointUrl(url) != null &&
+                                    !TrackerBlocker.isBlockedUrl(url)
+                            },
+                        )
+                    } else {
+                        callClient.newCall(builtRequest).execute()
+                    }
+                    response.use { resp ->
                         val rawBytes = resp.body?.bytes() ?: ByteArray(0)
                         val cappedBytes = if (rawBytes.size > MAX_FETCH_BYTES) {
                             rawBytes.copyOf(MAX_FETCH_BYTES)

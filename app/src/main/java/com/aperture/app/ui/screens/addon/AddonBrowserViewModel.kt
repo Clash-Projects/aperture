@@ -2000,7 +2000,14 @@ class AddonBrowserViewModel @Inject constructor(
                         isResolvingSources = false,
                         availableSourceResults = results,
                         sourcesError = if (!hasAny) {
-                            "No playable HTTPS sources returned across your installed Stremio, Nuvio, CloudStream, Zangetsu, or Aperture addons."
+                            when {
+                                activeManifest != null && activeManifest.isStremioHttp && !activeManifest.supportsStremioStream && stremioStreamAddons.isEmpty() ->
+                                    "${activeManifest.name} only provides catalog & info (no streams). Install a Stremio stream addon in Settings → Addons to play \"${item.title}\"."
+                                stremioStreamAddons.isEmpty() && bridgeAddons.isEmpty() && repoResults.isEmpty() ->
+                                    "No stream addon enabled. Install a Stremio stream addon (or Nuvio/REST stream addon) in Settings → Addons to play \"${item.title}\"."
+                                else ->
+                                    "No playable HTTPS sources returned across your installed Stremio, Nuvio, CloudStream, Zangetsu, or Aperture addons."
+                            }
                         } else null,
                     )
                 }
@@ -2573,10 +2580,12 @@ class AddonBrowserViewModel @Inject constructor(
         }
 
         val errorMsg = when {
-            hadTorrentOnly -> "Only P2P torrent streams were returned. Enable a direct stream provider in Extensions."
+            hadTorrentOnly -> "Only P2P torrent streams were returned. Enable a direct stream provider (or configure Debrid) in Settings."
             !firstHttpError.isNullOrBlank() -> firstHttpError
+            manifest != null && manifest.isStremioHttp && !manifest.supportsStremioStream && streamAddons.isEmpty() && bridgeAddons.isEmpty() && repoResults.isEmpty() ->
+                "${manifest.name} only provides catalog & info (no streams). Install and enable a Stremio stream addon in Settings → Addons to play \"${item.title}\"."
             streamAddons.isEmpty() && bridgeAddons.isEmpty() && repoResults.isEmpty() ->
-                "Connect an anime or stream extension in Extensions to play episodes directly."
+                "No stream addon enabled. Install a Stremio stream addon (or Nuvio/REST stream addon) in Settings → Addons to play \"${item.title}\"."
             else -> "No playable stream found for \"${item.title}\"."
         }
         Result.failure(IllegalStateException(errorMsg))
