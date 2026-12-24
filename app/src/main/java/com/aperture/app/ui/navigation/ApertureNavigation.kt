@@ -347,6 +347,16 @@ fun ApertureNavHost(
                                 TopDestination.SEARCH -> {
                                     SearchScreen(
                                         onMediaClick = { item -> navigateToDetails(item.id, item.detailPath, item.title) },
+                                        onAddonMediaClick = { addonId, item, aniListMeta ->
+                                            playbackSessionHolder.pendingAddonItem = PendingAddonItemPayload(
+                                                addonId = addonId,
+                                                item = item,
+                                                aniListMeta = aniListMeta,
+                                            )
+                                            val encoded = android.net.Uri.encode(addonId)
+                                            navController.navigate("addon_browser/$encoded?openItem=true")
+                                        },
+                                        onOpenSettings = { navigateToTopDestination(TopDestination.SETTINGS) },
                                         externalQuery = pendingSearchQuery,
                                         onExternalQueryConsumed = { pendingSearchQuery = null },
                                     )
@@ -437,12 +447,34 @@ fun ApertureNavHost(
                     }
 
                     composable(
-                        route = "addon_browser/{addonId}",
+                        route = "addon_browser/{addonId}?openItem={openItem}",
                         arguments = listOf(
                             navArgument("addonId") { type = NavType.StringType },
+                            navArgument("openItem") {
+                                type = NavType.BoolType
+                                defaultValue = false
+                            },
                         ),
-                    ) {
+                    ) { backStackEntry ->
+                        val openItem = backStackEntry.arguments?.getBoolean("openItem") ?: false
+                        val routeAddonId = backStackEntry.arguments?.getString("addonId").orEmpty()
+                        val pending = remember(openItem, routeAddonId) {
+                            if (openItem) {
+                                playbackSessionHolder.pendingAddonItem?.takeIf { it.addonId == routeAddonId }
+                            } else {
+                                null
+                            }
+                        }
                         AddonBrowserScreen(
+                            addonIdOverride = routeAddonId.ifBlank { null },
+                            initialItem = pending?.item,
+                            initialAniListMeta = pending?.aniListMeta,
+                            onInitialItemConsumed = {
+                                if (playbackSessionHolder.pendingAddonItem?.addonId == routeAddonId) {
+                                    playbackSessionHolder.pendingAddonItem = null
+                                }
+                            },
+                            exitOnDetailBack = openItem,
                             onBack = { navController.popBackStack() },
                             onOpenAddonsSettings = { navigateToTopDestination(TopDestination.SETTINGS) },
                             onLaunchPlayer = ::launchVideoPayload,

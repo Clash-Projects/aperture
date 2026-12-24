@@ -2,14 +2,33 @@ package com.aperture.app.ui.screens.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aperture.app.data.addon.AddonContentCategory
+import com.aperture.app.data.addon.AddonHubConfig
+import com.aperture.app.data.addon.AddonManifest
+import com.aperture.app.data.addon.AddonProviderEntry
+import com.aperture.app.data.addon.AddonRepository
+import com.aperture.app.data.addon.AniListMediaMeta
+import com.aperture.app.data.addon.AniListMediaType
+import com.aperture.app.data.addon.AniListMetadataClient
+import com.aperture.app.data.addon.InstalledAddon
+import com.aperture.app.data.addon.JsCatalogItem
+import com.aperture.app.data.addon.NuvioJsRunner
+import com.aperture.app.data.addon.RestEmbedAddonClient
+import com.aperture.app.data.addon.StremioHttpClient
+import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
 import com.aperture.app.domain.model.ContentSafetyFilter
+import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -17,7 +36,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -27,6 +45,104 @@ enum class SearchSortOption(val label: String) {
     RELEVANCE("Relevance"),
     RATING("Top Rated"),
     NEWEST("Newest"),
+}
+
+enum class SearchTargetKind {
+    NONE,
+    DIRECT_REST,
+    STREMIO,
+    ANILIST_ANIME,
+    ANILIST_MANGA,
+    JS_REPO,
+    REST_EMBED,
+}
+
+data class ActiveSearchTarget(
+    val kind: SearchTargetKind = SearchTargetKind.NONE,
+    val addonId: String = "",
+    val addonName: String = "",
+    val addon: InstalledAddon? = null,
+    val isManga: Boolean = false,
+) {
+    val isDirectRest: Boolean
+        get() = kind == SearchTargetKind.DIRECT_REST
+
+    val key: String
+        get() = "${kind.name}:$addonId"
+}
+
+internal fun resolveActiveSearchTarget(
+    addons: List<InstalledAddon>,
+    activeCatalogAddonId: String,
+    activeHomeAddonId: String,
+    homeCatalogMode: String,
+): ActiveSearchTarget {
+    if (homeCatalogMode == AddonHubConfig.ANILIST_ANIME_CATALOG_ID) {
+        return ActiveSearchTarget(
+            kind = SearchTargetKind.ANILIST_ANIME,
+            addonId = AddonHubConfig.ANILIST_ANIME_CATALOG_ID,
+            addonName = "AniList • Anime",
+            isManga = false,
+        )
+    }
+    if (homeCatalogMode == AddonHubConfig.ANILIST_MANGA_CATALOG_ID) {
+        return ActiveSearchTarget(
+            kind = SearchTargetKind.ANILIST_MANGA,
+            addonId = AddonHubConfig.ANILIST_MANGA_CATALOG_ID,
+            addonName = "AniList • Manga",
+            isManga = true,
+        )
+    }
+
+    val enabled = addons.filter { it.isEnabled }
+    val active = if (enabled.isEmpty()) {
+        null
+    } else {
+        enabled.firstOrNull { it.manifest.id == activeHomeAddonId }
+            ?: enabled.firstOrNull { it.manifest.isDirectRestCatalog && it.manifest.id == activeCatalogAddonId }
+            ?: enabled.firstOrNull { it.manifest.isDirectRestCatalog }
+            ?: enabled.first()
+    } ?: return ActiveSearchTarget(kind = SearchTargetKind.NONE)
+
+    val manifest = active.manifest
+    val displayName = AddonHubConfig.displayNameFor(manifest)
+    val categories = manifest.supportedCategories()
+    val isMangaOnly = AddonContentCategory.MANGA in categories &&
+        AddonContentCategory.ANIME !in categories &&
+        AddonContentCategory.MOVIES_TV !in categories
+
+    val kind = when {
+        manifest.isDirectRestCatalog -> SearchTargetKind.DIRECT_REST
+        manifest.isStremioHttp -> SearchTargetKind.STREMIO
+        manifest.isProviderRepo -> SearchTargetKind.JS_REPO
+        isMangaOnly -> SearchTargetKind.ANILIST_MANGA
+        AniListMetadataClient.isAnimeAddon(manifest) -> SearchTargetKind.ANILIST_ANIME
+        else -> SearchTargetKind.REST_EMBED
+    }
+    return ActiveSearchTarget(
+        kind = kind,
+        addonId = manifest.id,
+        addonName = displayName,
+        addon = active,
+        isManga = isMangaOnly,
+    )
+}
+
+internal fun matchesSearchCategory(item: MediaItem, category: MediaApiConfig.SubjectType): Boolean =
+    when (category) {
+        MediaApiConfig.SubjectType.ALL -> true
+        MediaApiConfig.SubjectType.MOVIES -> item.category == MediaCategory.MOVIE || item.category == MediaCategory.ALL
+        MediaApiConfig.SubjectType.TV_SERIES -> item.category == MediaCategory.TV_SERIES || item.category == MediaCategory.ALL
+        MediaApiConfig.SubjectType.ANIME,
+        MediaApiConfig.SubjectType.EDUCATION,
+        -> isAnimeOrAnimatedItem(item)
+        else -> true
+    }
+
+private fun isAnimeOrAnimatedItem(item: MediaItem): Boolean {
+    if (item.category == MediaCategory.ANIME) return true
+    val combined = "${item.title} ${item.genres.joinToString(" ")}".lowercase()
+    return combined.contains("anime") || combined.contains("animation") || combined.contains("animated")
 }
 
 data class SearchUiState(
@@ -42,14 +158,26 @@ data class SearchUiState(
     val isLoadingMore: Boolean = false,
     val hasMore: Boolean = false,
     val currentPage: Int = 1,
+    val stremioSearchSkip: Int = 0,
     val error: String? = null,
     val hasSearched: Boolean = false,
+    val hasLoadedAddons: Boolean = false,
+    val activeAddonId: String = "",
+    val activeAddonName: String = "",
+    val activeTargetKind: SearchTargetKind = SearchTargetKind.NONE,
+    val isDirectRestTarget: Boolean = false,
+    val isMangaTarget: Boolean = false,
 )
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val mediaRepository: MediaRepository,
     private val libraryRepository: LibraryRepository,
+    private val addonRepository: AddonRepository,
+    private val stremioHttpClient: StremioHttpClient,
+    private val aniListMetadataClient: AniListMetadataClient,
+    private val restEmbedAddonClient: RestEmbedAddonClient,
+    private val nuvioJsRunner: NuvioJsRunner,
     preferencesRepository: UserPreferencesRepository,
 ) : ViewModel() {
 
@@ -60,43 +188,178 @@ class SearchViewModel @Inject constructor(
         .map { it.allowNsfwContent }
         .distinctUntilChanged()
 
+    private val homeCatalogModeFlow = preferencesRepository.preferences
+        .map { it.homeCatalogMode }
+        .distinctUntilChanged()
+
     @Volatile
     private var currentAllowNsfw: Boolean = false
+
+    @Volatile
+    private var activeTarget: ActiveSearchTarget = ActiveSearchTarget()
+
+    private val aniListMetaCache = HashMap<String, AniListMediaMeta>()
+
+    private var jsFallbackUsesAniList: Boolean = false
+    private var searchGeneration: Int = 0
+    private var trendingGeneration: Int = 0
 
     val recentSearches: StateFlow<List<String>> =
         combine(libraryRepository.observeRecentSearches(), allowNsfwFlow) { list, allowNsfw ->
             list.map { it.query }.filter { allowNsfw || !ContentSafetyFilter.isNsfwText(it) }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val popularSuggestions = listOf(
-        "Dune", "Inception", "Interstellar", "Attack on Titan",
-        "Breaking Bad", "Solo Leveling", "Oppenheimer", "Arcane",
+    val availableGenres = listOf(
+        "Action", "Sci-Fi", "Drama", "Comedy", "Thriller", "Fantasy", "Animation", "Horror", "Romance",
     )
 
-    val availableGenres = listOf(
-        "Action", "Sci-Fi", "Drama", "Comedy", "Thriller", "Fantasy", "Animation", "Horror"
-    )
+    fun popularSuggestionsFor(targetKind: SearchTargetKind): List<String> =
+        when (targetKind) {
+            SearchTargetKind.ANILIST_MANGA -> listOf(
+                "One Piece", "Berserk", "Vagabond", "Chainsaw Man",
+                "Solo Leveling", "Jujutsu Kaisen", "Monster", "Kingdom",
+            )
+            SearchTargetKind.ANILIST_ANIME -> listOf(
+                "Attack on Titan", "Solo Leveling", "Frieren", "Jujutsu Kaisen",
+                "One Piece", "Vinland Saga", "Steins;Gate", "Arcane",
+            )
+            else -> listOf(
+                "Dune", "Inception", "Interstellar", "Attack on Titan",
+                "Breaking Bad", "Solo Leveling", "Oppenheimer", "Arcane",
+            )
+        }
+
+    fun getCachedAniListMeta(itemId: String): AniListMediaMeta? = aniListMetaCache[itemId]
 
     private var searchJob: Job? = null
     private var suggestJob: Job? = null
+    private var trendingJob: Job? = null
 
     init {
         viewModelScope.launch {
-            allowNsfwFlow.collect { allowed ->
-                currentAllowNsfw = allowed
+            combine(
+                addonRepository.addons,
+                addonRepository.activeCatalogAddonId,
+                addonRepository.activeHomeAddonId,
+                homeCatalogModeFlow,
+                allowNsfwFlow,
+            ) { addons, catalogId, homeId, catalogMode, allowNsfw ->
+                resolveActiveSearchTarget(
+                    addons = addons,
+                    activeCatalogAddonId = catalogId,
+                    activeHomeAddonId = homeId,
+                    homeCatalogMode = catalogMode,
+                ) to allowNsfw
+            }.collect { (target, allowNsfw) ->
+                val prevTargetKey = activeTarget.key
+                val prevNsfw = currentAllowNsfw
+                val hadLoaded = _uiState.value.hasLoadedAddons
+                val targetChanged = !hadLoaded || prevTargetKey != target.key
+                val nsfwChanged = hadLoaded && prevNsfw != allowNsfw
+
+                activeTarget = target
+                currentAllowNsfw = allowNsfw
+
+                if (targetChanged || nsfwChanged) {
+                    searchJob?.cancel()
+                    suggestJob?.cancel()
+                    jsFallbackUsesAniList = false
+                    aniListMetaCache.clear()
+                    searchGeneration++
+
+                    val existingQuery = _uiState.value.query.trim()
+                    val preserveSearch = existingQuery.isNotBlank() && target.kind != SearchTargetKind.NONE
+                    _uiState.value = _uiState.value.copy(
+                        hasLoadedAddons = true,
+                        activeAddonId = target.addonId,
+                        activeAddonName = target.addonName,
+                        activeTargetKind = target.kind,
+                        isDirectRestTarget = target.isDirectRest,
+                        isMangaTarget = target.isManga,
+                        selectedCategory = if (targetChanged) MediaApiConfig.SubjectType.ALL else _uiState.value.selectedCategory,
+                        selectedGenre = if (targetChanged) null else _uiState.value.selectedGenre,
+                        rawResults = emptyList(),
+                        displayedResults = emptyList(),
+                        typeaheadSuggestions = emptyList(),
+                        trendingTitles = emptyList(),
+                        hasMore = false,
+                        currentPage = 1,
+                        stremioSearchSkip = 0,
+                        error = null,
+                        hasSearched = if (preserveSearch) _uiState.value.hasSearched else false,
+                        isLoading = false,
+                        isLoadingMore = false,
+                    )
+
+                    loadTrendingForTarget(target, allowNsfw)
+
+                    if (existingQuery.isNotBlank() && target.kind != SearchTargetKind.NONE && target.kind != SearchTargetKind.JS_REPO) {
+                        searchJob = viewModelScope.launch {
+                            executeSearch(page = 1, append = false)
+                        }
+                    }
+                }
             }
         }
-        viewModelScope.launch {
-            val trending = mediaRepository.getTrendingDiscoveryTitles()
-            _uiState.value = _uiState.value.copy(trendingTitles = trending)
+    }
+
+    private fun loadTrendingForTarget(target: ActiveSearchTarget, allowNsfw: Boolean) {
+        trendingJob?.cancel()
+        val myGen = ++trendingGeneration
+        if (target.kind == SearchTargetKind.NONE || target.kind == SearchTargetKind.JS_REPO) {
+            return
         }
-        viewModelScope.launch {
-            allowNsfwFlow.drop(1).collect {
-                val trending = mediaRepository.getTrendingDiscoveryTitles()
-                _uiState.value = _uiState.value.copy(trendingTitles = trending)
-                if (_uiState.value.query.isNotBlank()) {
-                    executeSearch(page = 1, append = false)
+        trendingJob = viewModelScope.launch {
+            val items = runCatching {
+                when (target.kind) {
+                    SearchTargetKind.DIRECT_REST -> mediaRepository.getTrendingDiscoveryTitles()
+                    SearchTargetKind.STREMIO -> {
+                        val manifest = target.addon?.manifest ?: return@runCatching emptyList()
+                        stremioHttpClient.fetchHomeFeed(manifest, allowNsfw)
+                            .second
+                            .flatMap { it.items }
+                            .distinctBy { "${it.detailPath}:${it.id}" }
+                            .take(20)
+                    }
+                    SearchTargetKind.ANILIST_ANIME,
+                    SearchTargetKind.ANILIST_MANGA,
+                    -> {
+                        val mediaType = if (target.isManga) AniListMediaType.MANGA else AniListMediaType.ANIME
+                        val res = aniListMetadataClient.fetchAllPage(
+                            mediaType = mediaType,
+                            page = 1,
+                            perPage = 18,
+                            sort = AniListMetadataClient.SORT_TRENDING,
+                            allowNsfwContent = allowNsfw,
+                        )
+                        if (myGen == trendingGeneration && activeTarget.key == target.key) {
+                            aniListMetaCache.putAll(res.metaById)
+                        }
+                        res.items
+                    }
+                    SearchTargetKind.REST_EMBED -> {
+                        val manifest = target.addon?.manifest ?: return@runCatching emptyList()
+                        val path = manifest.endpoints.trendingPath
+                            .ifBlank { manifest.endpoints.popularPath }
+                            .ifBlank { manifest.endpoints.homePath }
+                        if (path.isBlank()) {
+                            emptyList()
+                        } else {
+                            restEmbedAddonClient.fetchFeedList(
+                                manifest = manifest,
+                                pathTemplate = path,
+                                params = mapOf("limit" to "20"),
+                                allowNsfwContent = allowNsfw,
+                            )
+                        }
+                    }
+                    else -> emptyList()
                 }
+            }.getOrDefault(emptyList())
+
+            val sanitized = if (allowNsfw) items else items.filter { ContentSafetyFilter.isSafe(it) }
+            if (myGen == trendingGeneration && activeTarget.key == target.key) {
+                _uiState.value = _uiState.value.copy(trendingTitles = sanitized)
             }
         }
     }
@@ -106,23 +369,53 @@ class SearchViewModel @Inject constructor(
         searchJob?.cancel()
         suggestJob?.cancel()
         if (newQuery.isBlank()) {
+            searchGeneration++
+            jsFallbackUsesAniList = false
             _uiState.value = _uiState.value.copy(
                 rawResults = emptyList(),
                 displayedResults = emptyList(),
                 typeaheadSuggestions = emptyList(),
                 hasSearched = false,
+                isLoading = false,
+                isLoadingMore = false,
+                hasMore = false,
+                currentPage = 1,
+                stremioSearchSkip = 0,
                 error = null,
             )
             return
         }
-        suggestJob = viewModelScope.launch {
-            delay(180)
-            val suggestions = mediaRepository.getSearchSuggestions(newQuery)
-            _uiState.value = _uiState.value.copy(typeaheadSuggestions = suggestions)
-        }
-        searchJob = viewModelScope.launch {
-            delay(420)
-            executeSearch(page = 1, append = false)
+
+        when (activeTarget.kind) {
+            SearchTargetKind.DIRECT_REST -> {
+                suggestJob = viewModelScope.launch {
+                    delay(180)
+                    val suggestions = mediaRepository.getSearchSuggestions(newQuery)
+                    if (activeTarget.kind == SearchTargetKind.DIRECT_REST && _uiState.value.query == newQuery) {
+                        _uiState.value = _uiState.value.copy(typeaheadSuggestions = suggestions)
+                    }
+                }
+                searchJob = viewModelScope.launch {
+                    delay(420)
+                    executeSearch(page = 1, append = false)
+                }
+            }
+            SearchTargetKind.STREMIO,
+            SearchTargetKind.ANILIST_ANIME,
+            SearchTargetKind.ANILIST_MANGA,
+            SearchTargetKind.REST_EMBED,
+            -> {
+                _uiState.value = _uiState.value.copy(typeaheadSuggestions = emptyList())
+                searchJob = viewModelScope.launch {
+                    delay(450)
+                    executeSearch(page = 1, append = false)
+                }
+            }
+            SearchTargetKind.JS_REPO,
+            SearchTargetKind.NONE,
+            -> {
+                _uiState.value = _uiState.value.copy(typeaheadSuggestions = emptyList())
+            }
         }
     }
 
@@ -130,7 +423,7 @@ class SearchViewModel @Inject constructor(
         searchJob?.cancel()
         val q = _uiState.value.query.trim()
         if (q.isEmpty()) return
-        viewModelScope.launch {
+        searchJob = viewModelScope.launch {
             if (currentAllowNsfw || !ContentSafetyFilter.isNsfwText(q)) {
                 libraryRepository.recordSearch(q)
             }
@@ -154,6 +447,7 @@ class SearchViewModel @Inject constructor(
             isLoadingMore = false,
             hasMore = false,
             currentPage = 1,
+            stremioSearchSkip = 0,
             error = null,
             hasSearched = true,
         )
@@ -163,9 +457,15 @@ class SearchViewModel @Inject constructor(
     }
 
     fun selectCategory(category: MediaApiConfig.SubjectType) {
-        _uiState.value = _uiState.value.copy(selectedCategory = category)
-        if (_uiState.value.query.isNotBlank()) {
-            viewModelScope.launch { executeSearch(page = 1, append = false) }
+        val updated = _uiState.value.copy(selectedCategory = category)
+        if (activeTarget.kind == SearchTargetKind.DIRECT_REST) {
+            _uiState.value = updated
+            if (updated.query.isNotBlank()) {
+                searchJob?.cancel()
+                searchJob = viewModelScope.launch { executeSearch(page = 1, append = false) }
+            }
+        } else {
+            _uiState.value = updated.copy(displayedResults = applyFiltersAndSort(updated))
         }
     }
 
@@ -183,7 +483,13 @@ class SearchViewModel @Inject constructor(
     fun loadNextPage() {
         val state = _uiState.value
         if (state.isLoading || state.isLoadingMore || !state.hasMore) return
-        viewModelScope.launch {
+        val canPaginate = activeTarget.kind == SearchTargetKind.DIRECT_REST ||
+            activeTarget.kind == SearchTargetKind.STREMIO ||
+            activeTarget.kind == SearchTargetKind.ANILIST_ANIME ||
+            activeTarget.kind == SearchTargetKind.ANILIST_MANGA ||
+            (activeTarget.kind == SearchTargetKind.JS_REPO && jsFallbackUsesAniList)
+        if (!canPaginate) return
+        searchJob = viewModelScope.launch {
             executeSearch(page = state.currentPage + 1, append = true)
         }
     }
@@ -199,33 +505,290 @@ class SearchViewModel @Inject constructor(
         val q = state.query.trim()
         if (q.isEmpty()) return
 
+        val target = activeTarget
+        val targetKey = target.key
+        val allowNsfw = currentAllowNsfw
+        val myGen = ++searchGeneration
+
+        if (!allowNsfw && ContentSafetyFilter.isNsfwText(q)) {
+            _uiState.value = state.copy(
+                rawResults = emptyList(),
+                displayedResults = emptyList(),
+                isLoading = false,
+                isLoadingMore = false,
+                hasMore = false,
+                error = null,
+                hasSearched = true,
+            )
+            return
+        }
+
         _uiState.value = if (append) {
             state.copy(isLoadingMore = true, error = null)
         } else {
-            state.copy(isLoading = true, error = null, hasSearched = true)
+            state.copy(isLoading = true, error = null, hasSearched = true, stremioSearchSkip = 0)
         }
 
-        mediaRepository.search(
-            query = q,
-            subjectType = state.selectedCategory,
-            page = page,
-        ).onSuccess { resultPage ->
-            val combined = if (append) {
-                (state.rawResults + resultPage.items).distinctBy { it.id }
-            } else {
-                resultPage.items
+        try {
+            when (target.kind) {
+                SearchTargetKind.NONE -> {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        isLoadingMore = false,
+                        hasMore = false,
+                        error = "No addon selected. Install or enable an addon in Settings or on Home to search.",
+                    )
+                }
+
+                SearchTargetKind.DIRECT_REST -> {
+                    mediaRepository.search(
+                        query = q,
+                        subjectType = state.selectedCategory,
+                        page = page,
+                    ).onSuccess { resultPage ->
+                        if (myGen != searchGeneration || activeTarget.key != targetKey) return
+                        val combined = if (append) {
+                            (_uiState.value.rawResults + resultPage.items).distinctBy { it.id }
+                        } else {
+                            resultPage.items
+                        }
+                        val nextState = _uiState.value.copy(
+                            rawResults = combined,
+                            isLoading = false,
+                            isLoadingMore = false,
+                            hasMore = resultPage.hasMore,
+                            currentPage = resultPage.page,
+                            error = null,
+                        )
+                        _uiState.value = nextState.copy(displayedResults = applyFiltersAndSort(nextState))
+                    }.onFailure { err ->
+                        if (err is CancellationException) throw err
+                        if (myGen != searchGeneration || activeTarget.key != targetKey) return
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            isLoadingMore = false,
+                            error = err.message ?: "Search failed",
+                        )
+                    }
+                }
+
+                SearchTargetKind.STREMIO -> {
+                    val manifest = target.addon?.manifest ?: run {
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            isLoadingMore = false,
+                            error = "Active Stremio addon is unavailable.",
+                        )
+                        return
+                    }
+                    if (manifest.stremioConfigurationRequired) {
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            isLoadingMore = false,
+                            error = "${target.addonName} requires configuration before searching.",
+                        )
+                        return
+                    }
+                    if (manifest.stremioCatalogs.isEmpty()) {
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            isLoadingMore = false,
+                            hasMore = false,
+                            error = "${target.addonName} provides streams only and has no searchable catalog. Switch Home to a catalog addon to search.",
+                        )
+                        return
+                    }
+                    val requestSkip = if (append) state.stremioSearchSkip else 0
+                    val results = stremioHttpClient.searchCatalogs(
+                        manifest = manifest,
+                        query = q,
+                        allowNsfwContent = allowNsfw,
+                        skip = requestSkip.takeIf { it > 0 },
+                    )
+                    if (myGen != searchGeneration || activeTarget.key != targetKey) return
+                    val sanitized = sanitize(results, allowNsfw)
+                    val combined = if (append) {
+                        (_uiState.value.rawResults + sanitized).distinctBy { "${it.detailPath}:${it.id}" }
+                    } else {
+                        sanitized
+                    }
+                    val anySkipCapable = manifest.stremioCatalogs.any { it.supportsSearch && it.supportsSkip }
+                    val nextState = _uiState.value.copy(
+                        rawResults = combined,
+                        isLoading = false,
+                        isLoadingMore = false,
+                        currentPage = page,
+                        stremioSearchSkip = requestSkip + sanitized.size,
+                        hasMore = anySkipCapable && sanitized.isNotEmpty() &&
+                            (!append || combined.size > _uiState.value.rawResults.size),
+                        error = null,
+                    )
+                    _uiState.value = nextState.copy(displayedResults = applyFiltersAndSort(nextState))
+                }
+
+                SearchTargetKind.ANILIST_ANIME,
+                SearchTargetKind.ANILIST_MANGA,
+                -> {
+                    val mediaType = if (target.isManga) AniListMediaType.MANGA else AniListMediaType.ANIME
+                    val res = aniListMetadataClient.searchMedia(
+                        query = q,
+                        mediaType = mediaType,
+                        page = page,
+                        perPage = 30,
+                        allowNsfwContent = allowNsfw,
+                    )
+                    if (myGen != searchGeneration || activeTarget.key != targetKey) return
+                    aniListMetaCache.putAll(res.metaById)
+                    val sanitized = sanitize(res.items, allowNsfw)
+                    val combined = if (append) {
+                        (_uiState.value.rawResults + sanitized).distinctBy { it.id }
+                    } else {
+                        sanitized
+                    }
+                    val nextState = _uiState.value.copy(
+                        rawResults = combined,
+                        isLoading = false,
+                        isLoadingMore = false,
+                        currentPage = res.currentPage,
+                        hasMore = res.hasNextPage,
+                        error = if (combined.isEmpty()) res.error else null,
+                    )
+                    _uiState.value = nextState.copy(displayedResults = applyFiltersAndSort(nextState))
+                }
+
+                SearchTargetKind.JS_REPO -> {
+                    val manifest = target.addon?.manifest ?: return
+                    if (!append) {
+                        jsFallbackUsesAniList = false
+                    }
+                    val activeJsProv = pickActiveJsProvider(manifest)
+                    if (!append && activeJsProv != null && activeJsProv.scriptFormat != "nuvio") {
+                        val jsSearchRes = nuvioJsRunner.fetchJsSearch(manifest, activeJsProv, q, page)
+                        if (myGen != searchGeneration || activeTarget.key != targetKey) return
+                        val jsError = jsSearchRes.exceptionOrNull()?.message
+                        val jsItems = jsSearchRes.getOrDefault(emptyList())
+                            .map { it.toMediaItem(manifest, activeJsProv) }
+                        val sanitizedJs = sanitize(jsItems, allowNsfw)
+                        if (sanitizedJs.isNotEmpty()) {
+                            val nextState = _uiState.value.copy(
+                                rawResults = sanitizedJs,
+                                isLoading = false,
+                                isLoadingMore = false,
+                                currentPage = page,
+                                hasMore = false,
+                                error = null,
+                            )
+                            _uiState.value = nextState.copy(displayedResults = applyFiltersAndSort(nextState))
+                            return
+                        }
+                        if (jsError != null && !jsError.contains("No search method", ignoreCase = true)) {
+                            _uiState.value = _uiState.value.copy(
+                                rawResults = emptyList(),
+                                displayedResults = emptyList(),
+                                isLoading = false,
+                                isLoadingMore = false,
+                                hasMore = false,
+                                error = "${activeJsProv.name}: $jsError",
+                            )
+                            return
+                        }
+                    }
+
+                    val catalogAddons = if (!append) {
+                        addonRepository.getEnabledAddons()
+                            .filter { it.manifest.isStremioHttp && it.manifest.stremioCatalogs.isNotEmpty() }
+                    } else {
+                        emptyList()
+                    }
+                    if (!append && catalogAddons.isNotEmpty()) {
+                        val combined = coroutineScope {
+                            catalogAddons.map { catAddon ->
+                                async {
+                                    runCatching {
+                                        stremioHttpClient.searchCatalogs(
+                                            manifest = catAddon.manifest,
+                                            query = q,
+                                            allowNsfwContent = allowNsfw,
+                                        )
+                                    }.getOrDefault(emptyList())
+                                }
+                            }.awaitAll().flatten()
+                        }
+                        if (myGen != searchGeneration || activeTarget.key != targetKey) return
+                        val sanitized = sanitize(combined, allowNsfw).distinctBy { "${it.detailPath}:${it.id}" }
+                        val nextState = _uiState.value.copy(
+                            rawResults = sanitized,
+                            isLoading = false,
+                            isLoadingMore = false,
+                            currentPage = 1,
+                            hasMore = false,
+                            error = null,
+                        )
+                        _uiState.value = nextState.copy(displayedResults = applyFiltersAndSort(nextState))
+                    } else {
+                        jsFallbackUsesAniList = true
+                        val mediaType = if (target.isManga) AniListMediaType.MANGA else AniListMediaType.ANIME
+                        val res = aniListMetadataClient.searchMedia(
+                            query = q,
+                            mediaType = mediaType,
+                            page = page,
+                            perPage = 30,
+                            allowNsfwContent = allowNsfw,
+                        )
+                        if (myGen != searchGeneration || activeTarget.key != targetKey) return
+                        aniListMetaCache.putAll(res.metaById)
+                        val sanitized = sanitize(res.items, allowNsfw)
+                        val combined = if (append) {
+                            (_uiState.value.rawResults + sanitized).distinctBy { it.id }
+                        } else {
+                            sanitized
+                        }
+                        val nextState = _uiState.value.copy(
+                            rawResults = combined,
+                            isLoading = false,
+                            isLoadingMore = false,
+                            currentPage = res.currentPage,
+                            hasMore = res.hasNextPage,
+                            error = if (combined.isEmpty()) res.error else null,
+                        )
+                        _uiState.value = nextState.copy(displayedResults = applyFiltersAndSort(nextState))
+                    }
+                }
+
+                SearchTargetKind.REST_EMBED -> {
+                    val manifest = target.addon?.manifest ?: return
+                    if (manifest.endpoints.searchPath.isBlank()) {
+                        _uiState.value = _uiState.value.copy(
+                            isLoading = false,
+                            isLoadingMore = false,
+                            hasMore = false,
+                            error = "${target.addonName} does not declare a search endpoint.",
+                        )
+                        return
+                    }
+                    val results = restEmbedAddonClient.searchTitles(
+                        manifest = manifest,
+                        query = q,
+                        limit = 30,
+                        allowNsfwContent = allowNsfw,
+                    )
+                    if (myGen != searchGeneration || activeTarget.key != targetKey) return
+                    val sanitized = sanitize(results, allowNsfw)
+                    val nextState = _uiState.value.copy(
+                        rawResults = sanitized,
+                        isLoading = false,
+                        isLoadingMore = false,
+                        currentPage = 1,
+                        hasMore = false,
+                        error = null,
+                    )
+                    _uiState.value = nextState.copy(displayedResults = applyFiltersAndSort(nextState))
+                }
             }
-            val nextState = _uiState.value.copy(
-                rawResults = combined,
-                isLoading = false,
-                isLoadingMore = false,
-                hasMore = resultPage.hasMore,
-                currentPage = resultPage.page,
-                error = null,
-            )
-            _uiState.value = nextState.copy(displayedResults = applyFiltersAndSort(nextState))
-        }.onFailure { err ->
-            if (err is kotlinx.coroutines.CancellationException) throw err
+        } catch (err: CancellationException) {
+            throw err
+        } catch (err: Exception) {
+            if (myGen != searchGeneration || activeTarget.key != targetKey) return
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
                 isLoadingMore = false,
@@ -234,8 +797,46 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    private fun pickActiveJsProvider(manifest: AddonManifest): AddonProviderEntry? {
+        val eligible = manifest.resolvedProviders.filter { entry ->
+            entry.isEnabled && (
+                entry.format.equals("js", ignoreCase = true) ||
+                    entry.scriptFormat in setOf("zangetsu", "sora", "seanime", "lnreader")
+                )
+        }
+        if (eligible.isEmpty()) return null
+        return eligible.firstOrNull { it.scriptFormat in setOf("zangetsu", "sora", "seanime", "lnreader") }
+            ?: eligible.first()
+    }
+
+    private fun JsCatalogItem.toMediaItem(manifest: AddonManifest, provider: AddonProviderEntry): MediaItem {
+        val lowerType = type.lowercase()
+        val category = when {
+            lowerType.contains("manga") || "manga" in provider.types -> MediaCategory.MANGA
+            lowerType.contains("novel") || "novel" in provider.types || provider.scriptFormat == "lnreader" -> MediaCategory.NOVEL
+            lowerType.contains("anime") || "anime" in provider.types -> MediaCategory.ANIME
+            lowerType.contains("movie") -> MediaCategory.MOVIE
+            else -> MediaCategory.TV_SERIES
+        }
+        return MediaItem(
+            id = id.ifBlank { url },
+            detailPath = "js::${manifest.id}::${provider.id}::$url",
+            title = title,
+            posterUrl = cover,
+            backdropUrl = cover,
+            description = description,
+            category = category,
+        )
+    }
+
+    private fun sanitize(items: List<MediaItem>, allowNsfw: Boolean): List<MediaItem> =
+        if (allowNsfw) items else items.filter { ContentSafetyFilter.isSafe(it) }
+
     private fun applyFiltersAndSort(state: SearchUiState): List<MediaItem> {
         var list = if (currentAllowNsfw) state.rawResults else state.rawResults.filter { ContentSafetyFilter.isSafe(it) }
+        if (activeTarget.kind != SearchTargetKind.DIRECT_REST && state.selectedCategory != MediaApiConfig.SubjectType.ALL) {
+            list = list.filter { matchesSearchCategory(it, state.selectedCategory) }
+        }
         val genre = state.selectedGenre
         if (!genre.isNullOrBlank()) {
             list = list.filter { item ->

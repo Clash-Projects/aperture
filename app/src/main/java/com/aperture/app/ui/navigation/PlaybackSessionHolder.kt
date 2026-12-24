@@ -1,11 +1,19 @@
 package com.aperture.app.ui.navigation
 
+import com.aperture.app.data.addon.AniListMediaMeta
 import com.aperture.app.data.provider.NovelChapterContent
 import com.aperture.app.data.provider.ReadingPage
+import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
 import javax.inject.Inject
 import javax.inject.Singleton
+
+data class PendingAddonItemPayload(
+    val addonId: String,
+    val item: MediaItem,
+    val aniListMeta: AniListMediaMeta? = null,
+)
 
 data class MangaReaderPayload(
     val title: String,
@@ -42,4 +50,7 @@ class PlaybackSessionHolder @Inject constructor() {
 
     @Volatile
     var currentNovelPayload: NovelReaderPayload? = null
+
+    @Volatile
+    var pendingAddonItem: PendingAddonItemPayload? = null
 }

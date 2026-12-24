@@ -65,8 +65,11 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,6 +90,7 @@ import coil.compose.AsyncImage
 import com.aperture.app.R
 import com.aperture.app.data.addon.AddonHubConfig
 import com.aperture.app.data.addon.AddonProviderEntry
+import com.aperture.app.data.addon.AniListMediaMeta
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.domain.model.ApertureUiStyle
@@ -129,6 +133,10 @@ fun AddonBrowserScreen(
     addonIdOverride: String? = null,
     isHostedInHome: Boolean = false,
     onActiveAddonClick: (() -> Unit)? = null,
+    initialItem: MediaItem? = null,
+    initialAniListMeta: AniListMediaMeta? = null,
+    onInitialItemConsumed: () -> Unit = {},
+    exitOnDetailBack: Boolean = false,
     viewModel: AddonBrowserViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(addonIdOverride) {
@@ -141,6 +149,29 @@ fun AddonBrowserScreen(
     val installedAddons by viewModel.installedAddons.collectAsStateWithLifecycle()
     val continueWatching by viewModel.continueWatching.collectAsStateWithLifecycle()
     val recentlyWatched by viewModel.recentlyWatched.collectAsStateWithLifecycle()
+    var shouldExitOnDetailBack by rememberSaveable(addonIdOverride) { mutableStateOf(exitOnDetailBack) }
+    var consumedInitialItemKey by rememberSaveable(addonIdOverride) { mutableStateOf("") }
+
+    LaunchedEffect(
+        initialItem?.id,
+        initialItem?.detailPath,
+        state.hasLoadedAddons,
+        state.addon?.manifest?.id,
+        state.isVirtualAniListCatalog,
+    ) {
+        val pending = initialItem ?: return@LaunchedEffect
+        val key = "${pending.detailPath}:${pending.id}"
+        if (consumedInitialItemKey == key) return@LaunchedEffect
+        val ready = state.hasLoadedAddons && (
+            state.isVirtualAniListCatalog ||
+                (state.addon != null && state.addon!!.isEnabled)
+            )
+        if (!ready) return@LaunchedEffect
+        consumedInitialItemKey = key
+        shouldExitOnDetailBack = exitOnDetailBack || shouldExitOnDetailBack
+        viewModel.openItemDetail(pending, initialAniListMeta)
+        onInitialItemConsumed()
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val activeAddonLogoRes = state.addon?.manifest?.let { manifest ->
@@ -313,7 +344,13 @@ fun AddonBrowserScreen(
                             )
                         }
                     },
-                    onBack = viewModel::closeItemDetail,
+                    onBack = {
+                        viewModel.closeItemDetail()
+                        if (shouldExitOnDetailBack) {
+                            shouldExitOnDetailBack = false
+                            onBack()
+                        }
+                    },
                     bottomContentPadding = if (isHostedInHome) 110.dp else 44.dp,
                 )
             }

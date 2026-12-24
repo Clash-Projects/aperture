@@ -1384,12 +1384,15 @@ class AddonBrowserViewModel @Inject constructor(
         }
     }
 
-    fun openItemDetail(item: MediaItem) {
+    fun openItemDetail(item: MediaItem, seedMeta: AniListMediaMeta? = null) {
         val stateSnap = _uiState.value
         val manifest = stateSnap.addon?.manifest
         val isVirtual = stateSnap.isVirtualAniListCatalog
         if (manifest == null && !isVirtual) return
-        val cachedMeta = aniListMetaCache[item.id]
+        if (seedMeta != null) {
+            aniListMetaCache[item.id] = seedMeta
+        }
+        val cachedMeta = aniListMetaCache[item.id] ?: seedMeta
         val isManga = stateSnap.isMangaCatalog ||
             item.category == MediaCategory.MANGA ||
             cachedMeta?.mediaType == AniListMediaType.MANGA

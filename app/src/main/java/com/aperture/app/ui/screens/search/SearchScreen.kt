@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sort
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -57,10 +58,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aperture.app.data.addon.AniListMediaMeta
 import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.MediaItem
@@ -78,6 +82,8 @@ import com.aperture.app.ui.theme.ApertureMotion
 @Composable
 fun SearchScreen(
     onMediaClick: (MediaItem) -> Unit,
+    onAddonMediaClick: (addonId: String, item: MediaItem, aniListMeta: AniListMediaMeta?) -> Unit = { _, _, _ -> },
+    onOpenSettings: () -> Unit = {},
     externalQuery: String? = null,
     onExternalQueryConsumed: () -> Unit = {},
     viewModel: SearchViewModel = hiltViewModel(),
@@ -98,12 +104,31 @@ fun SearchScreen(
         }
     }
 
+    val openItem: (MediaItem) -> Unit = { item ->
+        if (state.isDirectRestTarget) {
+            onMediaClick(item)
+        } else if (state.activeAddonId.isNotBlank()) {
+            onAddonMediaClick(
+                state.activeAddonId,
+                item,
+                viewModel.getCachedAniListMeta(item.id),
+            )
+        }
+    }
+
+    val showCategoryChips = state.activeTargetKind != SearchTargetKind.ANILIST_ANIME &&
+        state.activeTargetKind != SearchTargetKind.ANILIST_MANGA &&
+        state.activeTargetKind != SearchTargetKind.NONE
+
     val categories = listOf(
         MediaApiConfig.SubjectType.ALL,
         MediaApiConfig.SubjectType.MOVIES,
         MediaApiConfig.SubjectType.TV_SERIES,
         MediaApiConfig.SubjectType.ANIME,
     )
+    val popularSuggestions = remember(state.activeTargetKind) {
+        viewModel.popularSuggestionsFor(state.activeTargetKind)
+    }
 
     Column(
         modifier = Modifier
@@ -124,8 +149,13 @@ fun SearchScreen(
                 onValueChange = viewModel::onQueryChange,
                 placeholder = {
                     Text(
-                        "Search movies, TV shows, anime...",
+                        text = if (state.activeAddonName.isNotBlank()) {
+                            "Search ${state.activeAddonName}..."
+                        } else {
+                            "Search movies, TV shows, anime..."
+                        },
                         color = ApertureColors.TextTertiary,
+                        maxLines = 1,
                     )
                 },
                 leadingIcon = {
@@ -137,12 +167,29 @@ fun SearchScreen(
                 },
                 trailingIcon = {
                     if (state.query.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.onQueryChange("") }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Clear,
-                                contentDescription = "Clear",
-                                tint = ApertureColors.TextSecondary,
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (state.activeTargetKind == SearchTargetKind.JS_REPO) {
+                                IconButton(
+                                    onClick = {
+                                        keyboard?.hide()
+                                        viewModel.submitSearch()
+                                    },
+                                    modifier = Modifier.testTag("search_submit_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = "Search",
+                                        tint = ApertureColors.AccentWhite,
+                                    )
+                                }
+                            }
+                            IconButton(onClick = { viewModel.onQueryChange("") }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Clear,
+                                    contentDescription = "Clear",
+                                    tint = ApertureColors.TextSecondary,
+                                )
+                            }
                         }
                     }
                 },
@@ -161,7 +208,9 @@ fun SearchScreen(
                     focusedTextColor = ApertureColors.TextPrimary,
                     unfocusedTextColor = ApertureColors.TextPrimary,
                 ),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("search_input"),
             )
 
             Box {
@@ -208,48 +257,67 @@ fun SearchScreen(
             }
         }
 
+        // Active addon label
+        if (state.activeAddonName.isNotBlank()) {
+            Text(
+                text = if (state.activeTargetKind == SearchTargetKind.JS_REPO) {
+                    "Searching ${state.activeAddonName} • Press search to query"
+                } else {
+                    "Searching ${state.activeAddonName}"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = ApertureColors.TextTertiary,
+                modifier = Modifier
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 6.dp)
+                    .testTag("search_active_addon_label"),
+            )
+        }
+
         // Category Filter Chips
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(categories) { cat ->
-                val selected = state.selectedCategory == cat
-                val chipCorner by animateDpAsState(
-                    targetValue = if (isExpressive && selected) 14.dp else 24.dp,
-                    animationSpec = ApertureMotion.spatialExpressiveBounce(),
-                    label = "search_cat_corner",
-                )
-                FilterChip(
-                    selected = selected,
-                    onClick = { viewModel.selectCategory(cat) },
-                    label = { Text(cat.label) },
-                    leadingIcon = if (isExpressive && selected) {
-                        {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    } else {
-                        null
-                    },
-                    shape = if (isExpressive) RoundedCornerShape(chipCorner) else FilterChipDefaults.shape,
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = if (isExpressive) ApertureColors.AccentContainer else ApertureColors.AccentWhite,
-                        selectedLabelColor = if (isExpressive) ApertureColors.OnAccentContainer else ApertureColors.OnAccent,
-                        selectedLeadingIconColor = if (isExpressive) ApertureColors.OnAccentContainer else ApertureColors.OnAccent,
-                        containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
-                        labelColor = ApertureColors.TextSecondary,
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
+        if (showCategoryChips) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(categories) { cat ->
+                    val selected = state.selectedCategory == cat
+                    val chipCorner by animateDpAsState(
+                        targetValue = if (isExpressive && selected) 14.dp else 24.dp,
+                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                        label = "search_cat_corner",
+                    )
+                    FilterChip(
                         selected = selected,
-                        borderColor = ApertureColors.GlassBorderSubtle,
-                        selectedBorderColor = if (isExpressive) ApertureColors.AccentWhite.copy(alpha = 0.5f) else Color.Transparent,
-                    ),
-                )
+                        onClick = { viewModel.selectCategory(cat) },
+                        label = { Text(cat.label) },
+                        leadingIcon = if (isExpressive && selected) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        shape = if (isExpressive) RoundedCornerShape(chipCorner) else FilterChipDefaults.shape,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = if (isExpressive) ApertureColors.AccentContainer else ApertureColors.AccentWhite,
+                            selectedLabelColor = if (isExpressive) ApertureColors.OnAccentContainer else ApertureColors.OnAccent,
+                            selectedLeadingIconColor = if (isExpressive) ApertureColors.OnAccentContainer else ApertureColors.OnAccent,
+                            containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
+                            labelColor = ApertureColors.TextSecondary,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = ApertureColors.GlassBorderSubtle,
+                            selectedBorderColor = if (isExpressive) ApertureColors.AccentWhite.copy(alpha = 0.5f) else Color.Transparent,
+                        ),
+                    )
+                }
             }
         }
 
@@ -300,6 +368,35 @@ fun SearchScreen(
         Spacer(modifier = Modifier.height(6.dp))
 
         when {
+            state.hasLoadedAddons && state.activeTargetKind == SearchTargetKind.NONE -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = "No active addon selected",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = ApertureColors.TextPrimary,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Install or enable an addon in Settings or on Home to search its catalog.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ApertureColors.TextSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("search_open_settings_button"),
+                    ) {
+                        Text("Open Settings")
+                    }
+                }
+            }
             !state.hasSearched && state.query.isBlank() -> {
                 Column(
                     modifier = Modifier
@@ -347,7 +444,7 @@ fun SearchScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            viewModel.popularSuggestions.forEach { term ->
+                            popularSuggestions.forEach { term ->
                                 SuggestionChip(text = term) {
                                     viewModel.onQueryChange(term)
                                     viewModel.submitSearch()
@@ -369,7 +466,7 @@ fun SearchScreen(
                                 itemsIndexed(state.trendingTitles, key = { idx, item -> "${idx}_${item.id}" }) { _, item ->
                                     AperturePosterCard(
                                         item = item,
-                                        onClick = { onMediaClick(item) },
+                                        onClick = { openItem(item) },
                                     )
                                 }
                             }
@@ -432,7 +529,7 @@ fun SearchScreen(
                     itemsIndexed(state.displayedResults, key = { idx, item -> "${idx}_${item.id}" }) { _, item ->
                         ApertureSearchResultCard(
                             item = item,
-                            onClick = { onMediaClick(item) },
+                            onClick = { openItem(item) },
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
