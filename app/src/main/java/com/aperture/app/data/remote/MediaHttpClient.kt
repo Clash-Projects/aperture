@@ -17,17 +17,31 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Headers
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.InetSocketAddress
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.GZIPInputStream
 import javax.inject.Inject
 import javax.inject.Singleton
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLPeerUnverifiedException
+import javax.net.ssl.SSLSocket
 
 class ApiException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
@@ -220,12 +234,7 @@ class MediaHttpClient @Inject constructor(
             val url = "${binding.apiBase}${binding.homePath}?host=${encode(host)}"
             val req = Request.Builder()
                 .url(url)
-                .header("User-Agent", MediaApiConfig.USER_AGENT)
-                .header("Referer", "https://$host/")
-                .header("Origin", "https://$host")
-                .header("X-Client-Info", """{"timezone":"${TimeZone.getDefault().id}"}""")
-                .header("X-Request-Lang", "en")
-                .header("Accept", "application/json")
+                .headers(buildBffHeaders(url = url, host = host, token = ""))
                 .get()
                 .build()
 
@@ -421,7 +430,7 @@ class MediaHttpClient @Inject constructor(
                 "?subjectId=$encodedSubjectId&se=$season&ep=$episode&detailPath=$encodedSlug&host=${encode(cleanHost)}"
 
             try {
-                var resp = executePlayOnce(url, referer, token)
+                var resp = executePlayOnce(url, cleanHost, token)
                 val rotated = extractTokenFromHeaders(resp)
                 if (rotated.isNotBlank()) {
                     hostTokens[cleanHost] = rotated
@@ -438,7 +447,7 @@ class MediaHttpClient @Inject constructor(
                     tokenAttemptTimestamps[cleanHost] = System.currentTimeMillis()
                     token = fetchToken(binding, cleanHost)
                     if (token.isNotBlank()) {
-                        resp = executePlayOnce(url, referer, token)
+                        resp = executePlayOnce(url, cleanHost, token)
                         val rotated2 = extractTokenFromHeaders(resp)
                         if (rotated2.isNotBlank()) hostTokens[cleanHost] = rotated2
                         raw = resp.body?.string().orEmpty()
@@ -509,22 +518,21 @@ class MediaHttpClient @Inject constructor(
 
     private fun executePlayOnce(
         url: String,
-        referer: String,
+        host: String,
         token: String,
     ): okhttp3.Response {
-        val reqBuilder = Request.Builder()
+        val headers = buildBffHeaders(
+            url = url,
+            host = host,
+            token = token,
+            extraHeaders = mapOf("Accept-Language" to "en-US,en;q=0.9"),
+        )
+        val req = Request.Builder()
             .url(url)
-            .header("User-Agent", MediaApiConfig.USER_AGENT)
-            .header("Accept", "application/json")
-            .header("Accept-Language", "en-US,en;q=0.9")
+            .headers(headers)
             .get()
-        if (referer.isNotBlank()) {
-            reqBuilder.header("Referer", referer)
-        }
-        if (token.isNotBlank()) {
-            reqBuilder.header("Authorization", "Bearer $token")
-        }
-        return okHttpClient.newCall(reqBuilder.build()).execute()
+            .build()
+        return executeBffRequest(req, bodyBytes = null)
     }
 
     private suspend fun executeWithFallback(
@@ -606,27 +614,263 @@ class MediaHttpClient @Inject constructor(
         host: String,
         token: String,
     ): okhttp3.Response {
+        val headers = buildBffHeaders(
+            url = url,
+            host = host,
+            token = token,
+            extraHeaders = mapOf("Content-Type" to "application/json"),
+        )
         val builder = Request.Builder()
             .url(url)
-            .header("User-Agent", MediaApiConfig.USER_AGENT)
-            .header("Referer", "https://$host/")
-            .header("Origin", "https://$host")
-            .header("X-Client-Info", """{"timezone":"${TimeZone.getDefault().id}"}""")
-            .header("X-Request-Lang", "en")
-            .header("Accept", "application/json")
-            .header("Content-Type", "application/json")
+            .headers(headers)
 
-        if (token.isNotBlank()) {
-            builder.header("Authorization", "Bearer $token")
-        }
-
-        if (method.equals("GET", ignoreCase = true)) {
+        val bodyBytes = if (method.equals("GET", ignoreCase = true)) {
             builder.get()
+            null
         } else {
             val mediaType = "application/json; charset=utf-8".toMediaType()
-            builder.post((body ?: "").toRequestBody(mediaType))
+            val bytes = (body ?: "").toByteArray(Charsets.UTF_8)
+            builder.post(bytes.toRequestBody(mediaType))
+            bytes
         }
-        return okHttpClient.newCall(builder.build()).execute()
+        return executeBffRequest(builder.build(), bodyBytes = bodyBytes)
+    }
+
+    private fun executeBffRequest(req: Request, bodyBytes: ByteArray?): Response {
+        val httpUrl = req.url
+        if (httpUrl.isHttps && requiresFetcUrlHeader(httpUrl.toString())) {
+            return executeWithExactFetcHeader(req, httpUrl, bodyBytes)
+        }
+        return okHttpClient.newCall(req).execute()
+    }
+
+    /**
+     * OkHttp 4.12's Headers.Builder.addUnsafeNonAscii trims trailing U+00A0 (via Kotlin's
+     * String.trim()) and encodes non-ASCII header values as UTF-8 (0xC2 0xA0), both of which
+     * Aoneroom rejects with HTTP 403 invalid request. Writing the HTTP/1.1 header block in
+     * ISO-8859-1 sends the exact raw 0xA0 byte matching browser fetch() ByteString encoding.
+     */
+    private fun executeWithExactFetcHeader(
+        req: Request,
+        httpUrl: HttpUrl,
+        bodyBytes: ByteArray?,
+    ): Response {
+        val targetHost = httpUrl.host
+        val targetPort = httpUrl.port
+        val requestTarget = buildString {
+            append(httpUrl.encodedPath)
+            httpUrl.encodedQuery?.let { append('?').append(it) }
+        }
+        val hostHeader = if (targetPort == 443) targetHost else "$targetHost:$targetPort"
+
+        val socket = (okHttpClient.sslSocketFactory.createSocket() as SSLSocket)
+        return socket.use { tls ->
+            val connectTimeout = okHttpClient.connectTimeoutMillis.coerceAtLeast(1_000)
+            val readTimeout = okHttpClient.readTimeoutMillis.coerceAtLeast(1_000)
+            tls.connect(InetSocketAddress(targetHost, targetPort), connectTimeout)
+            tls.soTimeout = readTimeout
+
+            val sslParams = tls.sslParameters
+            sslParams.serverNames = listOf(SNIHostName(targetHost))
+            sslParams.endpointIdentificationAlgorithm = "HTTPS"
+            tls.sslParameters = sslParams
+            tls.startHandshake()
+
+            if (!okHttpClient.hostnameVerifier.verify(targetHost, tls.session)) {
+                throw SSLPeerUnverifiedException("Hostname $targetHost not verified")
+            }
+
+            val headBuilder = StringBuilder()
+                .append(req.method).append(' ').append(requestTarget).append(" HTTP/1.1\r\n")
+                .append("Host: ").append(hostHeader).append("\r\n")
+
+            var hasContentLength = false
+            for (i in 0 until req.headers.size) {
+                val name = req.headers.name(i)
+                val value = req.headers.value(i)
+                if (
+                    name.equals(FETC_URL_HEADER, ignoreCase = true) ||
+                    name.equals("Host", ignoreCase = true) ||
+                    name.equals("Connection", ignoreCase = true) ||
+                    name.equals("Accept-Encoding", ignoreCase = true)
+                ) {
+                    continue
+                }
+                if (name.equals("Content-Length", ignoreCase = true)) {
+                    hasContentLength = true
+                }
+                headBuilder.append(name).append(": ").append(value).append("\r\n")
+            }
+            if (bodyBytes != null && !hasContentLength) {
+                headBuilder.append("Content-Length: ").append(bodyBytes.size).append("\r\n")
+            }
+            headBuilder.append(FETC_URL_HEADER).append(": ").append(FETC_URL_VALUE).append("\r\n")
+            headBuilder.append("Connection: close\r\n\r\n")
+
+            val out = tls.outputStream
+            out.write(headBuilder.toString().toByteArray(Charsets.ISO_8859_1))
+            if (bodyBytes != null && bodyBytes.isNotEmpty()) {
+                out.write(bodyBytes)
+            }
+            out.flush()
+
+            val rawBytes = tls.inputStream.readBytes()
+            val headerEnd = findHeaderTerminator(rawBytes)
+            if (headerEnd < 0) {
+                throw IOException("Malformed HTTP response from $targetHost")
+            }
+
+            val headerText = String(rawBytes, 0, headerEnd, Charsets.ISO_8859_1)
+            val lines = headerText.split("\r\n")
+            val statusLine = lines.firstOrNull().orEmpty()
+            val statusParts = statusLine.split(' ', limit = 3)
+            val code = statusParts.getOrNull(1)?.toIntOrNull()
+                ?: throw IOException("Invalid HTTP status line: $statusLine")
+            val message = statusParts.getOrNull(2).orEmpty()
+
+            val respHeadersBuilder = Headers.Builder()
+            var isChunked = false
+            var isGzip = false
+            var contentType = "application/json; charset=utf-8"
+
+            for (idx in 1 until lines.size) {
+                val line = lines[idx]
+                val colon = line.indexOf(':')
+                if (colon <= 0) continue
+                val hName = line.substring(0, colon).trim()
+                val hValue = line.substring(colon + 1).trim()
+                runCatching { respHeadersBuilder.addUnsafeNonAscii(hName, hValue) }
+                when {
+                    hName.equals("Transfer-Encoding", ignoreCase = true) &&
+                        hValue.contains("chunked", ignoreCase = true) -> isChunked = true
+                    hName.equals("Content-Encoding", ignoreCase = true) &&
+                        hValue.contains("gzip", ignoreCase = true) -> isGzip = true
+                    hName.equals("Content-Type", ignoreCase = true) && hValue.isNotBlank() ->
+                        contentType = hValue
+                }
+            }
+
+            val bodyStart = headerEnd + 4
+            var bodyRaw = if (bodyStart <= rawBytes.size) {
+                rawBytes.copyOfRange(bodyStart, rawBytes.size)
+            } else {
+                ByteArray(0)
+            }
+            if (isChunked) {
+                bodyRaw = decodeChunkedBody(bodyRaw)
+            }
+            if (isGzip && bodyRaw.isNotEmpty()) {
+                bodyRaw = GZIPInputStream(ByteArrayInputStream(bodyRaw)).use { it.readBytes() }
+            }
+
+            Response.Builder()
+                .request(req)
+                .protocol(Protocol.HTTP_1_1)
+                .code(code)
+                .message(message)
+                .headers(respHeadersBuilder.build())
+                .body(bodyRaw.toResponseBody(contentType.toMediaType()))
+                .build()
+        }
+    }
+
+    private fun findHeaderTerminator(data: ByteArray): Int {
+        for (i in 0..data.size - 4) {
+            if (
+                data[i] == '\r'.code.toByte() &&
+                data[i + 1] == '\n'.code.toByte() &&
+                data[i + 2] == '\r'.code.toByte() &&
+                data[i + 3] == '\n'.code.toByte()
+            ) {
+                return i
+            }
+        }
+        return -1
+    }
+
+    private fun decodeChunkedBody(chunked: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream(chunked.size)
+        var pos = 0
+        while (pos < chunked.size) {
+            var lineEnd = pos
+            while (lineEnd + 1 < chunked.size) {
+                if (chunked[lineEnd] == '\r'.code.toByte() && chunked[lineEnd + 1] == '\n'.code.toByte()) {
+                    break
+                }
+                lineEnd++
+            }
+            if (lineEnd + 1 >= chunked.size) break
+            val sizeLine = String(chunked, pos, lineEnd - pos, Charsets.ISO_8859_1)
+                .substringBefore(';')
+                .trim()
+            val chunkSize = sizeLine.toIntOrNull(16) ?: break
+            pos = lineEnd + 2
+            if (chunkSize == 0) break
+            val available = (chunked.size - pos).coerceAtMost(chunkSize)
+            out.write(chunked, pos, available)
+            pos += available
+            if (pos + 1 < chunked.size &&
+                chunked[pos] == '\r'.code.toByte() &&
+                chunked[pos + 1] == '\n'.code.toByte()
+            ) {
+                pos += 2
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun buildBffHeaders(
+        url: String,
+        host: String,
+        token: String,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Headers {
+        val cleanHost = host.removePrefix("https://").removePrefix("http://").trimEnd('/')
+        val headersBuilder = Headers.Builder()
+            .add("User-Agent", MediaApiConfig.USER_AGENT)
+            .add("Accept", "application/json")
+            .add("X-No-High-Risk-Restrict", "0")
+            .add("X-Request-Lang", "en")
+            .add("X-Client-Info", """{"timezone":"${TimeZone.getDefault().id}"}""")
+
+        if (cleanHost.isNotBlank()) {
+            headersBuilder
+                .add("Referer", "https://$cleanHost/")
+                .add("Origin", "https://$cleanHost")
+        }
+
+        extraHeaders.forEach { (key, value) ->
+            headersBuilder.set(key, value)
+        }
+
+        if (token.isNotBlank()) {
+            headersBuilder.set("Authorization", "Bearer $token")
+        } else {
+            headersBuilder.set("X-Client-Token", generateClientToken())
+        }
+
+        if (requiresFetcUrlHeader(url)) {
+            headersBuilder.addUnsafeNonAscii(FETC_URL_HEADER, FETC_URL_VALUE)
+        }
+
+        return headersBuilder.build()
+    }
+
+    private fun requiresFetcUrlHeader(url: String): Boolean {
+        val path = url.toHttpUrlOrNull()?.encodedPath
+            ?: url.substringBefore('?').substringAfter("://", url).let { rest ->
+                val slash = rest.indexOf('/')
+                if (slash >= 0) rest.substring(slash) else ""
+            }
+        val normalized = path.trimEnd('/')
+        return normalized == DETAIL_BFF_PATH || normalized == PLAY_BFF_PATH
+    }
+
+    private fun generateClientToken(epochSeconds: Long = System.currentTimeMillis() / 1000L): String {
+        val reversed = epochSeconds.toString().reversed()
+        val digest = MessageDigest.getInstance("MD5").digest(reversed.toByteArray(Charsets.UTF_8))
+        val md5Hex = digest.joinToString("") { "%02x".format(Locale.ROOT, it) }
+        return "$epochSeconds,$md5Hex"
     }
 
     private fun unwrapEnvelope(rawBody: String): String {
@@ -664,5 +908,9 @@ class MediaHttpClient @Inject constructor(
 
     companion object {
         const val NO_ADDON_MESSAGE = "Download addon for streaming."
+        private const val DETAIL_BFF_PATH = "/wefeed-h5api-bff/detail"
+        private const val PLAY_BFF_PATH = "/wefeed-h5api-bff/subject/play"
+        private const val FETC_URL_HEADER = "x-fetc-url"
+        private const val FETC_URL_VALUE = "h5sec\u00a0"
     }
 }
