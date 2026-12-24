@@ -992,6 +992,12 @@ internal fun AddonSettingsAndDetailsDialog(
                         if (manifest.stremioIdPrefixes.isNotEmpty()) {
                             add("ID Prefixes: ${manifest.stremioIdPrefixes.joinToString(", ")}")
                         }
+                        if (manifest.stremioTypes.isNotEmpty()) {
+                            add("Types: ${manifest.stremioTypes.joinToString(", ")}")
+                        }
+                        if (manifest.stremioConfigurationRequired) {
+                            add("Status: Configuration required — reinstall with your configured manifest URL")
+                        }
                         if (manifest.endpoints.streamPath.isNotBlank()) {
                             add("Stream Path: ${manifest.endpoints.streamPath}")
                         }

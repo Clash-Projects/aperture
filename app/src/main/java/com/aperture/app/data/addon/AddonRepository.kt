@@ -1165,31 +1165,41 @@ class AddonRepository @Inject constructor(
         startNs: Long,
     ): AddonTestResult {
         val base = manifest.baseUrl.trimEnd('/')
-        val manifestUrl = "$base/manifest.json"
+        val querySuffix = manifest.stremioQuerySuffix.takeIf { it.isNotBlank() }?.let { "?$it" }.orEmpty()
+        val manifestUrl = "$base/manifest.json$querySuffix"
+        val userAgent = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
         val req = Request.Builder()
             .url(manifestUrl)
             .header("Accept", "application/json, */*")
+            .header("User-Agent", userAgent)
             .get()
             .build()
         return httpClient.newCall(req).execute().use { resp ->
             val manifestBody = resp.body?.string().orEmpty()
             var finalOk = resp.isSuccessful && manifestBody.isNotBlank()
             var finalStatus = resp.code
-            var msg = if (finalOk) "Stremio manifest reachable (HTTP ${resp.code})" else "Manifest returned HTTP ${resp.code}"
+            var msg = when {
+                finalOk && manifest.stremioConfigurationRequired ->
+                    "Reachable (HTTP ${resp.code}), but addon requires configuration URL"
+                finalOk -> "Stremio manifest reachable (HTTP ${resp.code})"
+                else -> "Manifest returned HTTP ${resp.code}"
+            }
 
-            if (finalOk && mode != AddonTestMode.PING && manifest.stremioCatalogs.isNotEmpty()) {
+            if (finalOk && mode != AddonTestMode.PING && !manifest.stremioConfigurationRequired && manifest.stremioCatalogs.isNotEmpty()) {
                 val cat = manifest.stremioCatalogs.firstOrNull { mode == AddonTestMode.FULL && it.supportsSearch }
-                    ?: manifest.stremioCatalogs.firstOrNull { !it.requiresSearch }
+                    ?: manifest.stremioCatalogs.firstOrNull { !it.requiresSearch && (!it.requiresGenre || it.genres.isNotEmpty()) }
                     ?: manifest.stremioCatalogs.first()
-                val encQuery = java.net.URLEncoder.encode(cleanQuery, "UTF-8").replace("+", "%20")
-                val catUrl = if (cat.requiresSearch || (mode == AddonTestMode.FULL && cat.supportsSearch)) {
-                    "$base/catalog/${cat.type}/${cat.id}/search=$encQuery.json"
-                } else {
-                    "$base/catalog/${cat.type}/${cat.id}.json"
-                }
+                val rawCatUrl = StremioHttpClient.buildCatalogUrl(
+                    baseUrl = base,
+                    catalog = cat,
+                    searchQuery = if (cat.requiresSearch || (mode == AddonTestMode.FULL && cat.supportsSearch)) cleanQuery else null,
+                    genre = if (cat.requiresGenre) cat.genres.firstOrNull() else null,
+                    querySuffix = manifest.stremioQuerySuffix,
+                )
                 val catReq = Request.Builder()
-                    .url(catUrl)
+                    .url(rawCatUrl)
                     .header("Accept", "application/json, */*")
+                    .header("User-Agent", userAgent)
                     .get()
                     .build()
                 httpClient.newCall(catReq).execute().use { cResp ->

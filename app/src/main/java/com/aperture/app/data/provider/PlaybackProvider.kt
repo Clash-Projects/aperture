@@ -351,6 +351,7 @@ class StremioAddonPlaybackProvider(
     private val stremioClient: StremioHttpClient,
     private val resolvedImdbPair: Pair<String, String>?,
     private val allSubtitleAddons: List<InstalledAddon> = emptyList(),
+    private val catalogAddons: List<InstalledAddon> = emptyList(),
 ) : PlaybackProvider {
     override val id: String = manifest.id
     override val name: String = "${manifest.resolvedEcosystem.displayName} • ${manifest.name}"
@@ -363,23 +364,49 @@ class StremioAddonPlaybackProvider(
         title: String,
     ): ProviderResolutionResult = runCatching {
         val isSeries = season > 0 && episode > 0
+        val cleanDetailType = detailPath.trim().lowercase()
+            .takeIf { it.isNotBlank() && !it.startsWith("js::") && !it.startsWith("/") && !it.startsWith("http") }
         val defaultType = when {
+            cleanDetailType != null -> cleanDetailType
             isSeries -> "series"
-            detailPath in setOf("movie", "series", "anime") -> detailPath
             else -> "movie"
+        }
+
+        val matchesManifestPrefix: (String) -> Boolean = { candidate ->
+            manifest.stremioIdPrefixes.isEmpty() ||
+                manifest.stremioIdPrefixes.any { candidate.startsWith(it, ignoreCase = true) }
         }
 
         val targetBaseId: String
         val targetType: String
-        if (subjectId.startsWith("tt", ignoreCase = true) ||
-            manifest.stremioIdPrefixes.any { subjectId.startsWith(it, ignoreCase = true) } ||
-            manifest.stremioIdPrefixes.isEmpty()
-        ) {
+        if (matchesManifestPrefix(subjectId)) {
             targetBaseId = subjectId
             targetType = defaultType
-        } else if (resolvedImdbPair != null) {
+        } else if (resolvedImdbPair != null && matchesManifestPrefix(resolvedImdbPair.second)) {
             targetType = resolvedImdbPair.first
             targetBaseId = resolvedImdbPair.second
+        } else if (catalogAddons.isNotEmpty() && manifest.stremioIdPrefixes.isNotEmpty() && title.isNotBlank()) {
+            val customPair = stremioClient.resolveIdByTitle(
+                catalogAddons = catalogAddons,
+                title = title,
+                isSeries = isSeries,
+                year = null,
+                allowNsfwContent = true,
+                preferredPrefixes = manifest.stremioIdPrefixes,
+            )
+            if (customPair != null) {
+                targetType = customPair.first
+                targetBaseId = customPair.second
+            } else {
+                return@runCatching ProviderResolutionResult(
+                    providerId = id,
+                    providerName = name,
+                    streams = emptyList(),
+                    subtitles = emptyList(),
+                    error = "No matching ID for $name",
+                    failureReason = ProviderFailureReason.NO_MATCH,
+                )
+            }
         } else {
             return@runCatching ProviderResolutionResult(
                 providerId = id,
@@ -402,29 +429,45 @@ class StremioAddonPlaybackProvider(
             )
         }
 
-        val videoId = if (isSeries && !targetBaseId.contains(':')) {
-            "$targetBaseId:$season:$episode"
-        } else {
-            targetBaseId
-        }
-
+        val videoId = StremioHttpClient.formatVideoId(targetBaseId, season, episode, isSeries)
         val streamsResult = stremioClient.fetchStreams(manifest, targetType, videoId)
+        val firstDirect = streamsResult.streams.firstOrNull {
+            !it.format.equals("MAGNET", ignoreCase = true) &&
+                !it.format.equals("EXTERNAL", ignoreCase = true)
+        }
+        val filenameHint = firstDirect?.codec?.substringBefore(" • ")
+            ?.takeIf { it.isNotBlank() && it != "notWebReady" }
+            .orEmpty()
+        val videoSizeHint = firstDirect?.sizeBytes ?: 0L
+
         val externalSubs = if (allSubtitleAddons.isNotEmpty()) {
             coroutineScope {
                 allSubtitleAddons
-                    .filter { it.isEnabled && it.manifest.supportsStremioSubtitles }
+                    .filter { it.isEnabled && it.manifest.supportsStremioSubtitlesFor(targetType, videoId) }
                     .map { subAddon ->
                         async {
                             runCatching {
-                                stremioClient.fetchSubtitles(subAddon.manifest, targetType, videoId)
+                                stremioClient.fetchSubtitles(
+                                    manifest = subAddon.manifest,
+                                    type = targetType,
+                                    videoId = videoId,
+                                    filename = filenameHint,
+                                    videoSize = videoSizeHint,
+                                )
                             }.getOrDefault(emptyList())
                         }
                     }
                     .awaitAll()
                     .flatten()
             }
-        } else if (manifest.supportsStremioSubtitles) {
-            stremioClient.fetchSubtitles(manifest, targetType, videoId)
+        } else if (manifest.supportsStremioSubtitlesFor(targetType, videoId)) {
+            stremioClient.fetchSubtitles(
+                manifest = manifest,
+                type = targetType,
+                videoId = videoId,
+                filename = filenameHint,
+                videoSize = videoSizeHint,
+            )
         } else {
             emptyList()
         }
@@ -433,6 +476,7 @@ class StremioAddonPlaybackProvider(
         val reason = when {
             streamsResult.streams.isNotEmpty() -> ProviderFailureReason.NONE
             streamsResult.hadTorrentOnlyStreams -> ProviderFailureReason.TORRENT_ONLY
+            !streamsResult.httpError.isNullOrBlank() -> ProviderFailureReason.NETWORK_ERROR
             else -> ProviderFailureReason.NO_STREAMS
         }
 
@@ -445,6 +489,7 @@ class StremioAddonPlaybackProvider(
             error = when {
                 streamsResult.streams.isNotEmpty() -> null
                 streamsResult.hadTorrentOnlyStreams -> "$name returned P2P torrent-only results (HTTP/HTTPS streams required)"
+                !streamsResult.httpError.isNullOrBlank() -> streamsResult.httpError
                 else -> "No playable streams returned by $name"
             },
             failureReason = reason,
@@ -558,25 +603,22 @@ class PlaybackProviderManager @Inject constructor(
         val stremioStreamAddons = enabledAddons.filter { it.manifest.supportsStremioStream }
         val subtitleAddons = enabledAddons.filter { it.manifest.supportsStremioSubtitles }
         val hasRepoStreamAddons = enabledAddons.any { it.manifest.providers.any { p -> p.isEnabled } || it.manifest.isProviderRepo }
+        val stremioCatalogAddons = enabledAddons.filter {
+            it.manifest.isStremioHttp && it.manifest.stremioCatalogs.isNotEmpty()
+        }
         val resolvedImdbPair = if (
             (stremioStreamAddons.isNotEmpty() || hasRepoStreamAddons) &&
             !subjectId.startsWith("tt", ignoreCase = true) &&
-            title.isNotBlank()
+            title.isNotBlank() &&
+            stremioCatalogAddons.isNotEmpty()
         ) {
-            val stremioCatalogAddons = enabledAddons.filter {
-                it.manifest.isStremioHttp && it.manifest.stremioCatalogs.isNotEmpty()
-            }
-            if (stremioCatalogAddons.isNotEmpty()) {
-                stremioHttpClient.resolveImdbIdByTitle(
-                    catalogAddons = stremioCatalogAddons,
-                    title = title,
-                    isSeries = season > 0 && episode > 0,
-                    year = null,
-                    allowNsfwContent = true,
-                )
-            } else {
-                null
-            }
+            stremioHttpClient.resolveImdbIdByTitle(
+                catalogAddons = stremioCatalogAddons,
+                title = title,
+                isSeries = season > 0 && episode > 0,
+                year = null,
+                allowNsfwContent = true,
+            )
         } else {
             null
         }
@@ -587,6 +629,7 @@ class PlaybackProviderManager @Inject constructor(
                 stremioClient = stremioHttpClient,
                 resolvedImdbPair = resolvedImdbPair,
                 allSubtitleAddons = subtitleAddons,
+                catalogAddons = stremioCatalogAddons,
             )
         }
 
@@ -739,7 +782,10 @@ class PlaybackProviderManager @Inject constructor(
         val updatedStreams = result.streams.map { stream ->
             if (stream.format.equals("MAGNET", ignoreCase = true) && attempts < MAX_DEBRID_ATTEMPTS) {
                 attempts++
-                val resolvedUrl = debridResolver.resolveMagnetToHttps(stream.url, stream.codec).getOrNull()
+                val fileHint = stream.codec.substringBefore(" • ")
+                    .takeIf { it.isNotBlank() && it != "notWebReady" }
+                    .orEmpty()
+                val resolvedUrl = debridResolver.resolveMagnetToHttps(stream.url, fileHint).getOrNull()
                 if (!resolvedUrl.isNullOrBlank()) {
                     val lower = resolvedUrl.lowercase()
                     val format = when {
@@ -865,17 +911,33 @@ class PlaybackProviderManager @Inject constructor(
                                 runWithHealthAndTimeout(entryKey, entryLabel, perProviderTimeoutMs) {
                                     val isSeries = season > 0 && episode > 0
                                     val type = if (isSeries) "series" else "movie"
-                                    val videoId = if (isSeries && !subjectId.contains(':')) "$subjectId:$season:$episode" else subjectId
+                                    val videoId = StremioHttpClient.formatVideoId(subjectId, season, episode, isSeries)
                                     val res = stremioHttpClient.fetchStreams(subManifest, type, videoId)
+                                    val firstDirect = res.streams.firstOrNull {
+                                        !it.format.equals("MAGNET", ignoreCase = true) &&
+                                            !it.format.equals("EXTERNAL", ignoreCase = true)
+                                    }
+                                    val fileHint = firstDirect?.codec?.substringBefore(" • ")
+                                        ?.takeIf { it.isNotBlank() && it != "notWebReady" }
+                                        .orEmpty()
+                                    val sizeHint = firstDirect?.sizeBytes ?: 0L
                                     val extraSubs = if (allSubtitleAddons.isNotEmpty()) {
                                         coroutineScope {
-                                            allSubtitleAddons.map { subManifestExt ->
-                                                async {
-                                                    runCatching {
-                                                        stremioHttpClient.fetchSubtitles(subManifestExt, type, videoId)
-                                                    }.getOrDefault(emptyList())
-                                                }
-                                            }.awaitAll().flatten()
+                                            allSubtitleAddons
+                                                .filter { it.supportsStremioSubtitlesFor(type, videoId) }
+                                                .map { subManifestExt ->
+                                                    async {
+                                                        runCatching {
+                                                            stremioHttpClient.fetchSubtitles(
+                                                                manifest = subManifestExt,
+                                                                type = type,
+                                                                videoId = videoId,
+                                                                filename = fileHint,
+                                                                videoSize = sizeHint,
+                                                            )
+                                                        }.getOrDefault(emptyList())
+                                                    }
+                                                }.awaitAll().flatten()
                                         }
                                     } else {
                                         emptyList()
@@ -889,11 +951,13 @@ class PlaybackProviderManager @Inject constructor(
                                         error = when {
                                             res.streams.isNotEmpty() -> null
                                             res.hadTorrentOnlyStreams -> "${entry.name} returned P2P torrent-only results"
+                                            !res.httpError.isNullOrBlank() -> res.httpError
                                             else -> "No streams returned by ${entry.name}"
                                         },
                                         failureReason = when {
                                             res.streams.isNotEmpty() -> ProviderFailureReason.NONE
                                             res.hadTorrentOnlyStreams -> ProviderFailureReason.TORRENT_ONLY
+                                            !res.httpError.isNullOrBlank() -> ProviderFailureReason.NETWORK_ERROR
                                             else -> ProviderFailureReason.NO_STREAMS
                                         },
                                     )

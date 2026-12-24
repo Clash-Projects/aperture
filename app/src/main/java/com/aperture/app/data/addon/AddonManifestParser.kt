@@ -207,6 +207,10 @@ object AddonManifestParser {
         val idPrefixes = parseStringArray(obj["idPrefixes"])
         val catalogs = parseStremioCatalogs(obj["catalogs"])
         val configFields = parseConfigFields(obj["config"] ?: obj["settings"])
+        val behaviorHints = obj["behaviorHints"] as? JsonObject
+        val isConfigurable = (behaviorHints?.get("configurable") as? JsonPrimitive)?.booleanOrNull == true
+        val isConfigRequired = (behaviorHints?.get("configurationRequired") as? JsonPrimitive)?.booleanOrNull == true
+        val querySuffix = extractStremioQuerySuffix(obj, sourceUrl)
         val maintainer = extractMaintainer(obj, sourceUrl)
         val isNsfw = extractNsfwFlag(obj)
 
@@ -244,6 +248,9 @@ object AddonManifestParser {
             stremioTypes = types,
             stremioCatalogs = catalogs,
             stremioIdPrefixes = idPrefixes,
+            stremioConfigurable = isConfigurable,
+            stremioConfigurationRequired = isConfigRequired,
+            stremioQuerySuffix = querySuffix,
             logoUrl = logoUrl,
             maintainer = maintainer,
             isNsfw = isNsfw,
@@ -1043,7 +1050,28 @@ object AddonManifestParser {
         }
     }
 
+    private fun extractStremioQuerySuffix(obj: JsonObject, sourceUrl: String): String {
+        val explicit = ((obj["baseUrl"] as? JsonPrimitive)?.contentOrNull
+            ?: (obj["transportUrl"] as? JsonPrimitive)?.contentOrNull
+            ?: (obj["url"] as? JsonPrimitive)?.contentOrNull)
+            ?.trim()
+            .orEmpty()
+        val candidate = explicit.ifBlank { sourceUrl.trim() }
+        val withoutFragment = candidate.substringBefore('#')
+        val qIdx = withoutFragment.indexOf('?')
+        return if (qIdx >= 0 && qIdx < withoutFragment.lastIndex) {
+            withoutFragment.substring(qIdx + 1).trim()
+        } else {
+            ""
+        }
+    }
+
     private fun extractNsfwFlag(obj: JsonObject): Boolean {
+        val behaviorHints = obj["behaviorHints"] as? JsonObject
+        val hintAdult = (behaviorHints?.get("adult") as? JsonPrimitive)?.let {
+            it.booleanOrNull == true || (it.intOrNull ?: 0) > 0
+        } ?: false
+        if (hintAdult) return true
         val prim = (obj["nsfw"] ?: obj["isNsfw"] ?: obj["isAdult"] ?: obj["adult"]) as? JsonPrimitive
             ?: return false
         return prim.booleanOrNull == true || (prim.intOrNull ?: 0) > 0
@@ -1165,6 +1193,7 @@ object AddonManifestParser {
             var hasGenre = false
             var hasSkip = false
             var requiresSearch = false
+            var requiresGenre = false
             val genreOptions = mutableListOf<String>()
 
             extraArr?.forEach { ex ->
@@ -1179,6 +1208,7 @@ object AddonManifestParser {
                             }
                             "genre" -> {
                                 hasGenre = true
+                                if (isReq) requiresGenre = true
                                 genreOptions.addAll(parseStringArray(ex["options"]))
                             }
                             "skip" -> hasSkip = true
@@ -1203,6 +1233,10 @@ object AddonManifestParser {
                 hasSearch = true
                 requiresSearch = true
             }
+            if ("genre" in extraRequired) {
+                hasGenre = true
+                requiresGenre = true
+            }
             genreOptions.addAll(parseStringArray(obj["genres"]))
 
             StremioCatalogEntry(
@@ -1213,6 +1247,7 @@ object AddonManifestParser {
                 supportsGenre = hasGenre,
                 supportsSkip = hasSkip,
                 requiresSearch = requiresSearch,
+                requiresGenre = requiresGenre,
                 genres = genreOptions.distinct(),
             )
         }.distinctBy { "${it.type}:${it.id}" }

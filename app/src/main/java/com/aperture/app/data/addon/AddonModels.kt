@@ -262,6 +262,7 @@ data class StremioCatalogEntry(
     val supportsGenre: Boolean = false,
     val supportsSkip: Boolean = false,
     val requiresSearch: Boolean = false,
+    val requiresGenre: Boolean = false,
     val genres: List<String> = emptyList(),
 )
 
@@ -288,6 +289,9 @@ data class AddonManifest(
     val stremioTypes: List<String> = emptyList(),
     val stremioCatalogs: List<StremioCatalogEntry> = emptyList(),
     val stremioIdPrefixes: List<String> = emptyList(),
+    val stremioConfigurable: Boolean = false,
+    val stremioConfigurationRequired: Boolean = false,
+    val stremioQuerySuffix: String = "",
     val pluginLists: List<String> = emptyList(),
     val logoUrl: String = "",
     val maintainer: String = "",
@@ -318,14 +322,15 @@ data class AddonManifest(
     val supportsStremioSubtitles: Boolean
         get() = isStremioHttp && stremioResources.any { it.equals("subtitles", ignoreCase = true) }
 
+    fun supportsStremioSubtitlesFor(mediaType: String, contentId: String): Boolean =
+        supportsStremioResource("subtitles", mediaType, contentId)
+
     fun supportsStremioResource(resourceName: String, mediaType: String, contentId: String): Boolean {
         if (!isStremioHttp) return false
         val target = resourceName.trim().lowercase(Locale.ROOT)
         if (target == "catalog") {
             return stremioCatalogs.any { cat ->
-                cat.type.equals(mediaType, ignoreCase = true) ||
-                    (mediaType.equals("tv", true) && cat.type.equals("series", true)) ||
-                    (mediaType.equals("series", true) && cat.type.equals("tv", true))
+                matchesStremioType(listOf(cat.type), mediaType)
             }
         }
         val specs = stremioResourceSpecs.filter { it.name.equals(target, ignoreCase = true) }
@@ -351,11 +356,13 @@ data class AddonManifest(
 
     private fun matchesStremioType(declaredTypes: List<String>, targetType: String): Boolean {
         val target = targetType.trim().lowercase(Locale.ROOT)
+        if (target.isEmpty()) return true
         return declaredTypes.any { raw ->
             val t = raw.trim().lowercase(Locale.ROOT)
             t == target ||
-                (target == "tv" && t == "series") ||
+                (target == "tv" && (t == "series" || t == "channel")) ||
                 (target == "series" && t == "tv") ||
+                (target == "channel" && (t == "tv" || t == "other")) ||
                 (target == "anime" && (t == "series" || t == "tv" || t == "movie"))
         }
     }
@@ -699,6 +706,7 @@ object AddonValidator {
                     supportsGenre = cat.supportsGenre,
                     supportsSkip = cat.supportsSkip,
                     requiresSearch = cat.requiresSearch,
+                    requiresGenre = cat.requiresGenre,
                     genres = cat.genres.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
                 )
             }
@@ -850,6 +858,9 @@ object AddonValidator {
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
                     .distinct(),
+                stremioConfigurable = manifest.stremioConfigurable,
+                stremioConfigurationRequired = manifest.stremioConfigurationRequired,
+                stremioQuerySuffix = manifest.stremioQuerySuffix.trim().removePrefix("?"),
                 pluginLists = manifest.pluginLists
                     .mapNotNull { validateAddonEndpointUrl(it) }
                     .distinct(),

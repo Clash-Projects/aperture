@@ -354,4 +354,230 @@ class AddonProtocolAndHealthTest {
         assertEquals(1, novel.episodes.size)
         assertEquals("novels/sample/ch1", novel.episodes[0].url)
     }
+
+    @Test
+    fun `StremioProtocolParser formatVideoId handles IMDB Kitsu MAL AniList TMDB TVDB and movies`() {
+        assertEquals("tt0903747:2:5", StremioProtocolParser.formatVideoId("tt0903747", 2, 5, isSeries = true))
+        assertEquals("tt0903747:2:5", StremioProtocolParser.formatVideoId("tt0903747:2:5", 9, 9, isSeries = true))
+        assertEquals("tt0133093", StremioProtocolParser.formatVideoId("tt0133093", 1, 1, isSeries = false))
+        assertEquals("kitsu:12345:7", StremioProtocolParser.formatVideoId("kitsu:12345", 1, 7, isSeries = true))
+        assertEquals("kitsu:12345:7", StremioProtocolParser.formatVideoId("kitsu:12345:7", 2, 3, isSeries = true))
+        assertEquals("mal:5114:12", StremioProtocolParser.formatVideoId("mal:5114", 1, 12, isSeries = true))
+        assertEquals("anilist:154587:4", StremioProtocolParser.formatVideoId("anilist:154587", 1, 4, isSeries = true))
+        assertEquals("tmdb:1399:3:9", StremioProtocolParser.formatVideoId("tmdb:1399", 3, 9, isSeries = true))
+        assertEquals("tvdb:81189:5:16", StremioProtocolParser.formatVideoId("tvdb:81189", 5, 16, isSeries = true))
+        assertEquals("custom123:1:2", StremioProtocolParser.formatVideoId("custom123", 1, 2, isSeries = true))
+    }
+
+    @Test
+    fun `AddonManifestParser extracts Stremio behaviorHints requiresGenre and querySuffix`() {
+        val manifestJson = """
+            {
+              "id": "org.example.configurable",
+              "name": "Configurable Addon",
+              "version": "2.0.0",
+              "types": ["movie", "series", "tv"],
+              "behaviorHints": {
+                "adult": true,
+                "configurable": true,
+                "configurationRequired": true
+              },
+              "resources": ["catalog", "stream"],
+              "catalogs": [
+                {
+                  "type": "movie",
+                  "id": "streaming",
+                  "name": "Streaming",
+                  "extra": [
+                    { "name": "genre", "isRequired": true, "options": ["Netflix", "Prime"] }
+                  ]
+                },
+                {
+                  "type": "series",
+                  "id": "legacy_req",
+                  "name": "Legacy Required",
+                  "extraRequired": ["genre"],
+                  "genres": ["Drama", "Comedy"]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val manifest = AddonManifestParser.parse(
+            rawJson = manifestJson,
+            sourceUrl = "https://addon.example.com/manifest.json?key=abc123",
+            json = json,
+        ).getOrThrow()
+
+        assertTrue(manifest.isNsfw)
+        assertTrue(manifest.stremioConfigurable)
+        assertTrue(manifest.stremioConfigurationRequired)
+        assertEquals("key=abc123", manifest.stremioQuerySuffix)
+        assertTrue(manifest.stremioCatalogs[0].requiresGenre)
+        assertTrue(manifest.stremioCatalogs[1].requiresGenre)
+    }
+
+    @Test
+    fun `StremioProtocolParser parseMetaDetail keeps Season 0 Specials last singular genre defaultVideoId and embedded streams`() {
+        val metaJson = """
+            {
+              "meta": {
+                "id": "tt1234567",
+                "type": "series",
+                "name": "Example Show",
+                "poster": "//img.example.com/poster.jpg",
+                "genre": "Sci-Fi",
+                "genres": ["Drama"],
+                "behaviorHints": { "defaultVideoId": "tt1234567:1:1" },
+                "videos": [
+                  { "id": "tt1234567:0:1", "title": "Holiday Special", "season": 0, "episode": 1 },
+                  {
+                    "id": "tt1234567:1:1",
+                    "title": "Pilot",
+                    "season": 1,
+                    "episode": 1,
+                    "streams": [
+                      { "url": "//cdn.example.com/pilot.m3u8", "title": "1080p HLS" }
+                    ]
+                  },
+                  { "id": "tt1234567:2:1", "title": "Return", "season": 2, "episode": 1 }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val manifest = AddonManifest(
+            id = "org.example.meta",
+            name = "Meta Addon",
+            version = "1.0.0",
+            type = AddonManifest.TYPE_STREMIO_HTTP,
+            baseUrl = "https://meta.example.com",
+        )
+        val detail = StremioProtocolParser.parseMetaDetail(
+            body = metaJson,
+            fallbackType = "series",
+            fallbackId = "tt1234567",
+            allowNsfwContent = true,
+            json = json,
+            manifest = manifest,
+        )
+        assertNotNull(detail)
+        detail!!
+        assertEquals("https://img.example.com/poster.jpg", detail.posterUrl)
+        assertEquals("tt1234567:1:1", detail.defaultVideoId)
+        assertTrue(detail.genres.contains("Sci-Fi") && detail.genres.contains("Drama"))
+        assertEquals(listOf(1, 2, 0), detail.seasons.keys.toList())
+        assertEquals(1, detail.seasons[1]!!.single().streams.size)
+        assertEquals("https://cdn.example.com/pilot.m3u8", detail.seasons[1]!!.single().streams.single().url)
+    }
+
+    @Test
+    fun `StremioProtocolParser parseStreams handles ytId infoHash fileIdx proxyHeaders and ISO subtitle names`() {
+        val body = """
+            {
+              "streams": [
+                {
+                  "name": "Direct",
+                  "title": "Sample 4K",
+                  "url": "https://cdn.example.com/movie.mkv",
+                  "behaviorHints": {
+                    "filename": "Sample.2025.2160p.WEB-DL.x265.mkv",
+                    "videoSize": 2147483648,
+                    "proxyHeaders": {
+                      "request": {
+                        "Host": "should-be-skipped.example.com",
+                        "Connection": "keep-alive",
+                        "Referer": "https://origin.example.com/"
+                      }
+                    }
+                  },
+                  "subtitles": [
+                    { "url": "https://subs.example.com/en.srt", "lang": "eng" },
+                    { "url": "https://subs.example.com/hi.srt", "lang": "hin" }
+                  ]
+                },
+                {
+                  "name": "Torrent A",
+                  "infoHash": "0123456789abcdef0123456789abcdef01234567",
+                  "fileIdx": 1,
+                  "sources": ["tracker:udp://tracker.example.com:6969/announce"]
+                },
+                {
+                  "name": "Torrent B",
+                  "infoHash": "0123456789abcdef0123456789abcdef01234567",
+                  "fileIdx": 2
+                },
+                {
+                  "name": "YouTube",
+                  "ytId": "dQw4w9WgXcQ"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val manifest = AddonManifest(
+            id = "org.example.streams",
+            name = "Stream Addon",
+            version = "1.0.0",
+            type = AddonManifest.TYPE_STREMIO_HTTP,
+            baseUrl = "https://stream.example.com",
+        )
+        val parsed = StremioProtocolParser.parseStreams(body, manifest, json)
+        assertFalse(parsed.hadTorrentOnlyStreams)
+        assertEquals(4, parsed.streams.size)
+
+        val torrentOnly = StremioProtocolParser.parseStreams(
+            """{"streams":[{"infoHash":"0123456789abcdef0123456789abcdef01234567"}]}""",
+            manifest,
+            json,
+        )
+        assertTrue(torrentOnly.hadTorrentOnlyStreams)
+
+        val direct = parsed.streams.first { it.url.startsWith("https://cdn.example.com") }
+        assertEquals(2160, direct.resolution)
+        assertEquals(2147483648L, direct.sizeBytes)
+        assertFalse(direct.headers.containsKey("Host"))
+        assertFalse(direct.headers.containsKey("Connection"))
+        assertEquals("https://origin.example.com/", direct.headers["Referer"])
+
+        val magnets = parsed.streams.filter { it.format == "MAGNET" }
+        assertEquals(2, magnets.size)
+        assertEquals(1, com.aperture.app.data.debrid.DebridResolver.extractFileIndex(magnets[0].url))
+        assertEquals(2, com.aperture.app.data.debrid.DebridResolver.extractFileIndex(magnets[1].url))
+
+        val yt = parsed.streams.first { it.format == "EXTERNAL" }
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", yt.url)
+
+        assertEquals(listOf("English", "Hindi"), parsed.subtitles.map { it.languageName })
+    }
+
+    @Test
+    fun `supportsStremioSubtitlesFor and buildSubtitlesUrl enforce prefixes and encode extras`() {
+        val manifestJson = """
+            {
+              "id": "org.example.subs",
+              "name": "Subs Addon",
+              "version": "1.0.0",
+              "resources": [
+                { "name": "subtitles", "types": ["movie", "series"], "idPrefixes": ["tt"] }
+              ]
+            }
+        """.trimIndent()
+        val manifest = AddonManifestParser.parse(manifestJson, "https://subs.example.com/manifest.json", json).getOrThrow()
+        assertTrue(manifest.supportsStremioSubtitlesFor("movie", "tt0133093"))
+        assertFalse(manifest.supportsStremioSubtitlesFor("movie", "kitsu:123"))
+
+        val url = StremioProtocolParser.buildSubtitlesUrl(
+            baseUrl = "https://subs.example.com",
+            type = "movie",
+            videoId = "tt0133093",
+            filename = "The Matrix.mkv",
+            videoSize = 123456L,
+            querySuffix = "lang=en",
+        )
+        assertEquals(
+            "https://subs.example.com/subtitles/movie/tt0133093/videoSize=123456&filename=The%20Matrix.mkv.json?lang=en",
+            url,
+        )
+    }
 }

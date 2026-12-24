@@ -1070,7 +1070,7 @@ fun AddonDetailView(
                                 FilterChip(
                                     selected = selected,
                                     onClick = { onSelectSeason(seasonNum) },
-                                    label = { Text("Season $seasonNum") },
+                                    label = { Text(if (seasonNum == 0) "Specials" else "Season $seasonNum") },
                                     shape = chipShape,
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = ApertureColors.AccentWhite,
@@ -1096,7 +1096,8 @@ fun AddonDetailView(
                         ) {
                             Text(
                                 text = if (stremioSeasons.size > 1) {
-                                    "No $unitPlural matching \"$episodeSearchQuery\" in Season $selectedSeason."
+                                    val seasonLabel = if (selectedSeason == 0) "Specials" else "Season $selectedSeason"
+                                    "No $unitPlural matching \"$episodeSearchQuery\" in $seasonLabel."
                                 } else {
                                     "No $unitPlural matching \"$episodeSearchQuery\"."
                                 },
@@ -1118,7 +1119,10 @@ fun AddonDetailView(
                                         FilterChip(
                                             selected = false,
                                             onClick = { onSelectSeason(sNum) },
-                                            label = { Text("Season $sNum ($count)") },
+                                            label = {
+                                                val sLabel = if (sNum == 0) "Specials" else "Season $sNum"
+                                                Text("$sLabel ($count)")
+                                            },
                                             shape = chipShape,
                                             colors = FilterChipDefaults.filterChipColors(
                                                 containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
@@ -1499,9 +1503,14 @@ fun AddonDetailView(
                                         style = MaterialTheme.typography.titleSmall,
                                         color = ApertureColors.TextPrimary,
                                     )
-                                    if (stream.codec.isNotBlank()) {
+                                    val sizeLabel = formatStreamSize(stream.sizeBytes)
+                                    val detailLine = listOfNotNull(
+                                        sizeLabel.takeIf { it.isNotBlank() },
+                                        stream.codec.takeIf { it.isNotBlank() },
+                                    ).joinToString(" • ")
+                                    if (detailLine.isNotBlank()) {
                                         Text(
-                                            text = stream.codec,
+                                            text = detailLine,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = ApertureColors.TextTertiary,
                                             maxLines = 2,
@@ -1538,6 +1547,15 @@ private fun MetaPill(label: String) {
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
         )
     }
+}
+
+private fun formatStreamSize(bytes: Long): String {
+    if (bytes <= 0L) return ""
+    val gb = bytes / (1024.0 * 1024.0 * 1024.0)
+    if (gb >= 1.0) return String.format(java.util.Locale.US, "%.2f GB", gb)
+    val mb = bytes / (1024.0 * 1024.0)
+    if (mb >= 1.0) return String.format(java.util.Locale.US, "%.0f MB", mb)
+    return ""
 }
 
 @Composable

@@ -103,6 +103,10 @@ data class AddonBrowserUiState(
     val filterPage: Int = 1,
     val filterHasNextPage: Boolean = false,
     val filterError: String? = null,
+    val stremioSelectedGenre: String = "",
+    val stremioCatalogGenres: List<String> = emptyList(),
+    val stremioFilterSkip: Int = 0,
+    val stremioSearchSkip: Int = 0,
 
     // Search
     val isSearchActive: Boolean = false,
@@ -348,7 +352,7 @@ class AddonBrowserViewModel @Inject constructor(
             val catalogNames = manifest.stremioCatalogs
                 .map { it.name.ifBlank { "${it.type.replaceFirstChar { c -> c.uppercase() }} (${it.id})" } }
                 .distinct()
-                .take(8)
+                .take(16)
             return if (catalogNames.isEmpty()) listOf("All") else listOf("All") + catalogNames
         }
         return filterChipsFor(state.useAniListCatalog, state.isMangaCatalog)
@@ -653,6 +657,18 @@ class AddonBrowserViewModel @Inject constructor(
                     }
                     return@launch
                 }
+                if (manifest.stremioConfigurationRequired) {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingFeed = false,
+                            isRefreshing = false,
+                            featuredBanners = emptyList(),
+                            sections = emptyList(),
+                            feedError = "${manifest.name} requires configuration. Reinstall it using your configured manifest URL from the addon's setup page.",
+                        )
+                    }
+                    return@launch
+                }
                 val (banners, sections) = runCatching {
                     stremioHttpClient.fetchHomeFeed(manifest, allowNsfwContent = safe)
                 }.getOrDefault(emptyList<MediaItem>() to emptyList())
@@ -910,11 +926,26 @@ class AddonBrowserViewModel @Inject constructor(
                     filterPage = 1,
                     filterHasNextPage = false,
                     filterError = null,
+                    stremioSelectedGenre = "",
+                    stremioCatalogGenres = emptyList(),
+                    stremioFilterSkip = 0,
                 )
             }
             return
         }
-        loadFilterPage(chip = chip, sort = _uiState.value.selectedSort, page = 1, append = false)
+        loadFilterPage(chip = chip, sort = _uiState.value.selectedSort, page = 1, append = false, stremioGenre = "")
+    }
+
+    fun selectStremioGenre(genre: String) {
+        val currentChip = _uiState.value.selectedFilter
+        if (currentChip == "All") return
+        loadFilterPage(
+            chip = currentChip,
+            sort = _uiState.value.selectedSort,
+            page = 1,
+            append = false,
+            stremioGenre = genre,
+        )
     }
 
     fun selectSort(sort: String) {
@@ -929,16 +960,23 @@ class AddonBrowserViewModel @Inject constructor(
 
     fun loadMoreFilterItems() {
         val state = _uiState.value
-        if (!state.useAniListCatalog || !state.filterHasNextPage || state.isLoadingFilter || state.isLoadingMoreFilter) return
+        if ((!state.useAniListCatalog && !state.isStremioAddon) || !state.filterHasNextPage || state.isLoadingFilter || state.isLoadingMoreFilter) return
         loadFilterPage(
             chip = state.selectedFilter,
             sort = state.selectedSort,
             page = state.filterPage + 1,
             append = true,
+            stremioGenre = state.stremioSelectedGenre,
         )
     }
 
-    private fun loadFilterPage(chip: String, sort: String, page: Int, append: Boolean) {
+    private fun loadFilterPage(
+        chip: String,
+        sort: String,
+        page: Int,
+        append: Boolean,
+        stremioGenre: String = _uiState.value.stremioSelectedGenre,
+    ) {
         val stateSnap = _uiState.value
         val manifest = stateSnap.addon?.manifest
         if (manifest == null && !stateSnap.isVirtualAniListCatalog) return
@@ -963,12 +1001,26 @@ class AddonBrowserViewModel @Inject constructor(
                     val label = cat.name.ifBlank { "${cat.type.replaceFirstChar { c -> c.uppercase() }} (${cat.id})" }
                     label.equals(chip, ignoreCase = true) || cat.id.equals(chip, ignoreCase = true)
                 } ?: manifest.stremioCatalogs.firstOrNull()
+                val catalogGenres = if (matchingCatalog != null && matchingCatalog.supportsGenre) {
+                    matchingCatalog.genres
+                } else {
+                    emptyList()
+                }
+                val resolvedGenre = when {
+                    matchingCatalog == null -> ""
+                    stremioGenre.isNotBlank() && stremioGenre in catalogGenres -> stremioGenre
+                    matchingCatalog.requiresGenre -> catalogGenres.firstOrNull().orEmpty()
+                    else -> ""
+                }
+                val requestSkip = if (append) stateSnap.stremioFilterSkip else 0
                 val fetched = if (matchingCatalog != null) {
                     runCatching {
                         stremioHttpClient.fetchCatalog(
                             manifest = manifest,
                             catalog = matchingCatalog,
                             searchQuery = null,
+                            genre = resolvedGenre.takeIf { it.isNotBlank() },
+                            skip = requestSkip.takeIf { it > 0 },
                             allowNsfwContent = safe,
                         )
                     }.getOrDefault(emptyList())
@@ -976,14 +1028,26 @@ class AddonBrowserViewModel @Inject constructor(
                     emptyList()
                 }
                 val sanitized = sanitize(fetched, safe)
-                if (_uiState.value.selectedFilter == chip) {
+                val current = _uiState.value
+                if (current.selectedFilter == chip) {
+                    val merged = if (append) {
+                        (current.filteredItems + sanitized).distinctBy { "${it.detailPath}:${it.id}" }
+                    } else {
+                        sanitized
+                    }
+                    val nextSkip = requestSkip + sanitized.size
                     _uiState.update {
                         it.copy(
                             isLoadingFilter = false,
                             isLoadingMoreFilter = false,
-                            filteredItems = sanitized,
-                            filterHasNextPage = false,
-                            filterError = if (sanitized.isEmpty()) "No titles returned for $chip." else null,
+                            filteredItems = merged,
+                            filterPage = page,
+                            stremioSelectedGenre = resolvedGenre,
+                            stremioCatalogGenres = catalogGenres,
+                            stremioFilterSkip = nextSkip,
+                            filterHasNextPage = (matchingCatalog?.supportsSkip == true) && sanitized.isNotEmpty() &&
+                                (!append || merged.size > current.filteredItems.size),
+                            filterError = if (merged.isEmpty()) "No titles returned for $chip." else null,
                         )
                     }
                 }
@@ -1061,6 +1125,7 @@ class AddonBrowserViewModel @Inject constructor(
                     searchError = null,
                     hasSearched = false,
                     isLoadingMoreSearch = false,
+                    stremioSearchSkip = 0,
                 )
             } else {
                 it.copy(isSearchActive = true)
@@ -1081,7 +1146,7 @@ class AddonBrowserViewModel @Inject constructor(
     fun loadMoreSearchResults() {
         val state = _uiState.value
         val q = state.searchQuery.trim()
-        if (!state.useAniListCatalog || !state.searchHasNextPage || state.isSearching || state.isLoadingMoreSearch || q.isEmpty()) return
+        if ((!state.useAniListCatalog && !state.isStremioAddon) || !state.searchHasNextPage || state.isSearching || state.isLoadingMoreSearch || q.isEmpty()) return
         runSearchPage(query = q, page = state.searchPage + 1, append = true)
     }
 
@@ -1105,11 +1170,13 @@ class AddonBrowserViewModel @Inject constructor(
             }
 
             if (manifest != null && manifest.isStremioHttp) {
+                val requestSkip = if (append) stateSnap.stremioSearchSkip else 0
                 val results = runCatching {
                     stremioHttpClient.searchCatalogs(
                         manifest = manifest,
                         query = query,
                         allowNsfwContent = safe,
+                        skip = requestSkip.takeIf { it > 0 },
                     )
                 }.getOrElse { err ->
                     _uiState.update {
@@ -1122,13 +1189,23 @@ class AddonBrowserViewModel @Inject constructor(
                     return@launch
                 }
                 val sanitized = sanitize(results, safe)
+                val current = _uiState.value
+                val merged = if (append) {
+                    (current.searchResults + sanitized).distinctBy { "${it.detailPath}:${it.id}" }
+                } else {
+                    sanitized
+                }
+                val anySkipCapable = manifest.stremioCatalogs.any { it.supportsSearch && it.supportsSkip }
                 _uiState.update {
                     it.copy(
                         isSearching = false,
                         isLoadingMoreSearch = false,
-                        searchResults = sanitized,
-                        searchHasNextPage = false,
-                        searchError = if (sanitized.isEmpty()) "No titles found for \"$query\"." else null,
+                        searchResults = merged,
+                        searchPage = page,
+                        stremioSearchSkip = requestSkip + sanitized.size,
+                        searchHasNextPage = anySkipCapable && sanitized.isNotEmpty() &&
+                            (!append || merged.size > current.searchResults.size),
+                        searchError = if (merged.isEmpty()) "No titles found for \"$query\"." else null,
                     )
                 }
             } else if (useAniList) {
@@ -1318,8 +1395,11 @@ class AddonBrowserViewModel @Inject constructor(
             cachedMeta?.mediaType == AniListMediaType.MANGA
         val mediaType = if (isManga) AniListMediaType.MANGA else AniListMediaType.ANIME
         val isJsItem = item.detailPath.startsWith("js::")
+        val isCustomStremioType = item.detailPath.isNotBlank() &&
+            !item.detailPath.startsWith("/") &&
+            !item.detailPath.startsWith("http")
         val isStremio = !isJsItem && manifest != null && (manifest.isStremioHttp ||
-            (manifest.isProviderRepo && (item.id.startsWith("tt", ignoreCase = true) || item.detailPath in setOf("movie", "series", "anime"))))
+            (manifest.isProviderRepo && (item.id.startsWith("tt", ignoreCase = true) || item.id.contains(':') || isCustomStremioType)))
         val useAniList = !isJsItem && (isVirtual || (!isStremio && manifest != null && (AniListMetadataClient.isAnimeAddon(manifest) || isManga)))
         val safe = allowNsfwContent
 
@@ -1702,8 +1782,10 @@ class AddonBrowserViewModel @Inject constructor(
                 (detail?.totalEpisodes ?: 0) > 1 ||
                 (stateSnap.selectedAniListMeta?.episodes ?: 0) > 1 ||
                 item.category != MediaCategory.MOVIE
+            val cleanDetailType = item.detailPath.trim().lowercase()
+                .takeIf { it.isNotBlank() && !it.startsWith("js::") && !it.startsWith("/") && !it.startsWith("http") }
             val rawType = stremioMeta?.type?.ifBlank { null }
-                ?: item.detailPath.takeIf { it in setOf("movie", "series", "anime") }
+                ?: cleanDetailType
                 ?: if (isSeries) "series" else "movie"
 
             val enabledAddons = addonRepository.getEnabledAddons()
@@ -1731,33 +1813,72 @@ class AddonBrowserViewModel @Inject constructor(
                 }
             }
 
-            // 1. Stremio-protocol addons
+            // 1. Stremio-protocol addons (including embedded /meta streams)
             val stremioStreamAddons = enabledAddons.map { it.manifest }.filter { it.supportsStremioStream }
+            val stremioCatalogAddons = enabledAddons.filter { it.manifest.isStremioHttp && it.manifest.stremioCatalogs.isNotEmpty() }
             val epItem = stremioMeta?.seasons?.get(season)?.firstOrNull { it.episode == epNumber }
-            val stremioVideoId = epItem?.videoId?.ifBlank { null }
-                ?: if (item.id.startsWith("tt", ignoreCase = true) && isSeries && !item.id.contains(':')) {
-                    "${item.id}:$season:$epNumber"
-                } else if (item.id.startsWith("tt", ignoreCase = true)) {
-                    item.id
+            val baseVideoId = epItem?.videoId?.ifBlank { null }
+                ?: stremioMeta?.defaultVideoId?.takeIf { it.isNotBlank() }
+                ?: if (item.id.startsWith("tt", ignoreCase = true) || item.id.contains(':')) {
+                    StremioHttpClient.formatVideoId(item.id, season, epNumber, isSeries)
                 } else {
                     val imdbPair = stremioHttpClient.resolveImdbIdByTitle(
-                        catalogAddons = enabledAddons.filter { it.manifest.isStremioHttp && it.manifest.stremioCatalogs.isNotEmpty() },
+                        catalogAddons = stremioCatalogAddons,
                         title = stateSnap.selectedAniListMeta?.title ?: item.title,
                         isSeries = isSeries,
                         year = stateSnap.selectedAniListMeta?.seasonYear?.toString() ?: item.releaseYear.takeIf { it.length == 4 },
                         allowNsfwContent = safe,
                     )
-                    if (imdbPair != null) {
-                        if (isSeries && !imdbPair.second.contains(':')) "${imdbPair.second}:$season:$epNumber" else imdbPair.second
-                    } else null
+                    imdbPair?.let { StremioHttpClient.formatVideoId(it.second, season, epNumber, isSeries) }
                 }
-
             val metaSkips = extractStremioMetaSkips(stremioMeta, season, epNumber, isSeries)
-            if (stremioVideoId != null && stremioStreamAddons.isNotEmpty()) {
+            val embeddedStreams = epItem?.streams.orEmpty()
+            if (embeddedStreams.isNotEmpty()) {
+                results.add(
+                    ProviderResolutionResult(
+                        providerId = activeManifest?.id ?: "stremio_meta",
+                        providerName = activeManifest?.let { "${it.resolvedEcosystem.displayName} • ${it.name}" } ?: "Addon Meta",
+                        streams = embeddedStreams,
+                        subtitles = emptyList(),
+                        skipSegments = metaSkips,
+                    ),
+                )
+            }
+
+            val stremioVideoId = baseVideoId
+            val resolvedTitleForMatch = stateSnap.selectedAniListMeta?.title ?: stremioMeta?.title?.ifBlank { item.title } ?: item.title
+            val resolvedYearForMatch = stateSnap.selectedAniListMeta?.seasonYear?.toString() ?: item.releaseYear.takeIf { it.length == 4 }
+            if (stremioStreamAddons.isNotEmpty()) {
                 val stremioRes = coroutineScope {
                     stremioStreamAddons.map { streamManifest ->
                         async {
-                            val res = stremioHttpClient.fetchStreams(streamManifest, rawType, stremioVideoId)
+                            val candidateBase = epItem?.videoId?.ifBlank { null }
+                                ?: stremioMeta?.defaultVideoId?.takeIf { it.isNotBlank() }
+                                ?: item.id
+                            val prefixMatches = streamManifest.stremioIdPrefixes.isEmpty() ||
+                                streamManifest.stremioIdPrefixes.any { candidateBase.startsWith(it, ignoreCase = true) }
+                            val targetPair: Pair<String, String>? = when {
+                                prefixMatches && (candidateBase.startsWith("tt", ignoreCase = true) || candidateBase.contains(':') || streamManifest.stremioIdPrefixes.isEmpty()) ->
+                                    rawType to StremioHttpClient.formatVideoId(candidateBase, season, epNumber, isSeries)
+                                stremioVideoId != null && (streamManifest.stremioIdPrefixes.isEmpty() ||
+                                    streamManifest.stremioIdPrefixes.any { stremioVideoId.startsWith(it, ignoreCase = true) }) ->
+                                    rawType to stremioVideoId
+                                stremioCatalogAddons.isNotEmpty() && streamManifest.stremioIdPrefixes.isNotEmpty() -> {
+                                    stremioHttpClient.resolveIdByTitle(
+                                        catalogAddons = stremioCatalogAddons,
+                                        title = resolvedTitleForMatch,
+                                        isSeries = isSeries,
+                                        year = resolvedYearForMatch,
+                                        allowNsfwContent = safe,
+                                        preferredPrefixes = streamManifest.stremioIdPrefixes,
+                                    )?.let { (t, id) -> t to StremioHttpClient.formatVideoId(id, season, epNumber, isSeries) }
+                                }
+                                else -> null
+                            }
+                            if (targetPair == null || !streamManifest.supportsStremioResource("stream", targetPair.first, targetPair.second)) {
+                                return@async null
+                            }
+                            val res = stremioHttpClient.fetchStreams(streamManifest, targetPair.first, targetPair.second)
                             ProviderResolutionResult(
                                 providerId = streamManifest.id,
                                 providerName = "${streamManifest.resolvedEcosystem.displayName} • ${streamManifest.name}",
@@ -1767,13 +1888,56 @@ class AddonBrowserViewModel @Inject constructor(
                                 error = when {
                                     res.streams.isNotEmpty() -> null
                                     res.hadTorrentOnlyStreams -> "Returned P2P torrent-only results (HTTPS required)"
+                                    !res.httpError.isNullOrBlank() -> res.httpError
                                     else -> "No streams found on ${streamManifest.name}"
                                 },
                             )
                         }
-                    }.awaitAll()
+                    }.awaitAll().filterNotNull()
                 }
                 results.addAll(stremioRes)
+
+                // Fetch external subtitles using the first direct stream's filename/size hints when available
+                val subVideoId = stremioVideoId
+                if (subVideoId != null) {
+                    val firstDirect = results.flatMap { it.streams }.firstOrNull {
+                        !it.format.equals("MAGNET", ignoreCase = true) &&
+                            !it.format.equals("EXTERNAL", ignoreCase = true)
+                    }
+                    val fileHint = firstDirect?.codec?.substringBefore(" • ")
+                        ?.takeIf { it.isNotBlank() && it != "notWebReady" }
+                        .orEmpty()
+                    val sizeHint = firstDirect?.sizeBytes ?: 0L
+                    val subAddons = enabledAddons.map { it.manifest }
+                        .filter { it.supportsStremioSubtitlesFor(rawType, subVideoId) }
+                    if (subAddons.isNotEmpty()) {
+                        val extSubs = coroutineScope {
+                            subAddons.map { subManifest ->
+                                async {
+                                    runCatching {
+                                        stremioHttpClient.fetchSubtitles(
+                                            manifest = subManifest,
+                                            type = rawType,
+                                            videoId = subVideoId,
+                                            filename = fileHint,
+                                            videoSize = sizeHint,
+                                        )
+                                    }.getOrDefault(emptyList())
+                                }
+                            }.awaitAll().flatten().distinctBy { it.url }
+                        }
+                        if (extSubs.isNotEmpty()) {
+                            results.add(
+                                ProviderResolutionResult(
+                                    providerId = "stremio_subtitles",
+                                    providerName = "External Subtitles",
+                                    streams = emptyList(),
+                                    subtitles = extSubs,
+                                ),
+                            )
+                        }
+                    }
+                }
             }
 
             // 2. REST bridge addons (Nuvio, CloudStream, Zangetsu, Aperture bridges)
@@ -2277,12 +2441,15 @@ class AddonBrowserViewModel @Inject constructor(
         val seasonEpisodes = stremioMeta?.seasons?.get(season).orEmpty()
         val hasSeasons = !stremioMeta?.seasons.isNullOrEmpty() || item.category != MediaCategory.MOVIE
         val targetEpisodeItem: StremioEpisodeItem? = seasonEpisodes.firstOrNull { it.episode == epNumber }
+        val cleanDetailType = item.detailPath.trim().lowercase()
+            .takeIf { it.isNotBlank() && !it.startsWith("js::") && !it.startsWith("/") && !it.startsWith("http") }
         val rawType = stremioMeta?.type?.ifBlank { null }
-            ?: item.detailPath.takeIf { it in setOf("movie", "series", "anime") }
+            ?: cleanDetailType
             ?: if (hasSeasons) "series" else "movie"
 
         val videoId = targetEpisodeItem?.videoId?.ifBlank { null }
-            ?: if (hasSeasons && !item.id.contains(':')) "${item.id}:$season:$epNumber" else item.id
+            ?: stremioMeta?.defaultVideoId?.takeIf { it.isNotBlank() }
+            ?: StremioHttpClient.formatVideoId(item.id, season, epNumber, hasSeasons)
 
         val enabledAddons = addonRepository.getEnabledAddons()
         val streamAddons = buildList {
@@ -2324,23 +2491,44 @@ class AddonBrowserViewModel @Inject constructor(
             title = stremioMeta?.title?.ifBlank { item.title } ?: item.title,
         )
 
-        val subtitleAddons = enabledAddons
-            .map { it.manifest }
-            .filter { it.supportsStremioSubtitles }
-        val externalSubs = subtitleAddons.map { subManifest ->
-            async { stremioHttpClient.fetchSubtitles(subManifest, rawType, videoId) }
-        }.awaitAll().flatten()
-
-        val streams = (stremioResults.flatMap { it.streams } +
+        val embeddedMetaStreams = targetEpisodeItem?.streams.orEmpty()
+        val streams = (embeddedMetaStreams +
+            stremioResults.flatMap { it.streams } +
             bridgeResults.flatMap { it.streams } +
             repoResults.flatMap { it.streams })
             .distinctBy { it.url }
+
+        val firstDirect = streams.firstOrNull {
+            !it.format.equals("MAGNET", ignoreCase = true) &&
+                !it.format.equals("EXTERNAL", ignoreCase = true)
+        }
+        val fileHint = firstDirect?.codec?.substringBefore(" • ")
+            ?.takeIf { it.isNotBlank() && it != "notWebReady" }
+            .orEmpty()
+        val sizeHint = firstDirect?.sizeBytes ?: 0L
+
+        val subtitleAddons = enabledAddons
+            .map { it.manifest }
+            .filter { it.supportsStremioSubtitlesFor(rawType, videoId) }
+        val externalSubs = subtitleAddons.map { subManifest ->
+            async {
+                stremioHttpClient.fetchSubtitles(
+                    manifest = subManifest,
+                    type = rawType,
+                    videoId = videoId,
+                    filename = fileHint,
+                    videoSize = sizeHint,
+                )
+            }
+        }.awaitAll().flatten()
+
         val subtitles = (stremioResults.flatMap { it.subtitles } +
             bridgeResults.flatMap { it.subtitles } +
             repoResults.flatMap { it.subtitles } +
             externalSubs)
             .distinctBy { it.url }
         val hadTorrentOnly = stremioResults.any { it.hadTorrentOnlyStreams }
+        val firstHttpError = stremioResults.firstNotNullOfOrNull { it.httpError }
         val metaSkips = extractStremioMetaSkips(stremioMeta, season, epNumber, hasSeasons)
         val skipSegments = SkipSegmentParser.merge(
             stremioResults.flatMap { it.skipSegments },
@@ -2386,6 +2574,7 @@ class AddonBrowserViewModel @Inject constructor(
 
         val errorMsg = when {
             hadTorrentOnly -> "Only P2P torrent streams were returned. Enable a direct stream provider in Extensions."
+            !firstHttpError.isNullOrBlank() -> firstHttpError
             streamAddons.isEmpty() && bridgeAddons.isEmpty() && repoResults.isEmpty() ->
                 "Connect an anime or stream extension in Extensions to play episodes directly."
             else -> "No playable stream found for \"${item.title}\"."

@@ -109,11 +109,12 @@ class DebridResolver @Inject constructor(
         val magnetUri = toMagnetUri(magnetOrHash)
             ?: return@withContext Result.failure(IllegalArgumentException("Invalid magnet URI or info-hash."))
 
+        val fileIdx = extractFileIndex(magnetUri)
         val result = when (cfg.provider) {
             DebridProviderType.NONE -> Result.failure(IllegalStateException("Debrid provider is disabled."))
-            DebridProviderType.REAL_DEBRID -> resolveRealDebrid(cfg.apiKey, magnetUri, fileHint)
-            DebridProviderType.ALL_DEBRID -> resolveAllDebrid(cfg.apiKey, magnetUri, fileHint)
-            DebridProviderType.TORBOX -> resolveTorBox(cfg.apiKey, magnetUri, fileHint)
+            DebridProviderType.REAL_DEBRID -> resolveRealDebrid(cfg.apiKey, magnetUri, fileHint, fileIdx)
+            DebridProviderType.ALL_DEBRID -> resolveAllDebrid(cfg.apiKey, magnetUri, fileHint, fileIdx)
+            DebridProviderType.TORBOX -> resolveTorBox(cfg.apiKey, magnetUri, fileHint, fileIdx)
         }
 
         result.onFailure { err ->
@@ -126,6 +127,7 @@ class DebridResolver @Inject constructor(
         apiKey: String,
         magnetUri: String,
         fileHint: String,
+        fileIdx: Int?,
     ): Result<String> {
         val addReq = Request.Builder()
             .url("$RD_BASE_URL/torrents/addMagnet")
@@ -140,7 +142,7 @@ class DebridResolver @Inject constructor(
         }
 
         val infoObj = fetchRealDebridInfo(apiKey, torrentId).getOrElse { return Result.failure(it) }
-        val selectedFileId = pickRealDebridFileId(infoObj["files"] as? JsonArray, fileHint)
+        val selectedFileId = pickRealDebridFileId(infoObj["files"] as? JsonArray, fileHint, fileIdx)
         val filesParam = selectedFileId?.toString() ?: "all"
 
         val selectReq = Request.Builder()
@@ -184,7 +186,7 @@ class DebridResolver @Inject constructor(
         return executeJsonObject(req)
     }
 
-    private fun pickRealDebridFileId(files: JsonArray?, fileHint: String): Int? {
+    private fun pickRealDebridFileId(files: JsonArray?, fileHint: String, fileIdx: Int?): Int? {
         if (files == null || files.isEmpty()) return null
         val candidates = files.mapNotNull { elem ->
             val obj = elem as? JsonObject ?: return@mapNotNull null
@@ -194,6 +196,9 @@ class DebridResolver @Inject constructor(
             Triple(id, path, bytes)
         }
         if (candidates.isEmpty()) return null
+        if (fileIdx != null && fileIdx in candidates.indices && isVideoFile(candidates[fileIdx].second)) {
+            return candidates[fileIdx].first
+        }
         val videoCandidates = candidates.filter { isVideoFile(it.second) }.ifEmpty { candidates }
         val hinted = if (fileHint.isNotBlank()) {
             videoCandidates.firstOrNull { it.second.contains(fileHint, ignoreCase = true) }
@@ -207,6 +212,7 @@ class DebridResolver @Inject constructor(
         apiKey: String,
         magnetUri: String,
         fileHint: String,
+        fileIdx: Int?,
     ): Result<String> {
         val encodedMagnet = URLEncoder.encode(magnetUri, StandardCharsets.UTF_8.name())
         val uploadReq = Request.Builder()
@@ -255,8 +261,13 @@ class DebridResolver @Inject constructor(
         if (linkCandidates.isEmpty()) {
             return Result.failure(IllegalStateException("AllDebrid magnet is not cached/ready yet."))
         }
+        val byIdx = if (fileIdx != null && fileIdx in linkCandidates.indices && isVideoFile(linkCandidates[fileIdx].second)) {
+            linkCandidates[fileIdx]
+        } else {
+            null
+        }
         val videoCandidates = linkCandidates.filter { isVideoFile(it.second) }.ifEmpty { linkCandidates }
-        val chosen = (if (fileHint.isNotBlank()) {
+        val chosen = (byIdx ?: if (fileHint.isNotBlank()) {
             videoCandidates.firstOrNull { it.second.contains(fileHint, ignoreCase = true) }
         } else {
             null
@@ -279,6 +290,7 @@ class DebridResolver @Inject constructor(
         apiKey: String,
         magnetUri: String,
         fileHint: String,
+        fileIdx: Int?,
     ): Result<String> {
         val createBody = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
@@ -330,8 +342,13 @@ class DebridResolver @Inject constructor(
         if (fileCandidates.isEmpty()) {
             return Result.failure(IllegalStateException("TorBox torrent is not cached/ready yet."))
         }
+        val byIdx = if (fileIdx != null && fileIdx in fileCandidates.indices && isVideoFile(fileCandidates[fileIdx].second)) {
+            fileCandidates[fileIdx]
+        } else {
+            null
+        }
         val videoCandidates = fileCandidates.filter { isVideoFile(it.second) }.ifEmpty { fileCandidates }
-        val chosenFileId = (if (fileHint.isNotBlank()) {
+        val chosenFileId = (byIdx ?: if (fileHint.isNotBlank()) {
             videoCandidates.firstOrNull { it.second.contains(fileHint, ignoreCase = true) }
         } else {
             null
@@ -405,7 +422,11 @@ class DebridResolver @Inject constructor(
         private val HEX_INFO_HASH_REGEX = Regex("^[a-fA-F0-9]{40}$")
         private val BASE32_INFO_HASH_REGEX = Regex("^[A-Za-z2-7]{32}$")
         private val BTIH_REGEX = Regex("xt=urn:btih:([^&\\s]+)", RegexOption.IGNORE_CASE)
+        private val FILE_IDX_REGEX = Regex("[?&]so=(\\d+)(?:&|$)", RegexOption.IGNORE_CASE)
         private val VIDEO_EXTENSIONS = listOf(".mkv", ".mp4", ".avi", ".mov", ".webm", ".m4v", ".ts", ".m3u8")
+
+        internal fun extractFileIndex(magnetUri: String): Int? =
+            FILE_IDX_REGEX.find(magnetUri)?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it >= 0 }
 
         internal fun extractInfoHash(raw: String): String? {
             val trimmed = raw.trim()

@@ -353,6 +353,7 @@ fun AddonBrowserScreen(
                     onBack = onBack,
                     onRefresh = viewModel::refreshFeed,
                     onSelectFilter = viewModel::selectFilter,
+                    onSelectStremioGenre = viewModel::selectStremioGenre,
                     onSelectSort = viewModel::selectSort,
                     onLoadMoreFilter = viewModel::loadMoreFilterItems,
                     onToggleSearch = viewModel::toggleSearch,
@@ -506,6 +507,7 @@ private fun NativeAddonHomeContent(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onSelectFilter: (String) -> Unit,
+    onSelectStremioGenre: (String) -> Unit,
     onSelectSort: (String) -> Unit,
     onLoadMoreFilter: () -> Unit,
     onToggleSearch: (Boolean) -> Unit,
@@ -742,7 +744,7 @@ private fun NativeAddonHomeContent(
                                 )
                             }
                         }
-                        if (state.useAniListCatalog && state.searchHasNextPage) {
+                        if ((state.useAniListCatalog || state.isStremioAddon) && state.searchHasNextPage) {
                             item(key = "addon_search_load_more") {
                                 LoadMoreButton(
                                     isLoading = state.isLoadingMoreSearch,
@@ -816,6 +818,43 @@ private fun NativeAddonHomeContent(
                             onToggleProvider = onToggleProvider,
                             onOpenAddonBar = onOpenAddonBar,
                         )
+                    }
+                }
+
+                if (state.isStremioAddon && state.selectedFilter != "All" && state.stremioCatalogGenres.isNotEmpty()) {
+                    item(key = "addon_stremio_genre_bar") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            items(state.stremioCatalogGenres, key = { "stremio_genre_$it" }) { genre ->
+                                val selected = state.stremioSelectedGenre.equals(genre, ignoreCase = true)
+                                val genreShape = if (isExpressive) RoundedCornerShape(14.dp) else RoundedCornerShape(8.dp)
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onSelectStremioGenre(genre) },
+                                    label = { Text(genre) },
+                                    shape = genreShape,
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = if (isExpressive) ApertureColors.SecondaryContainer else ApertureColors.CharcoalElevated,
+                                        selectedLabelColor = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.AccentWhite,
+                                        containerColor = if (isExpressive) ApertureColors.ExpressiveSurface.copy(alpha = 0.55f) else Color.Transparent,
+                                        labelColor = ApertureColors.TextTertiary,
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = selected,
+                                        borderColor = ApertureColors.GlassBorderSubtle,
+                                        selectedBorderColor = ApertureColors.GlassBorder,
+                                    ),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .apertureFocusRing(shape = genreShape, borderWidth = 2.dp)
+                                        .testTag("addon_stremio_genre_${genre.lowercase()}"),
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -910,7 +949,7 @@ private fun NativeAddonHomeContent(
                         ) { _, rowItems ->
                             PosterGridRow(rowItems, columns = gridColumns, onItemClick = onOpenItem)
                         }
-                        if (state.useAniListCatalog && state.filterHasNextPage) {
+                        if ((state.useAniListCatalog || state.isStremioAddon) && state.filterHasNextPage) {
                             item(key = "addon_filter_load_more") {
                                 LoadMoreButton(
                                     isLoading = state.isLoadingMoreFilter,
