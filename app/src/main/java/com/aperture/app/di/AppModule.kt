@@ -162,6 +162,21 @@ object AppModule {
         }
     }
 
+    private val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `downloads` ADD COLUMN `sourceUrl` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `downloads` ADD COLUMN `headersJson` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `downloads` ADD COLUMN `subtitleUrl` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `downloads` ADD COLUMN `status` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `downloads` ADD COLUMN `bytesDownloaded` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `downloads` ADD COLUMN `totalBytes` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `downloads` ADD COLUMN `localUri` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `downloads` ADD COLUMN `subtitleLocalUri` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `downloads` ADD COLUMN `isResumable` INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("ALTER TABLE `downloads` ADD COLUMN `errorMessage` TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideJson(): Json = Json {
@@ -202,7 +217,7 @@ object AppModule {
             ApertureDatabase::class.java,
             "aperture.db",
         )
-            .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .fallbackToDestructiveMigration(true)
             .build()
 

@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -108,6 +109,39 @@ class LibraryViewModel @Inject constructor(
         val opened = downloadManager.openWithExternalPlayer(item.entity)
         if (!opened) {
             _downloadNotice.value = "Could not find the file or a compatible video player app."
+        }
+    }
+
+    fun pauseDownload(item: DownloadItemUi) {
+        viewModelScope.launch {
+            downloadManager.pauseDownload(item.entity.downloadId)
+                .onSuccess {
+                    _downloadNotice.value = if (item.isResumable) {
+                        "Paused ${item.entity.title}"
+                    } else {
+                        "Paused ${item.entity.title} (server may restart from 0% on resume)"
+                    }
+                }
+                .onFailure { err ->
+                    _downloadNotice.value = err.message ?: "Could not pause download."
+                }
+        }
+    }
+
+    fun resumeDownload(item: DownloadItemUi) {
+        viewModelScope.launch {
+            val allowNsfw = allowNsfwFlow.first()
+            downloadManager.resumeDownload(item.entity.downloadId, allowNsfwContent = allowNsfw)
+                .onSuccess {
+                    _downloadNotice.value = if (item.bytesDownloaded > 0L) {
+                        "Resuming ${item.entity.title} from ${item.progressPercent}%"
+                    } else {
+                        "Restarting ${item.entity.title}"
+                    }
+                }
+                .onFailure { err ->
+                    _downloadNotice.value = err.message ?: "Could not resume download."
+                }
         }
     }
 

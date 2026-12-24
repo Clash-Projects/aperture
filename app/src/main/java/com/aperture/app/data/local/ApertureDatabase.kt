@@ -90,6 +90,16 @@ data class DownloadEntity(
     val fileName: String,
     val sizeBytes: Long = 0L,
     val createdAtMs: Long = System.currentTimeMillis(),
+    val sourceUrl: String = "",
+    val headersJson: String = "",
+    val subtitleUrl: String = "",
+    val status: String = "", // "" = legacy system DownloadManager row
+    val bytesDownloaded: Long = 0L,
+    val totalBytes: Long = 0L,
+    val localUri: String = "",
+    val subtitleLocalUri: String = "",
+    val isResumable: Boolean = true,
+    val errorMessage: String = "",
 )
 
 @Dao
@@ -202,6 +212,37 @@ interface DownloadDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: DownloadEntity)
 
+    @Query("SELECT * FROM downloads WHERE downloadId = :downloadId LIMIT 1")
+    suspend fun getById(downloadId: Long): DownloadEntity?
+
+    @Query("UPDATE downloads SET status = :status, bytesDownloaded = :bytesDownloaded, totalBytes = :totalBytes, errorMessage = :errorMessage WHERE downloadId = :downloadId")
+    suspend fun updateProgress(
+        downloadId: Long,
+        status: String,
+        bytesDownloaded: Long,
+        totalBytes: Long,
+        errorMessage: String = "",
+    )
+
+    @Query("UPDATE downloads SET status = :status, bytesDownloaded = :bytesDownloaded, totalBytes = :totalBytes, isResumable = :isResumable, errorMessage = :errorMessage WHERE downloadId = :downloadId")
+    suspend fun updateState(
+        downloadId: Long,
+        status: String,
+        bytesDownloaded: Long,
+        totalBytes: Long,
+        isResumable: Boolean,
+        errorMessage: String = "",
+    )
+
+    @Query("UPDATE downloads SET status = 'SUCCESSFUL', bytesDownloaded = :bytesDownloaded, totalBytes = :totalBytes, localUri = :localUri, subtitleLocalUri = :subtitleLocalUri, errorMessage = '' WHERE downloadId = :downloadId")
+    suspend fun markCompleted(
+        downloadId: Long,
+        bytesDownloaded: Long,
+        totalBytes: Long,
+        localUri: String,
+        subtitleLocalUri: String,
+    )
+
     @Query("DELETE FROM downloads WHERE downloadId = :downloadId")
     suspend fun deleteById(downloadId: Long)
 }
@@ -214,7 +255,7 @@ interface DownloadDao {
         RecentSearchEntity::class,
         DownloadEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class ApertureDatabase : RoomDatabase() {

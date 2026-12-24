@@ -1,11 +1,15 @@
 package com.aperture.app.data.download
 
 import android.app.DownloadManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.SystemClock
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
 import com.aperture.app.data.local.DownloadDao
 import com.aperture.app.data.local.DownloadEntity
 import com.aperture.app.data.network.TrackerBlocker
@@ -14,16 +18,36 @@ import com.aperture.app.domain.model.MediaDetail
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -42,6 +66,9 @@ data class DownloadItemUi(
     val bytesDownloaded: Long,
     val totalBytes: Long,
     val reason: Int = 0,
+    val canPauseOrResume: Boolean = false,
+    val isResumable: Boolean = true,
+    val errorMessage: String = "",
 ) {
     val isActive: Boolean
         get() = status == DownloadStatus.PENDING ||
@@ -49,13 +76,50 @@ data class DownloadItemUi(
             status == DownloadStatus.PAUSED
 }
 
+private data class LiveDownloadSnapshot(
+    val status: DownloadStatus,
+    val bytesDownloaded: Long,
+    val totalBytes: Long,
+    val isResumable: Boolean = true,
+    val errorMessage: String = "",
+)
+
 @Singleton
 class MediaDownloadManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val downloadDao: DownloadDao,
+    okHttpClient: OkHttpClient,
+    private val json: Json,
 ) {
-    private val downloadManager: DownloadManager?
+    private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val downloadHttpClient: OkHttpClient = okHttpClient.newBuilder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    private val activeJobs = ConcurrentHashMap<Long, Job>()
+    private val liveProgress = MutableStateFlow<Map<Long, LiveDownloadSnapshot>>(emptyMap())
+    private val idGenerator = AtomicLong(System.currentTimeMillis())
+
+    private val partDir: File
+        get() = File(context.filesDir, PART_DIR_NAME).apply {
+            if (!exists()) mkdirs()
+        }
+
+    private fun partFileFor(downloadId: Long): File = File(partDir, "$downloadId.part")
+
+    private val systemDownloadManager: DownloadManager?
         get() = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+
+    private fun nextDownloadId(): Long {
+        val now = System.currentTimeMillis()
+        while (true) {
+            val prev = idGenerator.get()
+            val candidate = maxOf(now, prev + 1L)
+            if (idGenerator.compareAndSet(prev, candidate)) return candidate
+        }
+    }
 
     suspend fun enqueueDownload(
         detail: MediaDetail,
@@ -80,10 +144,6 @@ class MediaDownloadManager @Inject constructor(
             )
         }
 
-        val dm = downloadManager ?: return@withContext Result.failure(
-            IllegalStateException("System Download Manager is unavailable on this device."),
-        )
-
         val rawVideoUrl = stream.url.trim()
         if (TrackerBlocker.isBlockedUrl(rawVideoUrl)) {
             return@withContext Result.failure(
@@ -99,6 +159,15 @@ class MediaDownloadManager @Inject constructor(
             )
         }
 
+        val cleanSubtitleUrl = subtitle?.url?.trim().orEmpty()
+            .takeIf { raw ->
+                raw.isNotBlank() &&
+                    !TrackerBlocker.isBlockedUrl(raw) &&
+                    (raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true))
+            }
+            ?.let { TrackerBlocker.stripTrackingParams(it) }
+            .orEmpty()
+
         val folderName = sanitizeSegment(item.title, fallback = "Video")
         val fileName = buildVideoFileName(
             title = item.title,
@@ -110,87 +179,11 @@ class MediaDownloadManager @Inject constructor(
         )
         val relativeDir = "Aperture/$folderName"
         val relativePath = "$relativeDir/$fileName"
-        val baseName = fileName.substringBeforeLast('.')
 
-        val displayTitle = buildString {
-            append(item.title.ifBlank { "Aperture Video" })
-            if (season > 0 && episode > 0) {
-                append(" • S${season}E${episode.toString().padStart(2, '0')}")
-            }
-            if (stream.qualityLabel.isNotBlank()) {
-                append(" (${stream.qualityLabel})")
-            }
-        }
-
-        val videoDownloadId = try {
-            val request = DownloadManager.Request(videoUri)
-                .setTitle(displayTitle)
-                .setDescription(
-                    if (subtitle != null) {
-                        "Saving with ${subtitle.languageName} subtitles"
-                    } else {
-                        "Saving to Downloads/$relativeDir"
-                    },
-                )
-                .setMimeType(guessMimeType(fileName))
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setAllowedOverMetered(true)
-                .setAllowedOverRoaming(true)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, relativePath)
-
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-                @Suppress("DEPRECATION")
-                request.allowScanningByMediaScanner()
-            }
-
-            stream.headers.forEach { (key, value) ->
-                if (key.isNotBlank() && value.isNotBlank()) {
-                    request.addRequestHeader(key, value)
-                }
-            }
-
-            dm.enqueue(request)
-        } catch (err: Exception) {
-            return@withContext Result.failure(
-                IllegalStateException(err.message ?: "Unable to start download."),
-            )
-        }
-
-        var subtitleDownloadId = -1L
-        if (subtitle != null && subtitle.url.isNotBlank()) {
-            val rawSubUrl = subtitle.url.trim()
-            if (!TrackerBlocker.isBlockedUrl(rawSubUrl)) {
-                val cleanSubUrl = TrackerBlocker.stripTrackingParams(rawSubUrl)
-                val subUri = runCatching { Uri.parse(cleanSubUrl) }.getOrNull()
-                val subScheme = subUri?.scheme?.lowercase(Locale.ROOT)
-                if (subUri != null && (subScheme == "http" || subScheme == "https")) {
-                    val subExt = buildSubtitleExtension(subtitle.url)
-                    val subFileName = "$baseName$subExt"
-                    val subRelativePath = "$relativeDir/$subFileName"
-                    runCatching {
-                        val subRequest = DownloadManager.Request(subUri)
-                            .setTitle("$displayTitle • ${subtitle.languageName} Subtitles")
-                            .setDescription("Subtitle file saved beside video")
-                            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-                            .setAllowedOverMetered(true)
-                            .setAllowedOverRoaming(true)
-                            .setDestinationInExternalPublicDir(
-                                Environment.DIRECTORY_DOWNLOADS,
-                                subRelativePath,
-                            )
-                        stream.headers.forEach { (key, value) ->
-                            if (key.isNotBlank() && value.isNotBlank()) {
-                                subRequest.addRequestHeader(key, value)
-                            }
-                        }
-                        subtitleDownloadId = dm.enqueue(subRequest)
-                    }
-                }
-            }
-        }
-
+        val downloadId = nextDownloadId()
+        val headersJson = encodeHeaders(stream.headers, json)
         val entity = DownloadEntity(
-            downloadId = videoDownloadId,
+            downloadId = downloadId,
             subjectId = subjectIdOverride?.ifBlank { item.id } ?: item.id,
             detailPath = item.detailPath,
             title = item.title,
@@ -202,14 +195,442 @@ class MediaDownloadManager @Inject constructor(
             qualityLabel = stream.qualityLabel.ifBlank { stream.format },
             audioLabel = audioLabel.trim(),
             subtitleLabel = subtitle?.languageName?.trim().orEmpty(),
-            subtitleDownloadId = subtitleDownloadId,
+            subtitleDownloadId = -1L,
             relativePath = relativePath,
             fileName = fileName,
             sizeBytes = stream.sizeBytes.coerceAtLeast(0L),
             createdAtMs = System.currentTimeMillis(),
+            sourceUrl = cleanVideoUrl,
+            headersJson = headersJson,
+            subtitleUrl = cleanSubtitleUrl,
+            status = DownloadStatus.PENDING.name,
+            bytesDownloaded = 0L,
+            totalBytes = stream.sizeBytes.coerceAtLeast(0L),
+            isResumable = true,
         )
+
         downloadDao.insert(entity)
+        liveProgress.update { map ->
+            map + (
+                downloadId to LiveDownloadSnapshot(
+                    status = DownloadStatus.PENDING,
+                    bytesDownloaded = 0L,
+                    totalBytes = entity.totalBytes,
+                )
+            )
+        }
+        startManagedDownloadJob(entity)
         Result.success(entity)
+    }
+
+    suspend fun pauseDownload(downloadId: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        val entity = downloadDao.getById(downloadId)
+            ?: return@withContext Result.failure(IllegalArgumentException("Download not found."))
+        if (entity.status.isBlank() || entity.sourceUrl.isBlank()) {
+            return@withContext Result.failure(
+                IllegalStateException("This download uses the legacy system manager and can't be paused."),
+            )
+        }
+        if (entity.status == DownloadStatus.SUCCESSFUL.name) {
+            return@withContext Result.success(Unit)
+        }
+
+        val runningJob = activeJobs.remove(downloadId)
+        runningJob?.cancelAndJoin()
+
+        val partBytes = partFileFor(downloadId).takeIf { it.exists() }?.length()
+            ?: entity.bytesDownloaded
+        val knownTotal = maxOf(entity.totalBytes, entity.sizeBytes)
+
+        liveProgress.update { map ->
+            map + (
+                downloadId to LiveDownloadSnapshot(
+                    status = DownloadStatus.PAUSED,
+                    bytesDownloaded = partBytes,
+                    totalBytes = knownTotal,
+                    isResumable = entity.isResumable,
+                )
+            )
+        }
+        downloadDao.updateProgress(
+            downloadId = downloadId,
+            status = DownloadStatus.PAUSED.name,
+            bytesDownloaded = partBytes,
+            totalBytes = knownTotal,
+            errorMessage = "",
+        )
+        Result.success(Unit)
+    }
+
+    suspend fun resumeDownload(
+        downloadId: Long,
+        allowNsfwContent: Boolean,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val entity = downloadDao.getById(downloadId)
+            ?: return@withContext Result.failure(IllegalArgumentException("Download not found."))
+        if (entity.status.isBlank() || entity.sourceUrl.isBlank()) {
+            return@withContext Result.failure(
+                IllegalStateException("This download can't be resumed. Please start it again."),
+            )
+        }
+        if (!allowNsfwContent && !ContentSafetyFilter.isSafeMetadata(entity.title, entity.detailPath)) {
+            return@withContext Result.failure(
+                SecurityException("Download blocked: NSFW / 18+ content is turned off in Settings."),
+            )
+        }
+        if (TrackerBlocker.isBlockedUrl(entity.sourceUrl)) {
+            return@withContext Result.failure(
+                SecurityException("Download blocked: URL belongs to a known tracker or ad host."),
+            )
+        }
+        if (entity.status == DownloadStatus.SUCCESSFUL.name) {
+            return@withContext Result.success(Unit)
+        }
+        if (activeJobs[downloadId]?.isActive == true) {
+            return@withContext Result.success(Unit)
+        }
+
+        val currentBytes = partFileFor(downloadId).takeIf { it.exists() }?.length() ?: 0L
+        val knownTotal = maxOf(entity.totalBytes, entity.sizeBytes)
+        downloadDao.updateProgress(
+            downloadId = downloadId,
+            status = DownloadStatus.PENDING.name,
+            bytesDownloaded = currentBytes,
+            totalBytes = knownTotal,
+            errorMessage = "",
+        )
+        liveProgress.update { map ->
+            map + (
+                downloadId to LiveDownloadSnapshot(
+                    status = DownloadStatus.PENDING,
+                    bytesDownloaded = currentBytes,
+                    totalBytes = knownTotal,
+                    isResumable = entity.isResumable,
+                )
+            )
+        }
+        startManagedDownloadJob(entity.copy(bytesDownloaded = currentBytes, totalBytes = knownTotal))
+        Result.success(Unit)
+    }
+
+    private fun startManagedDownloadJob(entity: DownloadEntity) {
+        val id = entity.downloadId
+        val previous = activeJobs.remove(id)
+        previous?.cancel()
+        val job = downloadScope.launch {
+            try {
+                executeResumableDownload(entity)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (err: Exception) {
+                val partialBytes = partFileFor(id).takeIf { it.exists() }?.length() ?: entity.bytesDownloaded
+                val msg = err.message?.take(120)?.ifBlank { "Download failed." } ?: "Download failed."
+                liveProgress.update { map ->
+                    map + (
+                        id to LiveDownloadSnapshot(
+                            status = DownloadStatus.FAILED,
+                            bytesDownloaded = partialBytes,
+                            totalBytes = maxOf(entity.totalBytes, entity.sizeBytes),
+                            isResumable = entity.isResumable,
+                            errorMessage = msg,
+                        )
+                    )
+                }
+                downloadDao.updateProgress(
+                    downloadId = id,
+                    status = DownloadStatus.FAILED.name,
+                    bytesDownloaded = partialBytes,
+                    totalBytes = maxOf(entity.totalBytes, entity.sizeBytes),
+                    errorMessage = msg,
+                )
+            } finally {
+                val me = currentCoroutineContext()[Job]
+                if (me != null) {
+                    activeJobs.remove(id, me)
+                }
+            }
+        }
+        activeJobs[id] = job
+    }
+
+    private suspend fun executeResumableDownload(entity: DownloadEntity) {
+        val id = entity.downloadId
+        val partFile = partFileFor(id)
+        var startBytes = if (partFile.exists()) partFile.length().coerceAtLeast(0L) else 0L
+        var totalBytes = maxOf(entity.totalBytes, entity.sizeBytes)
+        var isResumable = true
+        val headers = decodeHeaders(entity.headersJson, json)
+
+        val requestBuilder = Request.Builder().url(entity.sourceUrl)
+        headers.forEach { (k, v) ->
+            if (k.isNotBlank() && v.isNotBlank() && !k.equals("Range", ignoreCase = true)) {
+                requestBuilder.header(k, v)
+            }
+        }
+        if (startBytes > 0L) {
+            requestBuilder.header("Range", "bytes=$startBytes-")
+        }
+
+        val call = downloadHttpClient.newCall(requestBuilder.build())
+        val response = try {
+            call.execute()
+        } catch (err: Exception) {
+            currentCoroutineContext().ensureActive()
+            throw err
+        }
+
+        val alreadyCompleteFrom416 = response.code == 416 &&
+            startBytes > 0L &&
+            (totalBytes <= 0L || startBytes >= totalBytes)
+
+        if (!alreadyCompleteFrom416) {
+            response.use { res ->
+                if (res.code == 416 && startBytes > 0L) {
+                    // Stale/mismatched partial file; clean up and restart from byte 0
+                    partFile.delete()
+                    executeResumableDownload(entity.copy(bytesDownloaded = 0L))
+                    return
+                }
+                if (!res.isSuccessful) {
+                    throw IllegalStateException("Server returned HTTP ${res.code}.")
+                }
+
+                val isPartial = res.code == 206
+                val acceptsRanges = res.header("Accept-Ranges")
+                    ?.contains("bytes", ignoreCase = true) == true
+                isResumable = isPartial || acceptsRanges
+
+                val body = res.body ?: throw IllegalStateException("Empty response body.")
+                val contentLength = body.contentLength()
+                val appendMode = if (isPartial && startBytes > 0L) {
+                    val rangeTotal = parseContentRangeTotal(res.header("Content-Range"))
+                    if (rangeTotal > 0L) {
+                        totalBytes = rangeTotal
+                    } else if (contentLength > 0L) {
+                        totalBytes = startBytes + contentLength
+                    }
+                    true
+                } else {
+                    startBytes = 0L
+                    if (contentLength > 0L) {
+                        totalBytes = contentLength
+                    }
+                    false
+                }
+
+                liveProgress.update { map ->
+                    map + (
+                        id to LiveDownloadSnapshot(
+                            status = DownloadStatus.RUNNING,
+                            bytesDownloaded = startBytes,
+                            totalBytes = totalBytes,
+                            isResumable = isResumable,
+                        )
+                    )
+                }
+                downloadDao.updateState(
+                    downloadId = id,
+                    status = DownloadStatus.RUNNING.name,
+                    bytesDownloaded = startBytes,
+                    totalBytes = totalBytes,
+                    isResumable = isResumable,
+                    errorMessage = "",
+                )
+
+                var downloaded = startBytes
+                var lastUiUpdateMs = 0L
+                var lastDbUpdateMs = SystemClock.elapsedRealtime()
+                val buffer = ByteArray(DOWNLOAD_BUFFER_SIZE)
+
+                body.byteStream().use { input ->
+                    FileOutputStream(partFile, appendMode).use { output ->
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+
+                            val now = SystemClock.elapsedRealtime()
+                            if (now - lastUiUpdateMs >= UI_UPDATE_INTERVAL_MS) {
+                                lastUiUpdateMs = now
+                                liveProgress.update { map ->
+                                    map + (
+                                        id to LiveDownloadSnapshot(
+                                            status = DownloadStatus.RUNNING,
+                                            bytesDownloaded = downloaded,
+                                            totalBytes = totalBytes,
+                                            isResumable = isResumable,
+                                        )
+                                    )
+                                }
+                            }
+                            if (now - lastDbUpdateMs >= DB_UPDATE_INTERVAL_MS) {
+                                lastDbUpdateMs = now
+                                downloadDao.updateProgress(
+                                    downloadId = id,
+                                    status = DownloadStatus.RUNNING.name,
+                                    bytesDownloaded = downloaded,
+                                    totalBytes = totalBytes,
+                                )
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+            }
+        } else {
+            response.close()
+        }
+
+        currentCoroutineContext().ensureActive()
+        val finalSize = partFile.length()
+        if (finalSize <= 0L) {
+            throw IllegalStateException("Downloaded file was empty.")
+        }
+
+        val savedVideoUri = persistCompletedFile(
+            partFile = partFile,
+            relativePath = entity.relativePath,
+            fileName = entity.fileName,
+            mimeType = guessMimeType(entity.fileName),
+        )
+        partFile.delete()
+
+        val savedSubtitleUri = if (entity.subtitleUrl.isNotBlank()) {
+            runCatching {
+                saveSubtitleBesideVideo(
+                    subtitleUrl = entity.subtitleUrl,
+                    headers = headers,
+                    relativeDir = entity.relativePath.substringBeforeLast('/', "Aperture"),
+                    videoFileName = entity.fileName,
+                )
+            }.getOrDefault("")
+        } else {
+            ""
+        }
+
+        val effectiveTotal = if (totalBytes > 0L) maxOf(totalBytes, finalSize) else finalSize
+        liveProgress.update { map ->
+            map + (
+                id to LiveDownloadSnapshot(
+                    status = DownloadStatus.SUCCESSFUL,
+                    bytesDownloaded = finalSize,
+                    totalBytes = effectiveTotal,
+                    isResumable = true,
+                )
+            )
+        }
+        downloadDao.markCompleted(
+            downloadId = id,
+            bytesDownloaded = finalSize,
+            totalBytes = effectiveTotal,
+            localUri = savedVideoUri,
+            subtitleLocalUri = savedSubtitleUri,
+        )
+    }
+
+    private fun persistCompletedFile(
+        partFile: File,
+        relativePath: String,
+        fileName: String,
+        mimeType: String,
+    ): String {
+        val relativeDir = relativePath.substringBeforeLast('/', "Aperture")
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$relativeDir")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Could not create file in Downloads.")
+            try {
+                resolver.openOutputStream(uri)?.use { out ->
+                    partFile.inputStream().use { input ->
+                        input.copyTo(out, DOWNLOAD_BUFFER_SIZE)
+                    }
+                } ?: throw IllegalStateException("Could not write video to Downloads.")
+                val done = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                resolver.update(uri, done, null, null)
+                uri.toString()
+            } catch (err: Exception) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw err
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val downloadsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val destFile = File(downloadsRoot, relativePath)
+            destFile.parentFile?.mkdirs()
+            partFile.inputStream().use { input ->
+                FileOutputStream(destFile).use { out ->
+                    input.copyTo(out, DOWNLOAD_BUFFER_SIZE)
+                }
+            }
+            Uri.fromFile(destFile).toString()
+        }
+    }
+
+    private fun saveSubtitleBesideVideo(
+        subtitleUrl: String,
+        headers: Map<String, String>,
+        relativeDir: String,
+        videoFileName: String,
+    ): String {
+        val baseName = videoFileName.substringBeforeLast('.')
+        val subExt = buildSubtitleExtension(subtitleUrl)
+        val subFileName = "$baseName$subExt"
+        val subMime = when (subExt) {
+            ".vtt" -> "text/vtt"
+            else -> "application/x-subrip"
+        }
+        val reqBuilder = Request.Builder().url(subtitleUrl)
+        headers.forEach { (k, v) ->
+            if (k.isNotBlank() && v.isNotBlank() && !k.equals("Range", ignoreCase = true)) {
+                reqBuilder.header(k, v)
+            }
+        }
+        downloadHttpClient.newCall(reqBuilder.build()).execute().use { res ->
+            if (!res.isSuccessful) return ""
+            val body = res.body ?: return ""
+            val bytes = body.bytes()
+            if (bytes.isEmpty()) return ""
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, subFileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, subMime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$relativeDir")
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return ""
+                try {
+                    resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return ""
+                    resolver.update(
+                        uri,
+                        ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
+                        null,
+                        null,
+                    )
+                    uri.toString()
+                } catch (_: Exception) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    ""
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val downloadsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val dest = File(downloadsRoot, "$relativeDir/$subFileName")
+                dest.parentFile?.mkdirs()
+                dest.writeBytes(bytes)
+                Uri.fromFile(dest).toString()
+            }
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -218,30 +639,150 @@ class MediaDownloadManager @Inject constructor(
             if (entities.isEmpty()) {
                 flowOf(emptyList())
             } else {
-                flow {
-                    while (true) {
-                        val snapshot = querySnapshot(entities)
-                        emit(snapshot)
-                        val hasActive = snapshot.any { it.isActive }
-                        if (!hasActive) break
-                        delay(POLL_INTERVAL_MS)
+                val legacyEntities = entities.filter { it.status.isBlank() }
+                val legacyFlow = if (legacyEntities.isEmpty()) {
+                    flowOf(emptyMap<Long, DownloadQueryState>())
+                } else {
+                    flow {
+                        while (true) {
+                            val map = queryLegacySnapshot(legacyEntities)
+                            emit(map)
+                            val hasActiveLegacy = map.values.any {
+                                it.status == DownloadStatus.PENDING ||
+                                    it.status == DownloadStatus.RUNNING ||
+                                    it.status == DownloadStatus.PAUSED
+                            }
+                            if (!hasActiveLegacy) break
+                            delay(POLL_INTERVAL_MS)
+                        }
+                    }.flowOn(Dispatchers.IO)
+                }
+
+                combine(legacyFlow, liveProgress) { legacyMap, liveMap ->
+                    entities.map { entity ->
+                        if (entity.status.isBlank()) {
+                            mapLegacyEntity(entity, legacyMap[entity.downloadId])
+                        } else {
+                            mapManagedEntity(entity, liveMap[entity.downloadId])
+                        }
                     }
-                }.flowOn(Dispatchers.IO)
+                }
             }
         }
+
+    private fun mapManagedEntity(
+        entity: DownloadEntity,
+        live: LiveDownloadSnapshot?,
+    ): DownloadItemUi {
+        val jobRunning = activeJobs[entity.downloadId]?.isActive == true
+        val dbStatus = runCatching { DownloadStatus.valueOf(entity.status) }
+            .getOrDefault(DownloadStatus.FAILED)
+
+        val effectiveStatus = when {
+            live != null && jobRunning -> live.status
+            live != null && live.status == DownloadStatus.SUCCESSFUL -> DownloadStatus.SUCCESSFUL
+            dbStatus == DownloadStatus.SUCCESSFUL -> DownloadStatus.SUCCESSFUL
+            (dbStatus == DownloadStatus.RUNNING || dbStatus == DownloadStatus.PENDING) && !jobRunning ->
+                // Process died while active — show PAUSED so user can resume from exact partial bytes
+                DownloadStatus.PAUSED
+            live != null -> live.status
+            else -> dbStatus
+        }
+
+        val partLen = if (effectiveStatus != DownloadStatus.SUCCESSFUL) {
+            partFileFor(entity.downloadId).takeIf { it.exists() }?.length()
+        } else {
+            null
+        }
+        val bytes = when {
+            live != null && jobRunning -> live.bytesDownloaded
+            partLen != null && partLen > 0L -> partLen
+            live != null -> live.bytesDownloaded
+            else -> entity.bytesDownloaded
+        }.coerceAtLeast(0L)
+
+        val total = maxOf(live?.totalBytes ?: 0L, entity.totalBytes, entity.sizeBytes)
+        val percent = when {
+            effectiveStatus == DownloadStatus.SUCCESSFUL -> 100
+            total > 0L -> ((bytes * 100L) / total).toInt().coerceIn(0, 99)
+            else -> 0
+        }
+        val error = when {
+            effectiveStatus == DownloadStatus.FAILED -> live?.errorMessage?.ifBlank { entity.errorMessage }
+                ?: entity.errorMessage
+            else -> ""
+        }
+        val canToggle = effectiveStatus != DownloadStatus.SUCCESSFUL && entity.sourceUrl.isNotBlank()
+        return DownloadItemUi(
+            entity = entity,
+            status = effectiveStatus,
+            progressPercent = percent,
+            bytesDownloaded = bytes,
+            totalBytes = total,
+            canPauseOrResume = canToggle,
+            isResumable = live?.isResumable ?: entity.isResumable,
+            errorMessage = error,
+        )
+    }
+
+    private fun mapLegacyEntity(
+        entity: DownloadEntity,
+        st: DownloadQueryState?,
+    ): DownloadItemUi {
+        if (st == null) {
+            return DownloadItemUi(
+                entity = entity,
+                status = DownloadStatus.FAILED,
+                progressPercent = 0,
+                bytesDownloaded = 0L,
+                totalBytes = entity.sizeBytes,
+                reason = -1,
+                canPauseOrResume = false,
+            )
+        }
+        val effectiveTotal = if (st.totalBytes > 0L) st.totalBytes else entity.sizeBytes
+        val percent = when {
+            st.status == DownloadStatus.SUCCESSFUL -> 100
+            effectiveTotal > 0L -> ((st.bytesDownloaded * 100L) / effectiveTotal).toInt().coerceIn(0, 99)
+            else -> 0
+        }
+        return DownloadItemUi(
+            entity = entity,
+            status = st.status,
+            progressPercent = percent,
+            bytesDownloaded = st.bytesDownloaded,
+            totalBytes = effectiveTotal,
+            reason = st.reason,
+            canPauseOrResume = false,
+        )
+    }
 
     fun observeSubjectDownloads(subjectId: String): Flow<List<DownloadEntity>> =
         downloadDao.observeForSubject(subjectId)
 
-    fun buildInAppPlaybackPayload(entity: DownloadEntity): com.aperture.app.ui.screens.details.PlaybackLaunchPayload? {
-        val dm = downloadManager ?: return null
-        val videoUri = runCatching { dm.getUriForDownloadedFile(entity.downloadId) }.getOrNull()
-            ?: return null
-        val subtitleUri = if (entity.subtitleDownloadId > 0L) {
-            runCatching { dm.getUriForDownloadedFile(entity.subtitleDownloadId) }.getOrNull()
-        } else {
-            null
+    private fun resolvePlayableUri(entity: DownloadEntity, isSubtitle: Boolean = false): Uri? {
+        val stored = if (isSubtitle) entity.subtitleLocalUri else entity.localUri
+        if (stored.isNotBlank()) {
+            val uri = runCatching { Uri.parse(stored) }.getOrNull() ?: return null
+            val exists = when (uri.scheme?.lowercase(Locale.ROOT)) {
+                "file" -> uri.path?.let { File(it).exists() } == true
+                "content" -> runCatching {
+                    context.contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false
+                }.getOrDefault(false)
+                else -> false
+            }
+            return if (exists) uri else null
         }
+        if (entity.status.isNotBlank()) return null
+        val dm = systemDownloadManager ?: return null
+        val targetId = if (isSubtitle) entity.subtitleDownloadId else entity.downloadId
+        if (targetId <= 0L) return null
+        return runCatching { dm.getUriForDownloadedFile(targetId) }.getOrNull()
+    }
+
+    fun buildInAppPlaybackPayload(entity: DownloadEntity): com.aperture.app.ui.screens.details.PlaybackLaunchPayload? {
+        val videoUri = resolvePlayableUri(entity, isSubtitle = false) ?: return null
+        val subtitleUri = resolvePlayableUri(entity, isSubtitle = true)
         val formatLabel = entity.fileName.substringAfterLast('.', "MP4").uppercase(Locale.ROOT)
         val resolutionInt = entity.qualityLabel.filter { it.isDigit() }.toIntOrNull() ?: 0
         val stream = StreamSource(
@@ -250,7 +791,7 @@ class MediaDownloadManager @Inject constructor(
             qualityLabel = entity.qualityLabel.ifBlank { formatLabel },
             resolution = resolutionInt,
             format = formatLabel,
-            sizeBytes = entity.sizeBytes,
+            sizeBytes = maxOf(entity.totalBytes, entity.sizeBytes),
             codec = "Offline",
             providerId = "offline_download",
             providerName = "Downloaded",
@@ -261,7 +802,7 @@ class MediaDownloadManager @Inject constructor(
             val langCode = langName.take(2).lowercase(Locale.ROOT)
             listOf(
                 SubtitleTrack(
-                    id = "download_sub_${entity.subtitleDownloadId}",
+                    id = "download_sub_${entity.downloadId}",
                     languageCode = langCode,
                     languageName = langName,
                     url = subtitleUri.toString(),
@@ -287,12 +828,21 @@ class MediaDownloadManager @Inject constructor(
     }
 
     fun openWithExternalPlayer(entity: DownloadEntity): Boolean {
-        val dm = downloadManager ?: return false
-        val uri = runCatching { dm.getUriForDownloadedFile(entity.downloadId) }.getOrNull()
-            ?: return false
+        val rawUri = resolvePlayableUri(entity, isSubtitle = false) ?: return false
+        val shareableUri = if (rawUri.scheme.equals("file", ignoreCase = true) && rawUri.path != null) {
+            runCatching {
+                FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    File(rawUri.path!!),
+                )
+            }.getOrDefault(rawUri)
+        } else {
+            rawUri
+        }
         val mime = guessMimeType(entity.fileName)
         val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mime)
+            setDataAndType(shareableUri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -307,27 +857,44 @@ class MediaDownloadManager @Inject constructor(
     }
 
     suspend fun removeDownload(entity: DownloadEntity) = withContext(Dispatchers.IO) {
-        val dm = downloadManager
-        if (dm != null) {
-            runCatching { dm.remove(entity.downloadId) }
-            if (entity.subtitleDownloadId > 0L) {
-                runCatching { dm.remove(entity.subtitleDownloadId) }
+        val runningJob = activeJobs.remove(entity.downloadId)
+        runningJob?.cancelAndJoin()
+        liveProgress.update { it - entity.downloadId }
+
+        // Remove temp .part file
+        runCatching { partFileFor(entity.downloadId).delete() }
+
+        // Remove saved file (managed) or legacy DownloadManager entry
+        if (entity.localUri.isNotBlank()) {
+            deleteStoredUri(entity.localUri)
+        }
+        if (entity.subtitleLocalUri.isNotBlank()) {
+            deleteStoredUri(entity.subtitleLocalUri)
+        }
+        if (entity.status.isBlank()) {
+            val dm = systemDownloadManager
+            if (dm != null) {
+                runCatching { dm.remove(entity.downloadId) }
+                if (entity.subtitleDownloadId > 0L) {
+                    runCatching { dm.remove(entity.subtitleDownloadId) }
+                }
             }
         }
         downloadDao.deleteById(entity.downloadId)
     }
 
-    private fun querySnapshot(entities: List<DownloadEntity>): List<DownloadItemUi> {
-        val dm = downloadManager ?: return entities.map { entity ->
-            DownloadItemUi(
-                entity = entity,
-                status = DownloadStatus.FAILED,
-                progressPercent = 0,
-                bytesDownloaded = 0L,
-                totalBytes = entity.sizeBytes,
-            )
+    private fun deleteStoredUri(rawUri: String) {
+        runCatching {
+            val uri = Uri.parse(rawUri)
+            when (uri.scheme?.lowercase(Locale.ROOT)) {
+                "content" -> context.contentResolver.delete(uri, null, null)
+                "file" -> uri.path?.let { File(it).delete() }
+            }
         }
+    }
 
+    private fun queryLegacySnapshot(entities: List<DownloadEntity>): Map<Long, DownloadQueryState> {
+        val dm = systemDownloadManager ?: return emptyMap()
         val statusMap = HashMap<Long, DownloadQueryState>(entities.size)
         val ids = entities.map { it.downloadId }.toLongArray()
         val query = DownloadManager.Query().setFilterById(*ids)
@@ -357,35 +924,7 @@ class MediaDownloadManager @Inject constructor(
                 }
             }
         }
-
-        return entities.map { entity ->
-            val st = statusMap[entity.downloadId]
-            if (st == null) {
-                DownloadItemUi(
-                    entity = entity,
-                    status = DownloadStatus.FAILED,
-                    progressPercent = 0,
-                    bytesDownloaded = 0L,
-                    totalBytes = entity.sizeBytes,
-                    reason = -1,
-                )
-            } else {
-                val effectiveTotal = if (st.totalBytes > 0L) st.totalBytes else entity.sizeBytes
-                val percent = when {
-                    st.status == DownloadStatus.SUCCESSFUL -> 100
-                    effectiveTotal > 0L -> ((st.bytesDownloaded * 100L) / effectiveTotal).toInt().coerceIn(0, 99)
-                    else -> 0
-                }
-                DownloadItemUi(
-                    entity = entity,
-                    status = st.status,
-                    progressPercent = percent,
-                    bytesDownloaded = st.bytesDownloaded,
-                    totalBytes = effectiveTotal,
-                    reason = st.reason,
-                )
-            }
-        }
+        return statusMap
     }
 
     private data class DownloadQueryState(
@@ -397,6 +936,30 @@ class MediaDownloadManager @Inject constructor(
 
     companion object {
         private const val POLL_INTERVAL_MS = 1200L
+        private const val UI_UPDATE_INTERVAL_MS = 250L
+        private const val DB_UPDATE_INTERVAL_MS = 1500L
+        private const val DOWNLOAD_BUFFER_SIZE = 64 * 1024
+        private const val PART_DIR_NAME = "downloads_part"
+
+        fun parseContentRangeTotal(contentRange: String?): Long {
+            val raw = contentRange?.trim()?.takeIf { it.isNotEmpty() } ?: return -1L
+            val slashIdx = raw.lastIndexOf('/')
+            if (slashIdx < 0 || slashIdx >= raw.lastIndex) return -1L
+            val totalPart = raw.substring(slashIdx + 1).trim()
+            if (totalPart == "*") return -1L
+            return totalPart.toLongOrNull()?.takeIf { it > 0L } ?: -1L
+        }
+
+        fun encodeHeaders(headers: Map<String, String>, json: Json): String {
+            val cleaned = headers.filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+            if (cleaned.isEmpty()) return ""
+            return runCatching { json.encodeToString(cleaned) }.getOrDefault("")
+        }
+
+        fun decodeHeaders(raw: String, json: Json): Map<String, String> {
+            if (raw.isBlank()) return emptyMap()
+            return runCatching { json.decodeFromString<Map<String, String>>(raw) }.getOrDefault(emptyMap())
+        }
 
         fun isDirectDownloadable(stream: StreamSource): Boolean {
             val fmt = stream.format.trim().uppercase(Locale.ROOT)

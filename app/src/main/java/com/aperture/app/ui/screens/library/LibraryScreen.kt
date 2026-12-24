@@ -38,8 +38,10 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -444,6 +446,8 @@ fun LibraryScreen(
                                 item = item,
                                 onPlayInApp = { viewModel.playDownloadInApp(item, onPlayDownload) },
                                 onPlayExternally = { viewModel.playDownloadExternally(item) },
+                                onPause = { viewModel.pauseDownload(item) },
+                                onResume = { viewModel.resumeDownload(item) },
                                 onDelete = { viewModel.deleteDownload(item) },
                             )
                         }
@@ -468,6 +472,8 @@ private fun DownloadCompactCard(
     item: DownloadItemUi,
     onPlayInApp: () -> Unit,
     onPlayExternally: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val allowNsfw = LocalAllowNsfw.current
@@ -485,12 +491,24 @@ private fun DownloadCompactCard(
                 else -> "Downloading…"
             }
         }
-        DownloadStatus.PAUSED -> "Paused • ${item.progressPercent}%"
+        DownloadStatus.PAUSED -> {
+            val down = MediaDownloadManager.formatBytes(item.bytesDownloaded)
+            val total = MediaDownloadManager.formatBytes(item.totalBytes)
+            val base = when {
+                down.isNotBlank() && total.isNotBlank() -> "Paused • ${item.progressPercent}% • $down / $total"
+                item.progressPercent > 0 -> "Paused • ${item.progressPercent}%"
+                down.isNotBlank() -> "Paused • $down"
+                else -> "Paused"
+            }
+            if (!item.isResumable && item.bytesDownloaded > 0L) "$base • Restarts on resume" else base
+        }
         DownloadStatus.SUCCESSFUL -> {
             val size = MediaDownloadManager.formatBytes(item.totalBytes)
             if (size.isNotBlank()) "Ready • $size • Downloads/Aperture" else "Ready • Downloads/Aperture"
         }
-        DownloadStatus.FAILED -> if (item.reason == -1) "File removed from Downloads" else "Download failed"
+        DownloadStatus.FAILED -> item.errorMessage.ifBlank {
+            if (item.reason == -1) "File removed from Downloads" else "Download failed"
+        }
     }
 
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
@@ -575,33 +593,132 @@ private fun DownloadCompactCard(
 
             if (item.isActive) {
                 val trackBg = if (isExpressive) ApertureColors.AccentContainer.copy(alpha = 0.55f) else ApertureColors.CharcoalElevated
-                if (item.totalBytes > 0L) {
-                    ApertureWavyProgressBar(
-                        progress = (item.progressPercent / 100f).coerceIn(0f, 1f),
-                        color = ApertureColors.AccentWhite,
-                        trackColor = trackBg,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    ApertureWavyProgressBar(
-                        progress = null,
-                        color = ApertureColors.AccentWhite,
-                        trackColor = trackBg,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                val isPaused = item.status == DownloadStatus.PAUSED
+                val barColor = if (isPaused) ApertureColors.TextSecondary else ApertureColors.AccentWhite
+                val animate = item.status == DownloadStatus.RUNNING
+                when {
+                    item.totalBytes > 0L -> {
+                        ApertureWavyProgressBar(
+                            progress = (item.progressPercent / 100f).coerceIn(0f, 1f),
+                            color = barColor,
+                            trackColor = trackBg,
+                            animateWave = animate,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    isPaused -> {
+                        ApertureWavyProgressBar(
+                            progress = 0f,
+                            color = barColor,
+                            trackColor = trackBg,
+                            animateWave = false,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    else -> {
+                        ApertureWavyProgressBar(
+                            progress = null,
+                            color = barColor,
+                            trackColor = trackBg,
+                            animateWave = animate,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
 
+            val pillShape = RoundedCornerShape(999.dp)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (item.canPauseOrResume && (item.status == DownloadStatus.RUNNING || item.status == DownloadStatus.PENDING)) {
+                    TextButton(
+                        onClick = onPause,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .apertureFocusRing(shape = pillShape, borderWidth = 2.dp)
+                            .testTag("saved_download_pause_${entity.downloadId}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Pause,
+                            contentDescription = "Pause download",
+                            tint = ApertureColors.AccentWhite,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Pause",
+                            color = ApertureColors.AccentWhite,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                } else if (item.canPauseOrResume && item.status == DownloadStatus.PAUSED) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(pillShape)
+                            .apertureFocusRing(shape = pillShape, borderWidth = 2.dp)
+                            .clickable(onClick = onResume)
+                            .padding(horizontal = 2.dp)
+                            .testTag("saved_download_resume_${entity.downloadId}"),
+                    ) {
+                        Surface(
+                            shape = pillShape,
+                            color = ApertureColors.AccentWhite,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Resume download",
+                                    tint = ApertureColors.OnAccent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Resume",
+                                    color = ApertureColors.OnAccent,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                } else if (item.canPauseOrResume && item.status == DownloadStatus.FAILED) {
+                    val canContinuePartial = item.bytesDownloaded > 0L
+                    TextButton(
+                        onClick = onResume,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .apertureFocusRing(shape = pillShape, borderWidth = 2.dp)
+                            .testTag("saved_download_retry_${entity.downloadId}"),
+                    ) {
+                        Icon(
+                            imageVector = if (canContinuePartial) Icons.Rounded.PlayArrow else Icons.Rounded.Refresh,
+                            contentDescription = if (canContinuePartial) "Resume download" else "Retry download",
+                            tint = ApertureColors.AccentWhite,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (canContinuePartial) "Resume" else "Retry",
+                            color = ApertureColors.AccentWhite,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+
                 if (item.status == DownloadStatus.SUCCESSFUL) {
                     TextButton(
                         onClick = onPlayInApp,
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
+                            .apertureFocusRing(shape = pillShape, borderWidth = 2.dp)
                             .testTag("saved_download_play_${entity.downloadId}"),
                     ) {
                         Icon(
@@ -619,7 +736,9 @@ private fun DownloadCompactCard(
                     }
                     IconButton(
                         onClick = onPlayExternally,
-                        modifier = Modifier.testTag("saved_download_external_${entity.downloadId}"),
+                        modifier = Modifier
+                            .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                            .testTag("saved_download_external_${entity.downloadId}"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.OpenInNew,
@@ -631,7 +750,9 @@ private fun DownloadCompactCard(
                 }
                 IconButton(
                     onClick = onDelete,
-                    modifier = Modifier.testTag("saved_download_delete_${entity.downloadId}"),
+                    modifier = Modifier
+                        .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                        .testTag("saved_download_delete_${entity.downloadId}"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
