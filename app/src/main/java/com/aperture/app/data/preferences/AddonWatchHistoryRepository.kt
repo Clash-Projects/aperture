@@ -178,7 +178,9 @@ class AddonWatchHistoryRepository @Inject constructor(
                     val isStremioStyleId = cleanSubjectId.startsWith("tt", ignoreCase = true) ||
                         cleanSubjectId.contains(':') ||
                         cleanDetailPath.startsWith("stremio", ignoreCase = true)
-                    if (isStremioStyleId) {
+                    if (cleanDetailPath.startsWith("anilist:")) {
+                        AddonHubConfig.ANILIST_ANIME_CATALOG_ID
+                    } else if (isStremioStyleId) {
                         installedAddons.firstOrNull {
                             it.isEnabled && it.manifest.isStremioHttp && it.manifest.supportsStremioMeta
                         }?.manifest?.id
