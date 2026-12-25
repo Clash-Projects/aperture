@@ -84,6 +84,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -578,6 +580,7 @@ fun PlayerBottomBar(
     episodesPanelOpen: Boolean = false,
     onEpisodesClick: () -> Unit = {},
     isLive: Boolean = false,
+    liveBehindEdgeMs: Long = 0L,
     onSeekToLiveEdge: () -> Unit = {},
     hasSwitchableStreams: Boolean = false,
     onOpenStreamsClick: () -> Unit = {},
@@ -605,8 +608,13 @@ fun PlayerBottomBar(
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.padding(bottom = (6f * uiScale).dp),
             ) {
+                val scrubPreviewText = if (isLive && durationMs > 0L) {
+                    if (liveBehindEdgeMs <= LIVE_EDGE_THRESHOLD_MS) "LIVE" else "-${formatPlayerTime(liveBehindEdgeMs)}"
+                } else {
+                    formatPlayerTime(displayPosMs)
+                }
                 Text(
-                    text = formatPlayerTime(displayPosMs),
+                    text = scrubPreviewText,
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontSize = (14f * uiScale).sp,
                         lineHeight = (18f * uiScale).sp,
@@ -630,14 +638,31 @@ fun PlayerBottomBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (isLive) {
+                val isBehindLive = liveBehindEdgeMs > LIVE_EDGE_THRESHOLD_MS
+                val behindLabel = "-${formatPlayerTime(liveBehindEdgeMs)}"
+                val liveBadgeDescription = if (isBehindLive) {
+                    "${formatPlayerTime(liveBehindEdgeMs)} behind live. Tap to jump to live."
+                } else {
+                    "Playing live"
+                }
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = Color(0xFFD32F2F).copy(alpha = 0.90f),
+                    color = if (isBehindLive) {
+                        Color.Black.copy(alpha = 0.68f)
+                    } else {
+                        Color(0xFFD32F2F).copy(alpha = 0.90f)
+                    },
+                    border = if (isBehindLive) {
+                        BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
+                    } else {
+                        null
+                    },
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
                         .clip(RoundedCornerShape(50))
                         .clickable(onClick = onSeekToLiveEdge)
+                        .semantics { contentDescription = liveBadgeDescription }
                         .testTag("player_live_badge"),
                 ) {
                     Row(
@@ -649,17 +674,40 @@ fun PlayerBottomBar(
                             modifier = Modifier
                                 .size((7f * uiScale).dp)
                                 .clip(CircleShape)
-                                .background(Color.White),
+                                .background(
+                                    if (isBehindLive) Color(0xFFFF5252).copy(alpha = 0.72f) else Color.White,
+                                ),
                         )
-                        Text(
-                            text = "LIVE",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontSize = (11f * uiScale).sp,
-                                lineHeight = (14f * uiScale).sp,
-                            ),
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                        )
+                        if (isBehindLive) {
+                            Text(
+                                text = behindLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = (11f * uiScale).sp,
+                                    lineHeight = (14f * uiScale).sp,
+                                ),
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                            )
+                            Text(
+                                text = "• LIVE",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = (10f * uiScale).sp,
+                                    lineHeight = (13f * uiScale).sp,
+                                ),
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.68f),
+                            )
+                        } else {
+                            Text(
+                                text = "LIVE",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = (11f * uiScale).sp,
+                                    lineHeight = (14f * uiScale).sp,
+                                ),
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                            )
+                        }
                     }
                 }
             } else {
@@ -724,8 +772,8 @@ fun PlayerBottomBar(
             }
         }
 
-        // Row 2: Live pulse line when live, otherwise interactive Seek Bar
-        if (isLive) {
+        // Row 2: Live solid line when non-seekable live, otherwise interactive Seek Bar (supports live DVR!)
+        if (isLive && durationMs <= 0L) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -764,7 +812,7 @@ fun PlayerBottomBar(
                 )
             }
 
-            if (isExpressive) {
+            if (isExpressive && !isLive) {
                 ApertureWavyProgressBar(
                     progress = posFraction,
                     animateWave = isPlaying && !isScrubbing,
@@ -786,7 +834,11 @@ fun PlayerBottomBar(
                 onValueChangeFinished = onScrubFinish,
                 colors = SliderDefaults.colors(
                     thumbColor = Color.White,
-                    activeTrackColor = if (isExpressive) Color.Transparent else Color.White,
+                    activeTrackColor = when {
+                        isLive -> Color(0xFFE53935)
+                        isExpressive -> Color.Transparent
+                        else -> Color.White
+                    },
                     inactiveTrackColor = Color.Transparent,
                 ),
                 thumb = {
@@ -827,7 +879,11 @@ fun PlayerBottomBar(
                     SliderDefaults.Track(
                         sliderState = sliderState,
                         colors = SliderDefaults.colors(
-                            activeTrackColor = if (isExpressive) Color.Transparent else Color.White,
+                            activeTrackColor = when {
+                                isLive -> Color(0xFFE53935)
+                                isExpressive -> Color.Transparent
+                                else -> Color.White
+                            },
                             inactiveTrackColor = Color.Transparent,
                         ),
                         drawStopIndicator = null,
@@ -1383,6 +1439,35 @@ fun SyncedSubtitleOverlay(
             modifier = bgModifier,
         )
     }
+}
+
+internal const val LIVE_EDGE_THRESHOLD_MS = 5_000L
+
+/**
+ * Returns how many milliseconds playback is currently behind the live edge (0L when at live or not live).
+ * Prefers ExoPlayer's window defaultPositionMs so streams with natural broadcast latency still read LIVE
+ * until the viewer actually pauses or rewinds.
+ */
+internal fun computeLiveBehindEdgeMs(
+    isLive: Boolean,
+    windowDefaultPosMs: Long,
+    currentPosMs: Long,
+    durationMs: Long,
+    currentLiveOffsetMs: Long,
+    timeUnsetMs: Long = Long.MIN_VALUE + 1L,
+): Long {
+    if (!isLive) return 0L
+    val safePos = currentPosMs.coerceAtLeast(0L)
+    if (windowDefaultPosMs != timeUnsetMs && windowDefaultPosMs > 0L) {
+        return (windowDefaultPosMs - safePos).coerceAtLeast(0L)
+    }
+    if (durationMs > 0L) {
+        return (durationMs - safePos).coerceAtLeast(0L)
+    }
+    if (currentLiveOffsetMs != timeUnsetMs && currentLiveOffsetMs > 0L) {
+        return currentLiveOffsetMs
+    }
+    return 0L
 }
 
 fun formatPlayerTime(ms: Long): String {

@@ -103,6 +103,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
@@ -216,6 +217,9 @@ fun PlayerScreen(
     var bufferedPosMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var isCurrentTimelineLive by remember { mutableStateOf(false) }
+    var liveBehindEdgeMs by remember { mutableLongStateOf(0L) }
+    var liveWindowDefaultPosMs by remember { mutableLongStateOf(C.TIME_UNSET) }
+    val liveTimelineWindow = remember { Timeline.Window() }
     var bufferedPercent by remember { mutableIntStateOf(0) }
     var showRemainingTime by remember { mutableStateOf(false) }
     val isLivePlayback = currentStream?.isLive == true || isCurrentTimelineLive
@@ -1015,7 +1019,23 @@ fun PlayerScreen(
                 bufferedPosMs = exoPlayer.bufferedPosition.coerceAtLeast(0L)
                 durationMs = exoPlayer.duration.coerceAtLeast(0L)
                 bufferedPercent = exoPlayer.bufferedPercentage
-                isCurrentTimelineLive = exoPlayer.isCurrentMediaItemLive
+                val timelineLive = exoPlayer.isCurrentMediaItemLive
+                isCurrentTimelineLive = timelineLive
+                val timeline = exoPlayer.currentTimeline
+                val defaultPosMs = if (!timeline.isEmpty && exoPlayer.currentMediaItemIndex in 0 until timeline.windowCount) {
+                    timeline.getWindow(exoPlayer.currentMediaItemIndex, liveTimelineWindow).defaultPositionMs
+                } else {
+                    C.TIME_UNSET
+                }
+                liveWindowDefaultPosMs = defaultPosMs
+                liveBehindEdgeMs = computeLiveBehindEdgeMs(
+                    isLive = currentStream?.isLive == true || timelineLive,
+                    windowDefaultPosMs = defaultPosMs,
+                    currentPosMs = currentPosMs,
+                    durationMs = durationMs,
+                    currentLiveOffsetMs = exoPlayer.currentLiveOffset,
+                    timeUnsetMs = C.TIME_UNSET,
+                )
             }
 
             if (!isLivePlayback && hasNextEpisode && prefs.autoPlayNextEpisode && !nextEpisodeDismissed && durationMs > 30_000L) {
@@ -1859,6 +1879,14 @@ fun PlayerScreen(
                         val target = (exoPlayer.currentPosition - seekStepMs).coerceAtLeast(0L)
                         exoPlayer.seekTo(target)
                         currentPosMs = target
+                        liveBehindEdgeMs = computeLiveBehindEdgeMs(
+                            isLive = isLivePlayback,
+                            windowDefaultPosMs = liveWindowDefaultPosMs,
+                            currentPosMs = target,
+                            durationMs = durationMs,
+                            currentLiveOffsetMs = exoPlayer.currentLiveOffset,
+                            timeUnsetMs = C.TIME_UNSET,
+                        )
                     },
                     onPlayPause = {
                         if (isPlaybackBlocked) return@PlayerCenterControls
@@ -1869,6 +1897,14 @@ fun PlayerScreen(
                         val target = (exoPlayer.currentPosition + seekStepMs).coerceAtMost(maxDur)
                         exoPlayer.seekTo(target)
                         currentPosMs = target
+                        liveBehindEdgeMs = computeLiveBehindEdgeMs(
+                            isLive = isLivePlayback,
+                            windowDefaultPosMs = liveWindowDefaultPosMs,
+                            currentPosMs = target,
+                            durationMs = durationMs,
+                            currentLiveOffsetMs = exoPlayer.currentLiveOffset,
+                            timeUnsetMs = C.TIME_UNSET,
+                        )
                     },
                     onNextEpisode = {
                         nextEpisodeTarget?.let { (nextS, nextE) -> triggerEpisodeSwitch(nextE, nextS) }
@@ -1877,6 +1913,19 @@ fun PlayerScreen(
                     playPauseFocusRequester = playPauseFocusRequester,
                     modifier = Modifier.align(Alignment.Center),
                 )
+
+                val displayedLiveBehindMs = if (isScrubbing || isHorizontalSeeking) {
+                    computeLiveBehindEdgeMs(
+                        isLive = isLivePlayback,
+                        windowDefaultPosMs = liveWindowDefaultPosMs,
+                        currentPosMs = scrubPosMs,
+                        durationMs = durationMs,
+                        currentLiveOffsetMs = C.TIME_UNSET,
+                        timeUnsetMs = C.TIME_UNSET,
+                    )
+                } else {
+                    liveBehindEdgeMs
+                }
 
                 PlayerBottomBar(
                     displayPosMs = if (isScrubbing || isHorizontalSeeking) scrubPosMs else currentPosMs,
@@ -1891,9 +1940,11 @@ fun PlayerScreen(
                     isSeries = isSeries,
                     episodesPanelOpen = showEpisodesPanel,
                     isLive = isLivePlayback,
+                    liveBehindEdgeMs = displayedLiveBehindMs,
                     onSeekToLiveEdge = {
                         exoPlayer.seekToDefaultPosition()
                         exoPlayer.playWhenReady = true
+                        liveBehindEdgeMs = 0L
                     },
                     hasSwitchableStreams = activePayload.streams.size > 1,
                     onOpenStreamsClick = {
@@ -1910,6 +1961,14 @@ fun PlayerScreen(
                     onScrubFinish = {
                         exoPlayer.seekTo(scrubPosMs)
                         currentPosMs = scrubPosMs
+                        liveBehindEdgeMs = computeLiveBehindEdgeMs(
+                            isLive = isLivePlayback,
+                            windowDefaultPosMs = liveWindowDefaultPosMs,
+                            currentPosMs = scrubPosMs,
+                            durationMs = durationMs,
+                            currentLiveOffsetMs = exoPlayer.currentLiveOffset,
+                            timeUnsetMs = C.TIME_UNSET,
+                        )
                         isScrubbing = false
                     },
                     onSpeedClick = { showSpeedSheet = true },
