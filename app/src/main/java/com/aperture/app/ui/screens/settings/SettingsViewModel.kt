@@ -22,6 +22,7 @@ import com.aperture.app.data.logging.DiagnosticsLogSummary
 import com.aperture.app.data.preferences.HiddenCategoriesRepository
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.provider.PlaybackProviderManager
+import com.aperture.app.data.repository.ApertureUserDataExport
 import com.aperture.app.data.repository.ExportSummary
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
@@ -33,6 +34,8 @@ import com.aperture.app.data.update.UpdateCheckState
 import com.aperture.app.domain.model.UserPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -40,8 +43,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.io.File
-import javax.inject.Inject
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -162,6 +163,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             onResult(userDataExportRepository.exportToUri(uri))
         }
+    }
+
+    fun readBackup(uri: Uri, onResult: (Result<ApertureUserDataExport>) -> Unit) {
+        viewModelScope.launch { onResult(userDataExportRepository.readBackup(uri)) }
+    }
+
+    fun restoreBackup(backup: ApertureUserDataExport, onResult: (Result<List<String>>) -> Unit) {
+        viewModelScope.launch { onResult(userDataExportRepository.restoreBackup(backup)) }
     }
 
     fun exportUserDataForSharing(onResult: (Result<Pair<File, ExportSummary>>) -> Unit) {

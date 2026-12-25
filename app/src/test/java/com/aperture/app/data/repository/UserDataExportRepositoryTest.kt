@@ -168,4 +168,77 @@ class UserDataExportRepositoryTest {
         assertTrue(encoded.contains("\"Inception\""))
         assertTrue(encoded.contains("\"tt1375666\""))
     }
+
+    private fun libraryItem(id: String, watchlist: Boolean, favorite: Boolean) = LibraryItemEntity(
+        subjectId = id,
+        title = "Title $id",
+        posterUrl = "https://example.com/$id.jpg",
+        backdropUrl = "",
+        releaseYear = "2024",
+        rating = "8.0",
+        categoryValue = MediaCategory.MOVIE.subjectTypeValue,
+        genresCsv = "Drama,Action",
+        inWatchlist = watchlist,
+        isFavorite = favorite,
+        addedAtMs = 5L,
+    )
+
+    private fun progress(id: String, positionMs: Long, watchedAt: Long) = WatchProgressEntity(
+        key = "$id:1:1",
+        subjectId = id,
+        title = "Title $id",
+        posterUrl = "https://example.com/$id.jpg",
+        backdropUrl = "",
+        categoryValue = MediaCategory.ANIME.subjectTypeValue,
+        season = 1,
+        episode = 1,
+        positionMs = positionMs,
+        durationMs = 100_000L,
+        lastWatchedAtMs = watchedAt,
+    )
+
+    private fun backupOf(library: List<LibraryItemEntity>, history: List<WatchProgressEntity>): ApertureUserDataExport {
+        val exported = UserDataExportRepository.buildExportPayload(
+            profileId = "other",
+            appVersion = "2.0.0",
+            libraryItems = library,
+            watchProgress = history,
+            recentSearches = emptyList(),
+            downloads = emptyList(),
+            attributions = emptyMap(),
+            hiddenCategories = emptyList(),
+            addons = emptyList(),
+            preferences = UserPreferences(),
+        )
+        return UserDataExportRepository.parseBackup(json.encodeToString(exported))
+    }
+
+    @Test
+    fun restore_onAnEmptyDevice_returnsTheSameData() {
+        val library = listOf(libraryItem("a", watchlist = true, favorite = false), libraryItem("b", watchlist = false, favorite = true))
+        val history = listOf(progress("a", 40_000L, watchedAt = 10L))
+        val backup = backupOf(library, history)
+
+        assertEquals(library, UserDataExportRepository.mergeLibrary(emptyList(), backup))
+        assertEquals(history, UserDataExportRepository.newerProgress(emptyList(), backup))
+    }
+
+    @Test
+    fun restore_keepsNewerProgressAndNeverUnsavesATitle() {
+        val backup = backupOf(
+            library = listOf(libraryItem("a", watchlist = false, favorite = true)),
+            history = listOf(progress("a", 10_000L, watchedAt = 10L), progress("b", 10_000L, watchedAt = 30L)),
+        )
+        val merged = UserDataExportRepository.mergeLibrary(listOf(libraryItem("a", watchlist = true, favorite = false)), backup)
+        assertTrue(merged.single().inWatchlist && merged.single().isFavorite)
+
+        val current = listOf(progress("a", 90_000L, watchedAt = 20L), progress("b", 90_000L, watchedAt = 20L))
+        assertEquals(listOf("b"), UserDataExportRepository.newerProgress(current, backup).map { it.subjectId })
+    }
+
+    @Test
+    fun parseBackup_rejectsOtherFiles() {
+        assertTrue(runCatching { UserDataExportRepository.parseBackup("{\"hello\":1}") }.isFailure)
+        assertTrue(runCatching { UserDataExportRepository.parseBackup("not json") }.isFailure)
+    }
 }

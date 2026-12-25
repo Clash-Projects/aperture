@@ -213,7 +213,7 @@ class LibraryRepository @Inject constructor(
                 profileId = profileKey,
             )
             watchProgressDao.upsert(entity)
-            _mutationEvents.tryEmit(ProfileMutationEvent.ProgressUpsert(profileKey, entity))
+            _mutationEvents.emit(ProfileMutationEvent.ProgressUpsert(profileKey, entity))
         }
     }
 
@@ -238,7 +238,16 @@ class LibraryRepository @Inject constructor(
         for (entry in entries) {
             val scoped = entry.copy(profileId = profileKey)
             watchProgressDao.upsert(scoped)
-            _mutationEvents.tryEmit(ProfileMutationEvent.ProgressUpsert(profileKey, scoped))
+            _mutationEvents.emit(ProfileMutationEvent.ProgressUpsert(profileKey, scoped))
+        }
+    }
+
+    suspend fun restoreLibraryItems(items: List<LibraryItemEntity>) {
+        val profileKey = activeProfileStore.currentKey()
+        for (item in items) {
+            val scoped = item.copy(profileId = profileKey)
+            libraryDao.upsert(scoped)
+            _mutationEvents.emit(ProfileMutationEvent.LibraryUpsert(profileKey, scoped))
         }
     }
 
