@@ -302,6 +302,8 @@ fun AddonDetailView(
         "NOT_YET_RELEASED" -> "Upcoming"
         else -> ""
     }
+    // AniList films are resolved as season 1 episode 1, but should not read like a series.
+    val isOneEpisodeFilm = aniListMeta?.format == "MOVIE" && totalEpisodes == 1
     val formatLabel = when {
         isSportsItem && item.cornerBadge.equals("LIVE", true) -> "Live"
         isSportsItem && item.cornerBadge.equals("HIGHLIGHT", true) -> "Highlight"
@@ -464,6 +466,8 @@ fun AddonDetailView(
                     when {
                         isSingleVideoItem -> heroRuntimeLabel
                         isMangaItem -> if (totalEpisodes > 1) "$totalEpisodes chapters" else ""
+                        isOneEpisodeFilm -> ""
+                        totalEpisodes == 1 -> "1 episode"
                         else -> "$totalEpisodes episodes"
                     },
                     contentRatingLabel,
@@ -506,8 +510,8 @@ fun AddonDetailView(
                     isSportsItem && !isSeries && item.cornerBadge.equals("HIGHLIGHT", true) -> "Play Highlight"
                     isSportsItem && !isSeries && item.cornerBadge.equals("REPLAY", true) -> "Watch Replay"
                     isSportsItem && !isSeries -> "Watch Now"
-                    resumeEntry != null -> if (isSeries) "Resume S$targetSeason E$targetEpisode" else "Resume"
-                    isSeries -> "Play S$selectedSeason E$targetEpisode"
+                    resumeEntry != null -> if (isSeries && !isOneEpisodeFilm) "Resume S$targetSeason E$targetEpisode" else "Resume"
+                    isSeries && !isOneEpisodeFilm -> "Play S$selectedSeason E$targetEpisode"
                     else -> "Play"
                 }
 
@@ -702,47 +706,45 @@ fun AddonDetailView(
                 }
 
                 // Playback source status row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    when {
-                        isLoadingDetail || matchStatus == AddonMatchStatus.RESOLVING -> {
-                            ApertureLoadingIndicator(
-                                size = 16.dp,
-                                color = ApertureColors.AccentWhite,
-                                strokeWidth = 2.dp,
-                            )
-                            Text(
-                                text = "Checking $shortAddonName",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ApertureColors.TextTertiary,
-                            )
-                        }
-                        matchStatus == AddonMatchStatus.MATCHED -> {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF4ADE80)),
-                            )
-                            Text(
-                                text = "Ready to play from $shortAddonName",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFD1FAE5),
-                            )
-                        }
-                        else -> {
-                            Text(
-                                text = if (isMangaItem) {
-                                    "Add a manga extension in Settings to read chapters"
-                                } else {
-                                    ""
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ApertureColors.TextTertiary,
-                            )
+                if (isMangaItem || isLoadingDetail || matchStatus == AddonMatchStatus.RESOLVING || matchStatus == AddonMatchStatus.MATCHED) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        when {
+                            isLoadingDetail || matchStatus == AddonMatchStatus.RESOLVING -> {
+                                ApertureLoadingIndicator(
+                                    size = 16.dp,
+                                    color = ApertureColors.AccentWhite,
+                                    strokeWidth = 2.dp,
+                                )
+                                Text(
+                                    text = "Checking $shortAddonName",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ApertureColors.TextTertiary,
+                                )
+                            }
+                            matchStatus == AddonMatchStatus.MATCHED -> {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF4ADE80)),
+                                )
+                                Text(
+                                    text = "Ready to play from $shortAddonName",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFD1FAE5),
+                                )
+                            }
+                            else -> {
+                                Text(
+                                    text = "Add a manga extension in Settings to read chapters",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ApertureColors.TextTertiary,
+                                )
+                            }
                         }
                     }
                 }
