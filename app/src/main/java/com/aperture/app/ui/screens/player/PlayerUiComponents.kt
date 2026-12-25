@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +42,8 @@ import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Forward30
+import androidx.compose.material.icons.rounded.Forward5
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
@@ -50,6 +51,8 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Replay30
+import androidx.compose.material.icons.rounded.Replay5
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -409,6 +412,7 @@ fun PlayerCenterControls(
     onForward10: () -> Unit,
     onNextEpisode: () -> Unit,
     modifier: Modifier = Modifier,
+    seekStepSeconds: Int = 10,
     playPauseFocusRequester: FocusRequester? = null,
 ) {
     val isTv = LocalIsTv.current
@@ -461,8 +465,13 @@ fun PlayerCenterControls(
         }
 
         ExpressivePlayerIconButton(
-            icon = Icons.Rounded.Replay10,
-            contentDescription = "Rewind 10 seconds",
+            icon = when (seekStepSeconds) {
+                5 -> Icons.Rounded.Replay5
+                10 -> Icons.Rounded.Replay10
+                30 -> Icons.Rounded.Replay30
+                else -> Icons.Rounded.FastRewind
+            },
+            contentDescription = "Rewind $seekStepSeconds seconds",
             onClick = onRewind10,
             iconSize = 28.dp,
             visualSize = 48.dp,
@@ -515,8 +524,13 @@ fun PlayerCenterControls(
         }
 
         ExpressivePlayerIconButton(
-            icon = Icons.Rounded.Forward10,
-            contentDescription = "Forward 10 seconds",
+            icon = when (seekStepSeconds) {
+                5 -> Icons.Rounded.Forward5
+                10 -> Icons.Rounded.Forward10
+                30 -> Icons.Rounded.Forward30
+                else -> Icons.Rounded.FastForward
+            },
+            contentDescription = "Forward $seekStepSeconds seconds",
             onClick = onForward10,
             iconSize = 28.dp,
             visualSize = 48.dp,
@@ -558,7 +572,6 @@ fun PlayerBottomBar(
     onAspectClick: () -> Unit,
     onOrientationClick: () -> Unit,
     onPipClick: () -> Unit,
-    onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
     isPlaying: Boolean = true,
     isSeries: Boolean = false,
@@ -848,14 +861,6 @@ fun PlayerBottomBar(
                     modifier = Modifier.testTag("player_lock_button"),
                 )
                 ExpressivePlayerIconButton(
-                    icon = Icons.Rounded.AspectRatio,
-                    contentDescription = "Aspect ratio (${aspectMode.label})",
-                    onClick = onAspectClick,
-                    iconSize = 20.dp,
-                    visualSize = 36.dp,
-                    modifier = Modifier.testTag("player_aspect_button"),
-                )
-                ExpressivePlayerIconButton(
                     icon = Icons.Rounded.ScreenRotation,
                     contentDescription = "Toggle screen orientation",
                     onClick = onOrientationClick,
@@ -881,8 +886,9 @@ fun PlayerBottomBar(
                 }
                 ExpressiveGlassPill(
                     label = aspectMode.label,
-                    onClick = onMoreClick,
-                    modifier = Modifier.testTag("player_bottom_more_pill"),
+                    icon = Icons.Rounded.AspectRatio,
+                    onClick = onAspectClick,
+                    modifier = Modifier.testTag("player_aspect_button"),
                 )
             }
         }
