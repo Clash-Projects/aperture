@@ -1,12 +1,7 @@
 package com.aperture.app.ui.screens.library
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +14,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -42,28 +38,29 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRowDefaults
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,18 +82,18 @@ import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.MediaItem
+import com.aperture.app.ui.components.ApertureChip
 import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ApertureWavyProgressBar
 import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.components.LocalUiStyle
-import com.aperture.app.ui.components.LocalUseGlassUi
+import com.aperture.app.ui.components.SortMenuButton
 import com.aperture.app.ui.components.apertureFocusRing
-import com.aperture.app.ui.components.aperturePressScale
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.theme.ApertureColors
-import com.aperture.app.ui.theme.ApertureMotion
+import kotlinx.coroutines.launch
 
 @Composable
 fun LibraryScreen(
@@ -142,7 +139,12 @@ fun LibraryScreen(
     }
 
     val tabs = listOf("Continue", "Watchlist", "Favorites", "History", "Downloads")
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var sort by rememberSaveable { mutableStateOf(LibrarySort.RECENT) }
+    var filter by rememberSaveable { mutableStateOf("") }
+    var confirmClearHistory by remember { mutableStateOf(false) }
+    val tabItems = if (selectedTab == 1) watchlist else favorites
+    val shownItems = remember(tabItems, sort, filter) { filterAndSort(tabItems, sort, filter) }
 
     Box(
         modifier = Modifier
@@ -154,153 +156,86 @@ fun LibraryScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .heightIn(min = 64.dp)
+                .padding(start = 20.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = "Saved",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
+                    text = "Library",
+                    style = MaterialTheme.typography.headlineLarge,
                     color = ApertureColors.TextPrimary,
                 )
-                val isExpressiveHeader = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
                 if (!activeProfileLabel.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(if (isExpressiveHeader) 14.dp else 999.dp),
-                        color = if (isExpressiveHeader) ApertureColors.SecondaryContainer else ApertureColors.CharcoalElevated,
-                    ) {
-                        Text(
-                            text = activeProfileLabel.orEmpty(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (isExpressiveHeader) ApertureColors.OnSecondaryContainer else ApertureColors.AccentWhite,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
+                    Text(
+                        text = activeProfileLabel.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ApertureColors.TextTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-            if (selectedTab == 3 && history.isNotEmpty()) {
-                TextButton(
-                    onClick = viewModel::clearHistory,
+            when {
+                selectedTab in 1..2 && tabItems.isNotEmpty() -> SortMenuButton(
+                    selected = sort,
+                    options = LibrarySort.entries,
+                    label = { it.label },
+                    onSelect = { sort = it },
+                )
+                selectedTab == 3 && history.isNotEmpty() -> TextButton(
+                    onClick = { confirmClearHistory = true },
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("saved_clear_history_button"),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = null,
-                        tint = ApertureColors.TextSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("Clear", color = ApertureColors.TextSecondary)
+                    Text("Clear all", color = ApertureColors.TextSecondary)
                 }
             }
         }
 
-        val useGlassUi = LocalUseGlassUi.current
-        val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-        if (useGlassUi) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                lazyRowItemsIndexed(tabs, key = { _, title -> "saved_tab_$title" }) { index, title ->
-                    val selected = selectedTab == index
-                    val tabCorner by animateDpAsState(
-                        targetValue = when {
-                            isExpressive && selected -> 16.dp
-                            isExpressive -> 24.dp
-                            else -> 22.dp
-                        },
-                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
-                        label = "saved_tab_corner",
-                    )
-                    val chipShape = RoundedCornerShape(tabCorner)
-                    val tabBg by animateColorAsState(
-                        targetValue = when {
-                            selected && isExpressive -> ApertureColors.AccentContainer
-                            selected -> ApertureColors.AccentWhite
-                            isExpressive -> ApertureColors.ExpressiveSurface
-                            else -> ApertureColors.CardSurfaceTranslucent
-                        },
-                        animationSpec = ApertureMotion.effectsDefault(),
-                        label = "saved_tab_bg",
-                    )
-                    val tabContentColor = when {
-                        selected && isExpressive -> ApertureColors.OnAccentContainer
-                        selected -> ApertureColors.OnAccent
-                        else -> ApertureColors.TextSecondary
-                    }
-                    val interaction = remember { MutableInteractionSource() }
-                    Surface(
-                        onClick = { selectedTab = index },
-                        interactionSource = interaction,
-                        shape = chipShape,
-                        color = tabBg,
-                        border = if (selected) {
-                            if (isExpressive) BorderStroke(1.dp, ApertureColors.AccentWhite.copy(alpha = 0.5f)) else null
-                        } else {
-                            BorderStroke(
-                                if (isExpressive) 0.9.dp else 0.75.dp,
-                                if (isExpressive) ApertureColors.GlassBorderSubtle else Color.White.copy(alpha = 0.16f),
-                            )
-                        },
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .aperturePressScale(interaction)
-                            .apertureFocusRing(shape = chipShape, borderWidth = 2.dp)
-                            .testTag("saved_tab_${title.lowercase()}"),
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        ) {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = tabContentColor,
-                                maxLines = 1,
-                            )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            lazyRowItemsIndexed(tabs, key = { _, title -> "saved_tab_$title" }) { index, title ->
+                ApertureChip(
+                    label = title,
+                    selected = selectedTab == index,
+                    onClick = { selectedTab = index },
+                    modifier = Modifier.testTag("saved_tab_${title.lowercase()}"),
+                )
+            }
+        }
+
+        if (selectedTab in 1..2 && (tabItems.size > FILTER_MIN_ITEMS || filter.isNotEmpty())) {
+            OutlinedTextField(
+                value = filter,
+                onValueChange = { filter = it },
+                placeholder = { Text("Find in ${tabs[selectedTab].lowercase()}", color = ApertureColors.TextTertiary) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ApertureColors.TextTertiary) },
+                trailingIcon = if (filter.isEmpty()) {
+                    null
+                } else {
+                    {
+                        IconButton(onClick = { filter = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = ApertureColors.TextSecondary)
                         }
                     }
-                }
-            }
-        } else {
-            ScrollableTabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = ApertureColors.PureBlack,
-                contentColor = ApertureColors.TextPrimary,
-                edgePadding = 16.dp,
-                indicator = { tabPositions ->
-                    TabRowDefaults.SecondaryIndicator(
-                        modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
-                        color = ApertureColors.AccentWhite,
-                    )
                 },
-            ) {
-                tabs.forEachIndexed { index, title ->
-                    Tab(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        modifier = Modifier.testTag("saved_tab_${title.lowercase()}"),
-                        text = {
-                            Text(
-                                text = title,
-                                color = if (selectedTab == index) ApertureColors.TextPrimary else ApertureColors.TextTertiary,
-                            )
-                        },
-                    )
-                }
-            }
+                singleLine = true,
+                shape = CircleShape,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = ApertureColors.CharcoalElevated,
+                    unfocusedContainerColor = ApertureColors.Charcoal,
+                    focusedBorderColor = ApertureColors.GlassBorder,
+                    unfocusedBorderColor = Color.Transparent,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp)
+                    .testTag("library_filter_input"),
+            )
         }
 
         when (selectedTab) {
@@ -312,8 +247,8 @@ fun LibraryScreen(
                     )
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 168.dp),
-                        contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 110.dp),
+                        columns = GridCells.Adaptive(minSize = 240.dp),
+                        contentPadding = PaddingValues(20.dp, 12.dp, 20.dp, 120.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
@@ -355,13 +290,13 @@ fun LibraryScreen(
                     )
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 112.dp),
-                        contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 110.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        columns = GridCells.Adaptive(minSize = 104.dp),
+                        contentPadding = PaddingValues(20.dp, 12.dp, 20.dp, 120.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
                         itemsIndexed(
-                            items = watchlist,
+                            items = shownItems,
                             key = { idx, item -> "watchlist_${idx}_${item.id}" },
                         ) { _, item ->
                             AperturePosterCard(
@@ -383,13 +318,13 @@ fun LibraryScreen(
                     )
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 112.dp),
-                        contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 110.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        columns = GridCells.Adaptive(minSize = 104.dp),
+                        contentPadding = PaddingValues(20.dp, 12.dp, 20.dp, 120.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
                         itemsIndexed(
-                            items = favorites,
+                            items = shownItems,
                             key = { idx, item -> "favorite_${idx}_${item.id}" },
                         ) { _, item ->
                             AperturePosterCard(
@@ -412,7 +347,7 @@ fun LibraryScreen(
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 196.dp),
-                        contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 110.dp),
+                        contentPadding = PaddingValues(20.dp, 12.dp, 20.dp, 120.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -452,7 +387,7 @@ fun LibraryScreen(
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 260.dp),
-                        contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 110.dp),
+                        contentPadding = PaddingValues(20.dp, 12.dp, 20.dp, 120.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -473,6 +408,35 @@ fun LibraryScreen(
                 }
             }
         }
+        }
+
+        if (selectedTab in 1..2 && tabItems.isNotEmpty() && shownItems.isEmpty()) {
+            Text(
+                text = "Nothing here matches \"${filter.trim()}\"",
+                style = MaterialTheme.typography.bodyLarge,
+                color = ApertureColors.TextSecondary,
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 32.dp),
+            )
+        }
+
+        if (confirmClearHistory) {
+            AlertDialog(
+                onDismissRequest = { confirmClearHistory = false },
+                containerColor = ApertureColors.CharcoalElevated,
+                title = { Text("Clear watch history?") },
+                text = { Text("This also removes your saved positions in Continue. It can't be undone.") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmClearHistory = false
+                            viewModel.clearHistory()
+                        },
+                    ) { Text("Clear", color = ApertureColors.ErrorRed) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmClearHistory = false }) { Text("Cancel", color = ApertureColors.TextPrimary) }
+                },
+            )
         }
 
         SnackbarHost(
@@ -910,5 +874,26 @@ private fun EmptyLibraryMessage(
                 textAlign = TextAlign.Center,
             )
         }
+    }
+}
+
+private const val FILTER_MIN_ITEMS = 9
+
+internal enum class LibrarySort(val label: String) {
+    RECENT("Recently added"),
+    TITLE("Title"),
+    RATING("Rating"),
+    YEAR("Newest release"),
+}
+
+/** Expects [items] newest first, as the library stores them. */
+internal fun filterAndSort(items: List<MediaItem>, sort: LibrarySort, filter: String): List<MediaItem> {
+    val query = filter.trim()
+    val matches = if (query.isEmpty()) items else items.filter { it.title.contains(query, ignoreCase = true) }
+    return when (sort) {
+        LibrarySort.RECENT -> matches
+        LibrarySort.TITLE -> matches.sortedBy { it.title.lowercase() }
+        LibrarySort.RATING -> matches.sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
+        LibrarySort.YEAR -> matches.sortedByDescending { it.releaseYear.take(4).toIntOrNull() ?: 0 }
     }
 }
