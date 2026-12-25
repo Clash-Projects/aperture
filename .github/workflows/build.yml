@@ -19,7 +19,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: build-aperture-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -46,7 +46,11 @@ jobs:
           SHOULD_BUMP="false"
           if [ "${{ github.event_name }}" = "push" ]; then
             if ! echo "$LAST_MSG" | grep -qE '(\[skip ci\]|chore: bump version to )'; then
-              SHOULD_BUMP="true"
+              if python3 .github/scripts/bump_version.py --is-already-bumped --gradle-file app/build.gradle.kts; then
+                echo "Version in app/build.gradle.kts is already bumped ahead of existing release tags; skipping bot commit."
+              else
+                SHOULD_BUMP="true"
+              fi
             fi
           elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.bump_version }}" = "true" ]; then
             SHOULD_BUMP="true"
@@ -86,6 +90,10 @@ jobs:
           else
             CUR_VER="$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')"
             CUR_CODE="$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')"
+            if [ "${{ github.event_name }}" = "push" ] && [ -n "$CUR_VER" ] && ! git rev-parse -q --verify "refs/tags/v${CUR_VER}" >/dev/null; then
+              git tag "v${CUR_VER}"
+              git push origin "refs/tags/v${CUR_VER}" || true
+            fi
             echo "commit_sha=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
             echo "version_name=${CUR_VER}" >> "$GITHUB_OUTPUT"
             echo "version_code=${CUR_CODE}" >> "$GITHUB_OUTPUT"
@@ -108,7 +116,7 @@ jobs:
           ref: ${{ needs.bump-version.outputs.commit_sha }}
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           java-version: '17'
           distribution: 'temurin'

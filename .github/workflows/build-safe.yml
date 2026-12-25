@@ -10,10 +10,6 @@ on:
         default: ''
   workflow_dispatch:
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build-safe:
     name: Build Safe Release APK (No 18+ — Mobile & TV)
@@ -31,7 +27,7 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           java-version: '17'
           distribution: 'temurin'

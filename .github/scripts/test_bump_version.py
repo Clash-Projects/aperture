@@ -47,6 +47,37 @@ class BumpVersionTest(unittest.TestCase):
             self.assertIn("        versionCode = 12\n", updated)
             self.assertIn('        versionName = "2.1.0"\n', updated)
 
+    def test_is_already_bumped_respects_tags_and_previous_commit(self) -> None:
+        from unittest import mock
+
+        sample_203 = (
+            "android {\n"
+            "    defaultConfig {\n"
+            "        versionCode = 5\n"
+            '        versionName = "2.0.3"\n'
+            "    }\n"
+            "}\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = Path(tmp) / "app"
+            app_dir.mkdir(parents=True, exist_ok=True)
+            p = app_dir / "build.gradle.kts"
+            p.write_text(sample_203, encoding="utf-8")
+
+            with mock.patch.object(bump_version, "read_highest_git_tag", return_value=(2, 0, 2)):
+                self.assertTrue(bump_version.is_already_bumped(p, use_git_tags=True))
+
+            with mock.patch.object(bump_version, "read_highest_git_tag", return_value=(2, 0, 3)):
+                self.assertFalse(bump_version.is_already_bumped(p, use_git_tags=True))
+
+            with mock.patch.object(bump_version, "read_highest_git_tag", return_value=None), \
+                 mock.patch.object(bump_version, "read_previous_commit_semver", return_value=(2, 0, 2)):
+                self.assertTrue(bump_version.is_already_bumped(p, use_git_tags=True))
+
+            with mock.patch.object(bump_version, "read_highest_git_tag", return_value=None), \
+                 mock.patch.object(bump_version, "read_previous_commit_semver", return_value=(2, 0, 3)):
+                self.assertFalse(bump_version.is_already_bumped(p, use_git_tags=True))
+
 
 if __name__ == "__main__":
     unittest.main()

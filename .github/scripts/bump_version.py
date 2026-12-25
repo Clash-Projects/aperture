@@ -82,6 +82,35 @@ def apply_version_to_gradle(content: str, new_code: int, new_semver: tuple[int, 
     return updated
 
 
+def read_previous_commit_semver(repo_root: Path, gradle_rel_path: str) -> tuple[int, int, int] | None:
+    try:
+        out = subprocess.check_output(
+            ["git", "show", f"HEAD~1:{gradle_rel_path}"],
+            cwd=str(repo_root),
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        _, semver = parse_gradle_version(out)
+        return semver
+    except Exception:
+        return None
+
+
+def is_already_bumped(gradle_path: Path, use_git_tags: bool = True) -> bool:
+    content = gradle_path.read_text(encoding="utf-8")
+    _, gradle_semver = parse_gradle_version(content)
+    resolved_gradle = gradle_path.resolve()
+    repo_root = resolved_gradle.parent.parent
+    highest_tag = read_highest_git_tag(repo_root) if use_git_tags else None
+    if highest_tag is not None:
+        return gradle_semver > highest_tag
+    rel_path = resolved_gradle.relative_to(repo_root).as_posix()
+    prev_semver = read_previous_commit_semver(repo_root, rel_path)
+    if prev_semver is not None:
+        return gradle_semver > prev_semver
+    return False
+
+
 def bump_file(gradle_path: Path, use_git_tags: bool = True) -> tuple[int, str]:
     content = gradle_path.read_text(encoding="utf-8")
     gradle_code, gradle_semver = parse_gradle_version(content)
@@ -105,9 +134,17 @@ def main() -> int:
         action="store_true",
         help="Ignore git tags when determining the current highest version.",
     )
+    parser.add_argument(
+        "--is-already-bumped",
+        action="store_true",
+        help="Exit 0 if the gradle file version is already ahead of git tags / HEAD~1, else exit 1.",
+    )
     args = parser.parse_args()
 
     gradle_path = Path(args.gradle_file)
+    if args.is_already_bumped:
+        return 0 if is_already_bumped(gradle_path, use_git_tags=not args.no_git_tags) else 1
+
     new_code, new_name = bump_file(gradle_path, use_git_tags=not args.no_git_tags)
     print(f"Bumped version to {new_name} (versionCode={new_code})")
 
