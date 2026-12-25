@@ -24,10 +24,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bookmark
@@ -745,76 +747,86 @@ fun DetailsScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                .navigationBarsPadding()
+                                .padding(top = 12.dp),
                         ) {
                             Text(
                                 text = "Available Playback Sources",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = ApertureColors.TextPrimary,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                             )
-                            if (state.sourceError != null) {
-                                Text(
-                                    text = state.sourceError!!,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = ApertureColors.ErrorRed,
-                                )
-                            }
-                            state.providerResults.forEach { res ->
-                                Text(
-                                    text = res.providerName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = ApertureColors.TextSecondary,
-                                )
-                                if (res.error != null && res.streams.isEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                if (state.sourceError != null) {
                                     Text(
-                                        text = res.error,
+                                        text = state.sourceError!!,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = ApertureColors.TextTertiary,
+                                        color = ApertureColors.ErrorRed,
                                     )
                                 }
-                                res.streams.forEach { stream ->
-                                    GlassPanel(
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable {
-                                                viewModel.dismissSourcesSheet()
-                                                viewModel.buildPayloadForStream(stream)?.let(onLaunchPlayer)
-                                            },
-                                    ) {
-                                        Row(
+                                state.providerResults.forEach { res ->
+                                    Text(
+                                        text = res.providerName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = ApertureColors.TextSecondary,
+                                    )
+                                    if (res.error != null && res.streams.isEmpty()) {
+                                        Text(
+                                            text = res.error,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = ApertureColors.TextTertiary,
+                                        )
+                                    }
+                                    res.streams.forEach { stream ->
+                                        GlassPanel(
+                                            shape = RoundedCornerShape(12.dp),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(14.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    viewModel.dismissSourcesSheet()
+                                                    viewModel.buildPayloadForStream(stream)?.let(onLaunchPlayer)
+                                                },
                                         ) {
-                                            Column {
-                                                Text(
-                                                    text = "${stream.qualityLabel} • ${stream.format}",
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    color = ApertureColors.TextPrimary,
-                                                )
-                                                if (stream.codec.isNotBlank()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(14.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
                                                     Text(
-                                                        text = stream.codec,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = ApertureColors.TextTertiary,
+                                                        text = "${stream.qualityLabel} • ${stream.format}",
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        color = ApertureColors.TextPrimary,
                                                     )
+                                                    if (stream.codec.isNotBlank()) {
+                                                        Text(
+                                                            text = stream.codec,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = ApertureColors.TextTertiary,
+                                                        )
+                                                    }
                                                 }
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PlayArrow,
+                                                    contentDescription = "Play",
+                                                    tint = ApertureColors.AccentWhite,
+                                                )
                                             }
-                                            Icon(
-                                                imageVector = Icons.Rounded.PlayArrow,
-                                                contentDescription = "Play",
-                                                tint = ApertureColors.AccentWhite,
-                                            )
                                         }
                                     }
                                 }
+                                Spacer(modifier = Modifier.height(12.dp))
                             }
-                            Spacer(modifier = Modifier.height(24.dp))
                         }
                     }
                 }

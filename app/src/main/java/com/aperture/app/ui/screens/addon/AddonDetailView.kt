@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,8 +26,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -1218,106 +1221,116 @@ fun AddonDetailView(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .navigationBarsPadding()
+                    .padding(top = 12.dp),
             ) {
                 Text(
                     text = if (isSingleVideoItem) "Available Sources" else "Sources • S$selectedSeason E$sourcesSheetEpisode",
                     style = MaterialTheme.typography.titleLarge,
                     color = ApertureColors.TextPrimary,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                 )
-                if (isResolvingSources) {
-                    GlassPanel(shape = RoundedCornerShape(16.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                        ) {
-                            ApertureLoadingIndicator(
-                                size = 26.dp,
-                                contained = true,
-                                color = ApertureColors.AccentWhite,
-                                strokeWidth = 2.dp,
-                            )
-                            Text(
-                                text = "Checking Stremio, Nuvio, CloudStream, Zangetsu & Aperture providers...",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ApertureColors.TextSecondary,
-                            )
-                        }
-                    }
-                }
-                if (!sourcesError.isNullOrBlank()) {
-                    Text(
-                        text = sourcesError,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ApertureColors.ErrorRed,
-                    )
-                }
-                availableSourceResults.forEach { res ->
-                    Text(
-                        text = res.providerName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ApertureColors.TextSecondary,
-                    )
-                    if (res.streams.isEmpty() && !res.error.isNullOrBlank()) {
-                        Text(
-                            text = res.error,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ApertureColors.TextTertiary,
-                        )
-                    }
-                    res.streams.forEach { stream ->
-                        GlassPanel(
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .apertureFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp)
-                                .clickable { onPlaySourceStream(stream) },
-                        ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (isResolvingSources) {
+                        GlassPanel(shape = RoundedCornerShape(16.dp)) {
                             Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${stream.qualityLabel} • ${stream.format}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = ApertureColors.TextPrimary,
-                                    )
-                                    val sizeLabel = formatStreamSize(stream.sizeBytes)
-                                    val detailLine = listOfNotNull(
-                                        sizeLabel.takeIf { it.isNotBlank() },
-                                        stream.codec.takeIf { it.isNotBlank() },
-                                    ).joinToString(" • ")
-                                    if (detailLine.isNotBlank()) {
-                                        Text(
-                                            text = detailLine,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = ApertureColors.TextTertiary,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = "Play source",
-                                    tint = ApertureColors.AccentWhite,
+                                ApertureLoadingIndicator(
+                                    size = 26.dp,
+                                    contained = true,
+                                    color = ApertureColors.AccentWhite,
+                                    strokeWidth = 2.dp,
+                                )
+                                Text(
+                                    text = "Checking Stremio, Nuvio, CloudStream, Zangetsu & Aperture providers...",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ApertureColors.TextSecondary,
                                 )
                             }
                         }
                     }
+                    if (!sourcesError.isNullOrBlank()) {
+                        Text(
+                            text = sourcesError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ApertureColors.ErrorRed,
+                        )
+                    }
+                    availableSourceResults.forEach { res ->
+                        Text(
+                            text = res.providerName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ApertureColors.TextSecondary,
+                        )
+                        if (res.streams.isEmpty() && !res.error.isNullOrBlank()) {
+                            Text(
+                                text = res.error,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ApertureColors.TextTertiary,
+                            )
+                        }
+                        res.streams.forEach { stream ->
+                            GlassPanel(
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .apertureFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp)
+                                    .clickable { onPlaySourceStream(stream) },
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${stream.qualityLabel} • ${stream.format}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = ApertureColors.TextPrimary,
+                                        )
+                                        val sizeLabel = formatStreamSize(stream.sizeBytes)
+                                        val detailLine = listOfNotNull(
+                                            sizeLabel.takeIf { it.isNotBlank() },
+                                            stream.codec.takeIf { it.isNotBlank() },
+                                        ).joinToString(" • ")
+                                        if (detailLine.isNotBlank()) {
+                                            Text(
+                                                text = detailLine,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ApertureColors.TextTertiary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = "Play source",
+                                        tint = ApertureColors.AccentWhite,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
-                Spacer(modifier = Modifier.height(20.dp))
             }
         }
     }
