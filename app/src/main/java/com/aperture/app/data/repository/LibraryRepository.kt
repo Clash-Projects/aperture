@@ -168,7 +168,53 @@ class LibraryRepository @Inject constructor(
 
     suspend fun getSavedPositionMs(subjectId: String, season: Int, episode: Int): Long {
         val profileKey = activeProfileStore.currentKey()
-        return watchProgressDao.getProgress(profileKey, "$subjectId:$season:$episode")?.positionMs ?: 0L
+        val saved = watchProgressDao.getProgress(profileKey, "$subjectId:$season:$episode") ?: return 0L
+        // A finished episode is saved near its end, so replaying it has to start over.
+        return if (saved.completed) 0L else saved.positionMs
+    }
+
+    /** [subjectIds] lists every id this title's progress may be saved under; new entries use the first. */
+    suspend fun setEpisodesWatched(
+        item: MediaItem,
+        subjectIds: List<String>,
+        season: Int,
+        episodes: List<Int>,
+        watched: Boolean,
+    ) {
+        if (!watched) {
+            for (episode in episodes) {
+                subjectIds.distinct().forEach { removeProgressEntry("$it:$season:$episode") }
+            }
+            return
+        }
+        val profileKey = activeProfileStore.currentKey()
+        val subjectId = subjectIds.first()
+        val now = System.currentTimeMillis()
+        episodes.sorted().forEachIndexed { index, episode ->
+            val key = "$subjectId:$season:$episode"
+            val existing = watchProgressDao.getProgress(profileKey, key)
+            if (existing?.completed == true) return@forEachIndexed
+            val duration = existing?.durationMs ?: 0L
+            val entity = WatchProgressEntity(
+                key = key,
+                subjectId = subjectId,
+                detailPath = item.detailPath,
+                title = item.title,
+                posterUrl = item.posterUrl,
+                backdropUrl = item.backdropUrl,
+                categoryValue = item.category.subjectTypeValue,
+                season = season,
+                episode = episode,
+                positionMs = duration,
+                durationMs = duration,
+                // The highest episode has to stay the latest one, since "up next" follows it.
+                lastWatchedAtMs = now - (episodes.size - 1 - index),
+                completed = true,
+                profileId = profileKey,
+            )
+            watchProgressDao.upsert(entity)
+            _mutationEvents.tryEmit(ProfileMutationEvent.ProgressUpsert(profileKey, entity))
+        }
     }
 
     suspend fun removeProgressEntry(key: String) {
