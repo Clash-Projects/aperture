@@ -1,6 +1,5 @@
 package com.aperture.app.ui.screens.player
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,6 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -51,7 +51,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -755,49 +754,41 @@ private fun StepDelayChip(label: String, onClick: () -> Unit) {
     }
 }
 
-@Composable
 private fun SheetOptionRow(
     title: String,
     subtitle: String? = null,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    val rowShape = RoundedCornerShape(if (isExpressive) 18.dp else 14.dp)
-    val borderBrush = Brush.verticalGradient(
-        colors = if (selected) {
-            listOf(Color.White.copy(alpha = 0.7f), Color.White.copy(alpha = 0.3f))
-        } else {
-            listOf(Color.White.copy(alpha = if (isExpressive) 0.22f else 0.14f), Color.White.copy(alpha = 0.05f))
-        }
-    )
+    val shape = RoundedCornerShape(18.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .apertureFocusRing(shape = rowShape, borderWidth = 2.5.dp)
-            .clip(rowShape)
-            .background(
-                when {
-                    selected && isExpressive -> ApertureColors.ExpressiveContainer
-                    selected -> Color(0xFF1E2028)
-                    isExpressive -> ApertureColors.ExpressiveSurface
-                    else -> ApertureColors.Charcoal
-                },
-            )
-            .border(BorderStroke(if (isExpressive) 0.85.dp else 0.75.dp, borderBrush), rowShape)
+            .defaultMinSize(minHeight = 56.dp)
+            .apertureFocusRing(shape = shape, borderWidth = 2.5.dp)
+            .clip(shape)
+            .background(if (selected) ApertureColors.AccentContainer else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 13.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (selected) ApertureColors.OnAccentContainer else ApertureColors.TextPrimary,
+            )
             if (!subtitle.isNullOrBlank()) {
-                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = ApertureColors.TextTertiary)
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (selected) ApertureColors.OnAccentContainer.copy(alpha = 0.75f) else ApertureColors.TextTertiary,
+                )
             }
         }
         if (selected) {
-            Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Color.White)
+            Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = ApertureColors.OnAccentContainer)
         }
     }
 }
