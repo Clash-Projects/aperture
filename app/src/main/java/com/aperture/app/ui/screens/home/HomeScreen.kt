@@ -3,27 +3,16 @@ package com.aperture.app.ui.screens.home
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,8 +31,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,11 +45,9 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -100,7 +85,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -117,7 +101,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.aperture.app.R
-import kotlinx.coroutines.launch
 import com.aperture.app.data.addon.AddonContentCategory
 import com.aperture.app.data.addon.AddonEcosystem
 import com.aperture.app.data.addon.AddonHubConfig
@@ -128,27 +111,26 @@ import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.preferences.HiddenCategoriesRepository
 import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.domain.model.ApertureUiStyle
-import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.LocalGenreCatalog
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.components.ApertureBrandMark
+import com.aperture.app.ui.components.ApertureChip
 import com.aperture.app.ui.components.ApertureExpressivePullToRefreshIndicator
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.ui.components.HeroCarousel
 import com.aperture.app.ui.components.HomeRefreshingBanner
 import com.aperture.app.ui.components.InlineErrorRetryCard
-import com.aperture.app.ui.components.LocalAllowNsfw
-import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalUiStyle
-import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.MediaHorizontalRow
+import com.aperture.app.ui.components.SectionHeader
 import com.aperture.app.ui.components.SkeletonStructuredRow
 import com.aperture.app.ui.components.adaptivePosterColumns
 import com.aperture.app.ui.components.apertureFocusRing
-import com.aperture.app.ui.components.aperturePressScale
+import com.aperture.app.ui.components.isTrendingSection
 import com.aperture.app.ui.navigation.MangaReaderPayload
 import com.aperture.app.ui.navigation.NovelReaderPayload
 import com.aperture.app.ui.screens.addon.AddonBrowserScreen
@@ -156,7 +138,7 @@ import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
 import com.aperture.app.ui.screens.settings.ecosystemAccentColor
 import com.aperture.app.ui.theme.ApertureColors
-import com.aperture.app.ui.theme.ApertureMotion
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -374,8 +356,6 @@ fun HomeScreen(
 
             else -> {
                 val feed = uiState.feed
-                val useGlassUi = LocalUseGlassUi.current
-                val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
                 val pullRefreshState = rememberPullToRefreshState()
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val gridColumns = adaptivePosterColumns(maxWidth)
@@ -395,38 +375,26 @@ fun HomeScreen(
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 114.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(22.dp),
                         ) {
-                        if (feed != null && feed.featuredBanners.isNotEmpty()) {
-                            item(key = "hero_banners") {
-                                FeaturedBannerPager(
-                                    banners = feed.featuredBanners,
-                                    sectionTitle = sectionTitle,
-                                    activeAddonName = activeAddonName,
-                                    activeAddonLogoRes = activeAddonLogoRes,
-                                    onActiveAddonClick = { showAddonSwitcher = true },
-                                    onItemClick = handleMediaClick,
-                                    onSearchClick = onSearchClick,
+                        item(key = "hero") {
+                            val topBar = @Composable {
+                                HomeTopBar(
+                                    addonName = activeAddonName,
+                                    logoRes = activeAddonLogoRes,
+                                    onSourceClick = { showAddonSwitcher = true },
                                 )
                             }
-                        } else if (uiState.isLoading || uiState.isRefreshing) {
-                            item(key = "hero_structure_skeleton") {
-                                HeroBannerSkeleton(
-                                    activeAddonName = activeAddonName,
-                                    activeAddonLogoRes = activeAddonLogoRes,
-                                    onActiveAddonClick = { showAddonSwitcher = true },
-                                    onSearchClick = onSearchClick,
+                            when {
+                                feed != null -> HeroCarousel(
+                                    items = feed.featuredBanners,
+                                    onOpen = handleMediaClick,
+                                    onPlay = handleMediaClick,
+                                    playLabel = "Watch",
+                                    header = topBar,
                                 )
-                            }
-                        } else {
-                            item(key = "top_header") {
-                                HomeTopOverlayRow(
-                                    sectionTitle = sectionTitle,
-                                    activeAddonName = activeAddonName,
-                                    activeAddonLogoRes = activeAddonLogoRes,
-                                    onActiveAddonClick = { showAddonSwitcher = true },
-                                    onSearchClick = onSearchClick,
-                                )
+                                uiState.isLoading || uiState.isRefreshing -> HeroSkeleton(topBar)
+                                else -> topBar()
                             }
                         }
 
@@ -441,137 +409,34 @@ fun HomeScreen(
                         // Specific Content / Genre Filter Strip (long-press any chip except All to hide)
                         item(key = "category_filter_bar") {
                             LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                contentPadding = PaddingValues(horizontal = 20.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 items(visibleFilterChips, key = { "${tabId.value}_chip_$it" }) { chip ->
                                     val selected = uiState.selectedFilter == chip
-                                    val canHide = chip != "All"
-                                    val chipCorner by animateDpAsState(
-                                        targetValue = when {
-                                            isExpressive && selected -> 14.dp
-                                            isExpressive -> 24.dp
-                                            useGlassUi -> 24.dp
-                                            else -> 10.dp
-                                        },
-                                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
-                                        label = "home_chip_corner",
-                                    )
-                                    val chipShape = RoundedCornerShape(chipCorner)
-                                    val chipBg by animateColorAsState(
-                                        targetValue = when {
-                                            selected && isExpressive -> ApertureColors.AccentContainer
-                                            selected -> ApertureColors.AccentWhite
-                                            isExpressive -> ApertureColors.ExpressiveSurface
-                                            useGlassUi -> ApertureColors.CardSurfaceTranslucent
-                                            else -> ApertureColors.Charcoal
-                                        },
-                                        animationSpec = ApertureMotion.effectsDefault(),
-                                        label = "home_chip_bg",
-                                    )
-                                    val chipContentColor = when {
-                                        selected && isExpressive -> ApertureColors.OnAccentContainer
-                                        selected -> ApertureColors.OnAccent
-                                        else -> ApertureColors.TextSecondary
+                                    val hide = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        pendingHideCategory = chip
                                     }
-                                    val chipInteraction = remember { MutableInteractionSource() }
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                            .aperturePressScale(chipInteraction)
-                                            .apertureFocusRing(shape = chipShape, borderWidth = 2.dp)
-                                            .clip(chipShape)
-                                            .combinedClickable(
-                                                interactionSource = chipInteraction,
-                                                indication = null,
-                                                onClick = { viewModel.selectFilter(tabId, chip) },
-                                                onLongClick = if (canHide) {
-                                                    {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        pendingHideCategory = chip
-                                                    }
-                                                } else {
-                                                    null
-                                                },
-                                                onLongClickLabel = if (canHide) "Hide $chip" else null,
-                                            )
-                                            .testTag("home_filter_chip_${chip.lowercase()}"),
-                                    ) {
-                                        Surface(
-                                            shape = chipShape,
-                                            color = chipBg,
-                                            border = if (selected) {
-                                                if (isExpressive) BorderStroke(1.dp, ApertureColors.AccentWhite.copy(alpha = 0.55f)) else null
-                                            } else {
-                                                BorderStroke(
-                                                    if (isExpressive) 0.9.dp else 0.75.dp,
-                                                    if (isExpressive) ApertureColors.GlassBorderSubtle else if (useGlassUi) Color.White.copy(alpha = 0.16f) else ApertureColors.GlassBorderSubtle,
-                                                )
-                                            },
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                            ) {
-                                                if (isExpressive && selected) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Check,
-                                                        contentDescription = null,
-                                                        tint = chipContentColor,
-                                                        modifier = Modifier.size(15.dp),
-                                                    )
-                                                }
-                                                Text(
-                                                    text = chip,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = chipContentColor,
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                        }
-                                    }
+                                    ApertureChip(
+                                        label = chip,
+                                        selected = selected,
+                                        onClick = { viewModel.selectFilter(tabId, chip) },
+                                        onLongClick = hide.takeIf { chip != "All" },
+                                        onLongClickLabel = "Hide $chip",
+                                        modifier = Modifier.testTag("home_filter_chip_${chip.lowercase()}"),
+                                    )
                                 }
                                 if (hiddenCategories.isNotEmpty()) {
                                     item(key = "${tabId.value}_chip_manage_hidden") {
-                                        val chipShape = if (isExpressive) RoundedCornerShape(16.dp) else RoundedCornerShape(10.dp)
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                                .apertureFocusRing(shape = chipShape, borderWidth = 2.dp)
-                                                .clip(chipShape)
-                                                .clickable { showHiddenCategoriesDialog = true }
-                                                .testTag("home_filter_manage_hidden_chip"),
-                                        ) {
-                                            Surface(
-                                                shape = chipShape,
-                                                color = if (isExpressive) ApertureColors.SecondaryContainer else ApertureColors.CharcoalElevated,
-                                                border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Restore,
-                                                        contentDescription = "Manage hidden categories",
-                                                        tint = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.TextSecondary,
-                                                        modifier = Modifier.size(14.dp),
-                                                    )
-                                                    Text(
-                                                        text = "Hidden (${hiddenCategories.size})",
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        color = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.TextSecondary,
-                                                        maxLines = 1,
-                                                    )
-                                                }
-                                            }
-                                        }
+                                        ApertureChip(
+                                            label = "Hidden (${hiddenCategories.size})",
+                                            selected = false,
+                                            onClick = { showHiddenCategoriesDialog = true },
+                                            icon = Icons.Rounded.VisibilityOff,
+                                            modifier = Modifier.testTag("home_filter_manage_hidden_chip"),
+                                        )
                                     }
                                 }
                             }
@@ -595,7 +460,7 @@ fun HomeScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
+                                        .padding(horizontal = 20.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -638,7 +503,7 @@ fun HomeScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 16.dp),
+                                            .padding(horizontal = 20.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         rowItems.forEach { item ->
@@ -658,27 +523,9 @@ fun HomeScreen(
                             if (tabId == MediaApiConfig.TabId.ALL && continueWatching.isNotEmpty()) {
                                 item(key = "continue_watching") {
                                     Column(modifier = Modifier.fillMaxWidth()) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                        ) {
-                                            if (isExpressive) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(width = 4.dp, height = 18.dp)
-                                                        .clip(CircleShape)
-                                                        .background(ApertureColors.AccentWhite),
-                                                )
-                                            }
-                                            Text(
-                                                text = "Continue Watching",
-                                                style = MaterialTheme.typography.titleLarge,
-                                                color = ApertureColors.TextPrimary,
-                                            )
-                                        }
+                                        SectionHeader("Continue Watching")
                                         LazyRow(
-                                            contentPadding = PaddingValues(horizontal = 16.dp),
+                                            contentPadding = PaddingValues(horizontal = 20.dp),
                                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
                                             items(continueWatching, key = { it.key }) { entry ->
@@ -749,6 +596,7 @@ fun HomeScreen(
                                 ) { _, section ->
                                     MediaHorizontalRow(
                                         title = section.title,
+                                        ranked = isTrendingSection(section.title),
                                         items = section.items,
                                         onItemClick = handleMediaClick,
                                         onHideSection = { pendingHideCategory = section.title },
@@ -1214,134 +1062,71 @@ internal fun ActiveAddonPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val useGlassUi = LocalUseGlassUi.current
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    val pillShape = if (isExpressive) RoundedCornerShape(18.dp) else RoundedCornerShape(50)
-    val hasLogo = logoUrl.isNotBlank() || logoRes != null
     Surface(
         onClick = onClick,
-        shape = pillShape,
-        color = when {
-            isExpressive -> ApertureColors.SecondaryContainer.copy(alpha = 0.90f)
-            useGlassUi -> Color(0x9416161C)
-            else -> Color.Black.copy(alpha = 0.62f)
-        },
-        border = BorderStroke(
-            width = if (useGlassUi) 0.9.dp else 0.75.dp,
-            color = if (isExpressive) ApertureColors.GlassBorder else if (useGlassUi) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.26f),
-        ),
+        shape = CircleShape,
+        color = Color.White.copy(alpha = 0.14f),
+        contentColor = Color.White,
         modifier = modifier
-            .defaultMinSize(minHeight = 48.dp)
-            .apertureFocusRing(shape = pillShape, borderWidth = 2.dp)
+            .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
             .testTag("home_active_addon_pill"),
     ) {
         Row(
-            modifier = Modifier.padding(start = if (hasLogo) 7.dp else 11.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            modifier = Modifier
+                .heightIn(min = 40.dp)
+                .padding(start = 14.dp, end = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            when {
-                logoUrl.isNotBlank() -> {
-                    AsyncImage(
-                        model = logoUrl,
-                        contentDescription = addonName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .border(0.5.dp, Color.White.copy(alpha = 0.25f), CircleShape),
-                    )
-                }
-                logoRes != null -> {
-                    Image(
-                        painter = painterResource(id = logoRes),
-                        contentDescription = addonName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .border(0.5.dp, Color.White.copy(alpha = 0.25f), CircleShape),
-                    )
-                }
-                else -> {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF4ADE80)),
-                    )
-                }
+            val logo = logoUrl.ifBlank { null } ?: logoRes
+            if (logo != null) {
+                AsyncImage(
+                    model = logo,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape),
+                )
             }
             Text(
-                text = "$addonName running",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = ApertureColors.TextPrimary,
+                text = addonName,
+                style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 204.dp),
+                modifier = Modifier.widthIn(max = 170.dp),
             )
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
-                contentDescription = "Switch active addon",
-                tint = ApertureColors.TextSecondary,
-                modifier = Modifier.size(16.dp),
+                contentDescription = "Change source",
+                modifier = Modifier.size(18.dp),
             )
         }
     }
 }
 
 @Composable
-private fun HomeTopOverlayRow(
-    sectionTitle: String,
-    activeAddonName: String,
-    activeAddonLogoRes: Int?,
-    onActiveAddonClick: () -> Unit,
-    onSearchClick: () -> Unit,
-    modifier: Modifier = Modifier,
+internal fun HomeTopBar(
+    addonName: String,
+    logoRes: Int?,
+    onSourceClick: () -> Unit,
+    logoUrl: String = "",
 ) {
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f),
-        ) {
-            ApertureBrandMark()
-            if (activeAddonName.isNotBlank()) {
-                ActiveAddonPill(
-                    addonName = activeAddonName,
-                    logoRes = activeAddonLogoRes,
-                    onClick = onActiveAddonClick,
-                )
-            }
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (sectionTitle != "Home") {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Color.Black.copy(alpha = 0.55f),
-                    modifier = Modifier.border(0.75.dp, ApertureColors.GlassBorder, RoundedCornerShape(50)),
-                ) {
-                    Text(
-                        text = sectionTitle,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ApertureColors.TextPrimary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
-            }
-            HomeSearchPillButton(onClick = onSearchClick)
-        }
+        ApertureBrandMark()
+        ActiveAddonPill(
+            addonName = addonName.ifBlank { "Choose source" },
+            logoRes = logoRes,
+            logoUrl = logoUrl,
+            onClick = onSourceClick,
+        )
     }
 }
 
@@ -1357,7 +1142,7 @@ internal fun AddonProvidersBar(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -2195,312 +1980,17 @@ private fun HomeQuickAddAddonDialog(
 }
 
 @Composable
-private fun FeaturedBannerPager(
-    banners: List<MediaItem>,
-    sectionTitle: String,
-    activeAddonName: String,
-    activeAddonLogoRes: Int?,
-    onActiveAddonClick: () -> Unit,
-    onItemClick: (MediaItem) -> Unit,
-    onSearchClick: () -> Unit,
-) {
-    val allowNsfw = LocalAllowNsfw.current
-    val safeBanners = remember(banners, allowNsfw) {
-        if (allowNsfw) banners else banners.filter { ContentSafetyFilter.isSafe(it) }
-    }
-    if (safeBanners.isEmpty()) return
-    val pagerState = rememberPagerState(pageCount = { safeBanners.size })
-
-    val isExpressiveHero = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    val heroShape = if (isExpressiveHero) {
-        RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
-    } else {
-        RoundedCornerShape(0.dp)
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(440.dp)
-            .clip(heroShape),
-    ) {
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxSize(),
-        ) { page ->
-            val item = safeBanners[page]
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clickable { onItemClick(item) },
-            ) {
-                AsyncImage(
-                    model = item.backdropUrl.ifBlank { item.posterUrl },
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color.Black.copy(alpha = 0.55f),
-                                0.4f to Color.Transparent,
-                                0.72f to Color.Black.copy(alpha = 0.72f),
-                                1.0f to ApertureColors.PureBlack,
-                            )
-                        ),
-                )
-
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 22.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (item.genres.isNotEmpty()) {
-                        Text(
-                            text = item.genres.take(3).joinToString(" • "),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ApertureColors.TextSecondary,
-                        )
-                    }
-
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = ApertureColors.TextPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-
-                    val heroCtaShape = if (isExpressiveHero) CircleShape else RoundedCornerShape(12.dp)
-                    val watchInteraction = remember { MutableInteractionSource() }
-                    val detailsInteraction = remember { MutableInteractionSource() }
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Button(
-                            onClick = { onItemClick(item) },
-                            interactionSource = watchInteraction,
-                            shape = heroCtaShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = ApertureColors.AccentWhite,
-                                contentColor = ApertureColors.OnAccent,
-                            ),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .aperturePressScale(watchInteraction)
-                                .apertureFocusRing(shape = heroCtaShape),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Watch Now", fontWeight = FontWeight.SemiBold)
-                        }
-
-                        OutlinedButton(
-                            onClick = { onItemClick(item) },
-                            interactionSource = detailsInteraction,
-                            shape = heroCtaShape,
-                            border = BorderStroke(1.dp, ApertureColors.GlassBorder),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (isExpressiveHero) ApertureColors.SecondaryContainer.copy(alpha = 0.88f) else Color.Black.copy(alpha = 0.45f),
-                                contentColor = if (isExpressiveHero) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
-                            ),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .aperturePressScale(detailsInteraction)
-                                .apertureFocusRing(shape = heroCtaShape),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Details")
-                        }
-                    }
-                }
-            }
-        }
-
-        // Top overlay bar with brand mark, active addon switcher pill, and search button
-        HomeTopOverlayRow(
-            sectionTitle = sectionTitle,
-            activeAddonName = activeAddonName,
-            activeAddonLogoRes = activeAddonLogoRes,
-            onActiveAddonClick = onActiveAddonClick,
-            onSearchClick = onSearchClick,
-        )
-
-        // Pager indicator
-        if (banners.size > 1) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 20.dp, bottom = 34.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                repeat(banners.size.coerceAtMost(8)) { idx ->
-                    val selected = pagerState.currentPage == idx
-                    val dotWidth by animateDpAsState(
-                        targetValue = if (selected) {
-                            if (isExpressiveHero) 24.dp else 16.dp
-                        } else {
-                            if (isExpressiveHero) 8.dp else 6.dp
-                        },
-                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
-                        label = "hero_dot_width",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(width = dotWidth, height = if (isExpressiveHero) 8.dp else 6.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when {
-                                    selected -> ApertureColors.AccentWhite
-                                    isExpressiveHero -> ApertureColors.SecondaryContainer.copy(alpha = 0.85f)
-                                    else -> Color.White.copy(alpha = 0.3f)
-                                },
-                            ),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeroBannerSkeleton(
-    activeAddonName: String,
-    activeAddonLogoRes: Int?,
-    onActiveAddonClick: () -> Unit,
-    onSearchClick: () -> Unit,
-) {
-    val transition = rememberInfiniteTransition(label = "hero_skeleton")
-    val alpha by transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.72f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(850),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "hero_skeleton_alpha",
-    )
-    val shimmer = ApertureColors.CharcoalElevated.copy(alpha = alpha)
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(440.dp)
-            .background(shimmer),
-    ) {
+internal fun HeroSkeleton(header: @Composable () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        header()
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.55f),
-                        0.4f to Color.Transparent,
-                        0.72f to Color.Black.copy(alpha = 0.72f),
-                        1.0f to ApertureColors.PureBlack,
-                    )
-                ),
-        )
-
-        HomeTopOverlayRow(
-            sectionTitle = "Home",
-            activeAddonName = activeAddonName,
-            activeAddonLogoRes = activeAddonLogoRes,
-            onActiveAddonClick = onActiveAddonClick,
-            onSearchClick = onSearchClick,
-        )
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
+            Modifier
+                .padding(horizontal = 36.dp, vertical = 14.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(140.dp)
-                    .height(14.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color.White.copy(alpha = 0.16f)),
-            )
-            Box(
-                modifier = Modifier
-                    .width(230.dp)
-                    .height(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.White.copy(alpha = 0.22f)),
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 132.dp, height = 42.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White.copy(alpha = 0.24f)),
-                )
-                Box(
-                    modifier = Modifier
-                        .size(width = 112.dp, height = 42.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.Black.copy(alpha = 0.45f))
-                        .border(1.dp, ApertureColors.GlassBorder, RoundedCornerShape(12.dp)),
-                )
-            }
-        }
+                .height(420.dp)
+                .clip(RoundedCornerShape(32.dp))
+                .background(ApertureColors.Charcoal),
+        )
     }
 }
 
-@Composable
-private fun HomeSearchPillButton(
-    onClick: () -> Unit,
-) {
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    val pillShape = if (isExpressive) RoundedCornerShape(18.dp) else RoundedCornerShape(50)
-    Surface(
-        onClick = onClick,
-        shape = pillShape,
-        color = if (isExpressive) ApertureColors.DockSurface else Color.Black.copy(alpha = 0.58f),
-        modifier = Modifier
-            .defaultMinSize(minHeight = 48.dp)
-            .apertureFocusRing(shape = pillShape, borderWidth = 2.dp)
-            .border(0.75.dp, ApertureColors.GlassBorder, pillShape)
-            .testTag("home_search_button"),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = "Search movies, series, and anime",
-                tint = ApertureColors.AccentWhite,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = "Search",
-                style = MaterialTheme.typography.labelLarge,
-                color = ApertureColors.TextPrimary,
-            )
-        }
-    }
-}
