@@ -1,13 +1,10 @@
 package com.aperture.app.ui.screens.addon
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,8 +25,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -39,15 +33,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,12 +64,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -96,29 +85,31 @@ import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
-import com.aperture.app.ui.navigation.MangaReaderPayload
-import com.aperture.app.ui.navigation.NovelReaderPayload
-import com.aperture.app.ui.components.ApertureBrandMark
+import com.aperture.app.ui.components.ApertureChip
 import com.aperture.app.ui.components.ApertureExpressivePullToRefreshIndicator
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ApertureSearchResultCard
 import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.ui.components.HeroCarousel
 import com.aperture.app.ui.components.InlineErrorRetryCard
+import com.aperture.app.ui.components.LocalCatalogId
 import com.aperture.app.ui.components.LocalUiStyle
-import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.MediaHorizontalRow
+import com.aperture.app.ui.components.SectionHeader
 import com.aperture.app.ui.components.SkeletonStructuredRow
 import com.aperture.app.ui.components.adaptivePosterColumns
 import com.aperture.app.ui.components.apertureFocusRing
-import com.aperture.app.ui.components.aperturePressScale
+import com.aperture.app.ui.components.isTrendingSection
+import com.aperture.app.ui.navigation.MangaReaderPayload
+import com.aperture.app.ui.navigation.NovelReaderPayload
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
-import com.aperture.app.ui.screens.home.ActiveAddonPill
 import com.aperture.app.ui.screens.home.AddonProvidersBar
+import com.aperture.app.ui.screens.home.HeroSkeleton
+import com.aperture.app.ui.screens.home.HomeTopBar
 import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
 import com.aperture.app.ui.theme.ApertureColors
-import com.aperture.app.ui.theme.ApertureMotion
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -419,84 +410,86 @@ fun AddonBrowserScreen(
                     if (state.isSearchActive) viewModel.toggleSearch(false)
                     else onBack()
                 }
-                NativeAddonHomeContent(
-                    addonName = addonDisplayName.ifBlank { state.addon?.manifest?.name ?: "Catalog" },
-                    activeAddonLogoRes = activeAddonLogoRes,
-                    activeAddonLogoUrl = activeAddonLogoUrl,
-                    isHostedInHome = isHostedInHome,
-                    onActiveAddonClick = onActiveAddonClick,
-                    loadedProviders = loadedAddonBarProviders,
-                    onToggleProvider = { aid, provider ->
-                        val currentManifest = state.addon?.manifest
-                        val isJsRepoProvider = currentManifest != null &&
-                            currentManifest.id == aid &&
-                            currentManifest.isProviderRepo &&
-                            (provider.format.equals("js", true) || provider.scriptFormat in setOf("zangetsu", "sora", "seanime", "lnreader"))
-                        if (isJsRepoProvider && provider.isEnabled && state.activeJsProviderId != provider.id) {
-                            viewModel.selectJsProvider(provider.id)
-                        } else {
-                            viewModel.setProviderEnabled(aid, provider.id, !provider.isEnabled)
-                        }
-                    },
-                    onOpenAddonBar = {
-                        onActiveAddonClick?.invoke() ?: onOpenAddonsSettings()
-                    },
-                    state = state,
-                    continueWatching = continueWatching,
-                    recentlyWatched = recentlyWatched,
-                    filterChips = viewModel.filterChipsFor(state),
-                    sortOptions = viewModel.sortOptionsFor(state.isMangaCatalog),
-                    onBack = onBack,
-                    onRefresh = viewModel::refreshFeed,
-                    onSelectFilter = viewModel::selectFilter,
-                    onSelectStremioGenre = viewModel::selectStremioGenre,
-                    onSelectSort = viewModel::selectSort,
-                    onLoadMoreFilter = viewModel::loadMoreFilterItems,
-                    onToggleSearch = viewModel::toggleSearch,
-                    onSearchQueryChange = viewModel::onSearchQueryChange,
-                    onSearchSubmit = viewModel::submitSearch,
-                    onLoadMoreSearch = viewModel::loadMoreSearchResults,
-                    onOpenItem = viewModel::openItemDetail,
-                    onResumeItem = viewModel::openProgressEntry,
-                    onRemoveContinueWatching = { entry ->
-                        viewModel.removeContinueWatchingItem(entry) { removed ->
-                            scope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                val res = snackbarHostState.showSnackbar(
-                                    message = "Removed ${removed.title}",
-                                    actionLabel = "Undo",
-                                    duration = SnackbarDuration.Short,
-                                )
-                                if (res == SnackbarResult.ActionPerformed) {
-                                    viewModel.restoreProgressEntries(listOf(removed))
+                CompositionLocalProvider(LocalCatalogId provides (state.addon?.manifest?.id ?: state.addonId)) {
+                    NativeAddonHomeContent(
+                        addonName = addonDisplayName.ifBlank { state.addon?.manifest?.name ?: "Catalog" },
+                        activeAddonLogoRes = activeAddonLogoRes,
+                        activeAddonLogoUrl = activeAddonLogoUrl,
+                        isHostedInHome = isHostedInHome,
+                        onActiveAddonClick = onActiveAddonClick,
+                        loadedProviders = loadedAddonBarProviders,
+                        onToggleProvider = { aid, provider ->
+                            val currentManifest = state.addon?.manifest
+                            val isJsRepoProvider = currentManifest != null &&
+                                currentManifest.id == aid &&
+                                currentManifest.isProviderRepo &&
+                                (provider.format.equals("js", true) || provider.scriptFormat in setOf("zangetsu", "sora", "seanime", "lnreader"))
+                            if (isJsRepoProvider && provider.isEnabled && state.activeJsProviderId != provider.id) {
+                                viewModel.selectJsProvider(provider.id)
+                            } else {
+                                viewModel.setProviderEnabled(aid, provider.id, !provider.isEnabled)
+                            }
+                        },
+                        onOpenAddonBar = {
+                            onActiveAddonClick?.invoke() ?: onOpenAddonsSettings()
+                        },
+                        state = state,
+                        continueWatching = continueWatching,
+                        recentlyWatched = recentlyWatched,
+                        filterChips = viewModel.filterChipsFor(state),
+                        sortOptions = viewModel.sortOptionsFor(state.isMangaCatalog),
+                        onBack = onBack,
+                        onRefresh = viewModel::refreshFeed,
+                        onSelectFilter = viewModel::selectFilter,
+                        onSelectStremioGenre = viewModel::selectStremioGenre,
+                        onSelectSort = viewModel::selectSort,
+                        onLoadMoreFilter = viewModel::loadMoreFilterItems,
+                        onToggleSearch = viewModel::toggleSearch,
+                        onSearchQueryChange = viewModel::onSearchQueryChange,
+                        onSearchSubmit = viewModel::submitSearch,
+                        onLoadMoreSearch = viewModel::loadMoreSearchResults,
+                        onOpenItem = viewModel::openItemDetail,
+                        onResumeItem = viewModel::openProgressEntry,
+                        onRemoveContinueWatching = { entry ->
+                            viewModel.removeContinueWatchingItem(entry) { removed ->
+                                scope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    val res = snackbarHostState.showSnackbar(
+                                        message = "Removed ${removed.title}",
+                                        actionLabel = "Undo",
+                                        duration = SnackbarDuration.Short,
+                                    )
+                                    if (res == SnackbarResult.ActionPerformed) {
+                                        viewModel.restoreProgressEntries(listOf(removed))
+                                    }
                                 }
                             }
-                        }
-                    },
-                    onRemoveRecentlyWatched = { item ->
-                        viewModel.removeRecentlyWatchedItem(item) { removedEntries ->
-                            scope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                val res = snackbarHostState.showSnackbar(
-                                    message = "Removed ${item.title}",
-                                    actionLabel = if (removedEntries.isNotEmpty()) "Undo" else null,
-                                    duration = SnackbarDuration.Short,
-                                )
-                                if (res == SnackbarResult.ActionPerformed && removedEntries.isNotEmpty()) {
-                                    viewModel.restoreProgressEntries(removedEntries)
+                        },
+                        onRemoveRecentlyWatched = { item ->
+                            viewModel.removeRecentlyWatchedItem(item) { removedEntries ->
+                                scope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    val res = snackbarHostState.showSnackbar(
+                                        message = "Removed ${item.title}",
+                                        actionLabel = if (removedEntries.isNotEmpty()) "Undo" else null,
+                                        duration = SnackbarDuration.Short,
+                                    )
+                                    if (res == SnackbarResult.ActionPerformed && removedEntries.isNotEmpty()) {
+                                        viewModel.restoreProgressEntries(removedEntries)
+                                    }
                                 }
                             }
-                        }
-                    },
-                    onQuickPlay = { item ->
-                        viewModel.playEpisodeInNativePlayer(
-                            item = item,
-                            detail = null,
-                            episode = 1,
-                            onLaunchNativePlayer = onLaunchPlayer,
-                        )
-                    },
-                )
+                        },
+                        onQuickPlay = { item ->
+                            viewModel.playEpisodeInNativePlayer(
+                                item = item,
+                                detail = null,
+                                episode = 1,
+                                onLaunchNativePlayer = onLaunchPlayer,
+                            )
+                        },
+                    )
+                }
             }
         }
 
@@ -617,7 +610,6 @@ private fun NativeAddonHomeContent(
     onQuickPlay: (MediaItem) -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    val useGlassUi = LocalUseGlassUi.current
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val pullRefreshState = rememberPullToRefreshState()
 
@@ -639,130 +631,37 @@ private fun NativeAddonHomeContent(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = if (isHostedInHome) 114.dp else 36.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp),
             ) {
-            // Hero Banner (matches Aperture HomeScreen) when browsing Home feed
-            if (!state.isSearchActive && state.featuredBanners.isNotEmpty()) {
-                item(key = "addon_hero_banners") {
-                    AddonHeroBannerPager(
-                        addonName = addonName,
-                        activeAddonLogoRes = activeAddonLogoRes,
-                        activeAddonLogoUrl = activeAddonLogoUrl,
-                        isHostedInHome = isHostedInHome,
-                        isMangaCatalog = state.isMangaCatalog,
-                        onActiveAddonClick = onActiveAddonClick,
-                        banners = state.featuredBanners,
-                        onBack = onBack,
-                        onSearchClick = { onToggleSearch(true) },
-                        onWatchClick = onQuickPlay,
-                        onDetailsClick = onOpenItem,
-                    )
-                }
-            } else {
-                // Clean native top header when searching or before hero loads
-                item(key = "addon_top_header") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(
-                                horizontal = if (isHostedInHome && !state.isSearchActive) 16.dp else 8.dp,
-                                vertical = 10.dp,
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        if (isHostedInHome && !state.isSearchActive) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                ApertureBrandMark()
-                                ActiveAddonPill(
-                                    addonName = addonName,
-                                    logoRes = activeAddonLogoRes,
-                                    logoUrl = activeAddonLogoUrl,
-                                    onClick = { onActiveAddonClick?.invoke() },
-                                )
-                            }
-                        } else {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                IconButton(
-                                    onClick = {
-                                        if (state.isSearchActive) onToggleSearch(false) else onBack()
-                                    },
-                                    modifier = Modifier
-                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                        .testTag("addon_browser_back_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                        contentDescription = "Back",
-                                        tint = ApertureColors.AccentWhite,
-                                    )
-                                }
-                                Text(
-                                    text = addonName,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ApertureColors.TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        if (!state.isSearchActive) {
-                            if (isHostedInHome) {
-                                Surface(
-                                    onClick = { onToggleSearch(true) },
-                                    shape = RoundedCornerShape(50),
-                                    color = Color.Black.copy(alpha = 0.58f),
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
-                                        .border(0.75.dp, ApertureColors.GlassBorder, RoundedCornerShape(50))
-                                        .testTag("addon_search_open_button"),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Search,
-                                            contentDescription = "Search $addonName",
-                                            tint = ApertureColors.AccentWhite,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Text(
-                                            text = "Search",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = ApertureColors.TextPrimary,
-                                        )
-                                    }
-                                }
-                            } else {
-                                IconButton(
-                                    onClick = { onToggleSearch(true) },
-                                    modifier = Modifier
-                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                        .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
-                                        .testTag("addon_search_open_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Search,
-                                        contentDescription = "Search $addonName",
-                                        tint = ApertureColors.AccentWhite,
-                                    )
-                                }
-                            }
-                        }
+            item(key = "addon_hero") {
+                val topBar = @Composable {
+                    if (isHostedInHome && !state.isSearchActive) {
+                        HomeTopBar(
+                            addonName = addonName,
+                            logoRes = activeAddonLogoRes,
+                            logoUrl = activeAddonLogoUrl,
+                            onSourceClick = { onActiveAddonClick?.invoke() },
+                        )
+                    } else {
+                        AddonTopBar(
+                            addonName = addonName,
+                            showSearch = !state.isSearchActive,
+                            onBack = { if (state.isSearchActive) onToggleSearch(false) else onBack() },
+                            onSearchClick = { onToggleSearch(true) },
+                        )
                     }
+                }
+                when {
+                    state.isSearchActive -> topBar()
+                    state.featuredBanners.isNotEmpty() -> HeroCarousel(
+                        items = state.featuredBanners,
+                        onOpen = onOpenItem,
+                        onPlay = if (state.isMangaCatalog) onOpenItem else onQuickPlay,
+                        playLabel = if (state.isMangaCatalog) "Read" else "Play",
+                        header = topBar,
+                    )
+                    state.isLoadingFeed -> HeroSkeleton(topBar)
+                    else -> topBar()
                 }
             }
 
@@ -805,7 +704,7 @@ private fun NativeAddonHomeContent(
                         shape = if (isExpressive) CircleShape else RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
+                            .padding(horizontal = 20.dp)
                             .testTag("addon_catalog_search_input"),
                     )
                 }
@@ -833,7 +732,7 @@ private fun NativeAddonHomeContent(
                             items = state.searchResults,
                             key = { idx, item -> "search_${idx}_${item.id}" },
                         ) { _, item ->
-                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            Box(modifier = Modifier.padding(horizontal = 20.dp)) {
                                 ApertureSearchResultCard(
                                     item = item,
                                     onClick = { onOpenItem(item) },
@@ -870,38 +769,16 @@ private fun NativeAddonHomeContent(
                 // Genre Filter Chip Bar (identical to HomeScreen)
                 item(key = "addon_filter_bar") {
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(filterChips, key = { "addon_chip_$it" }) { chip ->
                             val selected = state.selectedFilter == chip
-                            val chipCorner by animateDpAsState(
-                                targetValue = if (isExpressive && selected) 14.dp else 24.dp,
-                                animationSpec = ApertureMotion.spatialExpressiveBounce(),
-                                label = "addon_filter_corner",
-                            )
-                            val chipShape = if (isExpressive) RoundedCornerShape(chipCorner) else RoundedCornerShape(if (useGlassUi) 24.dp else 8.dp)
-                            FilterChip(
+                            ApertureChip(
+                                label = chip,
                                 selected = selected,
                                 onClick = { onSelectFilter(chip) },
-                                label = { Text(chip) },
-                                shape = chipShape,
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = if (isExpressive) ApertureColors.AccentContainer else ApertureColors.AccentWhite,
-                                    selectedLabelColor = if (isExpressive) ApertureColors.OnAccentContainer else ApertureColors.OnAccent,
-                                    containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else if (useGlassUi) ApertureColors.CardSurfaceTranslucent else ApertureColors.Charcoal,
-                                    labelColor = ApertureColors.TextSecondary,
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = selected,
-                                    borderColor = if (isExpressive) ApertureColors.GlassBorderSubtle else if (useGlassUi) Color.White.copy(alpha = 0.16f) else ApertureColors.GlassBorderSubtle,
-                                    selectedBorderColor = if (isExpressive) ApertureColors.AccentWhite.copy(alpha = 0.55f) else Color.Transparent,
-                                ),
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .apertureFocusRing(shape = chipShape, borderWidth = 2.dp)
-                                    .testTag("addon_filter_chip_${chip.lowercase()}"),
+                                modifier = Modifier.testTag("addon_filter_chip_${chip.lowercase()}"),
                             )
                         }
                     }
@@ -920,76 +797,37 @@ private fun NativeAddonHomeContent(
                 if (state.isStremioAddon && state.selectedFilter != "All" && state.stremioCatalogGenres.isNotEmpty()) {
                     item(key = "addon_stremio_genre_bar") {
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            contentPadding = PaddingValues(horizontal = 20.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             items(state.stremioCatalogGenres, key = { "stremio_genre_$it" }) { genre ->
                                 val selected = state.stremioSelectedGenre.equals(genre, ignoreCase = true)
-                                val genreShape = if (isExpressive) RoundedCornerShape(14.dp) else RoundedCornerShape(8.dp)
-                                FilterChip(
+                                ApertureChip(
+                                    label = genre,
                                     selected = selected,
                                     onClick = { onSelectStremioGenre(genre) },
-                                    label = { Text(genre) },
-                                    shape = genreShape,
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = if (isExpressive) ApertureColors.SecondaryContainer else ApertureColors.CharcoalElevated,
-                                        selectedLabelColor = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.AccentWhite,
-                                        containerColor = if (isExpressive) ApertureColors.ExpressiveSurface.copy(alpha = 0.55f) else Color.Transparent,
-                                        labelColor = ApertureColors.TextTertiary,
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = selected,
-                                        borderColor = ApertureColors.GlassBorderSubtle,
-                                        selectedBorderColor = ApertureColors.GlassBorder,
-                                    ),
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .apertureFocusRing(shape = genreShape, borderWidth = 2.dp)
-                                        .testTag("addon_stremio_genre_${genre.lowercase()}"),
+                                    modifier = Modifier.testTag("addon_stremio_genre_${genre.lowercase()}"),
                                 )
                             }
                         }
                     }
                 }
 
-                if (state.useAniListCatalog) {
+                if (state.useAniListCatalog && state.selectedFilter != "All") {
                     item(key = "addon_sort_bar") {
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            contentPadding = PaddingValues(horizontal = 20.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             items(sortOptions, key = { "sort_${it.first}" }) { (sortKey, label) ->
-                                val selected = state.selectedFilter != "All" && state.selectedSort == sortKey
-                                val sortCorner by animateDpAsState(
-                                    targetValue = if (isExpressive && selected) 12.dp else 24.dp,
-                                    animationSpec = ApertureMotion.spatialExpressiveBounce(),
-                                    label = "addon_sort_corner",
-                                )
-                                val sortChipShape = if (isExpressive) RoundedCornerShape(sortCorner) else RoundedCornerShape(8.dp)
-                                FilterChip(
+                                val selected = state.selectedSort == sortKey
+                                ApertureChip(
+                                    label = label,
                                     selected = selected,
                                     onClick = { onSelectSort(sortKey) },
-                                    label = { Text(label) },
-                                    shape = sortChipShape,
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = if (isExpressive) ApertureColors.SecondaryContainer else ApertureColors.CharcoalElevated,
-                                        selectedLabelColor = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.AccentWhite,
-                                        containerColor = if (isExpressive) ApertureColors.ExpressiveSurface.copy(alpha = 0.55f) else Color.Transparent,
-                                        labelColor = ApertureColors.TextTertiary,
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = selected,
-                                        borderColor = ApertureColors.GlassBorderSubtle,
-                                        selectedBorderColor = ApertureColors.GlassBorder,
-                                    ),
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .apertureFocusRing(shape = sortChipShape, borderWidth = 2.dp)
-                                        .testTag("addon_sort_chip_${sortKey.lowercase()}"),
+                                    modifier = Modifier.testTag("addon_sort_chip_${sortKey.lowercase()}"),
                                 )
                             }
                         }
@@ -1001,7 +839,7 @@ private fun NativeAddonHomeContent(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
+                                .padding(horizontal = 20.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1060,14 +898,9 @@ private fun NativeAddonHomeContent(
                     if (continueWatching.isNotEmpty()) {
                         item(key = "addon_continue_watching") {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                Text(
-                                    text = "Continue Watching",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = ApertureColors.TextPrimary,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                )
+                                SectionHeader("Continue Watching")
                                 LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    contentPadding = PaddingValues(horizontal = 20.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     items(continueWatching, key = { "addon_cw_${it.key}" }) { entry ->
@@ -1114,6 +947,7 @@ private fun NativeAddonHomeContent(
                             ) { _, section ->
                                 MediaHorizontalRow(
                                     title = section.title,
+                                    ranked = isTrendingSection(section.title),
                                     items = section.items,
                                     onItemClick = onOpenItem,
                                 )
@@ -1321,8 +1155,8 @@ private fun PosterGridRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         rowItems.forEach { item ->
             AperturePosterCard(
@@ -1338,275 +1172,47 @@ private fun PosterGridRow(
 }
 
 @Composable
-private fun AddonHeroBannerPager(
+private fun AddonTopBar(
     addonName: String,
-    activeAddonLogoRes: Int?,
-    activeAddonLogoUrl: String = "",
-    isHostedInHome: Boolean,
-    isMangaCatalog: Boolean = false,
-    onActiveAddonClick: (() -> Unit)?,
-    banners: List<MediaItem>,
+    showSearch: Boolean,
     onBack: () -> Unit,
     onSearchClick: () -> Unit,
-    onWatchClick: (MediaItem) -> Unit,
-    onDetailsClick: (MediaItem) -> Unit,
 ) {
-    val pagerState = rememberPagerState(pageCount = { banners.size })
-    val isExpressiveHero = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    val heroShape = if (isExpressiveHero) {
-        RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
-    } else {
-        RoundedCornerShape(0.dp)
-    }
-
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(440.dp)
-            .clip(heroShape),
+            .statusBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxSize(),
-        ) { page ->
-            val item = banners[page]
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clickable { onDetailsClick(item) },
-            ) {
-                AsyncImage(
-                    model = item.backdropUrl.ifBlank { item.posterUrl },
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color.Black.copy(alpha = 0.55f),
-                                0.4f to Color.Transparent,
-                                0.72f to Color.Black.copy(alpha = 0.72f),
-                                1.0f to ApertureColors.PureBlack,
-                            ),
-                        ),
-                )
-
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 22.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    val heroSubtitle = if (item.genres.isNotEmpty()) {
-                        item.genres.take(3).joinToString(" • ")
-                    } else {
-                        listOfNotNull(
-                            item.releaseYear.takeIf { it.isNotBlank() },
-                            item.rating.takeIf { it.isNotBlank() }?.let { "★ $it" },
-                            addonName,
-                        ).joinToString(" • ")
-                    }
-                    if (heroSubtitle.isNotBlank()) {
-                        Text(
-                            text = heroSubtitle,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ApertureColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = ApertureColors.TextPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-
-                    val heroCtaShape = if (isExpressiveHero) CircleShape else RoundedCornerShape(12.dp)
-                    val watchInteraction = remember { MutableInteractionSource() }
-                    val detailsInteraction = remember { MutableInteractionSource() }
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Button(
-                            onClick = { if (isMangaCatalog) onDetailsClick(item) else onWatchClick(item) },
-                            interactionSource = watchInteraction,
-                            shape = heroCtaShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = ApertureColors.AccentWhite,
-                                contentColor = ApertureColors.OnAccent,
-                            ),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .aperturePressScale(watchInteraction)
-                                .apertureFocusRing(shape = heroCtaShape),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isMangaCatalog) "Chapters" else "Watch Now", fontWeight = FontWeight.SemiBold)
-                        }
-
-                        OutlinedButton(
-                            onClick = { onDetailsClick(item) },
-                            interactionSource = detailsInteraction,
-                            shape = heroCtaShape,
-                            border = BorderStroke(1.dp, ApertureColors.GlassBorder),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (isExpressiveHero) ApertureColors.SecondaryContainer.copy(alpha = 0.88f) else Color.Black.copy(alpha = 0.45f),
-                                contentColor = if (isExpressiveHero) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
-                            ),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .aperturePressScale(detailsInteraction)
-                                .apertureFocusRing(shape = heroCtaShape),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Details")
-                        }
-                    }
-                }
-            }
-        }
-
-        // Top overlay bar matching HomeScreen style
-        Row(
+        IconButton(
+            onClick = onBack,
             modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(
-                    horizontal = if (isHostedInHome) 16.dp else 8.dp,
-                    vertical = 12.dp,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .size(48.dp)
+                .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                .testTag("addon_browser_back_button"),
         ) {
-            if (isHostedInHome) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    ApertureBrandMark()
-                    ActiveAddonPill(
-                        addonName = addonName,
-                        logoRes = activeAddonLogoRes,
-                        logoUrl = activeAddonLogoUrl,
-                        onClick = { onActiveAddonClick?.invoke() },
-                    )
-                }
-            } else {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .testTag("addon_browser_back_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                            tint = ApertureColors.AccentWhite,
-                        )
-                    }
-                    Surface(
-                        shape = if (isExpressiveHero) RoundedCornerShape(18.dp) else RoundedCornerShape(50),
-                        color = if (isExpressiveHero) ApertureColors.SecondaryContainer.copy(alpha = 0.90f) else Color.Black.copy(alpha = 0.58f),
-                        border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
-                    ) {
-                        Text(
-                            text = addonName,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isExpressiveHero) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-            }
-
-            val searchPillShape = if (isExpressiveHero) RoundedCornerShape(18.dp) else RoundedCornerShape(50)
-            Surface(
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+        }
+        Text(
+            text = addonName,
+            style = MaterialTheme.typography.titleLarge,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp),
+        )
+        if (showSearch) {
+            IconButton(
                 onClick = onSearchClick,
-                shape = searchPillShape,
-                color = if (isExpressiveHero) ApertureColors.DockSurface else Color.Black.copy(alpha = 0.58f),
                 modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .padding(end = if (isHostedInHome) 0.dp else 8.dp)
-                    .apertureFocusRing(shape = searchPillShape, borderWidth = 2.dp)
-                    .border(0.75.dp, ApertureColors.GlassBorder, searchPillShape)
+                    .size(48.dp)
+                    .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
                     .testTag("addon_search_open_button"),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "Search $addonName",
-                        tint = ApertureColors.AccentWhite,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = "Search",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ApertureColors.TextPrimary,
-                    )
-                }
-            }
-        }
-
-        if (banners.size > 1) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 20.dp, bottom = 34.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                repeat(banners.size.coerceAtMost(8)) { idx ->
-                    val selected = pagerState.currentPage == idx
-                    val dotWidth by animateDpAsState(
-                        targetValue = if (selected) {
-                            if (isExpressiveHero) 24.dp else 16.dp
-                        } else {
-                            if (isExpressiveHero) 8.dp else 6.dp
-                        },
-                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
-                        label = "addon_hero_dot_width",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(width = dotWidth, height = if (isExpressiveHero) 8.dp else 6.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when {
-                                    selected -> ApertureColors.AccentWhite
-                                    isExpressiveHero -> ApertureColors.SecondaryContainer.copy(alpha = 0.85f)
-                                    else -> Color.White.copy(alpha = 0.3f)
-                                },
-                            ),
-                    )
-                }
+                Icon(Icons.Rounded.Search, contentDescription = "Search $addonName", tint = Color.White)
             }
         }
     }
