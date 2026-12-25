@@ -81,9 +81,9 @@ data class AniListMediaMeta(
             isManga && (chapters ?: 0) > 0 -> "${chapters}CH"
             isManga && status == "RELEASING" -> "ONGOING"
             isManga && format == "ONE_SHOT" -> "ONE-SHOT"
-            status == "RELEASING" -> "AIRING"
-            format == "MOVIE" -> "MOVIE"
-            episodes > 1 -> "${episodes}EP"
+            status == "RELEASING" -> "Airing"
+            format == "MOVIE" -> "Movie"
+            episodes > 1 -> "$episodes eps"
             else -> ""
         }
         return MediaItem(
