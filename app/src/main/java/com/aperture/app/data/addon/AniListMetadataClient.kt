@@ -870,7 +870,8 @@ class AniListMetadataClient @Inject constructor(
             }
             val recommendations = ((media["recommendations"] as? JsonObject)?.get("nodes") as? JsonArray).orEmpty()
                 .mapNotNull { ((it as? JsonObject)?.get("mediaRecommendation") as? JsonObject)?.let { node -> node to "" } }
-            return (relations + recommendations).mapNotNull { (node, label) ->
+            // An anime page can only open anime, and a manga page manga.
+            return (relations + recommendations).filter { (node, _) -> node.string("type") == media.string("type") }.mapNotNull { (node, label) ->
                 val meta = parseMediaObject(node) ?: return@mapNotNull null
                 if (!allowNsfwContent && (meta.isAdult || hasBlockedSafeGenre(meta.genres))) return@mapNotNull null
                 val item = meta.toMediaItem().copy(cornerBadge = label)
@@ -887,8 +888,6 @@ class AniListMetadataClient @Inject constructor(
             "SPIN_OFF" to "Spin-off",
             "PARENT" to "Main story",
             "ALTERNATIVE" to "Alternative",
-            "ADAPTATION" to "Adaptation",
-            "SOURCE" to "Source",
         )
 
         private fun parseMediaObject(

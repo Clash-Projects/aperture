@@ -103,4 +103,31 @@ class AniListMetadataClientTest {
         assertEquals(listOf("sub", "dub"), detail.availableLanguages)
         assertEquals(listOf("1080p", "720p", "480p"), detail.availableQualities)
     }
+
+    @Test
+    fun parseDetailResponse_readsTrailerNextEpisodeAndSafeRelatedTitles() {
+        fun node(id: Int, type: String = "ANIME", adult: Boolean = false) =
+            """{ "id": $id, "type": "$type", "title": { "english": "Title $id" }, "isAdult": $adult }"""
+        fun edge(relation: String, node: String) = """{ "relationType": "$relation", "node": $node }"""
+        val raw = """
+            { "data": { "Media": {
+              "id": 1, "type": "ANIME", "title": { "english": "Main" }, "isAdult": false,
+              "nextAiringEpisode": { "episode": 9, "airingAt": 1700000000 },
+              "trailer": { "id": "abcDEF12345", "site": "youtube" },
+              "relations": { "edges": [
+                ${edge("SEQUEL", node(2))}, ${edge("SEQUEL", node(3, type = "MANGA"))},
+                ${edge("CHARACTER", node(4))}, ${edge("PREQUEL", node(5, adult = true))}
+              ] },
+              "recommendations": { "nodes": [
+                { "mediaRecommendation": ${node(2)} }, { "mediaRecommendation": ${node(6)} }, { "mediaRecommendation": null }
+              ] }
+            } } }
+        """.trimIndent()
+
+        val meta = AniListMetadataClient.parseDetailResponse(raw, allowNsfwContent = false, json = json)!!
+        assertEquals("https://www.youtube.com/watch?v=abcDEF12345", meta.trailerUrl)
+        assertEquals(9, meta.nextAiringEpisode)
+        assertEquals(1_700_000_000L, meta.nextAiringAtSec)
+        assertEquals(listOf("2" to "Sequel", "6" to ""), meta.related.map { it.id to it.cornerBadge })
+    }
 }
