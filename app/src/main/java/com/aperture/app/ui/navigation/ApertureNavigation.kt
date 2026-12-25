@@ -150,6 +150,8 @@ fun ApertureNavHost(
     accountSession: AccountSessionState = AccountSessionState(),
     playerTarget: String = PlayerTarget.APERTURE,
     playerTargetName: String = "Aperture Player",
+    requestedTab: TopDestination? = null,
+    onRequestedTabOpened: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -198,6 +200,13 @@ fun ApertureNavHost(
                     },
                 )
             }
+        }
+    }
+
+    LaunchedEffect(requestedTab) {
+        if (requestedTab != null) {
+            navigateToTopDestination(requestedTab)
+            onRequestedTabOpened()
         }
     }
 

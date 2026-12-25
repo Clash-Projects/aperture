@@ -6,10 +6,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
@@ -23,19 +24,23 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.data.cloud.AccountRepository
 import com.aperture.app.data.tracker.TraktAuthRepository
+import com.aperture.app.data.tracker.TraktHistorySync
 import com.aperture.app.data.update.AppUpdateChecker
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ExpressiveColorTheme
-import com.aperture.app.ui.components.TitleActionsHost
 import com.aperture.app.ui.components.ApertureBrandMark
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.AppOpenRefreshHintPopup
@@ -44,10 +49,12 @@ import com.aperture.app.ui.components.LocalExpressiveColorTheme
 import com.aperture.app.ui.components.LocalSubtleBlur
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
+import com.aperture.app.ui.components.TitleActionsHost
 import com.aperture.app.ui.components.UpdateAvailableDialog
 import com.aperture.app.ui.navigation.ApertureNavHost
 import com.aperture.app.ui.navigation.AppLifecycleCoordinator
 import com.aperture.app.ui.navigation.PlaybackSessionHolder
+import com.aperture.app.ui.navigation.TopDestination
 import com.aperture.app.ui.screens.startup.StartupViewModel
 import com.aperture.app.ui.theme.ApertureColors
 import com.aperture.app.ui.theme.ApertureTheme
@@ -71,6 +78,37 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var traktAuthRepository: TraktAuthRepository
 
+    // Starts listening for finished titles as soon as it is created.
+    @Inject
+    lateinit var traktHistorySync: TraktHistorySync
+
+    private val requestedTab = mutableStateOf<TopDestination?>(null)
+
+    private fun handleLink(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme == "aperture" && data.host == "open") {
+            requestedTab.value = TopDestination.entries.firstOrNull { it.name.equals(data.lastPathSegment, ignoreCase = true) }
+        } else {
+            traktAuthRepository.handleAuthRedirect(data)
+        }
+    }
+
+    private fun publishShortcuts() {
+        val shortcuts = listOf(
+            Triple(TopDestination.SEARCH, "Search", R.drawable.ic_shortcut_search),
+            Triple(TopDestination.LIBRARY, "Library", R.drawable.ic_shortcut_library),
+        ).map { (tab, label, icon) ->
+            ShortcutInfoCompat.Builder(this, tab.name)
+                .setShortLabel(label)
+                .setIcon(IconCompat.createWithResource(this, icon))
+                .setIntent(
+                    Intent(Intent.ACTION_VIEW, Uri.parse("aperture://open/${tab.name.lowercase()}"), this, MainActivity::class.java),
+                )
+                .build()
+        }
+        runCatching { ShortcutManagerCompat.setDynamicShortcuts(this, shortcuts) }
+    }
+
     private var wasStopped = false
     private val openPopupTrigger = mutableLongStateOf(1L)
 
@@ -91,7 +129,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        traktAuthRepository.handleAuthRedirect(intent.data)
+        handleLink(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -101,7 +139,11 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
-        traktAuthRepository.handleAuthRedirect(intent?.data)
+        // A recreated activity still holds the old link, and its sign-in code only works once.
+        if (savedInstanceState == null) {
+            handleLink(intent)
+            publishShortcuts()
+        }
 
         setContent {
             val prefs by startupViewModel.preferences.collectAsStateWithLifecycle()
@@ -167,6 +209,8 @@ class MainActivity : ComponentActivity() {
                                     accountSession = accountSession,
                                     playerTarget = prefs.playerTarget,
                                     playerTargetName = prefs.playerTargetName,
+                                    requestedTab = requestedTab.value,
+                                    onRequestedTabOpened = { requestedTab.value = null },
                                 )
                             }
                             AppOpenRefreshHintPopup(
