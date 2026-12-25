@@ -1,5 +1,6 @@
 package com.aperture.app.data.provider
 
+import com.aperture.app.data.addon.AddonContentCategory
 import com.aperture.app.data.addon.AddonManifest
 import com.aperture.app.data.addon.AddonProviderEntry
 import com.aperture.app.data.addon.AddonRepository
@@ -10,6 +11,8 @@ import com.aperture.app.data.addon.ProviderFailureReason
 import com.aperture.app.data.addon.RestEmbedAddonClient
 import com.aperture.app.data.addon.SourceHealthStore
 import com.aperture.app.data.addon.StremioHttpClient
+import com.aperture.app.data.addon.isStreamCategoryCompatible
+import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.debrid.DebridResolver
 import com.aperture.app.data.local.ProviderDao
 import com.aperture.app.data.local.ProviderEntity
@@ -703,6 +706,7 @@ class PlaybackProviderManager @Inject constructor(
                         episode = episode,
                         title = title,
                         perProviderTimeoutMs = perProviderTimeoutMs,
+                        allowedCategories = setOf(AddonContentCategory.MOVIES_TV, AddonContentCategory.ANIME),
                     )
                     repoResults.forEach { send(it) }
                 }
@@ -824,11 +828,15 @@ class PlaybackProviderManager @Inject constructor(
         episode: Int,
         title: String,
         perProviderTimeoutMs: Long = NuvioJsRunner.DEFAULT_EXECUTION_TIMEOUT_MS,
+        allowedCategories: Set<AddonContentCategory>? = null,
     ): List<ProviderResolutionResult> = coroutineScope {
         val jsSemaphore = Semaphore(6)
         val tasks = mutableListOf<kotlinx.coroutines.Deferred<ProviderResolutionResult>>()
         val cs3MetadataOnlyNames = mutableListOf<String>()
-        val allSubtitleAddons = enabledAddons.filter { it.supportsStremioSubtitles }
+        val allSubtitleAddons = enabledAddons.filter {
+            it.supportsStremioSubtitles &&
+                (allowedCategories == null || isStreamCategoryCompatible(allowedCategories, it.supportedCategories()))
+        }
 
         for (manifest in enabledAddons) {
             val enabledEntries = manifest.providers.filter { it.isEnabled }
@@ -836,7 +844,12 @@ class PlaybackProviderManager @Inject constructor(
             val entriesToRun = healthStore.rank(
                 if (enabledEntries.isNotEmpty()) enabledEntries else manifest.resolvedProviders.filter { it.isEnabled },
                 keyOf = { "${manifest.id}:${it.id}" },
-            )
+            ).filter { entry ->
+                allowedCategories == null || isStreamCategoryCompatible(
+                    targetCategories = allowedCategories,
+                    candidateCategories = entry.supportedCategories(manifest),
+                )
+            }
 
             for (entry in entriesToRun) {
                 val entryKey = "${manifest.id}:${entry.id}"

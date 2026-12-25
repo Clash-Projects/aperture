@@ -83,6 +83,7 @@ class StremioHttpClient @Inject constructor(
     suspend fun fetchHomeFeed(
         manifest: AddonManifest,
         allowNsfwContent: Boolean,
+        allowedCategories: Set<AddonContentCategory>? = null,
     ): Pair<List<MediaItem>, List<HomeSection>> = coroutineScope {
         if (manifest.stremioConfigurationRequired) {
             return@coroutineScope emptyList<MediaItem>() to emptyList()
@@ -91,7 +92,8 @@ class StremioHttpClient @Inject constructor(
             .filter {
                 it.id.isNotBlank() &&
                     !it.requiresSearch &&
-                    (!it.requiresGenre || it.genres.isNotEmpty())
+                    (!it.requiresGenre || it.genres.isNotEmpty()) &&
+                    (allowedCategories == null || it.matchesCategories(allowedCategories))
             }
             .distinctBy { "${it.type}:${it.id}" }
             .take(MAX_HOME_CATALOGS)
@@ -153,16 +155,20 @@ class StremioHttpClient @Inject constructor(
         query: String,
         allowNsfwContent: Boolean,
         skip: Int? = null,
+        allowedCategories: Set<AddonContentCategory>? = null,
     ): List<MediaItem> = coroutineScope {
         val clean = query.trim()
         if (clean.isEmpty() || manifest.stremioConfigurationRequired) {
             return@coroutineScope emptyList()
         }
-        val searchable = manifest.stremioCatalogs.filter { it.supportsSearch }
+        val eligibleCatalogs = manifest.stremioCatalogs.filter {
+            allowedCategories == null || it.matchesCategories(allowedCategories)
+        }
+        val searchable = eligibleCatalogs.filter { it.supportsSearch }
         val baseTargets = if (searchable.isNotEmpty()) {
             searchable.take(6)
         } else {
-            manifest.stremioCatalogs
+            eligibleCatalogs
                 .distinctBy { it.type }
                 .take(3)
         }

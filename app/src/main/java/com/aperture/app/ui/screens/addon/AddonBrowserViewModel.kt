@@ -23,6 +23,10 @@ import com.aperture.app.data.addon.RestEmbedAddonClient
 import com.aperture.app.data.addon.StremioEpisodeItem
 import com.aperture.app.data.addon.StremioHttpClient
 import com.aperture.app.data.addon.StremioMetaDetail
+import com.aperture.app.data.addon.addonContentCategoriesFor
+import com.aperture.app.data.addon.isStreamCategoryCompatible
+import com.aperture.app.data.addon.matchesCategories
+import com.aperture.app.data.addon.sharesCategoryWith
 import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.download.MediaDownloadManager
 import com.aperture.app.data.local.DownloadEntity
@@ -747,12 +751,20 @@ class AddonBrowserViewModel @Inject constructor(
             }
             if (isStremio) {
                 if (manifest.stremioCatalogs.isEmpty()) {
-                    // Stream-only Stremio addon: load discovery catalog from another enabled catalog addon or AniList cleanly.
+                    // Stream-only Stremio addon: fall back strictly within the same content category.
                     val fallbackCatalog = addonRepository.getEnabledAddons()
-                        .firstOrNull { it.manifest.id != manifest.id && it.manifest.isStremioHttp && it.manifest.stremioCatalogs.isNotEmpty() }
+                        .firstOrNull {
+                            it.manifest.id != manifest.id &&
+                                it.manifest.isStremioHttp &&
+                                it.manifest.stremioCatalogs.any { cat -> cat.matchesCategories(categories) }
+                        }
                     if (fallbackCatalog != null) {
                         val (banners, sections) = runCatching {
-                            stremioHttpClient.fetchHomeFeed(fallbackCatalog.manifest, allowNsfwContent = safe)
+                            stremioHttpClient.fetchHomeFeed(
+                                manifest = fallbackCatalog.manifest,
+                                allowNsfwContent = safe,
+                                allowedCategories = categories,
+                            )
                         }.getOrDefault(emptyList<MediaItem>() to emptyList())
                         if (sections.isNotEmpty()) {
                             _uiState.update {
@@ -767,23 +779,27 @@ class AddonBrowserViewModel @Inject constructor(
                             return@launch
                         }
                     }
-                    val aniFeed = aniListMetadataClient.fetchHomeFeed(
-                        mediaType = aniListType,
-                        allowNsfwContent = safe,
-                    )
-                    if (aniFeed.sections.isNotEmpty()) {
-                        aniListMetaCache.putAll(aniFeed.metaById)
-                        _uiState.update {
-                            it.copy(
-                                useAniListCatalog = true,
-                                isLoadingFeed = false,
-                                isRefreshing = false,
-                                featuredBanners = aniFeed.banners,
-                                sections = aniFeed.sections,
-                                feedError = null,
-                            )
+                    val allowAniListFallback = AddonContentCategory.ANIME in categories ||
+                        AddonContentCategory.MANGA in categories
+                    if (allowAniListFallback) {
+                        val aniFeed = aniListMetadataClient.fetchHomeFeed(
+                            mediaType = aniListType,
+                            allowNsfwContent = safe,
+                        )
+                        if (aniFeed.sections.isNotEmpty()) {
+                            aniListMetaCache.putAll(aniFeed.metaById)
+                            _uiState.update {
+                                it.copy(
+                                    useAniListCatalog = true,
+                                    isLoadingFeed = false,
+                                    isRefreshing = false,
+                                    featuredBanners = aniFeed.banners,
+                                    sections = aniFeed.sections,
+                                    feedError = null,
+                                )
+                            }
+                            return@launch
                         }
-                        return@launch
                     }
                     _uiState.update {
                         it.copy(
@@ -860,7 +876,55 @@ class AddonBrowserViewModel @Inject constructor(
                         jsHomeError = "${activeJsProv.name} returned an empty catalog."
                     }
                 }
-                if (isManga) {
+                val targetCategories = activeJsProv?.supportedCategories(manifest) ?: categories
+                val isMangaTarget = AddonContentCategory.MANGA in targetCategories &&
+                    AddonContentCategory.ANIME !in targetCategories &&
+                    AddonContentCategory.MOVIES_TV !in targetCategories
+                val isSportsOnly = AddonContentCategory.SPORTS in targetCategories &&
+                    AddonContentCategory.ANIME !in targetCategories &&
+                    AddonContentCategory.MANGA !in targetCategories &&
+                    AddonContentCategory.MOVIES_TV !in targetCategories
+
+                // Try another enabled JS provider inside the same repo that shares the same category
+                if (activeJsProv != null) {
+                    val alternateJsProvs = manifest.resolvedProviders.filter { entry ->
+                        entry.isEnabled &&
+                            entry.id != activeJsProv.id &&
+                            entry.scriptFormat != "nuvio" &&
+                            (entry.format.equals("js", ignoreCase = true) ||
+                                entry.scriptFormat in setOf("zangetsu", "sora", "seanime", "lnreader")) &&
+                            entry.supportedCategories(manifest).sharesCategoryWith(targetCategories)
+                    }
+                    for (altProv in alternateJsProvs) {
+                        val altResult = nuvioJsRunner.fetchJsHomeSections(manifest, altProv)
+                        val altSections = altResult.getOrDefault(emptyList())
+                            .mapNotNull { sec ->
+                                val mapped = sanitize(sec.items.map { it.toMediaItem(manifest, altProv) }, safe)
+                                if (mapped.isEmpty()) null else HomeSection(sec.title, mapped)
+                            }
+                        if (altSections.isNotEmpty()) {
+                            val banners = altSections.flatMap { it.items }
+                                .distinctBy { it.id }
+                                .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
+                                .take(5)
+                            _uiState.update {
+                                it.copy(
+                                    activeJsProviderId = altProv.id,
+                                    isLoadingFeed = false,
+                                    isRefreshing = false,
+                                    isJsCatalog = true,
+                                    useAniListCatalog = false,
+                                    featuredBanners = banners,
+                                    sections = altSections,
+                                    feedError = null,
+                                )
+                            }
+                            return@launch
+                        }
+                    }
+                }
+
+                if (isMangaTarget) {
                     val feed = aniListMetadataClient.fetchHomeFeed(
                         mediaType = AniListMediaType.MANGA,
                         allowNsfwContent = safe,
@@ -881,10 +945,18 @@ class AddonBrowserViewModel @Inject constructor(
                     }
                 }
                 val otherCatalogAddon = addonRepository.getEnabledAddons()
-                    .firstOrNull { it.manifest.isStremioHttp && it.manifest.stremioCatalogs.isNotEmpty() }
+                    .firstOrNull {
+                        it.manifest.id != manifest.id &&
+                            it.manifest.isStremioHttp &&
+                            it.manifest.stremioCatalogs.any { cat -> cat.matchesCategories(targetCategories) }
+                    }
                 if (otherCatalogAddon != null) {
                     val (banners, sections) = runCatching {
-                        stremioHttpClient.fetchHomeFeed(otherCatalogAddon.manifest, allowNsfwContent = safe)
+                        stremioHttpClient.fetchHomeFeed(
+                            manifest = otherCatalogAddon.manifest,
+                            allowNsfwContent = safe,
+                            allowedCategories = targetCategories,
+                        )
                     }.getOrDefault(emptyList<MediaItem>() to emptyList())
                     if (sections.isNotEmpty()) {
                         _uiState.update {
@@ -903,17 +975,12 @@ class AddonBrowserViewModel @Inject constructor(
                     val fmt = p.format.lowercase()
                     fmt in setOf("cs3", "apk", "mangayomi", "legado")
                 }
-                val isSportsOnly = AddonContentCategory.SPORTS in categories &&
-                    AddonContentCategory.ANIME !in categories &&
-                    AddonContentCategory.MANGA !in categories &&
-                    AddonContentCategory.MOVIES_TV !in categories
                 val isAnimeFocused = !isSportsOnly && (
-                    manifest.resolvedProviders.any { p ->
-                        p.types.any { it.contains("anime", ignoreCase = true) }
-                    } || manifest.resolvedEcosystem == com.aperture.app.data.addon.AddonEcosystem.ZANGETSU
+                    AddonContentCategory.ANIME in targetCategories ||
+                        manifest.resolvedEcosystem == com.aperture.app.data.addon.AddonEcosystem.ZANGETSU
                     )
-                if (isAnimeFocused || (!isSportsOnly && hasAnyNonJsDescriptors && jsHomeError == null)) {
-                    val fallbackType = if (isManga) AniListMediaType.MANGA else AniListMediaType.ANIME
+                if (isAnimeFocused || (!isSportsOnly && AddonContentCategory.MOVIES_TV !in targetCategories && hasAnyNonJsDescriptors && jsHomeError == null)) {
+                    val fallbackType = if (isMangaTarget) AniListMediaType.MANGA else AniListMediaType.ANIME
                     val feed = aniListMetadataClient.fetchHomeFeed(
                         mediaType = fallbackType,
                         allowNsfwContent = safe,
@@ -935,6 +1002,7 @@ class AddonBrowserViewModel @Inject constructor(
                 }
                 val enabledProviderCount = manifest.resolvedProviders.count { it.isEnabled }
                 val totalProviderCount = manifest.resolvedProviders.size
+                val categoryWord = targetCategories.firstOrNull()?.shortLabel?.lowercase() ?: "catalog"
                 _uiState.update {
                     it.copy(
                         isLoadingFeed = false,
@@ -942,9 +1010,9 @@ class AddonBrowserViewModel @Inject constructor(
                         featuredBanners = emptyList(),
                         sections = emptyList(),
                         feedError = when {
-                            !jsHomeError.isNullOrBlank() -> "${manifest.name} failed to load catalog: $jsHomeError"
-                            hasAnyNonJsDescriptors -> "${manifest.name}: $enabledProviderCount/$totalProviderCount extension descriptors loaded. Install an HTTP, Stremio, or JS provider to browse and stream directly."
-                            else -> "${manifest.name} (${manifest.resolvedEcosystem.displayName}) has $enabledProviderCount/$totalProviderCount providers active in the addon bar. Search or switch to a catalog addon—enabled providers resolve streams automatically when playing."
+                            !jsHomeError.isNullOrBlank() -> "${manifest.name} failed to load $categoryWord catalog: $jsHomeError"
+                            hasAnyNonJsDescriptors -> "${manifest.name}: $enabledProviderCount/$totalProviderCount extension descriptors loaded. Install a compatible $categoryWord addon to browse and stream directly."
+                            else -> "${manifest.name} (${manifest.resolvedEcosystem.displayName}) has $enabledProviderCount/$totalProviderCount providers active in the addon bar. No other enabled $categoryWord catalog addon is available."
                         },
                     )
                 }
@@ -1420,8 +1488,15 @@ class AddonBrowserViewModel @Inject constructor(
                         return@launch
                     }
                 }
+                val targetCategories = activeJsProv?.supportedCategories(manifest)
+                    ?: manifest.supportedCategories()
+                val allowAniListFallback = AddonContentCategory.ANIME in targetCategories ||
+                    AddonContentCategory.MANGA in targetCategories
                 val catalogAddons = addonRepository.getEnabledAddons()
-                    .filter { it.manifest.isStremioHttp && it.manifest.stremioCatalogs.isNotEmpty() }
+                    .filter {
+                        it.manifest.isStremioHttp &&
+                            it.manifest.stremioCatalogs.any { cat -> cat.matchesCategories(targetCategories) }
+                    }
                 if (catalogAddons.isNotEmpty()) {
                     val combined = coroutineScope {
                         catalogAddons.map { catAddon ->
@@ -1431,6 +1506,7 @@ class AddonBrowserViewModel @Inject constructor(
                                         manifest = catAddon.manifest,
                                         query = query,
                                         allowNsfwContent = safe,
+                                        allowedCategories = targetCategories,
                                     )
                                 }.getOrDefault(emptyList())
                             }
@@ -1443,13 +1519,18 @@ class AddonBrowserViewModel @Inject constructor(
                             isLoadingMoreSearch = false,
                             searchResults = sanitized,
                             searchHasNextPage = false,
-                            searchError = if (sanitized.isEmpty()) "No titles found for \"$query\"." else null,
+                            searchError = if (sanitized.isEmpty()) "No matching results found for \"$query\"." else null,
                         )
                     }
-                } else {
+                } else if (allowAniListFallback) {
+                    val fallbackType = if (AddonContentCategory.MANGA in targetCategories && AddonContentCategory.ANIME !in targetCategories) {
+                        AniListMediaType.MANGA
+                    } else {
+                        AniListMediaType.ANIME
+                    }
                     val res = aniListMetadataClient.searchMedia(
                         query = query,
-                        mediaType = mediaType,
+                        mediaType = fallbackType,
                         page = page,
                         perPage = 30,
                         allowNsfwContent = safe,
@@ -1470,6 +1551,17 @@ class AddonBrowserViewModel @Inject constructor(
                             searchError = if (merged.isEmpty()) {
                                 res.error ?: "No titles found for \"$query\"."
                             } else null,
+                        )
+                    }
+                } else {
+                    val categoryLabel = targetCategories.firstOrNull()?.shortLabel?.lowercase() ?: "matching"
+                    _uiState.update {
+                        it.copy(
+                            isSearching = false,
+                            isLoadingMoreSearch = false,
+                            searchResults = emptyList(),
+                            searchHasNextPage = false,
+                            searchError = "No $categoryLabel results found for \"$query\".",
                         )
                     }
                 }
@@ -1868,8 +1960,13 @@ class AddonBrowserViewModel @Inject constructor(
                 } else null
 
                 if (fetchedMeta == null || (itemType != "movie" && fetchedMeta.seasons.isEmpty())) {
+                    val itemCategories = addonContentCategoriesFor(item.category)
                     val otherMetaAddons = addonRepository.getEnabledAddons()
-                        .filter { it.manifest.id != manifest.id && it.manifest.supportsStremioMeta }
+                        .filter {
+                            it.manifest.id != manifest.id &&
+                                it.manifest.supportsStremioMeta &&
+                                isStreamCategoryCompatible(itemCategories, it.manifest.supportedCategories())
+                        }
                     for (other in otherMetaAddons) {
                         val candidate = stremioHttpClient.fetchMeta(other.manifest, itemType, item.id, safe)
                         if (candidate != null) {
@@ -2398,6 +2495,8 @@ class AddonBrowserViewModel @Inject constructor(
             }
 
             val enabledAddons = addonRepository.getEnabledAddons()
+            val targetCategories = addonContentCategoriesFor(item.category)
+            val isSportsItem = item.category == MediaCategory.SPORTS
             val results = mutableListOf<ProviderResolutionResult>()
 
             // 0. Active JS provider episode stream (Zangetsu / Sora / Seanime own episode URL)
@@ -2424,14 +2523,24 @@ class AddonBrowserViewModel @Inject constructor(
                 }
             }
 
-            // 1. Stremio-protocol addons (including embedded /meta streams)
-            val stremioStreamAddons = enabledAddons.map { it.manifest }.filter { it.supportsStremioStream }
-            val stremioCatalogAddons = enabledAddons.filter { it.manifest.isStremioHttp && it.manifest.stremioCatalogs.isNotEmpty() }
+            // 1. Stremio-protocol addons (filtered strictly by compatible category so Sports never falls back to Movies/TV)
+            val stremioStreamAddons = enabledAddons
+                .map { it.manifest }
+                .filter {
+                    it.supportsStremioStream &&
+                        isStreamCategoryCompatible(targetCategories, it.supportedCategories())
+                }
+            val stremioCatalogAddons = enabledAddons.filter {
+                it.manifest.isStremioHttp &&
+                    it.manifest.stremioCatalogs.any { cat -> cat.matchesCategories(targetCategories) }
+            }
             val epItem = stremioMeta?.seasons?.get(season)?.firstOrNull { it.episode == epNumber }
             val baseVideoId = epItem?.videoId?.ifBlank { null }
                 ?: stremioMeta?.defaultVideoId?.takeIf { it.isNotBlank() }
                 ?: if (item.id.startsWith("tt", ignoreCase = true) || item.id.contains(':')) {
                     StremioHttpClient.formatVideoId(item.id, season, epNumber, isSeries)
+                } else if (isSportsItem && stremioCatalogAddons.isEmpty()) {
+                    null
                 } else {
                     val imdbPair = stremioHttpClient.resolveImdbIdByTitle(
                         catalogAddons = stremioCatalogAddons,
@@ -2520,7 +2629,10 @@ class AddonBrowserViewModel @Inject constructor(
                         .orEmpty()
                     val sizeHint = firstDirect?.sizeBytes ?: 0L
                     val subAddons = enabledAddons.map { it.manifest }
-                        .filter { it.supportsStremioSubtitlesFor(rawType, subVideoId) }
+                        .filter {
+                            it.supportsStremioSubtitlesFor(rawType, subVideoId) &&
+                                isStreamCategoryCompatible(targetCategories, it.supportedCategories())
+                        }
                     if (subAddons.isNotEmpty()) {
                         val extSubs = coroutineScope {
                             subAddons.map { subManifest ->
@@ -2551,8 +2663,11 @@ class AddonBrowserViewModel @Inject constructor(
                 }
             }
 
-            // 2. REST bridge addons (Nuvio, CloudStream, Zangetsu, Aperture bridges)
-            val bridgeAddons = enabledAddons.map { it.manifest }.filter { it.supportsRestStreamBridge }
+            // 2. REST bridge addons (same compatible category only)
+            val bridgeAddons = enabledAddons.map { it.manifest }.filter {
+                it.supportsRestStreamBridge &&
+                    isStreamCategoryCompatible(targetCategories, it.supportedCategories())
+            }
             if (bridgeAddons.isNotEmpty()) {
                 val bridgeRes = coroutineScope {
                     bridgeAddons.map { bridgeManifest ->
@@ -2570,38 +2685,41 @@ class AddonBrowserViewModel @Inject constructor(
                 results.addAll(bridgeRes)
             }
 
-            // 3. Multi-provider repositories (Nuvio .js, CloudStream repos, custom sub-providers)
+            // 3. Multi-provider repositories (filtered to same compatible category)
             val repoResults = providerManager.resolveProviderRepoAddons(
                 enabledAddons = enabledAddons.map { it.manifest },
                 subjectId = stremioVideoId?.substringBefore(':') ?: item.id,
                 season = if (isSeries) season else 0,
                 episode = if (isSeries) epNumber else 0,
                 title = stateSnap.selectedAniListMeta?.title ?: item.title,
+                allowedCategories = targetCategories,
             )
             results.addAll(repoResults)
 
-            // 4. Direct Aperture catalog addons (if configured)
-            val nativeRes = resolveNativeEpisode(
-                item = item,
-                detail = detail,
-                epNumber = epNumber,
-                seasonNumber = season,
-                meta = stateSnap.selectedAniListMeta ?: aniListMetaCache[item.id],
-                preferredLang = stateSnap.preferredLanguage,
-                allowNsfw = safe,
-            ).getOrNull()
-            if (nativeRes != null && nativeRes.streams.isNotEmpty()) {
-                val grouped = nativeRes.streams.groupBy { it.providerName.ifBlank { "Aperture Catalog" } }
-                grouped.forEach { (pName, pStreams) ->
-                    results.add(
-                        ProviderResolutionResult(
-                            providerId = pStreams.firstOrNull()?.providerId ?: "native",
-                            providerName = pName,
-                            streams = pStreams,
-                            subtitles = nativeRes.subtitles,
-                            skipSegments = nativeRes.skipSegments,
-                        ),
-                    )
+            // 4. Direct Aperture catalog addons (skip for Sports so live matches never fall back to MovieBox/Movies)
+            if (!isSportsItem) {
+                val nativeRes = resolveNativeEpisode(
+                    item = item,
+                    detail = detail,
+                    epNumber = epNumber,
+                    seasonNumber = season,
+                    meta = stateSnap.selectedAniListMeta ?: aniListMetaCache[item.id],
+                    preferredLang = stateSnap.preferredLanguage,
+                    allowNsfw = safe,
+                ).getOrNull()
+                if (nativeRes != null && nativeRes.streams.isNotEmpty()) {
+                    val grouped = nativeRes.streams.groupBy { it.providerName.ifBlank { "Aperture Catalog" } }
+                    grouped.forEach { (pName, pStreams) ->
+                        results.add(
+                            ProviderResolutionResult(
+                                providerId = pStreams.firstOrNull()?.providerId ?: "native",
+                                providerName = pName,
+                                streams = pStreams,
+                                subtitles = nativeRes.subtitles,
+                                skipSegments = nativeRes.skipSegments,
+                            ),
+                        )
+                    }
                 }
             }
 
@@ -2613,6 +2731,8 @@ class AddonBrowserViewModel @Inject constructor(
                         availableSourceResults = results,
                         sourcesError = if (!hasAny) {
                             when {
+                                isSportsItem ->
+                                    "No playable live sports streams returned by your enabled sports addons for \"${item.title}\"."
                                 activeManifest != null && activeManifest.isStremioHttp && !activeManifest.supportsStremioStream && stremioStreamAddons.isEmpty() ->
                                     "${activeManifest.name} only provides catalog & info (no streams). Install a Stremio stream addon in Settings → Addons to play \"${item.title}\"."
                                 stremioStreamAddons.isEmpty() && bridgeAddons.isEmpty() && repoResults.isEmpty() ->
@@ -3473,10 +3593,18 @@ class AddonBrowserViewModel @Inject constructor(
             ?: StremioHttpClient.formatVideoId(item.id, season, epNumber, hasSeasons)
 
         val enabledAddons = addonRepository.getEnabledAddons()
+        val targetCategories = addonContentCategoriesFor(item.category)
         val streamAddons = buildList {
-            if (manifest != null && manifest.supportsStremioStream) add(manifest)
+            if (manifest != null && manifest.supportsStremioStream &&
+                isStreamCategoryCompatible(targetCategories, manifest.supportedCategories())
+            ) {
+                add(manifest)
+            }
             enabledAddons.forEach { installed ->
-                if (installed.manifest.id != manifest?.id && installed.manifest.supportsStremioStream) {
+                if (installed.manifest.id != manifest?.id &&
+                    installed.manifest.supportsStremioStream &&
+                    isStreamCategoryCompatible(targetCategories, installed.manifest.supportedCategories())
+                ) {
                     add(installed.manifest)
                 }
             }
@@ -3490,7 +3618,10 @@ class AddonBrowserViewModel @Inject constructor(
 
         val bridgeAddons = enabledAddons
             .map { it.manifest }
-            .filter { it.supportsRestStreamBridge }
+            .filter {
+                it.supportsRestStreamBridge &&
+                    isStreamCategoryCompatible(targetCategories, it.supportedCategories())
+            }
 
         val bridgeResults = bridgeAddons.map { bridgeManifest ->
             async {
@@ -3510,6 +3641,7 @@ class AddonBrowserViewModel @Inject constructor(
             season = if (hasSeasons) season else 0,
             episode = if (hasSeasons) epNumber else 0,
             title = stremioMeta?.title?.ifBlank { item.title } ?: item.title,
+            allowedCategories = targetCategories,
         )
 
         val embeddedMetaStreams = targetEpisodeItem?.streams.orEmpty()
