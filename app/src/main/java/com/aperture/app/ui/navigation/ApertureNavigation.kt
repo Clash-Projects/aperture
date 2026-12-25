@@ -393,6 +393,7 @@ fun ApertureNavHost(
                                             navController.navigate("addon_browser/$encoded?openItem=true")
                                         },
                                         onPlayDownload = ::launchVideoPayload,
+                                        onBrowse = { navigateToTopDestination(TopDestination.HOME) },
                                     )
                                 }
 

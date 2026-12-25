@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed as lazyRowItemsIndexed
@@ -89,6 +90,7 @@ import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.components.LocalUiStyle
+import com.aperture.app.ui.components.PillButton
 import com.aperture.app.ui.components.SortMenuButton
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
@@ -101,6 +103,7 @@ fun LibraryScreen(
     onResumeClick: (WatchProgressEntity) -> Unit,
     onAddonMediaClick: (addonId: String, item: MediaItem) -> Unit = { _, item -> onMediaClick(item) },
     onPlayDownload: (PlaybackLaunchPayload) -> Unit = {},
+    onBrowse: () -> Unit = {},
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val continueWatching by viewModel.continueWatching.collectAsStateWithLifecycle()
@@ -244,6 +247,7 @@ fun LibraryScreen(
                     EmptyLibraryMessage(
                         icon = Icons.Rounded.PlayCircleOutline,
                         message = "Nothing in progress yet. Start watching any title to resume here.",
+                        onBrowse = onBrowse,
                     )
                 } else {
                     LazyVerticalGrid(
@@ -287,6 +291,7 @@ fun LibraryScreen(
                     EmptyLibraryMessage(
                         icon = Icons.Rounded.BookmarkBorder,
                         message = "Your watchlist is empty. Save movies, shows, or anime to watch later.",
+                        onBrowse = onBrowse,
                     )
                 } else {
                     LazyVerticalGrid(
@@ -315,6 +320,7 @@ fun LibraryScreen(
                     EmptyLibraryMessage(
                         icon = Icons.Rounded.FavoriteBorder,
                         message = "No favorites yet. Tap Favorite on any title to add it here.",
+                        onBrowse = onBrowse,
                     )
                 } else {
                     LazyVerticalGrid(
@@ -343,6 +349,7 @@ fun LibraryScreen(
                     EmptyLibraryMessage(
                         icon = Icons.Rounded.History,
                         message = "Your watch history is empty.",
+                        onBrowse = onBrowse,
                     )
                 } else {
                     LazyVerticalGrid(
@@ -351,6 +358,9 @@ fun LibraryScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        item(key = "history_totals", span = { GridItemSpan(maxLineSpan) }) {
+                            Text(watchTotals(history), style = MaterialTheme.typography.bodyMedium, color = ApertureColors.TextSecondary)
+                        }
                         itemsIndexed(
                             items = history,
                             key = { idx, entry -> "history_${idx}_${entry.key}" },
@@ -383,6 +393,7 @@ fun LibraryScreen(
                     EmptyLibraryMessage(
                         icon = Icons.Rounded.Download,
                         message = "No downloads yet. Tap the download icon beside Play on any movie, series, or anime to save it to Downloads/Aperture/.",
+                        onBrowse = onBrowse,
                     )
                 } else {
                     LazyVerticalGrid(
@@ -850,6 +861,7 @@ private fun HistoryCompactBox(
 private fun EmptyLibraryMessage(
     icon: ImageVector,
     message: String,
+    onBrowse: () -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -873,8 +885,22 @@ private fun EmptyLibraryMessage(
                 color = ApertureColors.TextSecondary,
                 textAlign = TextAlign.Center,
             )
+            PillButton(
+                label = "Find something to watch",
+                icon = Icons.Rounded.Search,
+                onClick = onBrowse,
+                prominent = true,
+                modifier = Modifier.padding(top = 8.dp).testTag("library_browse_button"),
+            )
         }
     }
+}
+
+/** "12 finished · 5h 40m watched" */
+internal fun watchTotals(history: List<WatchProgressEntity>): String {
+    val minutes = history.sumOf { it.positionMs.coerceAtLeast(0L) } / 60_000L
+    val time = if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "${minutes}m"
+    return "${history.count { it.completed }} finished  ·  $time watched"
 }
 
 private const val FILTER_MIN_ITEMS = 9
