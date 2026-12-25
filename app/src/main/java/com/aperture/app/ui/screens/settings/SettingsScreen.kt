@@ -384,16 +384,16 @@ fun SettingsScreen(
                             onUpdateProfile = viewModel::updateProfile,
                             onDeleteProfile = viewModel::deleteProfile,
                         )
-                        SettingsSection(title = "Trackers (Beta)") {
+                        SettingsSection(title = "Trackers") {
                             val traktSubtitle = when {
                                 traktSession.errorMessage != null -> traktSession.errorMessage!!
                                 traktSession.isSigningIn -> "Waiting for browser authorization…"
                                 traktSession.isConnected && traktSession.username.isNotBlank() ->
-                                    "Connected as @${traktSession.username}"
-                                traktSession.isConnected -> "Connected to Trakt"
+                                    "Finished films and episodes are added to @${traktSession.username}"
+                                traktSession.isConnected -> "Finished films and episodes are added to Trakt"
                                 !traktSession.isConfigured ->
-                                    "Not configured in this build (TRAKT_CLIENT_ID missing)"
-                                else -> "Sign in with Trakt.tv via PKCE (no secret embedded)"
+                                    "Not available in this build"
+                                else -> "Keep your Trakt history up to date"
                             }
                             val traktValue = when {
                                 traktSession.isSigningIn -> "Signing in…"
@@ -421,7 +421,7 @@ fun SettingsScreen(
                                             viewModel.connectTrakt(context)
                                         }
                                         !traktSession.isConfigured -> {
-                                            statusBanner = "Trakt Client ID is not configured in this build"
+                                            statusBanner = "Trakt is not available in this build"
                                         }
                                     }
                                 },
