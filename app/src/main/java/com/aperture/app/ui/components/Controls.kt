@@ -1,0 +1,155 @@
+package com.aperture.app.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.aperture.app.domain.model.MediaItem
+import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
+
+/** Filter, tab and season chip. The tap target stays 48dp although the pill is drawn smaller. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ApertureChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val container by animateColorAsState(
+        targetValue = if (selected) ApertureColors.AccentWhite else ApertureColors.CharcoalElevated.copy(alpha = 0.72f),
+        animationSpec = ApertureMotion.effectsDefault(),
+        label = "chip_container",
+    )
+    val content = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
+            .aperturePressScale(interaction)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Tab,
+                onLongClick = onLongClick,
+                onLongClickLabel = onLongClickLabel,
+                onClick = onClick,
+            )
+            .semantics { this.selected = selected },
+    ) {
+        Row(
+            modifier = Modifier
+                .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                .clip(CircleShape)
+                .background(container)
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            if (icon != null) Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+fun PillButton(
+    label: String,
+    icon: ImageVector?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    prominent: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = interaction,
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (prominent) Color.White else Color.White.copy(alpha = 0.18f),
+            contentColor = if (prominent) Color.Black else Color.White,
+        ),
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        modifier = modifier
+            .height(48.dp)
+            .aperturePressScale(interaction)
+            .apertureFocusRing(shape = CircleShape),
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(21.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+internal fun hasRating(rating: String): Boolean = (rating.toDoubleOrNull() ?: 0.0) > 0.0
+
+/** "★ 8.9 · 2024 · Action · Drama" */
+@Composable
+fun TitleMetaLine(
+    item: MediaItem,
+    modifier: Modifier = Modifier,
+    color: Color = ApertureColors.TextSecondary,
+    maxGenres: Int = 3,
+) {
+    val details = (listOf(item.releaseYear) + item.genres.take(maxGenres)).filter { it.isNotBlank() }
+    val rated = hasRating(item.rating)
+    if (!rated && details.isEmpty()) return
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (rated) {
+            Icon(Icons.Rounded.Star, contentDescription = "Rating", tint = ApertureColors.RatingGold, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(3.dp))
+            Text(item.rating, style = MaterialTheme.typography.labelMedium, color = color)
+            if (details.isNotEmpty()) Text("  ·  ", style = MaterialTheme.typography.labelMedium, color = color)
+        }
+        Text(
+            text = details.joinToString("  ·  "),
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

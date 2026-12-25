@@ -1,0 +1,342 @@
+package com.aperture.app.ui.components
+
+import android.view.accessibility.AccessibilityManager
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.aperture.app.domain.model.ContentSafetyFilter
+import com.aperture.app.domain.model.MediaItem
+import com.aperture.app.ui.theme.ApertureColors
+import kotlinx.coroutines.delay
+import kotlin.math.absoluteValue
+
+private const val AUTO_ADVANCE_MS = 7000L
+
+// Enough laps that nobody reaches an end; starting in the middle lets both directions wrap.
+private const val LOOP_LAPS = 1000
+
+/**
+ * Featured titles at the top of Home. Phones get peeking poster cards on a backdrop tinted by the
+ * artwork; tablets and TV get one full-width backdrop.
+ */
+@Composable
+fun HeroCarousel(
+    items: List<MediaItem>,
+    onOpen: (MediaItem) -> Unit,
+    onPlay: (MediaItem) -> Unit,
+    modifier: Modifier = Modifier,
+    playLabel: String = "Play",
+    header: @Composable () -> Unit,
+) {
+    val allowNsfw = LocalAllowNsfw.current
+    val titles = remember(items, allowNsfw) {
+        if (allowNsfw) items else items.filter { ContentSafetyFilter.isSafe(it) }
+    }
+    if (titles.isEmpty()) {
+        header()
+        return
+    }
+    key(titles.map { it.id }) {
+        val pagerState = rememberPagerState(
+            initialPage = if (titles.size > 1) titles.size * LOOP_LAPS / 2 else 0,
+            pageCount = { if (titles.size > 1) titles.size * LOOP_LAPS else 1 },
+        )
+        var hasFocus by remember { mutableStateOf(false) }
+        AutoAdvance(pagerState, enabled = titles.size > 1 && !hasFocus)
+
+        BoxWithConstraints(modifier.fillMaxWidth().onFocusChanged { hasFocus = it.hasFocus }.testTag("home_hero")) {
+            val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+            if (maxWidth >= 700.dp || LocalIsTv.current) {
+                WideHero(titles, pagerState, (screenHeight * 0.74f).coerceIn(320.dp, 620.dp), playLabel, onOpen, onPlay, header)
+            } else {
+                val cardHeight = ((maxWidth - 72.dp) * 1.38f).coerceAtMost(screenHeight * 0.6f)
+                PosterHero(titles, pagerState, cardHeight.coerceAtLeast(300.dp), playLabel, onOpen, onPlay, header)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutoAdvance(pagerState: PagerState, enabled: Boolean) {
+    val isDragged by pagerState.interactionSource.collectIsDraggedAsState()
+    val context = LocalContext.current
+    // Content that moves by itself makes TalkBack lose its place.
+    val screenReaderOn = remember(context) {
+        context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+    }
+    LaunchedEffect(pagerState.settledPage, isDragged, enabled) {
+        if (!enabled || isDragged || screenReaderOn) return@LaunchedEffect
+        delay(AUTO_ADVANCE_MS)
+        if (pagerState.canScrollForward) {
+            pagerState.animateScrollToPage(pagerState.currentPage + 1, animationSpec = tween(750, easing = FastOutSlowInEasing))
+        }
+    }
+}
+
+private fun PagerState.offsetOf(page: Int): Float = (currentPage - page) + currentPageOffsetFraction
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PosterHero(
+    titles: List<MediaItem>,
+    pagerState: PagerState,
+    cardHeight: androidx.compose.ui.unit.Dp,
+    playLabel: String,
+    onOpen: (MediaItem) -> Unit,
+    onPlay: (MediaItem) -> Unit,
+    header: @Composable () -> Unit,
+) {
+    val background = ApertureColors.PureBlack
+    val current = titles[pagerState.currentPage % titles.size]
+    val tint by animateColorAsState(
+        targetValue = rememberArtworkTint(current.posterUrl).takeOrElse { background },
+        animationSpec = tween(900),
+        label = "hero_tint",
+    )
+    val actions = LocalTitleActions.current
+    val catalogId = LocalCatalogId.current
+    val shape = RoundedCornerShape(32.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind { drawRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.55f), Color.Transparent))) },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        header()
+        HorizontalPager(
+            state = pagerState,
+            contentPadding = PaddingValues(horizontal = 36.dp),
+            pageSpacing = 12.dp,
+        ) { page ->
+            val item = titles[page % titles.size]
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(cardHeight)
+                    .graphicsLayer {
+                        val distance = pagerState.offsetOf(page).absoluteValue.coerceIn(0f, 1f)
+                        scaleY = 1f - 0.08f * distance
+                        alpha = 1f - 0.45f * distance
+                    }
+                    .clip(shape)
+                    .background(ApertureColors.CharcoalElevated)
+                    .combinedClickable(
+                        onClickLabel = "Open details",
+                        onLongClickLabel = "More options",
+                        onLongClick = { actions.showMenu(item, catalogId) { onOpen(item) } },
+                        onClick = { onOpen(item) },
+                    ),
+            ) {
+                AsyncImage(
+                    model = item.posterUrl.ifBlank { item.backdropUrl },
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = 1.12f
+                            scaleY = 1.12f
+                            translationX = pagerState.offsetOf(page).coerceIn(-1f, 1f) * size.width * 0.05f
+                        },
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.40f to Color.Transparent,
+                                0.72f to Color.Black.copy(alpha = 0.62f),
+                                1f to Color.Black.copy(alpha = 0.92f),
+                            ),
+                        ),
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TitleMetaLine(item, color = Color.White.copy(alpha = 0.78f), maxGenres = 2)
+                    HeroButtons(item, playLabel, onPlay, Modifier.fillMaxWidth().padding(top = 6.dp), fill = true)
+                }
+            }
+        }
+        HeroIndicator(titles.size, pagerState.currentPage % titles.size)
+    }
+}
+
+@Composable
+private fun WideHero(
+    titles: List<MediaItem>,
+    pagerState: PagerState,
+    height: androidx.compose.ui.unit.Dp,
+    playLabel: String,
+    onOpen: (MediaItem) -> Unit,
+    onPlay: (MediaItem) -> Unit,
+    header: @Composable () -> Unit,
+) {
+    val background = ApertureColors.PureBlack
+    Box(Modifier.fillMaxWidth().height(height)) {
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+            val item = titles[page % titles.size]
+            Box(Modifier.fillMaxSize()) {
+                AsyncImage(
+                    model = item.backdropUrl.ifBlank { item.posterUrl },
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { translationX = pagerState.offsetOf(page).coerceIn(-1f, 1f) * size.width * 0.25f },
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Brush.horizontalGradient(0f to background.copy(alpha = 0.92f), 0.65f to Color.Transparent))
+                        .background(
+                            Brush.verticalGradient(
+                                0f to background.copy(alpha = 0.55f),
+                                0.3f to Color.Transparent,
+                                0.6f to Color.Transparent,
+                                1f to background,
+                            ),
+                        ),
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .widthIn(max = 560.dp)
+                        .padding(start = 28.dp, end = 28.dp, bottom = 34.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.displayMedium,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TitleMetaLine(item, color = Color.White.copy(alpha = 0.8f))
+                    if (item.description.isNotBlank()) {
+                        Text(
+                            text = item.description,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White.copy(alpha = 0.72f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    HeroButtons(item, playLabel, onPlay, Modifier.padding(top = 6.dp), onOpen = onOpen)
+                }
+            }
+        }
+        header()
+        Box(Modifier.align(Alignment.BottomEnd).padding(end = 28.dp, bottom = 46.dp)) {
+            HeroIndicator(titles.size, pagerState.currentPage % titles.size)
+        }
+    }
+}
+
+@Composable
+private fun HeroButtons(
+    item: MediaItem,
+    playLabel: String,
+    onPlay: (MediaItem) -> Unit,
+    modifier: Modifier = Modifier,
+    fill: Boolean = false,
+    onOpen: ((MediaItem) -> Unit)? = null,
+) {
+    val actions = LocalTitleActions.current
+    val catalogId = LocalCatalogId.current
+    val saved = item.id in actions.watchlistIds
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val share = if (fill) Modifier.weight(1f) else Modifier
+        PillButton(playLabel, Icons.Rounded.PlayArrow, onClick = { onPlay(item) }, modifier = share, prominent = true)
+        PillButton(
+            label = if (saved) "Saved" else "My List",
+            icon = if (saved) Icons.Rounded.Check else Icons.Rounded.Add,
+            onClick = { actions.toggleWatchlist(item, catalogId) },
+            modifier = share,
+        )
+        if (onOpen != null) PillButton("Details", null, onClick = { onOpen(item) })
+    }
+}
+
+@Composable
+private fun HeroIndicator(count: Int, selected: Int) {
+    if (count < 2) return
+    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        repeat(count) { index ->
+            val width by animateDpAsState(if (index == selected) 20.dp else 6.dp, label = "hero_dot")
+            Box(
+                Modifier
+                    .size(width = width, height = 6.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = if (index == selected) 0.95f else 0.28f)),
+            )
+        }
+    }
+}

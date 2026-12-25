@@ -9,9 +9,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -21,9 +23,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,7 +41,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -67,10 +71,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.aperture.app.R
@@ -95,7 +104,7 @@ val LocalExpressiveColorTheme = compositionLocalOf { ExpressiveColorTheme.DYNAMI
 val LocalSubtleBlur = compositionLocalOf { true }
 
 fun adaptivePosterColumns(availableWidth: Dp): Int =
-    ((availableWidth - 22.dp) / 118.dp).toInt().coerceIn(3, 8)
+    ((availableWidth - 22.dp) / 122.dp).toInt().coerceIn(3, 9)
 
 /**
  * Draws a crisp, high-contrast outline ON TOP of child content when focused via
@@ -290,103 +299,45 @@ fun ApertureBrandMark(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AperturePosterCard(
     item: MediaItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    width: Dp = 114.dp,
+    width: Dp = 126.dp,
     onRemove: (() -> Unit)? = null,
 ) {
-    val context = LocalContext.current
     val allowNsfw = LocalAllowNsfw.current
-    val isBlocked = !allowNsfw && !ContentSafetyFilter.isSafe(item)
-    if (isBlocked) return
-    val isTv = LocalIsTv.current
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    val cardShape = RoundedCornerShape(if (isExpressive) 22.dp else 14.dp)
+    if (!allowNsfw && !ContentSafetyFilter.isSafe(item)) return
+    val actions = LocalTitleActions.current
+    val catalogId = LocalCatalogId.current
     val interactionSource = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
             .width(width)
             .aperturePressScale(interactionSource = interactionSource)
-            .clip(cardShape)
-            .apertureFocusRing(shape = cardShape)
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(),
+                indication = null,
+                onLongClickLabel = "More options",
+                onLongClick = { actions.showMenu(item, catalogId, onClick) },
                 onClick = onClick,
             ),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.67f)
-                .clip(cardShape)
-                .background(if (isExpressive) ApertureColors.CharcoalElevated else ApertureColors.Charcoal)
-                .border(
-                    width = if (isExpressive) 0.85.dp else 0.75.dp,
-                    color = if (isExpressive) ApertureColors.GlassBorder else ApertureColors.GlassBorderSubtle,
-                    shape = cardShape,
-                ),
+                .aspectRatio(2f / 3f)
+                .apertureFocusRing(shape = PosterShape)
+                .clip(PosterShape)
+                .background(ApertureColors.CharcoalElevated),
         ) {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(item.posterUrl)
-                    .crossfade(if (isTv) 0 else 160)
-                    .build(),
-                contentDescription = item.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            if (item.rating.isNotBlank() && item.rating != "0" && item.rating != "0.0") {
-                Surface(
-                    shape = RoundedCornerShape(if (isExpressive) 12.dp else 8.dp),
-                    color = if (isExpressive) ApertureColors.ModalSurface else Color.Black.copy(alpha = 0.72f),
-                    modifier = Modifier
-                        .align(if (onRemove != null) Alignment.BottomEnd else Alignment.TopEnd)
-                        .padding(6.dp)
-                        .border(0.6.dp, ApertureColors.GlassBorder, RoundedCornerShape(if (isExpressive) 12.dp else 8.dp)),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Star,
-                            contentDescription = null,
-                            tint = ApertureColors.RatingGold,
-                            modifier = Modifier.size(11.dp),
-                        )
-                        Text(
-                            text = item.rating,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ApertureColors.TextPrimary,
-                        )
-                    }
-                }
-            }
+            ArtworkImage(item.posterUrl, item.title, Modifier.fillMaxSize())
 
             if (item.cornerBadge.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(if (isExpressive) 10.dp else 6.dp),
-                    color = if (isExpressive) ApertureColors.AccentContainer else Color.Black.copy(alpha = 0.74f),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp),
-                ) {
-                    Text(
-                        text = item.cornerBadge,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (isExpressive) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isExpressive) ApertureColors.OnAccentContainer else ApertureColors.TextPrimary,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
+                CardBadge(item.cornerBadge, Modifier.align(Alignment.TopStart).padding(8.dp))
             }
-
             if (onRemove != null) {
                 CardRemoveButton(
                     contentDescription = "Remove ${item.title}",
@@ -398,179 +349,125 @@ fun AperturePosterCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
-
         Text(
             text = item.title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleSmall,
             color = ApertureColors.TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 9.dp, start = 2.dp),
         )
-
-        val subtitle = listOfNotNull(
-            item.releaseYear.takeIf { it.isNotBlank() },
-            item.category.label.takeIf { item.category.label != "All" },
-        ).joinToString(" • ")
-
-        if (subtitle.isNotBlank()) {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = ApertureColors.TextTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        val detail = item.releaseYear.ifBlank { item.category.label.takeIf { it != "All" }.orEmpty() }
+        if (detail.isNotBlank() || hasRating(item.rating)) {
+            Row(
+                modifier = Modifier.padding(top = 1.dp, start = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                if (hasRating(item.rating)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = "Rating",
+                        tint = ApertureColors.RatingGold,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
+                Text(
+                    text = listOf(item.rating.takeIf(::hasRating).orEmpty(), detail).filter { it.isNotBlank() }.joinToString("  ·  "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ApertureColors.TextTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
 
-/**
- * Horizontal search result row used across both Aperture Search and Anime/Addon Search:
- * compact rounded poster on the left and metadata/description details on the right.
- */
+private val PosterShape = RoundedCornerShape(18.dp)
+
+@Composable
+private fun ArtworkImage(url: String, contentDescription: String?, modifier: Modifier = Modifier) {
+    AsyncImage(
+        model = ImageRequest.Builder(LocalContext.current)
+            .data(url)
+            .crossfade(if (LocalIsTv.current) 0 else 200)
+            .build(),
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Crop,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun CardBadge(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = Color.White,
+        maxLines = 1,
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.Black.copy(alpha = 0.66f))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+    )
+}
+
+/** Search result row: poster on the left, title and details on the right. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ApertureSearchResultCard(
     item: MediaItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val allowNsfw = LocalAllowNsfw.current
-    val isBlocked = !allowNsfw && !ContentSafetyFilter.isSafe(item)
-    if (isBlocked) return
-
-    val isTv = LocalIsTv.current
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    val useGlass = LocalUseGlassUi.current
-    val shape = RoundedCornerShape(if (isExpressive) 22.dp else 16.dp)
+    if (!allowNsfw && !ContentSafetyFilter.isSafe(item)) return
+    val actions = LocalTitleActions.current
+    val catalogId = LocalCatalogId.current
+    val shape = RoundedCornerShape(22.dp)
     val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .aperturePressScale(interactionSource = interactionSource, pressedScale = 0.985f)
+            .apertureFocusRing(shape = shape)
             .clip(shape)
-            .background(
-                when {
-                    isExpressive -> ApertureColors.ExpressiveSurface
-                    useGlass -> ApertureColors.GlassSurface
-                    else -> ApertureColors.Charcoal
-                },
-            )
-            .border(
-                width = if (isExpressive) 0.85.dp else 0.75.dp,
-                color = if (isExpressive) ApertureColors.GlassBorder else ApertureColors.GlassBorderSubtle,
-                shape = shape,
-            )
-            .apertureFocusRing(shape = shape, focusedScale = 1.015f)
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
+                onLongClickLabel = "More options",
+                onLongClick = { actions.showMenu(item, catalogId, onClick) },
                 onClick = onClick,
             )
-            .padding(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val thumbShape = RoundedCornerShape(if (isExpressive) 14.dp else 10.dp)
         Box(
             modifier = Modifier
-                .width(72.dp)
-                .aspectRatio(0.67f)
-                .clip(thumbShape)
-                .background(ApertureColors.CharcoalElevated)
-                .border(0.5.dp, ApertureColors.GlassBorderSubtle, thumbShape),
+                .width(84.dp)
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(ApertureColors.CharcoalElevated),
         ) {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(item.posterUrl)
-                    .crossfade(if (isTv) 0 else 160)
-                    .build(),
-                contentDescription = item.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            ArtworkImage(item.posterUrl, null, Modifier.fillMaxSize())
             if (item.cornerBadge.isNotBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(if (isExpressive) 8.dp else 5.dp),
-                    color = if (isExpressive) ApertureColors.AccentContainer else Color.Black.copy(alpha = 0.78f),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(4.dp),
-                ) {
-                    Text(
-                        text = item.cornerBadge,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isExpressive) ApertureColors.OnAccentContainer else ApertureColors.TextPrimary,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                    )
-                }
+                CardBadge(item.cornerBadge, Modifier.align(Alignment.TopStart).padding(5.dp))
             }
         }
-
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Text(
                 text = item.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMedium,
                 color = ApertureColors.TextPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (item.rating.isNotBlank() && item.rating != "0" && item.rating != "0.0") {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Star,
-                            contentDescription = null,
-                            tint = ApertureColors.RatingGold,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = item.rating,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = ApertureColors.TextPrimary,
-                        )
-                    }
-                }
-                val metaParts = listOfNotNull(
-                    item.releaseYear.takeIf { it.isNotBlank() },
-                    item.category.label.takeIf { it.isNotBlank() && it != "All" },
-                ).joinToString(" • ")
-                if (metaParts.isNotBlank()) {
-                    Text(
-                        text = metaParts,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ApertureColors.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            if (item.genres.isNotEmpty()) {
-                Text(
-                    text = item.genres.take(3).joinToString(" • "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ApertureColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
+            TitleMetaLine(item, maxGenres = 2)
             if (item.description.isNotBlank()) {
                 Text(
                     text = item.description,
@@ -595,21 +492,18 @@ fun ContinueWatchingCard(
     if (!allowNsfw && !ContentSafetyFilter.isSafeMetadata(entry.title, entry.detailPath)) return
 
     val progress = if (entry.durationMs > 0) {
-        (entry.positionMs.toFloat() / entry.durationMs.toFloat()).coerceIn(0f, 1f)
+        (entry.positionMs.toFloat() / entry.durationMs).coerceIn(0f, 1f)
     } else 0f
-
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    val cardShape = RoundedCornerShape(if (isExpressive) 22.dp else 14.dp)
+    val shape = RoundedCornerShape(20.dp)
     val interactionSource = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
-            .width(204.dp)
+            .width(260.dp)
             .aperturePressScale(interactionSource = interactionSource)
-            .clip(cardShape)
-            .apertureFocusRing(shape = cardShape)
             .clickable(
                 interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(),
+                indication = null,
+                onClickLabel = "Resume",
                 onClick = onClick,
             ),
     ) {
@@ -617,70 +511,50 @@ fun ContinueWatchingCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(cardShape)
-                .background(if (isExpressive) ApertureColors.CharcoalElevated else ApertureColors.Charcoal)
-                .border(
-                    width = if (isExpressive) 0.85.dp else 0.75.dp,
-                    color = if (isExpressive) ApertureColors.GlassBorder else ApertureColors.GlassBorderSubtle,
-                    shape = cardShape,
-                ),
+                .apertureFocusRing(shape = shape)
+                .clip(shape)
+                .background(ApertureColors.CharcoalElevated),
         ) {
-            AsyncImage(
-                model = entry.backdropUrl.ifBlank { entry.posterUrl },
-                contentDescription = entry.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            ArtworkImage(entry.backdropUrl.ifBlank { entry.posterUrl }, entry.title, Modifier.fillMaxSize())
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f)),
-                        )
-                    ),
+                    .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f))),
             )
-            val playShape = if (isExpressive) RoundedCornerShape(16.dp) else CircleShape
-            Surface(
-                shape = playShape,
-                color = if (isExpressive) ApertureColors.AccentWhite else Color.Black.copy(alpha = 0.65f),
+            Row(
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(if (isExpressive) 44.dp else 38.dp)
-                    .border(
-                        width = if (isExpressive) 1.dp else 0.75.dp,
-                        color = if (isExpressive) ApertureColors.AccentWhite.copy(alpha = 0.45f) else ApertureColors.GlassBorder,
-                        shape = playShape,
-                    ),
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "Resume",
-                        tint = if (isExpressive) ApertureColors.OnAccent else ApertureColors.TextPrimary,
-                        modifier = Modifier.size(if (isExpressive) 24.dp else 22.dp),
-                    )
-                }
-            }
-
-            if (entry.season > 0 && entry.episode > 0) {
-                Surface(
-                    shape = RoundedCornerShape(if (isExpressive) 50 else 6),
-                    color = if (isExpressive) ApertureColors.AccentContainer else Color.Black.copy(alpha = 0.75f),
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+                Box(
                     modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp),
+                        .weight(1f)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.28f)),
                 ) {
-                    Text(
-                        text = "S${entry.season} • E${entry.episode}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (isExpressive) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isExpressive) ApertureColors.OnAccentContainer else ApertureColors.TextPrimary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White),
                     )
                 }
+                val left = timeLeftLabel(entry.positionMs, entry.durationMs)
+                if (left.isNotEmpty()) {
+                    Text(left, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
+                }
             }
-
             if (onRemove != null) {
                 CardRemoveButton(
                     contentDescription = "Remove ${entry.title}",
@@ -690,47 +564,31 @@ fun ContinueWatchingCard(
                         .testTag("continue_remove_${entry.subjectId}"),
                 )
             }
-
-            if (isExpressive) {
-                ApertureWavyProgressBar(
-                    progress = progress,
-                    animateWave = false,
-                    height = 7.dp,
-                    strokeWidth = 2.8.dp,
-                    waveAmplitude = 0.dp,
-                    color = ApertureColors.AccentWhite,
-                    trackColor = ApertureColors.AccentContainer.copy(alpha = 0.55f),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .background(Color.White.copy(alpha = 0.18f)),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progress)
-                            .height(3.dp)
-                            .background(ApertureColors.AccentWhite),
-                    )
-                }
-            }
         }
-        Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = entry.title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleSmall,
             color = ApertureColors.TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 9.dp, start = 2.dp),
         )
+        if (entry.season > 0 && entry.episode > 0) {
+            Text(
+                text = "Season ${entry.season}  ·  Episode ${entry.episode}",
+                style = MaterialTheme.typography.bodySmall,
+                color = ApertureColors.TextTertiary,
+                maxLines = 1,
+                modifier = Modifier.padding(top = 1.dp, start = 2.dp),
+            )
+        }
     }
+}
+
+internal fun timeLeftLabel(positionMs: Long, durationMs: Long): String {
+    if (durationMs <= 0) return ""
+    val minutes = ((durationMs - positionMs).coerceAtLeast(0) + 59_999) / 60_000
+    return if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m left" else "${minutes}m left"
 }
 
 @Composable
@@ -742,96 +600,123 @@ private fun CardRemoveButton(
     IconButton(
         onClick = onClick,
         modifier = modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .size(48.dp)
             .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp),
     ) {
-        Box(
+        Icon(
+            imageVector = Icons.Rounded.Close,
+            contentDescription = contentDescription,
+            tint = Color.White,
             modifier = Modifier
                 .size(26.dp)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.74f))
-                .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = contentDescription,
-                tint = ApertureColors.TextPrimary,
-                modifier = Modifier.size(14.dp),
-            )
-        }
+                .background(Color.Black.copy(alpha = 0.55f))
+                .padding(6.dp),
+        )
     }
 }
 
+@Composable
+fun SectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    action: @Composable (() -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .padding(start = 20.dp, end = if (action != null) 6.dp else 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall,
+            color = ApertureColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .semantics { heading() },
+        )
+        action?.invoke()
+    }
+}
+
+private const val RANKED_COUNT = 10
+
+fun isTrendingSection(title: String): Boolean = title.trim().startsWith("trending", ignoreCase = true)
+
+/** @param ranked draws large 1-10 numbers beside the first ten posters. */
 @Composable
 fun MediaHorizontalRow(
     title: String,
     items: List<MediaItem>,
     onItemClick: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
+    ranked: Boolean = false,
     onRemoveItem: ((MediaItem) -> Unit)? = null,
     onHideSection: (() -> Unit)? = null,
 ) {
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = if (onHideSection != null) 4.dp else 16.dp, top = 4.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (isExpressive) {
-                    Box(
+        SectionHeader(
+            title = title,
+            action = onHideSection?.let { hide ->
+                {
+                    IconButton(
+                        onClick = hide,
                         modifier = Modifier
-                            .width(4.dp)
-                            .height(18.dp)
-                            .clip(CircleShape)
-                            .background(ApertureColors.AccentWhite),
-                    )
+                            .size(48.dp)
+                            .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                            .testTag("hide_section_${title.lowercase().replace(Regex("[^a-z0-9]+"), "_")}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.VisibilityOff,
+                            contentDescription = "Hide category $title",
+                            tint = ApertureColors.TextTertiary.copy(alpha = 0.7f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = ApertureColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (onHideSection != null) {
-                IconButton(
-                    onClick = onHideSection,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
-                        .testTag("hide_section_${title.lowercase().replace(Regex("[^a-z0-9]+"), "_")}"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Hide category $title",
-                        tint = ApertureColors.TextTertiary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
+            },
+        )
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            itemsIndexed(items, key = { idx, item -> "${idx}_${item.id}" }) { _, item ->
-                AperturePosterCard(
-                    item = item,
-                    onClick = { onItemClick(item) },
-                    onRemove = onRemoveItem?.let { handler -> { handler(item) } },
-                )
+            itemsIndexed(items, key = { idx, item -> "${idx}_${item.id}" }) { index, item ->
+                val card = @Composable { cardModifier: Modifier ->
+                    AperturePosterCard(
+                        item = item,
+                        onClick = { onItemClick(item) },
+                        modifier = cardModifier,
+                        onRemove = onRemoveItem?.let { handler -> { handler(item) } },
+                    )
+                }
+                if (ranked && index < RANKED_COUNT) RankedPoster(index + 1, card) else card(Modifier)
             }
         }
+    }
+}
+
+@Composable
+private fun RankedPoster(rank: Int, card: @Composable (Modifier) -> Unit) {
+    Box {
+        Text(
+            text = "$rank",
+            style = MaterialTheme.typography.displayLarge.copy(
+                fontSize = 128.sp,
+                lineHeight = 128.sp,
+                letterSpacing = (-10).sp,
+                brush = Brush.verticalGradient(
+                    listOf(ApertureColors.TextPrimary, ApertureColors.TextPrimary.copy(alpha = 0.12f)),
+                ),
+            ),
+            modifier = Modifier
+                .padding(top = 74.dp)
+                .clearAndSetSemantics { contentDescription = "Number $rank" },
+        )
+        card(Modifier.padding(start = if (rank == RANKED_COUNT) 92.dp else 50.dp))
     }
 }
 
