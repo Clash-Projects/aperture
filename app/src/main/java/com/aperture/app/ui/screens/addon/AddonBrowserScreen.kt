@@ -108,7 +108,6 @@ import com.aperture.app.ui.components.isTrendingSection
 import com.aperture.app.ui.navigation.MangaReaderPayload
 import com.aperture.app.ui.navigation.NovelReaderPayload
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
-import com.aperture.app.ui.screens.home.AddonProvidersBar
 import com.aperture.app.ui.screens.home.HeroSkeleton
 import com.aperture.app.ui.screens.home.HomeTopBar
 import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
@@ -201,19 +200,6 @@ fun AddonBrowserScreen(
     }
     // Titles left through "More like this", so Back walks the same way home.
     val openedFrom = remember { mutableStateListOf<MediaItem>() }
-    val loadedAddonBarProviders = remember(state.addon, installedAddons) {
-        buildList {
-            val active = state.addon
-            if (active != null && active.manifest.resolvedProviders.isNotEmpty()) {
-                active.manifest.resolvedProviders.forEach { add(active to it) }
-            }
-            installedAddons.forEach { addon ->
-                if (addon.isEnabled && addon.manifest.id != active?.manifest?.id && addon.manifest.resolvedProviders.isNotEmpty()) {
-                    addon.manifest.resolvedProviders.forEach { add(addon to it) }
-                }
-            }
-        }
-    }
 
     Box(
         modifier = Modifier
@@ -432,7 +418,6 @@ fun AddonBrowserScreen(
                         activeAddonLogoUrl = activeAddonLogoUrl,
                         isHostedInHome = isHostedInHome,
                         onActiveAddonClick = onActiveAddonClick,
-                        loadedProviders = loadedAddonBarProviders,
                         onToggleProvider = { aid, provider ->
                             val currentManifest = state.addon?.manifest
                             val isJsRepoProvider = currentManifest != null &&
@@ -444,9 +429,6 @@ fun AddonBrowserScreen(
                             } else {
                                 viewModel.setProviderEnabled(aid, provider.id, !provider.isEnabled)
                             }
-                        },
-                        onOpenAddonBar = {
-                            onActiveAddonClick?.invoke() ?: onOpenAddonsSettings()
                         },
                         state = state,
                         continueWatching = continueWatching,
@@ -600,9 +582,7 @@ private fun NativeAddonHomeContent(
     activeAddonLogoUrl: String = "",
     isHostedInHome: Boolean,
     onActiveAddonClick: (() -> Unit)?,
-    loadedProviders: List<Pair<InstalledAddon, AddonProviderEntry>>,
     onToggleProvider: (String, AddonProviderEntry) -> Unit,
-    onOpenAddonBar: () -> Unit,
     state: AddonBrowserUiState,
     continueWatching: List<WatchProgressEntity>,
     recentlyWatched: List<MediaItem>,
@@ -798,16 +778,6 @@ private fun NativeAddonHomeContent(
                                 modifier = Modifier.testTag("addon_filter_chip_${chip.lowercase()}"),
                             )
                         }
-                    }
-                }
-
-                if (loadedProviders.isNotEmpty()) {
-                    item(key = "addon_providers_bar") {
-                        AddonProvidersBar(
-                            entries = loadedProviders,
-                            onToggleProvider = onToggleProvider,
-                            onOpenAddonBar = onOpenAddonBar,
-                        )
                     }
                 }
 
