@@ -14,7 +14,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -116,8 +118,11 @@ fun Modifier.apertureFocusRing(
     @Suppress("UNUSED_PARAMETER") focusedScale: Float = 1.04f,
     focusedBorderColor: Color = Color.Unspecified,
     borderWidth: Dp = 2.5.dp,
+    // Needed when the ring is drawn inside the focusable element, which reports no focus to its children.
+    interactionSource: InteractionSource? = null,
 ): Modifier = composed {
-    var isFocused by remember { mutableStateOf(false) }
+    var hasOwnFocus by remember { mutableStateOf(false) }
+    val isFocused = hasOwnFocus || interactionSource?.collectIsFocusedAsState()?.value == true
     val isTv = LocalIsTv.current
     val resolvedWidth = if (isTv) 3.dp else borderWidth
     val resolvedFocusedColor = if (focusedBorderColor == Color.Unspecified) {
@@ -128,7 +133,7 @@ fun Modifier.apertureFocusRing(
     this
         .onFocusChanged { focusState ->
             val next = focusState.isFocused || focusState.hasFocus
-            if (isFocused != next) isFocused = next
+            if (hasOwnFocus != next) hasOwnFocus = next
         }
         .drawWithContent {
             drawContent()
@@ -329,7 +334,7 @@ fun AperturePosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .apertureFocusRing(shape = PosterShape)
+                .apertureFocusRing(shape = PosterShape, interactionSource = interactionSource)
                 .clip(PosterShape)
                 .background(ApertureColors.CharcoalElevated),
         ) {
@@ -511,7 +516,7 @@ fun ContinueWatchingCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .apertureFocusRing(shape = shape)
+                .apertureFocusRing(shape = shape, interactionSource = interactionSource)
                 .clip(shape)
                 .background(ApertureColors.CharcoalElevated),
         ) {

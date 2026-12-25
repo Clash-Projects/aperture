@@ -93,7 +93,7 @@ fun ApertureChip(
     ) {
         Row(
             modifier = Modifier
-                .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp, interactionSource = interaction)
                 .clip(CircleShape)
                 .background(container)
                 .padding(horizontal = 16.dp, vertical = 9.dp),
