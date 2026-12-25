@@ -1270,7 +1270,7 @@ internal fun DirectAddAddonDialog(
                                 if (feedback != null) feedback = null
                             },
                             label = { Text("Addon URL") },
-                            placeholder = { Text("https://.../manifest.json") },
+                            placeholder = { Text("https://.../manifest.json or playlist.m3u") },
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
@@ -1318,7 +1318,7 @@ internal fun DirectAddAddonDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = selectedFileName.ifBlank { "Choose .json, .js, or .cs3 file" },
+                                text = selectedFileName.ifBlank { "Choose .json, .js, .cs3, or .m3u/.m3u8" },
                                 color = ApertureColors.TextPrimary,
                                 maxLines = 1,
                             )

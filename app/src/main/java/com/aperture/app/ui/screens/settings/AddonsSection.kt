@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,8 +32,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -62,6 +65,7 @@ import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SportsSoccer
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
@@ -530,11 +534,13 @@ private fun CategorySelectorBar(
     onSelectCategory: (AddonContentCategory) -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val showIcons = maxWidth >= 460.dp
+        val showIcons = maxWidth >= 520.dp
+        val useScroll = maxWidth < 420.dp
         GlassPanel(shape = RoundedCornerShape(16.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (useScroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -546,7 +552,7 @@ private fun CategorySelectorBar(
                         shape = RoundedCornerShape(12.dp),
                         color = if (selected) ApertureColors.AccentWhite else Color.Transparent,
                         modifier = Modifier
-                            .weight(1f)
+                            .then(if (useScroll) Modifier.widthIn(min = 72.dp) else Modifier.weight(1f))
                             .defaultMinSize(minHeight = 48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .apertureFocusRing(shape = RoundedCornerShape(12.dp))
@@ -554,7 +560,7 @@ private fun CategorySelectorBar(
                             .testTag("addon_category_${cat.key}"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = if (useScroll) 12.dp else 6.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -588,6 +594,7 @@ private fun categoryTabLabel(category: AddonContentCategory): String = when (cat
     AddonContentCategory.ANIME -> "Anime"
     AddonContentCategory.MANGA -> "Manga"
     AddonContentCategory.NOVELS -> "Novel"
+    AddonContentCategory.SPORTS -> "Sports"
 }
 
 @Composable
@@ -1195,6 +1202,7 @@ private fun ExtensionTestingWorkspaceContent(
                 AddonContentCategory.ANIME -> "Chainsaw Man"
                 AddonContentCategory.MANGA -> "Chainsaw Man"
                 AddonContentCategory.NOVELS -> "Solo Leveling"
+                AddonContentCategory.SPORTS -> "Live"
             },
         )
     }
@@ -2161,6 +2169,7 @@ private fun categoryIcon(category: AddonContentCategory): ImageVector = when (ca
     AddonContentCategory.ANIME -> Icons.Rounded.AutoAwesome
     AddonContentCategory.MANGA -> Icons.Rounded.MenuBook
     AddonContentCategory.NOVELS -> Icons.Rounded.Book
+    AddonContentCategory.SPORTS -> Icons.Rounded.SportsSoccer
 }
 
 private fun languageChipText(rawCode: String): String {

@@ -171,7 +171,9 @@ class AddonRepository @Inject constructor(
         val hasFileExt = withoutQuery.endsWith(".json", ignoreCase = true) ||
             withoutQuery.endsWith(".js", ignoreCase = true) ||
             withoutQuery.endsWith(".cs3", ignoreCase = true) ||
-            withoutQuery.endsWith(".apk", ignoreCase = true)
+            withoutQuery.endsWith(".apk", ignoreCase = true) ||
+            withoutQuery.endsWith(".m3u", ignoreCase = true) ||
+            withoutQuery.endsWith(".m3u8", ignoreCase = true)
         if (!hasFileExt) {
             val queryPart = validUrl.substringAfter('?', "")
             val suffix = if (queryPart.isNotEmpty()) "/manifest.json?$queryPart" else "/manifest.json"
@@ -275,7 +277,9 @@ class AddonRepository @Inject constructor(
         val hintName = uri.lastPathSegment.orEmpty()
         val pseudoSource = if (hintName.endsWith(".js", true) ||
             hintName.endsWith(".cs3", true) ||
-            hintName.endsWith(".apk", true)
+            hintName.endsWith(".apk", true) ||
+            hintName.endsWith(".m3u", true) ||
+            hintName.endsWith(".m3u8", true)
         ) {
             "https://local.import/${hintName.substringAfterLast('/')}"
         } else {
@@ -1247,6 +1251,14 @@ class AddonRepository @Inject constructor(
                     cleanQuery = cleanQuery,
                     startNs = startNs,
                 )
+                manifest.isIptvM3u -> testIptvM3uAddon(
+                    addon = addon,
+                    displayName = displayName,
+                    caps = caps,
+                    enabledCount = enabledCount,
+                    totalCount = providers.size,
+                    startNs = startNs,
+                )
                 manifest.isProviderRepo -> testProviderRepoAddon(
                     addon = addon,
                     displayName = displayName,
@@ -1505,6 +1517,58 @@ class AddonRepository @Inject constructor(
                 mode = mode,
             )
         }
+    }
+
+    suspend fun readSavedProviderContent(addonId: String, providerId: String): String? =
+        scriptStore.readScript(addonId, providerId)
+
+    private fun testIptvM3uAddon(
+        addon: InstalledAddon,
+        displayName: String,
+        caps: List<String>,
+        enabledCount: Int,
+        totalCount: Int,
+        startNs: Long,
+    ): AddonTestResult {
+        val manifest = addon.manifest
+        val sourceUrl = addon.sourceUrl.ifBlank { manifest.websiteUrl }
+        var status: Int? = null
+        val playlistText = if (sourceUrl.isNotBlank() && AddonValidator.validateAddonEndpointUrl(sourceUrl) != null) {
+            runCatching {
+                val req = Request.Builder().url(sourceUrl).get().build()
+                httpClient.newCall(req).execute().use { resp ->
+                    status = resp.code
+                    if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+                }
+            }.getOrDefault("")
+        } else {
+            ""
+        }
+        val effectiveText = playlistText.ifBlank {
+            val provId = manifest.resolvedProviders.firstOrNull()?.id.orEmpty()
+            runCatching {
+                kotlinx.coroutines.runBlocking { scriptStore.readScript(manifest.id, provId).orEmpty() }
+            }.getOrDefault("")
+        }
+        val entries = M3uPlaylistParser.parseEntries(effectiveText, sourceUrl)
+        val latencyMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
+        val ok = entries.isNotEmpty()
+        return AddonTestResult(
+            addonId = manifest.id,
+            addonName = displayName,
+            isSuccess = ok,
+            httpStatus = status,
+            latencyMs = latencyMs,
+            capabilities = caps,
+            enabledProviders = enabledCount,
+            totalProviders = totalCount,
+            message = if (ok) {
+                "${entries.size} sports/live streams ready • ${latencyMs}ms"
+            } else {
+                "No valid streams found in playlist • ${latencyMs}ms"
+            },
+            mode = AddonTestMode.BASIC,
+        )
     }
 
     private fun testProviderRepoAddon(

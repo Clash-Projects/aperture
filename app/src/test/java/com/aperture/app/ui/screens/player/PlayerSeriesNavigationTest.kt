@@ -1,9 +1,11 @@
 package com.aperture.app.ui.screens.player
 
+import com.aperture.app.data.repository.EpisodeMetadataMatcher
 import com.aperture.app.domain.model.EpisodeMetadata
 import com.aperture.app.domain.model.SeasonInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerSeriesNavigationTest {
@@ -249,5 +251,103 @@ class PlayerSeriesNavigationTest {
         assertEquals(listOf(2), PlayerSeriesNavigation.filterEpisodes(episodes, meta, "kingsroad", seasonNumber = 1))
         assertEquals(listOf(1), PlayerSeriesNavigation.filterEpisodes(episodes, meta, "stark", seasonNumber = 1))
         assertEquals(emptyList<Int>(), PlayerSeriesNavigation.filterEpisodes(episodes, meta, "nonexistent", seasonNumber = 1))
+    }
+
+    @Test
+    fun `resolveSeasonEpisodeNumbers preserves offset episode numbering in later seasons`() {
+        val season2Meta = (25..36).associateWith { ep ->
+            EpisodeMetadata(seasonNumber = 2, episodeNumber = ep, title = "Episode $ep")
+        }
+
+        assertEquals(
+            (25..36).toList(),
+            PlayerSeriesNavigation.resolveSeasonEpisodeNumbers(
+                seasonNumber = 2,
+                totalEpisodesInSeason = 12,
+                seasonMeta = season2Meta,
+                currentSeason = 2,
+                currentEpisode = 27,
+            ),
+        )
+
+        // Standard 1-based season still returns 1..12
+        val season1Meta = (1..12).associateWith { ep ->
+            EpisodeMetadata(seasonNumber = 1, episodeNumber = ep, title = "Ep $ep")
+        }
+        assertEquals(
+            (1..12).toList(),
+            PlayerSeriesNavigation.resolveSeasonEpisodeNumbers(
+                seasonNumber = 1,
+                totalEpisodesInSeason = 12,
+                seasonMeta = season1Meta,
+                currentSeason = 1,
+                currentEpisode = 1,
+            ),
+        )
+
+        // Next / Previous episode navigation respects offset episode ranges
+        val seasons = listOf(
+            SeasonInfo(seasonNumber = 1, totalEpisodes = 24, resolutions = emptyList()),
+            SeasonInfo(seasonNumber = 2, totalEpisodes = 12, resolutions = emptyList()),
+        )
+        val metaBySeason = mapOf(
+            1 to (1..24).associateWith { EpisodeMetadata(1, it, "Ep $it") },
+            2 to season2Meta,
+        )
+        assertEquals(
+            2 to 26,
+            PlayerSeriesNavigation.findNextEpisodeTarget(
+                currentSeason = 2,
+                currentEpisode = 25,
+                seasons = seasons,
+                totalEpisodesInSeason = 12,
+                episodeMetadataBySeason = metaBySeason,
+            ),
+        )
+        assertEquals(
+            2 to 25,
+            PlayerSeriesNavigation.findNextEpisodeTarget(
+                currentSeason = 1,
+                currentEpisode = 24,
+                seasons = seasons,
+                totalEpisodesInSeason = 24,
+                episodeMetadataBySeason = metaBySeason,
+            ),
+        )
+        assertEquals(
+            1 to 24,
+            PlayerSeriesNavigation.findPreviousEpisodeTarget(
+                currentSeason = 2,
+                currentEpisode = 25,
+                seasons = seasons,
+                episodeMetadataBySeason = metaBySeason,
+            ),
+        )
+    }
+
+    @Test
+    fun `seasonAlignmentBonus prefers matching season entries over season 1 when requesting later seasons`() {
+        val season1Score = EpisodeMetadataMatcher.scoreCandidate(
+            query = "Jujutsu Kaisen Season 2",
+            candidateTitles = listOf("Jujutsu Kaisen"),
+            targetYear = null,
+            candidateYear = null,
+        ) + EpisodeMetadataMatcher.seasonAlignmentBonus(
+            candidateTitles = listOf("Jujutsu Kaisen"),
+            requestedSeason = 2,
+        )
+        val season2Score = EpisodeMetadataMatcher.scoreCandidate(
+            query = "Jujutsu Kaisen Season 2",
+            candidateTitles = listOf("Jujutsu Kaisen 2nd Season"),
+            targetYear = null,
+            candidateYear = null,
+        ) + EpisodeMetadataMatcher.seasonAlignmentBonus(
+            candidateTitles = listOf("Jujutsu Kaisen 2nd Season"),
+            requestedSeason = 2,
+        )
+
+        assertTrue(season1Score < EpisodeMetadataMatcher.MIN_MATCH_SCORE)
+        assertTrue(season2Score >= EpisodeMetadataMatcher.MIN_MATCH_SCORE)
+        assertTrue(season2Score > season1Score)
     }
 }

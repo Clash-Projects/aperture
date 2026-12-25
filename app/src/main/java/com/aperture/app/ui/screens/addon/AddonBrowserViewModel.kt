@@ -16,6 +16,8 @@ import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.JsCatalogItem
 import com.aperture.app.data.addon.JsMediaDetail
 import com.aperture.app.data.addon.LegadoRuleEngine
+import com.aperture.app.data.addon.M3uChannelEntry
+import com.aperture.app.data.addon.M3uPlaylistParser
 import com.aperture.app.data.addon.NuvioJsRunner
 import com.aperture.app.data.addon.RestEmbedAddonClient
 import com.aperture.app.data.addon.StremioEpisodeItem
@@ -60,6 +62,7 @@ import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.screens.player.DEFAULT_EMBED_QUALITIES
 import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -78,6 +81,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlin.math.abs
 
@@ -226,6 +233,7 @@ class AddonBrowserViewModel @Inject constructor(
     private val nuvioJsRunner: NuvioJsRunner,
     private val jsReadingBridge: JsReadingBridge,
     private val legadoRuleEngine: LegadoRuleEngine,
+    private val okHttpClient: OkHttpClient,
     preferencesRepository: UserPreferencesRepository,
 ) : ViewModel() {
 
@@ -257,6 +265,7 @@ class AddonBrowserViewModel @Inject constructor(
     private var loadedFeedForAddonId: String? = null
     private var downloadedEpisodesJob: Job? = null
     private val aniListMetaCache = HashMap<String, AniListMediaMeta>()
+    private val m3uEntriesById = ConcurrentHashMap<String, M3uChannelEntry>()
 
     private val allowNsfwFlow = preferencesRepository.preferences
         .map { it.allowNsfwContent }
@@ -639,6 +648,8 @@ class AddonBrowserViewModel @Inject constructor(
         val category = when {
             lowerType.contains("manga") || "manga" in provider.types -> MediaCategory.MANGA
             lowerType.contains("novel") || "novel" in provider.types || provider.scriptFormat == "lnreader" -> MediaCategory.NOVEL
+            lowerType.contains("sport") || lowerType.contains("live") || lowerType.contains("highlight") || lowerType.contains("replay") || lowerType.contains("iptv") ||
+                provider.types.any { it.equals("sports", true) || it.equals("sport", true) || it.equals("live", true) || it.equals("iptv", true) } -> MediaCategory.SPORTS
             lowerType.contains("anime") || "anime" in provider.types -> MediaCategory.ANIME
             lowerType.contains("movie") -> MediaCategory.MOVIE
             else -> MediaCategory.TV_SERIES
@@ -718,6 +729,22 @@ class AddonBrowserViewModel @Inject constructor(
             }
 
             val safe = allowNsfwContent
+            if (manifest.isIptvM3u) {
+                val (banners, sections, errMsg) = loadM3uFeed(manifest, forceRefresh = forceRefresh)
+                _uiState.update {
+                    it.copy(
+                        useAniListCatalog = false,
+                        isStremioAddon = false,
+                        isJsCatalog = false,
+                        isLoadingFeed = false,
+                        isRefreshing = false,
+                        featuredBanners = banners,
+                        sections = sections,
+                        feedError = errMsg,
+                    )
+                }
+                return@launch
+            }
             if (isStremio) {
                 if (manifest.stremioCatalogs.isEmpty()) {
                     // Stream-only Stremio addon: load discovery catalog from another enabled catalog addon or AniList cleanly.
@@ -1624,14 +1651,15 @@ class AddonBrowserViewModel @Inject constructor(
             item.category == MediaCategory.MANGA ||
             cachedMeta?.mediaType == AniListMediaType.MANGA
         val isNovel = item.category == MediaCategory.NOVEL
+        val isM3uItem = M3uPlaylistParser.extractEntryId(item.detailPath) != null
         val mediaType = if (isManga) AniListMediaType.MANGA else AniListMediaType.ANIME
-        val isJsItem = item.detailPath.startsWith("js::")
-        val isCustomStremioType = item.detailPath.isNotBlank() &&
+        val isJsItem = !isM3uItem && item.detailPath.startsWith("js::")
+        val isCustomStremioType = !isM3uItem && item.detailPath.isNotBlank() &&
             !item.detailPath.startsWith("/") &&
             !item.detailPath.startsWith("http")
-        val isStremio = !isJsItem && manifest != null && (manifest.isStremioHttp ||
+        val isStremio = !isM3uItem && !isJsItem && manifest != null && (manifest.isStremioHttp ||
             (manifest.isProviderRepo && (item.id.startsWith("tt", ignoreCase = true) || item.id.contains(':') || isCustomStremioType)))
-        val useAniList = !isJsItem && (isVirtual || (!isStremio && manifest != null && (AniListMetadataClient.isAnimeAddon(manifest) || isManga)))
+        val useAniList = !isM3uItem && !isJsItem && (isVirtual || (!isStremio && manifest != null && (AniListMetadataClient.isAnimeAddon(manifest) || isManga)))
         val safe = allowNsfwContent
         val currentAddonId = manifest?.id ?: stateSnap.addonId
 
@@ -1668,6 +1696,17 @@ class AddonBrowserViewModel @Inject constructor(
         observeDownloadsForSubject(item.id)
 
         viewModelScope.launch {
+            if (isM3uItem) {
+                _uiState.update {
+                    it.copy(
+                        selectedSeason = 0,
+                        selectedEpisode = 0,
+                        isLoadingDetail = false,
+                        matchStatus = AddonMatchStatus.MATCHED,
+                    )
+                }
+                return@launch
+            }
             val existingProgress = runCatching {
                 val p1 = libraryRepository.observeLatestProgress(item.id).first()
                 val embedId = AddonWatchHistoryRepository.embedSubjectId(currentAddonId, item.id)
@@ -1711,7 +1750,8 @@ class AddonBrowserViewModel @Inject constructor(
                             }
                         }.toMutableMap()
 
-                        val isJsMovie = item.category == MediaCategory.MOVIE || (jsSeasons.isEmpty() && fetchedJs?.episodes.isNullOrEmpty() && item.category != MediaCategory.MANGA && item.category != MediaCategory.NOVEL)
+                        val isJsMovie = item.category == MediaCategory.MOVIE ||
+                            (jsSeasons.isEmpty() && fetchedJs?.episodes.isNullOrEmpty() && item.category != MediaCategory.MANGA && item.category != MediaCategory.NOVEL)
                         val enrichedItem = item.copy(
                             title = fetchedJs?.title?.ifBlank { item.title } ?: item.title,
                             releaseYear = fetchedJs?.releaseYear?.ifBlank { item.releaseYear } ?: item.releaseYear,
@@ -2298,12 +2338,35 @@ class AddonBrowserViewModel @Inject constructor(
                 (stremioMeta?.seasons?.isNotEmpty() == true) ||
                 (detail?.totalEpisodes ?: 0) > 1 ||
                 (stateSnap.selectedAniListMeta?.episodes ?: 0) > 1 ||
-                item.category != MediaCategory.MOVIE
+                (item.category != MediaCategory.MOVIE && item.category != MediaCategory.SPORTS)
             val cleanDetailType = item.detailPath.trim().lowercase()
-                .takeIf { it.isNotBlank() && !it.startsWith("js::") && !it.startsWith("/") && !it.startsWith("http") }
+                .takeIf { it.isNotBlank() && !it.startsWith("js::") && !it.startsWith("m3u::") && !it.startsWith("/") && !it.startsWith("http") }
             val rawType = stremioMeta?.type?.ifBlank { null }
                 ?: cleanDetailType
                 ?: if (isSeries) "series" else "movie"
+
+            val m3uEntry = resolveM3uEntry(item, activeManifest)
+            if (m3uEntry != null) {
+                val m3uStream = M3uPlaylistParser.toStreamSource(
+                    entry = m3uEntry,
+                    addonId = activeManifest?.id ?: stateSnap.addonId,
+                    addonName = activeManifest?.name ?: "Sports Playlist",
+                )
+                val m3uResult = ProviderResolutionResult(
+                    providerId = m3uStream.providerId,
+                    providerName = m3uStream.providerName,
+                    streams = listOf(m3uStream),
+                    subtitles = emptyList(),
+                )
+                _uiState.update {
+                    it.copy(
+                        isResolvingSources = false,
+                        availableSourceResults = listOf(m3uResult),
+                        sourcesError = null,
+                    )
+                }
+                return@launch
+            }
 
             val enabledAddons = addonRepository.getEnabledAddons()
             val results = mutableListOf<ProviderResolutionResult>()
@@ -2553,7 +2616,7 @@ class AddonBrowserViewModel @Inject constructor(
             (stremioMeta?.seasons?.isNotEmpty() == true) ||
             (detail?.totalEpisodes ?: 0) > 1 ||
             (meta?.episodes ?: 0) > 1 ||
-            item.category != MediaCategory.MOVIE
+            (item.category != MediaCategory.MOVIE && item.category != MediaCategory.SPORTS)
         val season = if (isSeries) snap.selectedSeason else 0
         val epNumber = if (isSeries) episode.coerceAtLeast(1) else 0
         val metaSkips = extractStremioMetaSkips(stremioMeta, season, epNumber, isSeries)
@@ -2753,11 +2816,35 @@ class AddonBrowserViewModel @Inject constructor(
 
         viewModelScope.launch {
             val activeManifest = stateSnapshot.addon?.manifest
+            val m3uEntry = resolveM3uEntry(item, activeManifest)
             val jsDecoded = decodeJsDetailPath(item.detailPath)
             val jsDetailSnap = stateSnapshot.jsDetail
-            val isJsItem = activeManifest != null && (jsDecoded != null || jsDetailSnap != null)
-            val useMultiStream = activeManifest == null || activeManifest.isStremioHttp || activeManifest.isProviderRepo
+            val isJsItem = m3uEntry == null && activeManifest != null && (jsDecoded != null || jsDetailSnap != null)
+            val useMultiStream = m3uEntry == null && (activeManifest == null || activeManifest.isStremioHttp || activeManifest.isProviderRepo)
             val resolvedResult = when {
+                m3uEntry != null -> {
+                    val m3uStream = M3uPlaylistParser.toStreamSource(
+                        entry = m3uEntry,
+                        addonId = activeManifest?.id ?: stateSnapshot.addonId,
+                        addonName = activeManifest?.name ?: "Sports Playlist",
+                    )
+                    Result.success(
+                        ResolvedNativeEpisode(
+                            bestMatch = item,
+                            nativeDetail = null,
+                            effectiveSubjectId = item.id,
+                            effectiveSlug = item.detailPath,
+                            resolvedTitle = m3uEntry.title,
+                            effectiveSeason = 0,
+                            effectiveEpisode = 0,
+                            totalEpisodes = 1,
+                            audioLabel = m3uEntry.badgeLabel,
+                            streams = listOf(m3uStream),
+                            subtitles = emptyList(),
+                            skipSegments = emptyList(),
+                        ),
+                    )
+                }
                 isJsItem && activeManifest != null -> {
                     val prov = jsDecoded?.let { (_, pid, _) ->
                         activeManifest.resolvedProviders.firstOrNull { it.id == pid }
@@ -2797,7 +2884,7 @@ class AddonBrowserViewModel @Inject constructor(
                                         stremioMeta = stateSnapshot.stremioMeta,
                                         season = epItem?.season ?: activeSeason,
                                         epNumber = epItem?.number ?: epNumber,
-                                        isSeries = (item.category != MediaCategory.MOVIE),
+                                        isSeries = (item.category != MediaCategory.MOVIE && item.category != MediaCategory.SPORTS),
                                     ),
                                 ),
                             ),
@@ -2994,7 +3081,7 @@ class AddonBrowserViewModel @Inject constructor(
             }
             return
         }
-        val isSeries = stateSnap.seasons.isNotEmpty() || item.category != MediaCategory.MOVIE
+        val isSeries = stateSnap.seasons.isNotEmpty() || (item.category != MediaCategory.MOVIE && item.category != MediaCategory.SPORTS)
         val effectiveSeason = if (isSeries) season.coerceAtLeast(1) else 0
         val effectiveEpisode = if (isSeries) episode.coerceAtLeast(1) else 0
         val initialDubId = stateSnap.dubs.firstOrNull {
@@ -3032,7 +3119,7 @@ class AddonBrowserViewModel @Inject constructor(
     ) {
         val stateSnap = _uiState.value
         val item = stateSnap.selectedItem ?: return
-        val isSeries = stateSnap.seasons.isNotEmpty() || item.category != MediaCategory.MOVIE
+        val isSeries = stateSnap.seasons.isNotEmpty() || (item.category != MediaCategory.MOVIE && item.category != MediaCategory.SPORTS)
         val effectiveSeason = if (isSeries) season.coerceAtLeast(1) else 0
         val effectiveEpisode = if (isSeries) episode.coerceAtLeast(1) else 0
         val targetDubId = dubSubjectId ?: stateSnap.downloadSelectedDubId
@@ -3093,7 +3180,7 @@ class AddonBrowserViewModel @Inject constructor(
         val item = stateSnap.selectedItem ?: return
         val detail = buildMediaDetailForDownload(stateSnap) ?: return
         val safe = allowNsfwContent
-        val isSeries = stateSnap.seasons.isNotEmpty() || item.category != MediaCategory.MOVIE
+        val isSeries = stateSnap.seasons.isNotEmpty() || (item.category != MediaCategory.MOVIE && item.category != MediaCategory.SPORTS)
         val effectiveSeason = if (isSeries) season.coerceAtLeast(1) else 0
         val targetEpisodes = if (isSeries) {
             episodes.filter { it > 0 }.distinct().sorted().ifEmpty { listOf(stateSnap.downloadEpisode.coerceAtLeast(1)) }
@@ -3282,10 +3369,57 @@ class AddonBrowserViewModel @Inject constructor(
         meta: AniListMediaMeta? = _uiState.value.selectedAniListMeta ?: aniListMetaCache[item.id],
     ) {
         val stateSnap = _uiState.value
-        val activeSeason = if (stateSnap.seasons.isNotEmpty() || item.category != MediaCategory.MOVIE) {
+        val activeSeason = if (stateSnap.seasons.isNotEmpty() || (item.category != MediaCategory.MOVIE && item.category != MediaCategory.SPORTS)) {
             stateSnap.selectedSeason.coerceAtLeast(1)
         } else 0
         openDownloadSheet(season = activeSeason, episode = episode)
+    }
+
+    private suspend fun loadM3uFeed(
+        manifest: AddonManifest,
+        forceRefresh: Boolean,
+    ): Triple<List<MediaItem>, List<HomeSection>, String?> {
+        val sourceUrl = manifest.websiteUrl.ifBlank {
+            manifest.resolvedProviders.firstOrNull()?.sourceUrl.orEmpty()
+        }
+        val provId = manifest.resolvedProviders.firstOrNull()?.id.orEmpty()
+        var playlistText = ""
+        if (forceRefresh || sourceUrl.isNotBlank()) {
+            playlistText = withContext(Dispatchers.IO) {
+                if (sourceUrl.isNotBlank()) {
+                    runCatching {
+                        val req = Request.Builder().url(sourceUrl).get().build()
+                        okHttpClient.newCall(req).execute().use { resp ->
+                            if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+                        }
+                    }.getOrDefault("")
+                } else ""
+            }
+        }
+        if (playlistText.isBlank() && provId.isNotBlank()) {
+            playlistText = addonRepository.readSavedProviderContent(manifest.id, provId).orEmpty()
+        }
+        val entries = M3uPlaylistParser.parseEntries(playlistText, sourceUrl)
+        if (entries.isEmpty()) {
+            return Triple(
+                emptyList(),
+                emptyList(),
+                "No live sports streams or highlights found in ${manifest.name}. Check the playlist URL or pull to retry.",
+            )
+        }
+        entries.forEach { m3uEntriesById[it.id] = it }
+        val (banners, sections) = M3uPlaylistParser.toHomeFeed(entries, manifest.name)
+        return Triple(banners, sections, null)
+    }
+
+    private suspend fun resolveM3uEntry(item: MediaItem, manifest: AddonManifest?): M3uChannelEntry? {
+        val entryId = M3uPlaylistParser.extractEntryId(item.detailPath) ?: return null
+        m3uEntriesById[entryId]?.let { return it }
+        if (manifest?.isIptvM3u == true) {
+            loadM3uFeed(manifest, forceRefresh = false)
+            m3uEntriesById[entryId]?.let { return it }
+        }
+        return null
     }
 
     private suspend fun resolveStremioEpisode(
@@ -3297,10 +3431,10 @@ class AddonBrowserViewModel @Inject constructor(
         allowNsfw: Boolean,
     ): Result<ResolvedNativeEpisode> = coroutineScope {
         val seasonEpisodes = stremioMeta?.seasons?.get(season).orEmpty()
-        val hasSeasons = !stremioMeta?.seasons.isNullOrEmpty() || item.category != MediaCategory.MOVIE
+        val hasSeasons = !stremioMeta?.seasons.isNullOrEmpty() || (item.category != MediaCategory.MOVIE && item.category != MediaCategory.SPORTS)
         val targetEpisodeItem: StremioEpisodeItem? = seasonEpisodes.firstOrNull { it.episode == epNumber }
         val cleanDetailType = item.detailPath.trim().lowercase()
-            .takeIf { it.isNotBlank() && !it.startsWith("js::") && !it.startsWith("/") && !it.startsWith("http") }
+            .takeIf { it.isNotBlank() && !it.startsWith("js::") && !it.startsWith("m3u::") && !it.startsWith("/") && !it.startsWith("http") }
         val rawType = stremioMeta?.type?.ifBlank { null }
             ?: cleanDetailType
             ?: if (hasSeasons) "series" else "movie"

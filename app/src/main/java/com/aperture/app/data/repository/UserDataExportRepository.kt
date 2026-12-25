@@ -390,6 +390,7 @@ class UserDataExportRepository @Inject constructor(
                 MediaCategory.ANIME -> "anime"
                 MediaCategory.MANGA -> "manga"
                 MediaCategory.NOVEL -> "novel"
+                MediaCategory.SPORTS -> "sports"
                 MediaCategory.ALL -> "other"
             }
 

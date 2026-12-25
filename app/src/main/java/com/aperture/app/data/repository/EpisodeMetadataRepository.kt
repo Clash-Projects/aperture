@@ -328,9 +328,9 @@ class EpisodeMetadataRepository @Inject constructor(
         }
 
         if (cached == null) {
-            val match = findJikanAnimeMatch(query, targetYear)
+            val match = findJikanAnimeMatch(query, targetYear, requestedSeason = seasonNumber)
                 ?: fallbackQuery?.takeIf { it.isNotBlank() && !it.equals(query, ignoreCase = true) }
-                    ?.let { findJikanAnimeMatch(it, targetYear) }
+                    ?.let { findJikanAnimeMatch(it, targetYear, requestedSeason = seasonNumber) }
             if (match == null) {
                 jikanCache[cacheKey] = CachedJikanShow(
                     malId = -1,
@@ -372,7 +372,11 @@ class EpisodeMetadataRepository @Inject constructor(
         return cached.episodes.toMap()
     }
 
-    private suspend fun findJikanAnimeMatch(query: String, targetYear: Int?): JikanShowMatch? {
+    private suspend fun findJikanAnimeMatch(
+        query: String,
+        targetYear: Int?,
+        requestedSeason: Int = 1,
+    ): JikanShowMatch? {
         val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
         val body = httpGetString("https://api.jikan.moe/v4/anime?q=$encoded&limit=8") ?: return null
         val dataArr = runCatching {
@@ -402,12 +406,16 @@ class EpisodeMetadataRepository @Inject constructor(
             }
             val year = obj["year"]?.jsonPrimitive?.intOrNull
                 ?: (obj["aired"] as? JsonObject)?.get("from")?.jsonPrimitive?.contentOrNull?.take(4)?.toIntOrNull()
+            val seasonAdjustment = EpisodeMetadataMatcher.seasonAlignmentBonus(
+                candidateTitles = titles,
+                requestedSeason = requestedSeason,
+            )
             val score = EpisodeMetadataMatcher.scoreCandidate(
                 query = query,
                 candidateTitles = titles,
                 targetYear = targetYear,
                 candidateYear = year,
-            ) + typeBonus
+            ) + typeBonus + seasonAdjustment
 
             if (score > bestScore) {
                 bestScore = score
@@ -639,9 +647,33 @@ object EpisodeMetadataMatcher {
             .trim()
             .ifBlank { cleaned }
 
-    fun extractSeasonNumber(cleaned: String): Int? =
-        ordinalSeasonSuffixRegex.find(cleaned)?.groupValues?.getOrNull(1)?.toIntOrNull()
+    fun extractSeasonNumber(cleaned: String): Int? {
+        val explicit = ordinalSeasonSuffixRegex.find(cleaned)?.groupValues?.getOrNull(1)?.toIntOrNull()
             ?: seasonSuffixRegex.find(cleaned)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (explicit != null) return explicit
+        val romanMatch = Regex("""\s+(II|III|IV|V|VI)\s*$""").find(cleaned)?.groupValues?.getOrNull(1)
+        return when (romanMatch) {
+            "II" -> 2
+            "III" -> 3
+            "IV" -> 4
+            "V" -> 5
+            "VI" -> 6
+            else -> null
+        }
+    }
+
+    fun seasonAlignmentBonus(
+        candidateTitles: List<String>,
+        requestedSeason: Int,
+    ): Double {
+        if (requestedSeason <= 1) return 0.0
+        val extracted = candidateTitles.mapNotNull { extractSeasonNumber(cleanShowTitle(it)) }
+        return when {
+            requestedSeason in extracted -> 0.25
+            extracted.isNotEmpty() -> -0.50
+            else -> -0.45
+        }
+    }
 
     fun normalize(text: String): String =
         text.lowercase()

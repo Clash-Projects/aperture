@@ -124,9 +124,7 @@ fun PlayerEpisodesSidePanel(
     var searchQuery by remember { mutableStateOf("") }
 
     val effectiveSeasons = remember(seasons, currentSeason, currentEpisode, totalEpisodesInCurrentSeason) {
-        if (seasons.isNotEmpty()) {
-            PlayerSeriesNavigation.sortSeasons(seasons)
-        } else if (currentSeason > 0) {
+        val currentSeasonFallback = if (currentSeason > 0) {
             listOf(
                 SeasonInfo(
                     seasonNumber = currentSeason,
@@ -137,22 +135,32 @@ fun PlayerEpisodesSidePanel(
         } else {
             emptyList()
         }
+        PlayerSeriesNavigation.mergeSeasons(seasons, currentSeasonFallback)
     }
 
     var browsedSeason by remember(visible, currentSeason) {
         mutableIntStateOf(
-            effectiveSeasons.firstOrNull { it.seasonNumber == currentSeason }?.seasonNumber
-                ?: effectiveSeasons.firstOrNull()?.seasonNumber
-                ?: currentSeason.coerceAtLeast(1),
+            if (currentSeason > 0) {
+                currentSeason
+            } else {
+                effectiveSeasons.firstOrNull()?.seasonNumber ?: 1
+            },
         )
     }
 
-    val nextTarget = remember(currentSeason, currentEpisode, effectiveSeasons, totalEpisodesInCurrentSeason) {
+    val nextTarget = remember(
+        currentSeason,
+        currentEpisode,
+        effectiveSeasons,
+        totalEpisodesInCurrentSeason,
+        episodeMetadataBySeason,
+    ) {
         PlayerSeriesNavigation.findNextEpisodeTarget(
             currentSeason = currentSeason,
             currentEpisode = currentEpisode,
             seasons = effectiveSeasons,
             totalEpisodesInSeason = totalEpisodesInCurrentSeason,
+            episodeMetadataBySeason = episodeMetadataBySeason,
         )
     }
 
@@ -163,13 +171,26 @@ fun PlayerEpisodesSidePanel(
         ?.coerceAtLeast(1)
         ?: if (browsedSeason == currentSeason) maxOf(totalEpisodesInCurrentSeason, currentEpisode, 1) else 1
 
-    val episodeNumbers = remember(browsedSeason, browsedSeasonCount, seasonMeta, progressByEpisode) {
-        val maxKnown = maxOf(
-            browsedSeasonCount,
-            seasonMeta.keys.maxOrNull() ?: 0,
-            progressByEpisode.keys.filter { it.first == browsedSeason }.maxOfOrNull { it.second } ?: 0,
-        ).coerceAtLeast(1)
-        (1..maxKnown).toList()
+    val progressEpisodesInBrowsedSeason = remember(browsedSeason, progressByEpisode) {
+        progressByEpisode.keys.filter { it.first == browsedSeason }.map { it.second }.toSet()
+    }
+
+    val episodeNumbers = remember(
+        browsedSeason,
+        browsedSeasonCount,
+        seasonMeta,
+        progressEpisodesInBrowsedSeason,
+        currentSeason,
+        currentEpisode,
+    ) {
+        PlayerSeriesNavigation.resolveSeasonEpisodeNumbers(
+            seasonNumber = browsedSeason,
+            totalEpisodesInSeason = browsedSeasonCount,
+            seasonMeta = seasonMeta,
+            progressEpisodesInSeason = progressEpisodesInBrowsedSeason,
+            currentSeason = currentSeason,
+            currentEpisode = currentEpisode,
+        )
     }
 
     val filteredEpisodeNumbers = remember(episodeNumbers, seasonMeta, searchQuery, browsedSeason) {
@@ -185,12 +206,6 @@ fun PlayerEpisodesSidePanel(
 
     LaunchedEffect(visible) {
         if (visible) {
-            val targetIdx = if (browsedSeason == currentSeason && searchQuery.isBlank()) {
-                (currentEpisode - 2).coerceAtLeast(0)
-            } else {
-                0
-            }
-            runCatching { episodeListState.scrollToItem(targetIdx) }
             if (isTv) {
                 runCatching { closeFocusRequester.requestFocus() }
             }
@@ -206,15 +221,9 @@ fun PlayerEpisodesSidePanel(
         }
     }
 
-    LaunchedEffect(browsedSeason) {
+    LaunchedEffect(visible, browsedSeason) {
         if (visible) {
             onSelectSeason(browsedSeason)
-            val targetIdx = if (browsedSeason == currentSeason && searchQuery.isBlank()) {
-                (currentEpisode - 2).coerceAtLeast(0)
-            } else {
-                0
-            }
-            runCatching { episodeListState.scrollToItem(targetIdx) }
         }
     }
 
@@ -646,6 +655,33 @@ fun PlayerEpisodesSidePanel(
                             }
                         }
                     } else {
+                        var autoScrolledKey by remember(visible, currentSeason, currentEpisode) {
+                            mutableStateOf<String?>(null)
+                        }
+                        LaunchedEffect(
+                            browsedSeason,
+                            filteredEpisodeNumbers,
+                            currentSeason,
+                            currentEpisode,
+                            searchQuery,
+                        ) {
+                            if (searchQuery.isNotBlank()) return@LaunchedEffect
+                            if (browsedSeason == currentSeason) {
+                                val desiredKey = "current_${currentSeason}_${currentEpisode}"
+                                val curIdx = filteredEpisodeNumbers.indexOf(currentEpisode)
+                                if (curIdx >= 0 && autoScrolledKey != desiredKey) {
+                                    val targetIdx = (curIdx - 1).coerceAtLeast(0)
+                                    runCatching { episodeListState.scrollToItem(targetIdx) }
+                                    autoScrolledKey = desiredKey
+                                }
+                            } else {
+                                val otherKey = "season_${browsedSeason}"
+                                if (autoScrolledKey != otherKey) {
+                                    runCatching { episodeListState.scrollToItem(0) }
+                                    autoScrolledKey = otherKey
+                                }
+                            }
+                        }
                         LazyColumn(
                             state = episodeListState,
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),

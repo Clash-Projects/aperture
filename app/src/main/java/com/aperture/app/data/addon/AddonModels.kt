@@ -148,9 +148,23 @@ enum class AddonContentCategory(
         label = "Novels",
         shortLabel = "Novels",
         description = "Light novels & web novel sources",
+    ),
+    SPORTS(
+        key = "sports",
+        label = "Sports",
+        shortLabel = "Sports",
+        description = "Live matches, highlights, replays & sports channels",
     );
 
     companion object {
+        private val SPORTS_TOKENS = setOf(
+            "sport", "sports", "live", "livetv", "live_tv", "live-tv",
+            "iptv", "m3u", "m3u8", "channel", "channels",
+            "match", "matches", "highlight", "highlights", "replay", "replays",
+            "football", "soccer", "cricket", "basketball", "nba", "nfl",
+            "mlb", "f1", "formula1", "ufc", "mma", "boxing", "tennis", "wwe",
+        )
+
         fun fromRawTypes(
             types: Iterable<String>,
             ecosystem: AddonEcosystem? = null,
@@ -162,7 +176,9 @@ enum class AddonContentCategory(
             types.forEach { raw ->
                 val t = raw.trim().lowercase(Locale.ROOT)
                 when {
-                    t in setOf("movie", "movies", "series", "tv", "tvseries", "tvshow", "tvshows", "show", "kdrama", "asian", "documentary", "live", "iptv", "channel") ->
+                    t in SPORTS_TOKENS ->
+                        result.add(SPORTS)
+                    t in setOf("movie", "movies", "series", "tv", "tvseries", "tvshow", "tvshows", "show", "kdrama", "asian", "documentary") ->
                         result.add(MOVIES_TV)
                     t in setOf("anime", "ova", "ona", "donghua") ->
                         result.add(ANIME)
@@ -174,6 +190,17 @@ enum class AddonContentCategory(
             }
             if (result.isEmpty()) {
                 val combined = "$id $name $description".lowercase(Locale.ROOT)
+                if (combined.contains("sport") || combined.contains("iptv") ||
+                    combined.contains("highlight") || combined.contains("replay") ||
+                    combined.contains("football") || combined.contains("soccer") ||
+                    combined.contains("cricket") || combined.contains("nba") ||
+                    combined.contains("nfl") || combined.contains("f1") ||
+                    combined.contains("ufc") || combined.contains("boxing") ||
+                    combined.contains("live tv") || combined.contains("live stream") ||
+                    combined.contains(".m3u")
+                ) {
+                    result.add(SPORTS)
+                }
                 if (combined.contains("manga") || combined.contains("manhwa") || combined.contains("webtoon")) {
                     result.add(MANGA)
                 }
@@ -183,7 +210,7 @@ enum class AddonContentCategory(
                 if (combined.contains("anime") || ecosystem == AddonEcosystem.ZANGETSU || AddonHubConfig.isAniPmAddon(id, name)) {
                     result.add(ANIME)
                 }
-                if (combined.contains("movie") || combined.contains("series") || combined.contains("tv") || AddonHubConfig.isMovieBoxAddon(id, name)) {
+                if (combined.contains("movie") || combined.contains("series") || Regex("\\btv\\b").containsMatchIn(combined) || AddonHubConfig.isMovieBoxAddon(id, name)) {
                     result.add(MOVIES_TV)
                 }
                 if (result.isEmpty()) {
@@ -324,7 +351,7 @@ data class AddonManifest(
 ) {
     val isEmbedOnly: Boolean
         get() = type.equals(TYPE_REST_EMBED, ignoreCase = true) ||
-            (!isStremioHttp && !isProviderRepo && !supportsDirectDownload)
+            (!isStremioHttp && !isProviderRepo && !isIptvM3u && !supportsDirectDownload)
 
     val isDirectRestCatalog: Boolean
         get() = type.equals(TYPE_REST_DIRECT, ignoreCase = true) && endpoints.searchPath.isNotBlank()
@@ -334,6 +361,9 @@ data class AddonManifest(
 
     val isProviderRepo: Boolean
         get() = type.equals(TYPE_PROVIDER_REPO, ignoreCase = true)
+
+    val isIptvM3u: Boolean
+        get() = type.equals(TYPE_IPTV_M3U, ignoreCase = true)
 
     val supportsStremioStream: Boolean
         get() = isStremioHttp && (
@@ -385,9 +415,10 @@ data class AddonManifest(
         return declaredTypes.any { raw ->
             val t = raw.trim().lowercase(Locale.ROOT)
             t == target ||
-                (target == "tv" && (t == "series" || t == "channel")) ||
+                (target == "tv" && (t == "series" || t == "channel" || t == "sports" || t == "sport" || t == "live" || t == "iptv")) ||
                 (target == "series" && t == "tv") ||
-                (target == "channel" && (t == "tv" || t == "other")) ||
+                (target == "channel" && (t == "tv" || t == "other" || t == "sports" || t == "sport" || t == "live" || t == "iptv")) ||
+                ((target == "sports" || target == "sport" || target == "live") && (t == "tv" || t == "channel" || t == "other" || t == "iptv")) ||
                 (target == "anime" && (t == "series" || t == "tv" || t == "movie"))
         }
     }
@@ -399,9 +430,11 @@ data class AddonManifest(
         get() = supportsStremioStream ||
             supportsRestStreamBridge ||
             isDirectRestCatalog ||
+            isIptvM3u ||
             resolvedProviders.any {
                 it.isEnabled && (
                     it.format.equals("js", ignoreCase = true) ||
+                        it.format.equals("m3u", ignoreCase = true) ||
                         it.scriptFormat.isNotBlank() ||
                         it.streamPath.isNotBlank() ||
                         it.format.equals("stremio", ignoreCase = true) ||
@@ -450,6 +483,7 @@ data class AddonManifest(
         const val TYPE_REST_DIRECT = "REST_DIRECT"
         const val TYPE_STREMIO_HTTP = "STREMIO_HTTP"
         const val TYPE_PROVIDER_REPO = "PROVIDER_REPO"
+        const val TYPE_IPTV_M3U = "IPTV_M3U"
     }
 }
 
@@ -539,6 +573,7 @@ fun AddonManifest.supportedCategories(): Set<AddonContentCategory> {
         addAll(stremioTypes)
         addAll(stremioCatalogs.map { it.type })
         addAll(providers.flatMap { it.types })
+        if (isIptvM3u) add("sports")
     }
     return AddonContentCategory.fromRawTypes(
         types = allTypes,
@@ -585,6 +620,7 @@ object AddonValidator {
         AddonManifest.TYPE_REST_DIRECT,
         AddonManifest.TYPE_STREMIO_HTTP,
         AddonManifest.TYPE_PROVIDER_REPO,
+        AddonManifest.TYPE_IPTV_M3U,
     )
     private val SAFE_QUERY_KEY_REGEX = Regex("^[a-zA-Z0-9_-]{1,32}\$")
     private val SAFE_QUERY_VALUE_REGEX = Regex("^[a-zA-Z0-9._-]{1,32}\$")

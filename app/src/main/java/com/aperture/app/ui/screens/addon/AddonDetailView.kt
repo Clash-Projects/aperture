@@ -235,10 +235,11 @@ fun AddonDetailView(
     val isMangaItem = item.category == MediaCategory.MANGA ||
         item.category == MediaCategory.NOVEL ||
         aniListMeta?.mediaType == AniListMediaType.MANGA
+    val isSportsItem = item.category == MediaCategory.SPORTS
     val isSeries = !isMangaItem && (
         availableSeasonNums.size > 1 ||
-            (stremioSeasons.isNotEmpty() && item.category != MediaCategory.MOVIE) ||
-            (seasons.isNotEmpty() && item.category != MediaCategory.MOVIE) ||
+            (stremioSeasons.isNotEmpty() && item.category != MediaCategory.MOVIE && !isSportsItem) ||
+            (seasons.isNotEmpty() && item.category != MediaCategory.MOVIE && !isSportsItem) ||
             jsEpisodes.size > 1 ||
             (detail?.totalEpisodes ?: 0) > 1 ||
             (aniListMeta?.episodes ?: 0) > 1 ||
@@ -247,6 +248,7 @@ fun AddonDetailView(
         )
     val isStremioMovie = isStremioAddon && stremioSeasons.isEmpty() && item.category == MediaCategory.MOVIE
     val isMovieItem = !isMangaItem && !isSeries && (isStremioMovie || item.category == MediaCategory.MOVIE || aniListMeta?.format == "MOVIE")
+    val isSingleVideoItem = isMovieItem || (isSportsItem && !isSeries)
     val activeSeasonMetaMap = remember(episodeMetadataBySeason, episodeMetadataByEp, selectedSeason) {
         episodeMetadataBySeason[selectedSeason].orEmpty().ifEmpty { episodeMetadataByEp }
     }
@@ -297,6 +299,10 @@ fun AddonDetailView(
         else -> ""
     }
     val formatLabel = when {
+        isSportsItem && item.cornerBadge.equals("LIVE", true) -> "Live"
+        isSportsItem && item.cornerBadge.equals("HIGHLIGHT", true) -> "Highlight"
+        isSportsItem && item.cornerBadge.equals("REPLAY", true) -> "Replay"
+        isSportsItem -> "Sports"
         isMovieItem -> "Movie"
         availableSeasonNums.size > 1 -> "${availableSeasonNums.size} Seasons"
         aniListMeta?.format == "MANGA" -> "Manga"
@@ -493,7 +499,7 @@ fun AddonDetailView(
                             if (heroRuntimeLabel.isNotBlank()) MetaPill(heroRuntimeLabel)
                             if (contentRatingLabel.isNotBlank()) MetaPill(contentRatingLabel)
                             if (statusLabel.isNotBlank()) MetaPill(statusLabel)
-                            if (!isMovieItem) {
+                            if (!isSingleVideoItem) {
                                 MetaPill(if (isMangaItem) "$totalEpisodes Ch" else "$totalEpisodes Ep")
                             }
                             if (isMangaItem && (aniListMeta?.volumes ?: 0) > 0) {
@@ -547,6 +553,10 @@ fun AddonDetailView(
                 val playLabel = when {
                     isMangaItem && resumeEntry != null -> "Continue Ch $targetEpisode"
                     isMangaItem -> if (totalEpisodes > 1) "Read Ch $targetEpisode" else "Read Now"
+                    isSportsItem && !isSeries && item.cornerBadge.equals("LIVE", true) -> "Watch Live"
+                    isSportsItem && !isSeries && item.cornerBadge.equals("HIGHLIGHT", true) -> "Play Highlight"
+                    isSportsItem && !isSeries && item.cornerBadge.equals("REPLAY", true) -> "Watch Replay"
+                    isSportsItem && !isSeries -> "Watch Now"
                     resumeEntry != null -> if (isSeries) "Continue S$targetSeason E$targetEpisode" else "Continue Watching"
                     isSeries -> "Play S$selectedSeason E$targetEpisode"
                     else -> "Play Now"
@@ -590,7 +600,7 @@ fun AddonDetailView(
                             )
                             Spacer(Modifier.size(8.dp))
                             Text(
-                                text = if (resolvingEpisode > 0 && !isMovieItem) {
+                                text = if (resolvingEpisode > 0 && !isSingleVideoItem) {
                                     "Opening Ep $resolvingEpisode..."
                                 } else {
                                     "Resolving streams..."
@@ -1025,7 +1035,7 @@ fun AddonDetailView(
             }
         }
 
-        if (!isMovieItem) {
+        if (!isSingleVideoItem) {
             item(key = "addon_detail_episodes") {
                 val stremioByEp = remember(stremioEpisodes) { stremioEpisodes.associateBy { it.episode } }
                 val jsByEp = remember(filteredJsEpisodes) { filteredJsEpisodes.associateBy { it.number } }
@@ -1775,7 +1785,7 @@ fun AddonDetailView(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = if (isMovieItem) "Available Sources" else "Sources • S$selectedSeason E$sourcesSheetEpisode",
+                    text = if (isSingleVideoItem) "Available Sources" else "Sources • S$selectedSeason E$sourcesSheetEpisode",
                     style = MaterialTheme.typography.titleLarge,
                     color = ApertureColors.TextPrimary,
                 )

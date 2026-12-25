@@ -375,7 +375,7 @@ class PlayerViewModel @Inject constructor(
                 category = category,
             ),
             originalTitle = payload.originalTitle,
-            totalSeasons = seasonList.size.coerceAtLeast(1),
+            totalSeasons = maxOf(seasonList.size, payload.season, 1),
             seasons = seasonList,
         )
     }

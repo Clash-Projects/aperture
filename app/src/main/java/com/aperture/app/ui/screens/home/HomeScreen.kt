@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SportsSoccer
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -1548,6 +1549,7 @@ private fun ActiveAddonSwitcherDialog(
                             AddonContentCategory.ANIME -> Icons.Rounded.LiveTv
                             AddonContentCategory.MANGA -> Icons.AutoMirrored.Rounded.MenuBook
                             AddonContentCategory.NOVELS -> Icons.Rounded.Book
+                            AddonContentCategory.SPORTS -> Icons.Rounded.SportsSoccer
                         }
                         val catShape = when {
                             isExpressiveDialog && isSelected -> RoundedCornerShape(14.dp)
@@ -1697,6 +1699,7 @@ private fun ActiveAddonSwitcherDialog(
                                 AddonContentCategory.ANIME -> "No Anime addons connected yet. Tap AniList above to browse, or connect your anime addon below."
                                 AddonContentCategory.MANGA -> "No Manga extensions connected yet. Tap AniList above to browse Manga, or install a Keiyoushi / Aniyomi extension."
                                 AddonContentCategory.NOVELS -> "No Novel extensions connected yet. Connect a novel addon via URL or file below."
+                                AddonContentCategory.SPORTS -> "No Sports addons connected yet. Add a live Sports M3U/M3U8 playlist, Stremio, or JS addon below."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = ApertureColors.TextSecondary,

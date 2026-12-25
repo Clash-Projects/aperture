@@ -10,7 +10,8 @@ enum class MediaCategory(val label: String, val subjectTypeValue: Int, val tabId
     TV_SERIES("TV Shows", 2, 5),
     ANIME("Anime", 10, 8),
     MANGA("Manga", 11, 9),
-    NOVEL("Novels", 12, 10);
+    NOVEL("Novels", 12, 10),
+    SPORTS("Sports", 13, 11);
 
     companion object {
         fun fromSubjectType(value: Int): MediaCategory = when (value) {
@@ -19,6 +20,7 @@ enum class MediaCategory(val label: String, val subjectTypeValue: Int, val tabId
             10, 5 -> ANIME
             11 -> MANGA
             12 -> NOVEL
+            13 -> SPORTS
             else -> ALL
         }
     }

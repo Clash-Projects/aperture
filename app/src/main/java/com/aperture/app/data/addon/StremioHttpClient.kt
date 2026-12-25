@@ -515,13 +515,15 @@ class StremioHttpClient @Inject constructor(
             "anime" -> MediaCategory.ANIME
             "manga", "comic", "manhwa", "manhua" -> MediaCategory.MANGA
             "novel", "book" -> MediaCategory.NOVEL
-            "series", "tv", "channel", "other", "podcast" -> MediaCategory.TV_SERIES
+            "sport", "sports", "live", "livetv", "highlight", "highlights", "replay", "replays", "match", "channel", "iptv" -> MediaCategory.SPORTS
+            "series", "tv", "other", "podcast" -> MediaCategory.TV_SERIES
             else -> MediaCategory.TV_SERIES
         }
 
         fun stremioTypeForCategory(category: MediaCategory, fallback: String = "movie"): String = when (category) {
             MediaCategory.MOVIE -> "movie"
             MediaCategory.ANIME, MediaCategory.TV_SERIES -> "series"
+            MediaCategory.SPORTS -> "tv"
             else -> fallback
         }
     }

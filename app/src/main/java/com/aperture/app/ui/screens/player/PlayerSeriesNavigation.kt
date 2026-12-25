@@ -83,15 +83,52 @@ internal object PlayerSeriesNavigation {
     }
 
     /**
+     * Resolves the ordered list of episode numbers to display for [seasonNumber].
+     * Preserves offset/continuous episode numbering (e.g. episodes 25..48 in Season 2) when
+     * season metadata starts above Episode 1, instead of padding phantom episodes from 1.
+     */
+    fun resolveSeasonEpisodeNumbers(
+        seasonNumber: Int,
+        totalEpisodesInSeason: Int,
+        seasonMeta: Map<Int, EpisodeMetadata>,
+        progressEpisodesInSeason: Set<Int> = emptySet(),
+        currentSeason: Int = 0,
+        currentEpisode: Int = 0,
+    ): List<Int> {
+        val metaKeys = seasonMeta.keys.filter { it > 0 }.sorted()
+        val progressKeys = progressEpisodesInSeason.filter { it > 0 }
+        val activeEp = if (seasonNumber == currentSeason && currentEpisode > 0) currentEpisode else null
+        val minMeta = metaKeys.firstOrNull()
+        val maxMeta = metaKeys.lastOrNull() ?: 0
+        val maxProgress = progressKeys.maxOrNull() ?: 0
+        val safeCount = totalEpisodesInSeason.coerceAtLeast(1)
+
+        val usesOffsetNumbering = minMeta != null &&
+            minMeta > 1 &&
+            (activeEp == null || activeEp >= minMeta) &&
+            progressKeys.none { it in 1 until minMeta }
+
+        val startEp = if (usesOffsetNumbering) minMeta!! else 1
+        val endEp = maxOf(
+            startEp + safeCount - 1,
+            maxMeta,
+            maxProgress,
+            activeEp ?: 0,
+        )
+        return (startEp..endEp).toList()
+    }
+
+    /**
      * Resolves the next playable `(season, episode)` pair after `(currentSeason, currentEpisode)`.
-     * Advances within the current season while episodes remain, or rolls over to Episode 1 of
-     * the next regular season if the current season has finished and another season exists.
+     * Advances within the current season while episodes remain, or rolls over to the first episode
+     * of the next regular season if the current season has finished and another season exists.
      */
     fun findNextEpisodeTarget(
         currentSeason: Int,
         currentEpisode: Int,
         seasons: List<SeasonInfo>,
         totalEpisodesInSeason: Int,
+        episodeMetadataBySeason: Map<Int, Map<Int, EpisodeMetadata>> = emptyMap(),
     ): Pair<Int, Int>? {
         if (currentSeason <= 0) return null
         val sorted = sortSeasons(seasons)
@@ -99,12 +136,33 @@ internal object PlayerSeriesNavigation {
             sorted.firstOrNull { it.seasonNumber == currentSeason }?.totalEpisodes ?: 0,
             totalEpisodesInSeason,
         )
-        if (seasonEpCount <= 0 || currentEpisode < seasonEpCount) {
+        val currentSeasonMeta = episodeMetadataBySeason[currentSeason].orEmpty()
+        if (currentSeasonMeta.isNotEmpty()) {
+            val seasonEpisodes = resolveSeasonEpisodeNumbers(
+                seasonNumber = currentSeason,
+                totalEpisodesInSeason = seasonEpCount,
+                seasonMeta = currentSeasonMeta,
+                currentSeason = currentSeason,
+                currentEpisode = currentEpisode,
+            )
+            val curIdx = seasonEpisodes.indexOf(currentEpisode)
+            if (curIdx >= 0 && curIdx + 1 < seasonEpisodes.size) {
+                return currentSeason to seasonEpisodes[curIdx + 1]
+            }
+            if (curIdx < 0 && seasonEpisodes.any { it > currentEpisode }) {
+                return currentSeason to seasonEpisodes.first { it > currentEpisode }
+            }
+        } else if (seasonEpCount <= 0 || currentEpisode < seasonEpCount) {
             return currentSeason to (currentEpisode.coerceAtLeast(0) + 1)
         }
         val regularAfter = sorted.firstOrNull { it.seasonNumber > currentSeason && it.totalEpisodes > 0 }
         return if (regularAfter != null) {
-            regularAfter.seasonNumber to 1
+            val nextFirst = episodeMetadataBySeason[regularAfter.seasonNumber]
+                ?.keys
+                ?.filter { it > 0 }
+                ?.minOrNull()
+                ?: 1
+            regularAfter.seasonNumber to nextFirst
         } else {
             null
         }
@@ -117,9 +175,28 @@ internal object PlayerSeriesNavigation {
         currentSeason: Int,
         currentEpisode: Int,
         seasons: List<SeasonInfo>,
+        episodeMetadataBySeason: Map<Int, Map<Int, EpisodeMetadata>> = emptyMap(),
     ): Pair<Int, Int>? {
         if (currentSeason <= 0) return null
-        if (currentEpisode > 1) {
+        val currentSeasonMeta = episodeMetadataBySeason[currentSeason].orEmpty()
+        val firstKnownInCurrent = currentSeasonMeta.keys.filter { it > 0 }.minOrNull() ?: 1
+        if (currentEpisode > firstKnownInCurrent) {
+            val seasonCount = seasons.firstOrNull { it.seasonNumber == currentSeason }?.totalEpisodes ?: 0
+            val seasonEpisodes = if (currentSeasonMeta.isNotEmpty()) {
+                resolveSeasonEpisodeNumbers(
+                    seasonNumber = currentSeason,
+                    totalEpisodesInSeason = seasonCount,
+                    seasonMeta = currentSeasonMeta,
+                    currentSeason = currentSeason,
+                    currentEpisode = currentEpisode,
+                )
+            } else {
+                emptyList()
+            }
+            val curIdx = seasonEpisodes.indexOf(currentEpisode)
+            if (curIdx > 0) {
+                return currentSeason to seasonEpisodes[curIdx - 1]
+            }
             return currentSeason to (currentEpisode - 1)
         }
         val sorted = sortSeasons(seasons)
@@ -127,7 +204,18 @@ internal object PlayerSeriesNavigation {
             .filter { it.seasonNumber in 1 until currentSeason && it.totalEpisodes > 0 }
             .maxByOrNull { it.seasonNumber }
         return if (prevSeason != null) {
-            prevSeason.seasonNumber to prevSeason.totalEpisodes.coerceAtLeast(1)
+            val prevMeta = episodeMetadataBySeason[prevSeason.seasonNumber].orEmpty()
+            val prevEpisodes = if (prevMeta.isNotEmpty()) {
+                resolveSeasonEpisodeNumbers(
+                    seasonNumber = prevSeason.seasonNumber,
+                    totalEpisodesInSeason = prevSeason.totalEpisodes,
+                    seasonMeta = prevMeta,
+                )
+            } else {
+                emptyList()
+            }
+            val lastEp = prevEpisodes.lastOrNull() ?: prevSeason.totalEpisodes.coerceAtLeast(1)
+            prevSeason.seasonNumber to lastEp
         } else {
             null
         }

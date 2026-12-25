@@ -316,23 +316,27 @@ fun PlayerScreen(
         activePayload.episode,
         seasons,
         activePayload.totalEpisodesInSeason,
+        episodeMetadataBySeason,
     ) {
         PlayerSeriesNavigation.findNextEpisodeTarget(
             currentSeason = activePayload.season,
             currentEpisode = activePayload.episode,
             seasons = seasons,
             totalEpisodesInSeason = activePayload.totalEpisodesInSeason,
+            episodeMetadataBySeason = episodeMetadataBySeason,
         )
     }
     val prevEpisodeTarget = remember(
         activePayload.season,
         activePayload.episode,
         seasons,
+        episodeMetadataBySeason,
     ) {
         PlayerSeriesNavigation.findPreviousEpisodeTarget(
             currentSeason = activePayload.season,
             currentEpisode = activePayload.episode,
             seasons = seasons,
+            episodeMetadataBySeason = episodeMetadataBySeason,
         )
     }
     val hasPrevEpisode = isSeries && prevEpisodeTarget != null

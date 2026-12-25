@@ -33,6 +33,11 @@ object AddonManifestParser {
             )
         }
 
+        // Handle M3U / M3U8 sports & live TV playlists directly
+        if (M3uPlaylistParser.looksLikeM3uPlaylist(trimmed, sourceUrl)) {
+            return parseM3uPlaylist(trimmed, sourceUrl, ecosystemHint)
+        }
+
         // Handle standalone JavaScript provider files (.js) directly
         if (looksLikeJavaScriptPlugin(trimmed, sourceUrl)) {
             return parseJavaScriptPlugin(trimmed, sourceUrl, ecosystemHint)
@@ -359,6 +364,7 @@ object AddonManifestParser {
         val capabilities = buildList {
             if (parsedProviders.any { "novel" in it.types || it.scriptFormat == "lnreader" || it.scriptFormat == "legado" }) add("novel")
             if (parsedProviders.any { "manga" in it.types }) add("manga")
+            if (parsedProviders.any { t -> t.types.any { it.equals("sports", true) || it.equals("sport", true) || it.equals("live", true) || it.equals("iptv", true) || it.equals("highlights", true) || it.equals("highlight", true) } }) add("sports")
             if (parsedProviders.any { it.scriptFormat != "lnreader" && it.scriptFormat != "legado" && "novel" !in it.types }) add("stream")
             add("providers")
         }.distinct()
@@ -565,6 +571,7 @@ object AddonManifestParser {
             if (rawScript.contains("anime", ignoreCase = true)) add("anime")
             if (rawScript.contains("manga", ignoreCase = true) || rawScript.contains("findChapters", ignoreCase = false)) add("manga")
             if (rawScript.contains("novel", ignoreCase = true) || rawScript.contains("parseNovel", ignoreCase = false) || rawScript.contains("parseChapter", ignoreCase = false)) add("novel")
+            if (rawScript.contains("sport", ignoreCase = true) || rawScript.contains("highlight", ignoreCase = true) || rawScript.contains("livestream", ignoreCase = true) || rawScript.contains("iptv", ignoreCase = true)) add("sports")
         }.distinct().ifEmpty { listOf("movie", "series") }
 
         val detectedScriptFormat = detectJsScriptFormat(rawScript, ecosystemHint)
@@ -623,12 +630,74 @@ object AddonManifestParser {
                 capabilities = buildList {
                     if (detectedScriptFormat == "lnreader" || "novel" in detectedTypes) add("novel")
                     if ("manga" in detectedTypes) add("manga")
+                    if ("sports" in detectedTypes) add("sports")
                     if (detectedScriptFormat != "lnreader") add("stream")
                     add("providers")
                 }.distinct(),
                 providers = listOf(provider),
                 supportsDirectDownload = true,
                 maintainer = maintainerMatch,
+            ),
+        )
+    }
+
+    private fun parseM3uPlaylist(
+        rawPlaylist: String,
+        sourceUrl: String,
+        ecosystemHint: String,
+    ): Result<AddonManifest> {
+        val entries = M3uPlaylistParser.parseEntries(rawPlaylist, sourceUrl)
+        if (entries.isEmpty()) {
+            return Result.failure(
+                IllegalArgumentException("Playlist contains no valid HTTP/HTTPS live or video streams."),
+            )
+        }
+        val derivedName = M3uPlaylistParser.derivePlaylistName(sourceUrl)
+            .ifBlank {
+                if (entries.size == 1) entries.first().title else "Sports Live Playlist"
+            }
+            .take(80)
+        val resolvedId = buildStableId(sourceUrl.ifBlank { derivedName }, prefix = "sports.m3u")
+        val safeSource = AddonValidator.validateAddonEndpointUrl(sourceUrl).orEmpty()
+        val baseUrl = safeSource.toHttpUrlOrNull()?.let { "${it.scheme}://${it.host}" }
+            ?: "https://addons.aperture.local"
+        val liveCount = entries.count { it.isLive && !it.isHighlight && !it.isReplay }
+        val highlightCount = entries.count { it.isHighlight || it.isReplay }
+        val descParts = buildList {
+            if (liveCount > 0) add("$liveCount live")
+            if (highlightCount > 0) add("$highlightCount highlights/replays")
+            if (isEmpty()) add("${entries.size} streams")
+        }
+        val description = "Sports M3U playlist (${descParts.joinToString(", ")}).".take(240)
+        val firstLogo = entries.firstOrNull { it.logoUrl.isNotBlank() }?.logoUrl.orEmpty()
+        val provider = AddonProviderEntry(
+            id = resolvedId,
+            name = derivedName.take(64),
+            types = listOf("sports", "live", "highlights"),
+            languages = listOf("en"),
+            sourceUrl = safeSource,
+            format = "m3u",
+            scriptFormat = "m3u",
+            logoUrl = firstLogo,
+            description = description,
+            isEnabled = true,
+            inlineScript = rawPlaylist.take(AddonValidator.MAX_INLINE_SCRIPT_CHARS),
+        )
+        val eco = ecosystemHint.trim().ifBlank { AddonEcosystem.APERTURE.key }
+        return AddonValidator.validateManifest(
+            AddonManifest(
+                id = resolvedId,
+                name = derivedName,
+                version = "1.0.0",
+                description = description,
+                type = AddonManifest.TYPE_IPTV_M3U,
+                ecosystem = eco,
+                baseUrl = baseUrl,
+                websiteUrl = safeSource,
+                capabilities = listOf("sports", "live", "highlights", "iptv", "stream"),
+                providers = listOf(provider),
+                logoUrl = firstLogo,
+                supportsDirectDownload = false,
             ),
         )
     }

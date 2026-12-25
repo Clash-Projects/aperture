@@ -814,6 +814,8 @@ class SearchViewModel @Inject constructor(
         val category = when {
             lowerType.contains("manga") || "manga" in provider.types -> MediaCategory.MANGA
             lowerType.contains("novel") || "novel" in provider.types || provider.scriptFormat == "lnreader" -> MediaCategory.NOVEL
+            lowerType.contains("sport") || lowerType.contains("live") || lowerType.contains("highlight") || lowerType.contains("replay") || lowerType.contains("iptv") ||
+                provider.types.any { it.equals("sports", true) || it.equals("sport", true) || it.equals("live", true) || it.equals("iptv", true) } -> MediaCategory.SPORTS
             lowerType.contains("anime") || "anime" in provider.types -> MediaCategory.ANIME
             lowerType.contains("movie") -> MediaCategory.MOVIE
             else -> MediaCategory.TV_SERIES
