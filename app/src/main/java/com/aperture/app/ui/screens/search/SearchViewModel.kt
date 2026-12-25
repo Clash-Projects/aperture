@@ -15,6 +15,7 @@ import com.aperture.app.data.addon.JsCatalogItem
 import com.aperture.app.data.addon.NuvioJsRunner
 import com.aperture.app.data.addon.RestEmbedAddonClient
 import com.aperture.app.data.addon.StremioHttpClient
+import com.aperture.app.data.addon.matchesCategories
 import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.remote.MediaApiConfig
@@ -694,9 +695,16 @@ class SearchViewModel @Inject constructor(
                         }
                     }
 
+                    val targetCategories = activeJsProv?.supportedCategories(manifest)
+                        ?: manifest.supportedCategories()
+                    val allowAniListFallback = AddonContentCategory.ANIME in targetCategories ||
+                        AddonContentCategory.MANGA in targetCategories
                     val catalogAddons = if (!append) {
                         addonRepository.getEnabledAddons()
-                            .filter { it.manifest.isStremioHttp && it.manifest.stremioCatalogs.isNotEmpty() }
+                            .filter {
+                                it.manifest.isStremioHttp &&
+                                    it.manifest.stremioCatalogs.any { cat -> cat.matchesCategories(targetCategories) }
+                            }
                     } else {
                         emptyList()
                     }
@@ -709,6 +717,7 @@ class SearchViewModel @Inject constructor(
                                             manifest = catAddon.manifest,
                                             query = q,
                                             allowNsfwContent = allowNsfw,
+                                            allowedCategories = targetCategories,
                                         )
                                     }.getOrDefault(emptyList())
                                 }
@@ -722,12 +731,16 @@ class SearchViewModel @Inject constructor(
                             isLoadingMore = false,
                             currentPage = 1,
                             hasMore = false,
-                            error = null,
+                            error = if (sanitized.isEmpty()) "No matching results found for \"$q\"." else null,
                         )
                         _uiState.value = nextState.copy(displayedResults = applyFiltersAndSort(nextState))
-                    } else {
+                    } else if (allowAniListFallback) {
                         jsFallbackUsesAniList = true
-                        val mediaType = if (target.isManga) AniListMediaType.MANGA else AniListMediaType.ANIME
+                        val mediaType = if (AddonContentCategory.MANGA in targetCategories && AddonContentCategory.ANIME !in targetCategories) {
+                            AniListMediaType.MANGA
+                        } else {
+                            AniListMediaType.ANIME
+                        }
                         val res = aniListMetadataClient.searchMedia(
                             query = q,
                             mediaType = mediaType,
@@ -752,6 +765,16 @@ class SearchViewModel @Inject constructor(
                             error = if (combined.isEmpty()) res.error else null,
                         )
                         _uiState.value = nextState.copy(displayedResults = applyFiltersAndSort(nextState))
+                    } else {
+                        val categoryLabel = targetCategories.firstOrNull()?.shortLabel?.lowercase() ?: "matching"
+                        _uiState.value = _uiState.value.copy(
+                            rawResults = emptyList(),
+                            displayedResults = emptyList(),
+                            isLoading = false,
+                            isLoadingMore = false,
+                            hasMore = false,
+                            error = "No $categoryLabel results found for \"$q\".",
+                        )
                     }
                 }
 

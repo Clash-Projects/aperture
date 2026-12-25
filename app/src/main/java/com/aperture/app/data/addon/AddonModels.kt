@@ -605,6 +605,55 @@ fun AddonManifest.supportedLanguages(): List<String> =
         .filter { it.isNotEmpty() }
         .distinct()
 
+fun Set<AddonContentCategory>.sharesCategoryWith(other: Set<AddonContentCategory>): Boolean =
+    isNotEmpty() && other.isNotEmpty() && any { it in other }
+
+fun AddonManifest.sharesCategoryWith(other: AddonManifest): Boolean =
+    supportedCategories().sharesCategoryWith(other.supportedCategories())
+
+fun StremioCatalogEntry.matchesCategories(allowedCategories: Set<AddonContentCategory>): Boolean {
+    if (allowedCategories.isEmpty()) return false
+    val catalogCats = AddonContentCategory.fromRawTypes(
+        types = listOf(type),
+        id = id,
+        name = name,
+    )
+    return catalogCats.sharesCategoryWith(allowedCategories)
+}
+
+fun addonContentCategoriesFor(category: com.aperture.app.domain.model.MediaCategory): Set<AddonContentCategory> =
+    when (category) {
+        com.aperture.app.domain.model.MediaCategory.SPORTS -> setOf(AddonContentCategory.SPORTS)
+        com.aperture.app.domain.model.MediaCategory.ANIME -> setOf(AddonContentCategory.ANIME)
+        com.aperture.app.domain.model.MediaCategory.MANGA -> setOf(AddonContentCategory.MANGA)
+        com.aperture.app.domain.model.MediaCategory.NOVEL -> setOf(AddonContentCategory.NOVELS)
+        com.aperture.app.domain.model.MediaCategory.MOVIE,
+        com.aperture.app.domain.model.MediaCategory.TV_SERIES -> setOf(AddonContentCategory.MOVIES_TV)
+        com.aperture.app.domain.model.MediaCategory.ALL -> AddonContentCategory.entries.toSet()
+    }
+
+/**
+ * Returns true when an addon/provider category set is eligible to resolve streams for the target item categories.
+ * Strictly isolates Sports, Manga, and Novels so they never fall back to (or leak into) other categories,
+ * while allowing Movies/TV multi-purpose stream addons to remain compatible with Anime metadata items.
+ */
+fun isStreamCategoryCompatible(
+    targetCategories: Set<AddonContentCategory>,
+    candidateCategories: Set<AddonContentCategory>,
+): Boolean {
+    if (targetCategories.isEmpty() || candidateCategories.isEmpty()) return false
+    if (targetCategories.sharesCategoryWith(candidateCategories)) return true
+    val strictlyIsolated = setOf(
+        AddonContentCategory.SPORTS,
+        AddonContentCategory.MANGA,
+        AddonContentCategory.NOVELS,
+    )
+    if (targetCategories.any { it in strictlyIsolated } || candidateCategories.all { it in strictlyIsolated }) {
+        return false
+    }
+    return AddonContentCategory.ANIME in targetCategories && AddonContentCategory.MOVIES_TV in candidateCategories
+}
+
 /**
  * Strict validator and URL builder for declarative JSON addons.
  * Rejects non-HTTPS URLs, private/loopback/metadata addresses, tracker domains,
