@@ -5,9 +5,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
@@ -33,6 +35,7 @@ import com.aperture.app.data.tracker.TraktAuthRepository
 import com.aperture.app.data.update.AppUpdateChecker
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ExpressiveColorTheme
+import com.aperture.app.ui.components.TitleActionsHost
 import com.aperture.app.ui.components.ApertureBrandMark
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.AppOpenRefreshHintPopup
@@ -94,7 +97,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+        )
         traktAuthRepository.handleAuthRedirect(intent?.data)
 
         setContent {
@@ -155,12 +161,14 @@ class MainActivity : ComponentActivity() {
                         }
                     } else {
                         Box(modifier = Modifier.fillMaxSize()) {
-                            ApertureNavHost(
-                                playbackSessionHolder = playbackSessionHolder,
-                                accountSession = accountSession,
-                                playerTarget = prefs.playerTarget,
-                                playerTargetName = prefs.playerTargetName,
-                            )
+                            TitleActionsHost {
+                                ApertureNavHost(
+                                    playbackSessionHolder = playbackSessionHolder,
+                                    accountSession = accountSession,
+                                    playerTarget = prefs.playerTarget,
+                                    playerTargetName = prefs.playerTargetName,
+                                )
+                            }
                             AppOpenRefreshHintPopup(
                                 triggerId = openPopupTrigger.longValue,
                                 modifier = Modifier.align(Alignment.TopCenter),
