@@ -4,9 +4,14 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aperture.app.data.addon.AddonHubConfig
 import com.aperture.app.data.addon.AddonRepository
 import com.aperture.app.data.addon.NuvioJsRunner
 import com.aperture.app.data.addon.StremioHttpClient
+import com.aperture.app.data.addon.addonContentCategoriesFor
+import com.aperture.app.data.addon.isStreamCategoryCompatible
+import com.aperture.app.data.addon.primaryCategory
+import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.preferences.AddonWatchHistoryRepository
@@ -560,6 +565,16 @@ class PlayerViewModel @Inject constructor(
                 val collectedResults = mutableListOf<ProviderResolutionResult>()
                 val jsDecoded = PlayerSeriesNavigation.decodeJsDetailPath(current.detailPath)
                 val hintUrl = hint?.episodeUrl.orEmpty()
+                val isConcreteAddon = current.addonId.isNotBlank() &&
+                    !AddonHubConfig.isBuiltInAniListCatalog(current.addonId)
+                val restrictedAddonId = current.addonId.takeIf { isConcreteAddon }
+                val activeAddonManifest = restrictedAddonId?.let { aid ->
+                    addonRepository.getEnabledAddons().firstOrNull { it.manifest.id == aid }?.manifest
+                        ?: runCatching { addonRepository.getAddonById(aid)?.manifest }.getOrNull()
+                }
+                val strictAllowedCategories = activeAddonManifest?.primaryCategory()?.let(::setOf)
+                    ?: addonContentCategoriesFor(MediaCategory.fromSubjectType(current.categoryValue))
+                        .primaryCategory()?.let(::setOf)
                 if (hintUrl.isNotBlank()) {
                     val targetAddonId = jsDecoded?.first ?: current.addonId
                     val targetAddon = addonRepository.getEnabledAddons().firstOrNull { it.manifest.id == targetAddonId }
@@ -578,7 +593,16 @@ class PlayerViewModel @Inject constructor(
                             title = current.title,
                             season = resolvedSeason.coerceAtLeast(1),
                         )
-                        if (jsRes.streams.isNotEmpty()) collectedResults.add(jsRes)
+                        if (jsRes.streams.isNotEmpty()) {
+                            collectedResults.add(jsRes)
+                        } else {
+                            throw IllegalStateException(
+                                jsRes.error?.ifBlank { null }
+                                    ?: "No playable streams found on ${targetProvider.name} for S${resolvedSeason} E${targetEpisode}",
+                            )
+                        }
+                    } else {
+                        throw IllegalStateException("The active provider for \"${current.title}\" is unavailable.")
                     }
                 }
 
@@ -589,6 +613,9 @@ class PlayerViewModel @Inject constructor(
                         season = resolvedSeason,
                         episode = targetEpisode,
                         title = current.title,
+                        allowedCategories = strictAllowedCategories,
+                        restrictedAddonId = restrictedAddonId,
+                        restrictedProviderId = jsDecoded?.second,
                     )
                     collectedResults.addAll(standardResults)
                 }
@@ -599,8 +626,18 @@ class PlayerViewModel @Inject constructor(
                     val stremioType = current.detailPath.trim().lowercase()
                         .takeIf { it in setOf("series", "anime", "tv", "movie") }
                         ?: if (resolvedSeason > 0) "series" else "movie"
+                    val scopedStremioAddons = enabled.filter { addon ->
+                        addon.manifest.supportsStremioStream && when {
+                            restrictedAddonId != null -> addon.manifest.id == restrictedAddonId
+                            strictAllowedCategories != null -> isStreamCategoryCompatible(
+                                strictAllowedCategories,
+                                addon.manifest.supportedCategories(),
+                            )
+                            else -> true
+                        }
+                    }
                     val stremioResults = coroutineScope {
-                        enabled.filter { it.manifest.supportsStremioStream }.map { addon ->
+                        scopedStremioAddons.map { addon ->
                             async {
                                 stremioHttpClient.fetchStreams(addon.manifest, stremioType, hintVideoId)
                             }
@@ -702,6 +739,17 @@ class PlayerViewModel @Inject constructor(
                 ).filter { it.isNotBlank() }.distinct()
                 val dubTitle = dubDetail?.item?.title?.ifBlank { current.title } ?: current.title
 
+                val restrictedAddonId = current.addonId.takeIf {
+                    it.isNotBlank() && !AddonHubConfig.isBuiltInAniListCatalog(it)
+                }
+                val jsDecodedDub = PlayerSeriesNavigation.decodeJsDetailPath(current.detailPath)
+                val activeAddonManifest = restrictedAddonId?.let { aid ->
+                    addonRepository.getEnabledAddons().firstOrNull { it.manifest.id == aid }?.manifest
+                        ?: runCatching { addonRepository.getAddonById(aid)?.manifest }.getOrNull()
+                }
+                val strictAllowedCategories = activeAddonManifest?.primaryCategory()?.let(::setOf)
+                    ?: addonContentCategoriesFor(MediaCategory.fromSubjectType(current.categoryValue))
+                        .primaryCategory()?.let(::setOf)
                 var resolvedSlug = candidateSlugs.firstOrNull().orEmpty().ifBlank { dub.subjectId }
                 var results: List<ProviderResolutionResult> = emptyList()
                 for (candidateSlug in candidateSlugs) {
@@ -711,6 +759,9 @@ class PlayerViewModel @Inject constructor(
                         season = current.season,
                         episode = current.episode,
                         title = dubTitle,
+                        allowedCategories = strictAllowedCategories,
+                        restrictedAddonId = restrictedAddonId,
+                        restrictedProviderId = jsDecodedDub?.second,
                     )
                     if (attempt.any { it.streams.isNotEmpty() }) {
                         results = attempt

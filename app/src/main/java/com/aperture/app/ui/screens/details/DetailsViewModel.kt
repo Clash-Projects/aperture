@@ -3,6 +3,8 @@ package com.aperture.app.ui.screens.details
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aperture.app.data.addon.addonContentCategoriesFor
+import com.aperture.app.data.addon.primaryCategory
 import com.aperture.app.data.download.MediaDownloadManager
 import com.aperture.app.data.local.DownloadEntity
 import com.aperture.app.data.local.LibraryItemEntity
@@ -317,12 +319,14 @@ class DetailsViewModel @Inject constructor(
             }
 
             val (effectiveSlug, effectiveTitle) = resolveDubSlugAndTitle(detail, targetDubId)
+            val allowedCategories = addonContentCategoriesFor(detail.item.category).primaryCategory()?.let(::setOf)
             val results = providerManager.resolveAll(
                 subjectId = targetDubId,
                 detailPath = effectiveSlug,
                 season = effectiveSeason,
                 episode = effectiveEpisode,
                 title = effectiveTitle,
+                allowedCategories = allowedCategories,
             )
 
             val streams = results.flatMap { it.streams }
@@ -402,6 +406,7 @@ class DetailsViewModel @Inject constructor(
                         season = effectiveSeason,
                         episode = ep,
                         title = effectiveTitle,
+                        allowedCategories = addonContentCategoriesFor(detail.item.category).primaryCategory()?.let(::setOf),
                     )
                     val directStreams = res.flatMap { it.streams }
                         .distinctBy { it.url }
@@ -555,6 +560,7 @@ class DetailsViewModel @Inject constructor(
                         season = effectiveSeason,
                         episode = effectiveEpisode,
                         title = dubTitle,
+                        allowedCategories = addonContentCategoriesFor(detail.item.category).primaryCategory()?.let(::setOf),
                     )
                     if (dubResults.any { it.streams.isNotEmpty() }) {
                         results = dubResults
@@ -575,6 +581,7 @@ class DetailsViewModel @Inject constructor(
                     season = effectiveSeason,
                     episode = effectiveEpisode,
                     title = detail.item.title,
+                    allowedCategories = addonContentCategoriesFor(detail.item.category).primaryCategory()?.let(::setOf),
                 )
             }
 

@@ -44,12 +44,19 @@ class AddonCategoryFallbackTest {
     }
 
     @Test
-    fun isStreamCategoryCompatible_strictlyIsolatesSportsMangaAndNovels() {
+    fun isStreamCategoryCompatible_strictlyIsolatesPrimaryCategories() {
         val sports = setOf(AddonContentCategory.SPORTS)
         val movies = setOf(AddonContentCategory.MOVIES_TV)
         val anime = setOf(AddonContentCategory.ANIME)
         val manga = setOf(AddonContentCategory.MANGA)
         val novels = setOf(AddonContentCategory.NOVELS)
+        val mixedMoviesAndAnime = setOf(AddonContentCategory.MOVIES_TV, AddonContentCategory.ANIME)
+        val mixedAnimeListedFirst = setOf(AddonContentCategory.ANIME, AddonContentCategory.MOVIES_TV)
+
+        // Mixed Movies/TV + Anime addons belong strictly to Movies/TV regardless of order
+        assertEquals(AddonContentCategory.MOVIES_TV, mixedMoviesAndAnime.primaryCategory())
+        assertEquals(AddonContentCategory.MOVIES_TV, mixedAnimeListedFirst.primaryCategory())
+        assertEquals(AddonContentCategory.ANIME, anime.primaryCategory())
 
         // Sports only resolves with Sports
         assertTrue(isStreamCategoryCompatible(sports, sports))
@@ -69,9 +76,19 @@ class AddonCategoryFallbackTest {
         assertTrue(isStreamCategoryCompatible(novels, novels))
         assertFalse(isStreamCategoryCompatible(novels, movies))
 
-        // Anime keeps compatibility with multi-purpose Movies/TV stream addons
-        assertTrue(isStreamCategoryCompatible(anime, movies))
+        // Strict isolation: Anime-only NEVER falls back to Movies/TV or mixed Movies/TV+Anime addons
+        assertTrue(isStreamCategoryCompatible(anime, anime))
+        assertFalse(isStreamCategoryCompatible(anime, movies))
+        assertFalse(isStreamCategoryCompatible(anime, mixedMoviesAndAnime))
+        assertFalse(isStreamCategoryCompatible(anime, mixedAnimeListedFirst))
+
+        // Strict isolation: Movies/TV (and mixed Movies/TV+Anime) NEVER falls back to Anime-only addons
         assertTrue(isStreamCategoryCompatible(movies, movies))
+        assertTrue(isStreamCategoryCompatible(movies, mixedMoviesAndAnime))
+        assertTrue(isStreamCategoryCompatible(mixedMoviesAndAnime, movies))
+        assertFalse(isStreamCategoryCompatible(movies, anime))
+        assertFalse(isStreamCategoryCompatible(mixedMoviesAndAnime, anime))
+        assertFalse(isStreamCategoryCompatible(mixedAnimeListedFirst, anime))
     }
 
     @Test

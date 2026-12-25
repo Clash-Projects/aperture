@@ -637,25 +637,35 @@ fun addonContentCategoriesFor(category: com.aperture.app.domain.model.MediaCateg
     }
 
 /**
- * Returns true when an addon/provider category set is eligible to resolve streams for the target item categories.
- * Strictly isolates Sports, Manga, and Novels so they never fall back to (or leak into) other categories,
- * while allowing Movies/TV multi-purpose stream addons to remain compatible with Anime metadata items.
+ * Returns the single strict primary section for a category set.
+ * Multi-content addons that provide both Movies/TV and Anime belong strictly to Movies/TV.
+ */
+fun Set<AddonContentCategory>.primaryCategory(): AddonContentCategory? {
+    if (isEmpty()) return null
+    if (AddonContentCategory.MOVIES_TV in this && AddonContentCategory.ANIME in this) {
+        return AddonContentCategory.MOVIES_TV
+    }
+    return first()
+}
+
+fun AddonManifest.primaryCategory(): AddonContentCategory? =
+    supportedCategories().primaryCategory()
+
+fun AddonProviderEntry.primaryCategory(parentManifest: AddonManifest? = null): AddonContentCategory? =
+    supportedCategories(parentManifest).primaryCategory()
+
+/**
+ * Returns true only when an addon/provider belongs strictly to the same primary category as the target.
+ * Never allows cross-category fallbacks (for example, Anime-only addons never fall back to Movies/TV
+ * or mixed Movies/TV+Anime addons, and Movies/TV addons never fall back to Anime-only addons).
  */
 fun isStreamCategoryCompatible(
     targetCategories: Set<AddonContentCategory>,
     candidateCategories: Set<AddonContentCategory>,
 ): Boolean {
-    if (targetCategories.isEmpty() || candidateCategories.isEmpty()) return false
-    if (targetCategories.sharesCategoryWith(candidateCategories)) return true
-    val strictlyIsolated = setOf(
-        AddonContentCategory.SPORTS,
-        AddonContentCategory.MANGA,
-        AddonContentCategory.NOVELS,
-    )
-    if (targetCategories.any { it in strictlyIsolated } || candidateCategories.all { it in strictlyIsolated }) {
-        return false
-    }
-    return AddonContentCategory.ANIME in targetCategories && AddonContentCategory.MOVIES_TV in candidateCategories
+    val targetPrimary = targetCategories.primaryCategory() ?: return false
+    val candidatePrimary = candidateCategories.primaryCategory() ?: return false
+    return targetPrimary == candidatePrimary
 }
 
 /**

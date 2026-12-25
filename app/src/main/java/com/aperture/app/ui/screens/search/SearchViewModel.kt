@@ -15,7 +15,9 @@ import com.aperture.app.data.addon.JsCatalogItem
 import com.aperture.app.data.addon.NuvioJsRunner
 import com.aperture.app.data.addon.RestEmbedAddonClient
 import com.aperture.app.data.addon.StremioHttpClient
+import com.aperture.app.data.addon.isStreamCategoryCompatible
 import com.aperture.app.data.addon.matchesCategories
+import com.aperture.app.data.addon.primaryCategory
 import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.remote.MediaApiConfig
@@ -696,14 +698,16 @@ class SearchViewModel @Inject constructor(
                         }
                     }
 
-                    val targetCategories = activeJsProv?.supportedCategories(manifest)
-                        ?: manifest.supportedCategories()
-                    val allowAniListFallback = AddonContentCategory.ANIME in targetCategories ||
-                        AddonContentCategory.MANGA in targetCategories
-                    val catalogAddons = if (!append) {
+                    val targetPrimary = activeJsProv?.primaryCategory(manifest)
+                        ?: manifest.primaryCategory()
+                    val targetCategories = targetPrimary?.let(::setOf).orEmpty()
+                    val allowAniListFallback = targetPrimary == AddonContentCategory.ANIME ||
+                        targetPrimary == AddonContentCategory.MANGA
+                    val catalogAddons = if (!append && targetCategories.isNotEmpty()) {
                         addonRepository.getEnabledAddons()
                             .filter {
                                 it.manifest.isStremioHttp &&
+                                    isStreamCategoryCompatible(targetCategories, it.manifest.supportedCategories()) &&
                                     it.manifest.stremioCatalogs.any { cat -> cat.matchesCategories(targetCategories) }
                             }
                     } else {

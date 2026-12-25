@@ -591,10 +591,24 @@ class PlaybackProviderManager @Inject constructor(
         episode: Int,
         title: String,
         perProviderTimeoutMs: Long = NuvioJsRunner.DEFAULT_EXECUTION_TIMEOUT_MS,
+        allowedCategories: Set<AddonContentCategory>? = null,
+        restrictedAddonId: String? = null,
+        restrictedProviderId: String? = null,
     ): Flow<ProviderResolutionResult> = channelFlow {
         ensureDefaultProviders()
+        val cleanRestrictedAddonId = restrictedAddonId?.trim()?.takeIf { it.isNotBlank() }
+        val cleanRestrictedProviderId = restrictedProviderId?.trim()?.takeIf { it.isNotBlank() }
+        val matchesAddonScope: (AddonManifest) -> Boolean = { manifest ->
+            when {
+                cleanRestrictedAddonId != null -> manifest.id == cleanRestrictedAddonId
+                allowedCategories != null -> isStreamCategoryCompatible(allowedCategories, manifest.supportedCategories())
+                else -> true
+            }
+        }
         val enabledAddons = addonRepository.getEnabledAddons()
+        val scopedEnabledAddons = enabledAddons.filter { matchesAddonScope(it.manifest) }
         val activeCatalog = addonRepository.getActiveCatalogAddon()
+            ?.takeIf { matchesAddonScope(it.manifest) }
         val addonProviders = listOfNotNull(activeCatalog).map { installed ->
             BuiltInMediaProvider(
                 id = installed.manifest.id,
@@ -603,10 +617,10 @@ class PlaybackProviderManager @Inject constructor(
             )
         }
 
-        val stremioStreamAddons = enabledAddons.filter { it.manifest.supportsStremioStream }
-        val subtitleAddons = enabledAddons.filter { it.manifest.supportsStremioSubtitles }
-        val hasRepoStreamAddons = enabledAddons.any { it.manifest.providers.any { p -> p.isEnabled } || it.manifest.isProviderRepo }
-        val stremioCatalogAddons = enabledAddons.filter {
+        val stremioStreamAddons = scopedEnabledAddons.filter { it.manifest.supportsStremioStream }
+        val subtitleAddons = scopedEnabledAddons.filter { it.manifest.supportsStremioSubtitles }
+        val hasRepoStreamAddons = scopedEnabledAddons.any { it.manifest.providers.any { p -> p.isEnabled } || it.manifest.isProviderRepo }
+        val stremioCatalogAddons = scopedEnabledAddons.filter {
             it.manifest.isStremioHttp && it.manifest.stremioCatalogs.isNotEmpty()
         }
         val resolvedImdbPair = if (
@@ -636,7 +650,7 @@ class PlaybackProviderManager @Inject constructor(
             )
         }
 
-        val bridgeProviders = enabledAddons
+        val bridgeProviders = scopedEnabledAddons
             .filter { it.manifest.supportsRestStreamBridge && it.manifest.id != activeCatalog?.manifest?.id }
             .map { addon ->
                 RestBridgePlaybackProvider(
@@ -645,15 +659,18 @@ class PlaybackProviderManager @Inject constructor(
                 )
             }
 
-        val customProviders = providerDao.getEnabledProviders()
-            .filterNot { it.id == "builtin_primary" || it.type == "BUILTIN_PRIMARY" }
-            .map { entity ->
-                when (entity.type) {
-                    "CUSTOM_HOST" -> BuiltInMediaProvider(
-                        id = entity.id,
-                        name = entity.name,
-                        httpClient = httpClient,
-                    )
+        val customProviders = if (cleanRestrictedAddonId != null) {
+            emptyList()
+        } else {
+            providerDao.getEnabledProviders()
+                .filterNot { it.id == "builtin_primary" || it.type == "BUILTIN_PRIMARY" }
+                .map { entity ->
+                    when (entity.type) {
+                        "CUSTOM_HOST" -> BuiltInMediaProvider(
+                            id = entity.id,
+                            name = entity.name,
+                            httpClient = httpClient,
+                        )
                     else -> CustomJsonProvider(
                         id = entity.id,
                         name = entity.name,
@@ -661,15 +678,16 @@ class PlaybackProviderManager @Inject constructor(
                         okHttpClient = okHttpClient,
                         json = json,
                     )
+                    }
                 }
-            }
+        }
 
         val orderedProviders = healthStore.rank(
             addonProviders + stremioProviders + bridgeProviders + customProviders,
             keyOf = { it.id },
         )
 
-        val hasAnyRepo = enabledAddons.any { it.manifest.isProviderRepo || it.manifest.providers.any { p -> p.isEnabled } }
+        val hasAnyRepo = scopedEnabledAddons.any { it.manifest.isProviderRepo || it.manifest.providers.any { p -> p.isEnabled } }
         if (orderedProviders.isEmpty() && !hasAnyRepo) {
             send(
                 ProviderResolutionResult(
@@ -700,13 +718,15 @@ class PlaybackProviderManager @Inject constructor(
             if (hasAnyRepo) {
                 launch {
                     val repoResults = resolveProviderRepoAddons(
-                        enabledAddons = enabledAddons.map { it.manifest },
+                        enabledAddons = scopedEnabledAddons.map { it.manifest },
                         subjectId = resolvedImdbPair?.second ?: subjectId,
                         season = season,
                         episode = episode,
                         title = title,
                         perProviderTimeoutMs = perProviderTimeoutMs,
-                        allowedCategories = setOf(AddonContentCategory.MOVIES_TV, AddonContentCategory.ANIME),
+                        allowedCategories = allowedCategories,
+                        restrictedAddonId = cleanRestrictedAddonId,
+                        restrictedProviderId = cleanRestrictedProviderId,
                     )
                     repoResults.forEach { send(it) }
                 }
@@ -720,9 +740,21 @@ class PlaybackProviderManager @Inject constructor(
         season: Int,
         episode: Int,
         title: String,
+        allowedCategories: Set<AddonContentCategory>? = null,
+        restrictedAddonId: String? = null,
+        restrictedProviderId: String? = null,
     ): List<ProviderResolutionResult> = coroutineScope {
         val collected = mutableListOf<ProviderResolutionResult>()
-        resolveProgressive(subjectId, detailPath, season, episode, title).collect { res ->
+        resolveProgressive(
+            subjectId = subjectId,
+            detailPath = detailPath,
+            season = season,
+            episode = episode,
+            title = title,
+            allowedCategories = allowedCategories,
+            restrictedAddonId = restrictedAddonId,
+            restrictedProviderId = restrictedProviderId,
+        ).collect { res ->
             collected.add(res)
         }
         collected
@@ -829,26 +861,37 @@ class PlaybackProviderManager @Inject constructor(
         title: String,
         perProviderTimeoutMs: Long = NuvioJsRunner.DEFAULT_EXECUTION_TIMEOUT_MS,
         allowedCategories: Set<AddonContentCategory>? = null,
+        restrictedAddonId: String? = null,
+        restrictedProviderId: String? = null,
     ): List<ProviderResolutionResult> = coroutineScope {
         val jsSemaphore = Semaphore(6)
         val tasks = mutableListOf<kotlinx.coroutines.Deferred<ProviderResolutionResult>>()
         val cs3MetadataOnlyNames = mutableListOf<String>()
-        val allSubtitleAddons = enabledAddons.filter {
+        val cleanRestrictedAddonId = restrictedAddonId?.trim()?.takeIf { it.isNotBlank() }
+        val cleanRestrictedProviderId = restrictedProviderId?.trim()?.takeIf { it.isNotBlank() }
+        val scopedAddons = if (cleanRestrictedAddonId != null) {
+            enabledAddons.filter { it.id == cleanRestrictedAddonId }
+        } else {
+            enabledAddons
+        }
+        val allSubtitleAddons = scopedAddons.filter {
             it.supportsStremioSubtitles &&
                 (allowedCategories == null || isStreamCategoryCompatible(allowedCategories, it.supportedCategories()))
         }
 
-        for (manifest in enabledAddons) {
+        for (manifest in scopedAddons) {
             val enabledEntries = manifest.providers.filter { it.isEnabled }
             if (enabledEntries.isEmpty() && !manifest.isProviderRepo) continue
             val entriesToRun = healthStore.rank(
                 if (enabledEntries.isNotEmpty()) enabledEntries else manifest.resolvedProviders.filter { it.isEnabled },
                 keyOf = { "${manifest.id}:${it.id}" },
             ).filter { entry ->
-                allowedCategories == null || isStreamCategoryCompatible(
+                val providerOk = cleanRestrictedProviderId == null || entry.id == cleanRestrictedProviderId
+                val categoryOk = allowedCategories == null || isStreamCategoryCompatible(
                     targetCategories = allowedCategories,
                     candidateCategories = entry.supportedCategories(manifest),
                 )
+                providerOk && categoryOk
             }
 
             for (entry in entriesToRun) {
