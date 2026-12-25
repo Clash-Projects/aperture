@@ -7,7 +7,7 @@ on:
       steps:
         description: Steps for capture_screens.py, separated by "|"
         required: false
-        default: wait:12|shot:home|swipe:up|wait:2|shot:home-scrolled|tap:Search|wait:3|shot:search|tap:Library|wait:2|shot:saved|tap:Settings|wait:2|shot:settings
+        default: wait:12|shot:home-1|swipe:up|wait:2|shot:home-2|swipe:up|wait:2|shot:home-3|tap:Search|wait:3|shot:search|tap:Library|wait:2|shot:saved|tap:Settings|wait:2|shot:settings
       device:
         description: Which device to use
         type: choice
@@ -41,8 +41,19 @@ jobs:
 
       - name: Restore google-services.json
         env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+              echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+            elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            else
+              echo "::error::Missing app/google-services.json. Set GOOGLE_SERVICES_JSON or GOOGLE_SERVICES_JSON_BASE64."
+              exit 1
+            fi
+          fi
 
       - name: Generate temporary debug.keystore
         run: |
@@ -52,7 +63,9 @@ jobs:
             -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Build debug APK
-        run: bash ./gradlew assembleDebug --console=plain
+        env:
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+        run: chmod +x gradlew && bash ./gradlew assembleDebug --console=plain
 
       - name: Enable KVM
         run: |
