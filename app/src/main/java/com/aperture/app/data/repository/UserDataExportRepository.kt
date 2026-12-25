@@ -509,7 +509,7 @@ class UserDataExportRepository @Inject constructor(
             )
         }
 
-        private fun extractImdbId(subjectId: String, detailPath: String): String? =
+        internal fun extractImdbId(subjectId: String, detailPath: String): String? =
             IMDB_REGEX.find(subjectId)?.groupValues?.getOrNull(1)
                 ?: IMDB_REGEX.find(detailPath)?.groupValues?.getOrNull(1)
 

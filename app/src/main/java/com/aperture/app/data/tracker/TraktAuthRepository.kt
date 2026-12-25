@@ -12,6 +12,12 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.aperture.app.BuildConfig
 import com.aperture.app.data.logging.AppLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,20 +26,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.security.MessageDigest
-import java.security.SecureRandom
-import java.util.Base64
-import javax.inject.Inject
-import javax.inject.Singleton
 
 private val Context.traktStore: DataStore<Preferences> by preferencesDataStore(name = "aperture_trakt")
 
@@ -87,6 +93,8 @@ class TraktAuthRepository @Inject constructor(
         TraktSessionState(isConfigured = BuildConfig.TRAKT_CLIENT_ID.isNotBlank()),
     )
     val sessionState: StateFlow<TraktSessionState> = _sessionState.asStateFlow()
+
+    private val tokenLock = Mutex()
 
     init {
         scope.launch { restoreSession() }
@@ -284,6 +292,56 @@ class TraktAuthRepository @Inject constructor(
             }
         }.getOrNull()
 
+    /** The stored token, renewed when it is about to expire; null when signed out or renewal was refused. */
+    suspend fun validAccessToken(): String? = tokenLock.withLock {
+        val prefs = context.traktStore.data.first()
+        val token = prefs[KEY_ACCESS_TOKEN].orEmpty()
+        val expiresAtMs = prefs[KEY_EXPIRES_AT_MS] ?: 0L
+        if (token.isBlank()) return null
+        if (expiresAtMs == 0L || System.currentTimeMillis() < expiresAtMs - RENEW_BEFORE_MS) return token
+        renewToken(prefs[KEY_REFRESH_TOKEN].orEmpty())
+    }
+
+    private suspend fun renewToken(refreshToken: String): String? = withContext(Dispatchers.IO) {
+        val clientId = BuildConfig.TRAKT_CLIENT_ID.trim()
+        val payload = buildJsonObject {
+            put("refresh_token", refreshToken)
+            put("client_id", clientId)
+            put("redirect_uri", REDIRECT_URI)
+            put("grant_type", "refresh_token")
+        }.toString()
+        val request = Request.Builder()
+            .url("https://api.trakt.tv/oauth/token")
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .header("trakt-api-version", "2")
+            .header("trakt-api-key", clientId)
+            .build()
+        try {
+            okHttpClient.newCall(request).execute().use { response ->
+                if (response.code in setOf(400, 401, 403)) {
+                    context.traktStore.edit { it.clear() }
+                    _sessionState.value = TraktSessionState(errorMessage = "Trakt session expired. Connect again.")
+                    return@withContext null
+                }
+                if (!response.isSuccessful) return@withContext null
+                val renewed = json.decodeFromString<TraktTokenResponse>(response.body?.string().orEmpty())
+                if (renewed.accessToken.isBlank()) return@withContext null
+                context.traktStore.edit { prefs ->
+                    prefs[KEY_ACCESS_TOKEN] = renewed.accessToken
+                    if (renewed.refreshToken.isNotBlank()) prefs[KEY_REFRESH_TOKEN] = renewed.refreshToken
+                    prefs[KEY_EXPIRES_AT_MS] = System.currentTimeMillis() + renewed.expiresInSeconds * 1000L
+                }
+                renewed.accessToken
+            }
+        } catch (err: IOException) {
+            appLogger.w(TAG, "Could not renew the Trakt session: ${err.message}")
+            null
+        } catch (err: SerializationException) {
+            appLogger.w(TAG, "Unexpected Trakt token response")
+            null
+        }
+    }
+
     fun disconnect() {
         scope.launch {
             context.traktStore.edit { it.clear() }
@@ -296,6 +354,7 @@ class TraktAuthRepository @Inject constructor(
 
     companion object {
         private const val TAG = "TraktAuthRepository"
+        private const val RENEW_BEFORE_MS = 5 * 60_000L
         const val REDIRECT_SCHEME = "aperture"
         const val REDIRECT_HOST = "trakt"
         const val REDIRECT_URI = "$REDIRECT_SCHEME://$REDIRECT_HOST/callback"
