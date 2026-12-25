@@ -62,6 +62,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -83,13 +84,14 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.aperture.app.data.provider.ReadingPage
+import com.aperture.app.ui.components.KeepScreenOn
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.navigation.MangaReaderPayload
 import com.aperture.app.ui.theme.ApertureColors
+import kotlin.math.abs
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 private enum class MangaReadingMode(val label: String) {
     VERTICAL("Webtoon"),
@@ -108,7 +110,8 @@ fun MangaReaderScreen(
     val isTv = LocalIsTv.current
     val scope = rememberCoroutineScope()
 
-    var readingMode by remember { mutableStateOf(MangaReadingMode.VERTICAL) }
+    KeepScreenOn()
+    var readingMode by rememberSaveable { mutableStateOf(MangaReadingMode.VERTICAL) }
     var previousMode by remember { mutableStateOf(readingMode) }
     var showHud by remember { mutableStateOf(true) }
     var currentPage by remember(payload) { mutableIntStateOf(safeInitialPage) }

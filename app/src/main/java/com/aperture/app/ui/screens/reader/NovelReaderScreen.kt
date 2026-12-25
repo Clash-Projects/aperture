@@ -76,9 +76,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.aperture.app.ui.components.KeepScreenOn
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.navigation.NovelReaderPayload
 import com.aperture.app.ui.theme.ApertureColors
+import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -87,8 +90,6 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
-import java.io.File
-import java.util.Locale
 
 private enum class NovelTheme(
     val label: String,
@@ -143,6 +144,7 @@ fun NovelReaderScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    KeepScreenOn()
     val context = LocalContext.current
     var theme by remember { mutableStateOf(NovelTheme.AMOLED) }
     var fontSizeSp by remember { mutableFloatStateOf(18f) }
