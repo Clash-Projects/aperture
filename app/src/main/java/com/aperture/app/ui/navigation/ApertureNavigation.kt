@@ -174,7 +174,8 @@ fun ApertureNavHost(
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
 
     LaunchedEffect(pagerState.currentPage) {
-        if (pagerState.currentPage != TopDestination.SEARCH.ordinal) {
+        // On TV the system would hand cleared focus to another item, which could scroll the pager to the wrong tab.
+        if (!isTv && pagerState.currentPage != TopDestination.SEARCH.ordinal) {
             focusManager.clearFocus(force = true)
         }
     }
@@ -329,7 +330,7 @@ fun ApertureNavHost(
                         HorizontalPager(
                             state = pagerState,
                             userScrollEnabled = pagerScrollEnabled,
-                            beyondViewportPageCount = 1,
+                            beyondViewportPageCount = if (isTv) 0 else 1, // no focus on hidden tabs
                             modifier = Modifier.fillMaxSize(),
                         ) { page ->
                             when (TopDestination.entries[page]) {
