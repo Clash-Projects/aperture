@@ -1204,13 +1204,13 @@ internal fun AddonProvidersBar(
                     onClick = { onToggleProvider(addon.manifest.id, provider) },
                     shape = shape,
                     color = if (provider.isEnabled) {
-                        accent.copy(alpha = 0.16f)
+                        ApertureColors.CharcoalElevated.copy(alpha = 0.90f)
                     } else {
-                        ApertureColors.Charcoal.copy(alpha = 0.65f)
+                        ApertureColors.Charcoal.copy(alpha = 0.55f)
                     },
                     border = BorderStroke(
                         width = 0.75.dp,
-                        color = if (provider.isEnabled) accent.copy(alpha = 0.55f) else ApertureColors.GlassBorderSubtle,
+                        color = if (provider.isEnabled) accent.copy(alpha = 0.34f) else ApertureColors.GlassBorderSubtle,
                     ),
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)

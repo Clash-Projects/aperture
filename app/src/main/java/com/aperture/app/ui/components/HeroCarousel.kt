@@ -98,11 +98,19 @@ fun HeroCarousel(
 
         BoxWithConstraints(modifier.fillMaxWidth().onFocusChanged { hasFocus = it.hasFocus }.testTag("home_hero")) {
             val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-            if (maxWidth >= 700.dp || LocalIsTv.current) {
-                WideHero(titles, pagerState, (screenHeight * 0.74f).coerceIn(320.dp, 620.dp), playLabel, onOpen, onPlay, header)
-            } else {
-                val cardHeight = ((maxWidth - 72.dp) * 1.38f).coerceAtMost(screenHeight * 0.6f)
-                PosterHero(titles, pagerState, cardHeight.coerceAtLeast(300.dp), playLabel, onOpen, onPlay, header)
+            val isTv = LocalIsTv.current
+            when {
+                isTv -> {
+                    WideHero(titles, pagerState, (screenHeight * 0.74f).coerceIn(320.dp, 620.dp), playLabel, onOpen, onPlay, header)
+                }
+                maxWidth >= 700.dp -> {
+                    val cardHeight = (screenHeight * 0.50f).coerceIn(280.dp, 460.dp)
+                    TabletCardHero(titles, pagerState, cardHeight, playLabel, onOpen, onPlay, header)
+                }
+                else -> {
+                    val cardHeight = ((maxWidth - 72.dp) * 1.38f).coerceAtMost(screenHeight * 0.6f)
+                    PosterHero(titles, pagerState, cardHeight.coerceAtLeast(300.dp), playLabel, onOpen, onPlay, header)
+                }
             }
         }
     }
@@ -222,6 +230,126 @@ private fun PosterHero(
                     )
                     TitleMetaLine(item, color = Color.White.copy(alpha = 0.78f), maxGenres = 2)
                     HeroButtons(item, playLabel, onPlay, Modifier.fillMaxWidth().padding(top = 6.dp), fill = true)
+                }
+            }
+        }
+        HeroIndicator(titles.size, pagerState.currentPage % titles.size)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TabletCardHero(
+    titles: List<MediaItem>,
+    pagerState: PagerState,
+    cardHeight: androidx.compose.ui.unit.Dp,
+    playLabel: String,
+    onOpen: (MediaItem) -> Unit,
+    onPlay: (MediaItem) -> Unit,
+    header: @Composable () -> Unit,
+) {
+    val background = ApertureColors.PureBlack
+    val current = titles[pagerState.currentPage % titles.size]
+    val tint by animateColorAsState(
+        targetValue = rememberArtworkTint(current.backdropUrl.ifBlank { current.posterUrl }).takeOrElse { background },
+        animationSpec = tween(900),
+        label = "tablet_hero_tint",
+    )
+    val actions = LocalTitleActions.current
+    val catalogId = LocalCatalogId.current
+    val shape = RoundedCornerShape(32.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind { drawRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.50f), Color.Transparent))) },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        header()
+        HorizontalPager(
+            state = pagerState,
+            contentPadding = PaddingValues(horizontal = 40.dp),
+            pageSpacing = 14.dp,
+        ) { page ->
+            val item = titles[page % titles.size]
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(cardHeight)
+                    .graphicsLayer {
+                        val distance = pagerState.offsetOf(page).absoluteValue.coerceIn(0f, 1f)
+                        scaleY = 1f - 0.06f * distance
+                        alpha = 1f - 0.40f * distance
+                    }
+                    .clip(shape)
+                    .background(ApertureColors.CharcoalElevated)
+                    .combinedClickable(
+                        onClickLabel = "Open details",
+                        onLongClickLabel = "More options",
+                        onLongClick = { actions.showMenu(item, catalogId) { onOpen(item) } },
+                        onClick = { onOpen(item) },
+                    ),
+            ) {
+                AsyncImage(
+                    model = item.backdropUrl.ifBlank { item.posterUrl },
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = 1.08f
+                            scaleY = 1.08f
+                            translationX = pagerState.offsetOf(page).coerceIn(-1f, 1f) * size.width * 0.06f
+                        },
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.30f to Color.Transparent,
+                                0.66f to Color.Black.copy(alpha = 0.58f),
+                                1f to Color.Black.copy(alpha = 0.90f),
+                            ),
+                        ),
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .widthIn(max = 640.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.displaySmall,
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TitleMetaLine(item, color = Color.White.copy(alpha = 0.80f), maxGenres = 3)
+                    if (item.description.isNotBlank()) {
+                        Text(
+                            text = item.description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.70f),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    HeroButtons(
+                        item = item,
+                        playLabel = playLabel,
+                        onPlay = onPlay,
+                        modifier = Modifier.padding(top = 4.dp),
+                        fill = false,
+                        onOpen = onOpen,
+                    )
                 }
             }
         }
