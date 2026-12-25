@@ -73,7 +73,7 @@ class SearchTargetResolutionTest {
             homeCatalogMode = "",
         )
         assertEquals(SearchTargetKind.ANILIST_ANIME, target.kind)
-        assertEquals("", target.addonId)
+        assertEquals(AddonHubConfig.ANILIST_ANIME_CATALOG_ID, target.addonId)
     }
 
     @Test
