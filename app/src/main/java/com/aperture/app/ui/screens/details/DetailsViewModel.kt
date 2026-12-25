@@ -215,6 +215,13 @@ class DetailsViewModel @Inject constructor(
         viewModelScope.launch { libraryRepository.toggleFavorite(item) }
     }
 
+    fun setEpisodesWatched(season: Int, episodes: List<Int>, watched: Boolean) {
+        val item = _uiState.value.detail?.item ?: return
+        viewModelScope.launch {
+            libraryRepository.setEpisodesWatched(item, listOf(subjectId), season, episodes, watched)
+        }
+    }
+
     fun dismissSourcesSheet() {
         _uiState.value = _uiState.value.copy(showSourcesSheet = false)
     }
