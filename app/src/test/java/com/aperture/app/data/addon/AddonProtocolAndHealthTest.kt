@@ -722,4 +722,94 @@ class AddonProtocolAndHealthTest {
             com.aperture.app.data.preferences.AddonWatchHistoryRepository.resolveAddonTarget("mb-100", "movie-slug", attrs, addons),
         )
     }
+
+    @Test
+    fun `NuvioJsRunner parseJsResult preserves container mimeType and headers for extensionless HLS streams`() {
+        val raw = """
+            {
+              "streams": [
+                {
+                  "url": "https://media.settlar.io/v1/object/abc123def",
+                  "quality": "1080p",
+                  "container": "hls",
+                  "mimeType": "application/x-mpegURL",
+                  "headers": {
+                    "referer": "https://embed.example.com/",
+                    "Origin": "https://embed.example.com",
+                    "user-agent": "Mozilla/5.0 ApertureTest"
+                  }
+                },
+                {
+                  "url": "https://cdn.example.net/video/direct",
+                  "quality": "720p",
+                  "container": "mp4",
+                  "mimeType": "video/mp4"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val (streams, err) = NuvioJsRunner.parseJsResult(
+            rawResultJson = raw,
+            providerId = "addon:test",
+            providerName = "Test • JS",
+            json = json,
+        )
+        assertEquals(null, err)
+        assertEquals(2, streams.size)
+
+        val hlsStream = streams[0]
+        assertEquals("hls", hlsStream.container)
+        assertEquals("application/x-mpegURL", hlsStream.mimeType)
+        assertEquals("HLS", hlsStream.format)
+        assertEquals("https://embed.example.com/", hlsStream.headers["Referer"])
+        assertEquals("https://embed.example.com", hlsStream.headers["Origin"])
+        assertEquals("Mozilla/5.0 ApertureTest", hlsStream.headers["User-Agent"])
+        assertEquals(
+            androidx.media3.common.MimeTypes.APPLICATION_M3U8,
+            com.aperture.app.ui.screens.player.resolvePlaybackMimeType(hlsStream),
+        )
+        assertFalse(com.aperture.app.data.download.MediaDownloadManager.isDirectDownloadable(hlsStream))
+
+        val mp4Stream = streams[1]
+        assertEquals("mp4", mp4Stream.container)
+        assertEquals("video/mp4", mp4Stream.mimeType)
+        assertEquals("MP4", mp4Stream.format)
+        assertEquals(null, com.aperture.app.ui.screens.player.resolvePlaybackMimeType(mp4Stream))
+        assertTrue(com.aperture.app.data.download.MediaDownloadManager.isDirectDownloadable(mp4Stream))
+    }
+
+    @Test
+    fun `resolvePlaybackMimeType detects HLS from container mimeType or m3u8 URL`() {
+        val byContainer = com.aperture.app.domain.model.StreamSource(
+            id = "1",
+            url = "https://media.settlar.io/v1/object/xyz",
+            qualityLabel = "Auto",
+            resolution = 1080,
+            format = "MP4",
+            providerId = "p",
+            providerName = "P",
+            container = "hls",
+        )
+        assertEquals(
+            androidx.media3.common.MimeTypes.APPLICATION_M3U8,
+            com.aperture.app.ui.screens.player.resolvePlaybackMimeType(byContainer),
+        )
+
+        val byMime = byContainer.copy(container = "", mimeType = "application/x-mpegURL")
+        assertEquals(
+            androidx.media3.common.MimeTypes.APPLICATION_M3U8,
+            com.aperture.app.ui.screens.player.resolvePlaybackMimeType(byMime),
+        )
+
+        val byUrl = byContainer.copy(
+            url = "https://cdn.example.com/playlist/master.m3u8?token=abc",
+            container = "",
+            mimeType = "",
+        )
+        assertEquals(
+            androidx.media3.common.MimeTypes.APPLICATION_M3U8,
+            com.aperture.app.ui.screens.player.resolvePlaybackMimeType(byUrl),
+        )
+    }
 }

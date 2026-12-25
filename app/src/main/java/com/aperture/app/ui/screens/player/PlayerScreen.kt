@@ -575,6 +575,7 @@ fun PlayerScreen(
 
     fun buildMediaItem(stream: StreamSource): MediaItem {
         val builder = MediaItem.Builder().setUri(Uri.parse(stream.url))
+        resolvePlaybackMimeType(stream)?.let { builder.setMimeType(it) }
         // Only attach SubtitleConfiguration to ExoPlayer if falling back for ASS/SSA or unparsed track
         val sub = activePayload.subtitles.getOrNull(selectedSidecarSubIndex)
         if (sub != null && useExoFallbackSubtitle && selectedEmbeddedSubTrack == null) {
@@ -645,7 +646,7 @@ fun PlayerScreen(
 
     // Prepare ExoPlayer once resume position is loaded or when dub/stream/fallback subtitle changes
     val fallbackSubUrl = if (useExoFallbackSubtitle && selectedEmbeddedSubTrack == null) activeSidecarTrack?.url else null
-    LaunchedEffect(activePayload.subjectId, currentStream?.url, fallbackSubUrl, resumeLoaded, isPlaybackBlocked) {
+    LaunchedEffect(activePayload.subjectId, currentStream, fallbackSubUrl, resumeLoaded, isPlaybackBlocked) {
         if (isPlaybackBlocked) {
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
@@ -657,6 +658,11 @@ fun PlayerScreen(
         if (!resumeLoaded) return@LaunchedEffect
         val stream = currentStream ?: return@LaunchedEffect
         playbackError = null
+        val explicitUserAgent = stream.headers.entries
+            .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+            ?.value
+            ?.takeIf { it.isNotBlank() }
+        okHttpDataSourceFactory.setUserAgent(explicitUserAgent)
         okHttpDataSourceFactory.setDefaultRequestProperties(stream.headers)
         val targetSeek = when {
             pendingSeekMs >= 0L -> pendingSeekMs
@@ -2187,4 +2193,27 @@ private fun buildPipParams(
         builder.setSeamlessResizeEnabled(true)
     }
     return builder.build()
+}
+
+internal fun resolvePlaybackMimeType(stream: StreamSource): String? {
+    val container = stream.container.trim()
+    val mime = stream.mimeType.trim()
+    val format = stream.format.trim()
+    val url = stream.url.trim()
+    return when {
+        container.equals("hls", ignoreCase = true) ||
+            container.equals("m3u8", ignoreCase = true) ||
+            mime.equals(MimeTypes.APPLICATION_M3U8, ignoreCase = true) ||
+            mime.equals("application/vnd.apple.mpegurl", ignoreCase = true) ||
+            format.equals("HLS", ignoreCase = true) ||
+            url.contains(".m3u8", ignoreCase = true) -> MimeTypes.APPLICATION_M3U8
+
+        container.equals("dash", ignoreCase = true) ||
+            container.equals("mpd", ignoreCase = true) ||
+            mime.equals(MimeTypes.APPLICATION_MPD, ignoreCase = true) ||
+            format.equals("DASH", ignoreCase = true) ||
+            url.contains(".mpd", ignoreCase = true) -> MimeTypes.APPLICATION_MPD
+
+        else -> null
+    }
 }

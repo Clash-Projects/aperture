@@ -963,8 +963,12 @@ class MediaDownloadManager @Inject constructor(
 
         fun isDirectDownloadable(stream: StreamSource): Boolean {
             val fmt = stream.format.trim().uppercase(Locale.ROOT)
+            val container = stream.container.trim().lowercase(Locale.ROOT)
+            val mime = stream.mimeType.trim().lowercase(Locale.ROOT)
             val cleanUrl = stream.url.trim().substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
             if (fmt == "HLS" || fmt == "DASH" || fmt == "M3U8" || fmt == "MPD") return false
+            if (container == "hls" || container == "m3u8" || container == "dash" || container == "mpd") return false
+            if (mime.contains("mpegurl") || mime.contains("dash+xml")) return false
             if (cleanUrl.endsWith(".m3u8") || cleanUrl.endsWith(".mpd")) return false
             return cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://")
         }

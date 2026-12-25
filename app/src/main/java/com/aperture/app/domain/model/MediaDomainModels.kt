@@ -141,6 +141,8 @@ data class StreamSource(
     val providerName: String,
     val headers: Map<String, String> = emptyMap(),
     val skipSegments: List<SkipSegment> = emptyList(),
+    val container: String = "",
+    val mimeType: String = "",
 )
 
 data class SubtitleTrack(

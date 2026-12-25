@@ -55,6 +55,11 @@ object PlaybackPreferenceResolver {
             val adaptiveIdx = streams.indexOfFirst {
                 it.format.equals("HLS", ignoreCase = true) ||
                     it.format.equals("DASH", ignoreCase = true) ||
+                    it.container.equals("hls", ignoreCase = true) ||
+                    it.container.equals("dash", ignoreCase = true) ||
+                    it.mimeType.equals("application/x-mpegURL", ignoreCase = true) ||
+                    it.mimeType.equals("application/vnd.apple.mpegurl", ignoreCase = true) ||
+                    it.mimeType.equals("application/dash+xml", ignoreCase = true) ||
                     it.url.contains(".m3u8", ignoreCase = true) ||
                     it.url.contains(".mpd", ignoreCase = true)
             }

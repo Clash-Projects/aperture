@@ -39,6 +39,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
@@ -1472,24 +1473,60 @@ class NuvioJsRunner @Inject constructor(
                       resolvedStreams = [{ url: rawResult, quality: "Auto" }];
                     }
                   }
+                  const __mergeStreamHeaders = function(baseHeaders, item) {
+                    if (typeof item === "string") {
+                      return { url: item, quality: "Auto", headers: baseHeaders || {} };
+                    }
+                    if (!item || typeof item !== "object") return item;
+                    const mergedHdrs = Object.assign({}, baseHeaders || {}, item.headers || {});
+                    return Object.assign({}, item, { headers: mergedHdrs });
+                  };
                   if (Array.isArray(rawResult)) {
-                    resolvedStreams = rawResult;
+                    resolvedStreams = rawResult.map(function(it) { return __mergeStreamHeaders({}, it); });
                   } else if (rawResult && typeof rawResult === "object") {
-                    if (Array.isArray(rawResult.streams)) resolvedStreams = rawResult.streams;
-                    else if (Array.isArray(rawResult.videoSources)) {
-                      resolvedStreams = rawResult.videoSources.map(function(vs) {
-                        return Object.assign({ headers: rawResult.headers || {} }, vs);
-                      });
+                    const topHeaders = (rawResult.headers && typeof rawResult.headers === "object") ? rawResult.headers : {};
+                    if (Array.isArray(rawResult.streams)) {
+                      resolvedStreams = rawResult.streams.map(function(it) { return __mergeStreamHeaders(topHeaders, it); });
+                    } else if (Array.isArray(rawResult.videoSources)) {
+                      resolvedStreams = rawResult.videoSources.map(function(vs) { return __mergeStreamHeaders(topHeaders, vs); });
+                    } else if (Array.isArray(rawResult.sources)) {
+                      resolvedStreams = rawResult.sources.map(function(vs) { return __mergeStreamHeaders(topHeaders, vs); });
                     } else if (rawResult.streams && typeof rawResult.streams === "object") {
                       Object.keys(rawResult.streams).forEach(function(k) {
-                        if (rawResult.streams[k]) resolvedStreams.push({ url: rawResult.streams[k], quality: k });
+                        const entry = rawResult.streams[k];
+                        if (typeof entry === "string" && entry) {
+                          resolvedStreams.push({ url: entry, quality: k, headers: topHeaders });
+                        } else if (entry && typeof entry === "object") {
+                          resolvedStreams.push(Object.assign({ quality: k }, __mergeStreamHeaders(topHeaders, entry)));
+                        }
                       });
                     } else if (rawResult.stream) {
-                      resolvedStreams = [{ url: rawResult.stream, quality: "Auto", headers: rawResult.headers || {} }];
+                      resolvedStreams = [{
+                        url: rawResult.stream,
+                        quality: rawResult.quality || "Auto",
+                        container: rawResult.container || "",
+                        mimeType: rawResult.mimeType || rawResult.mime_type || "",
+                        headers: topHeaders
+                      }];
+                    } else if (rawResult.url || rawResult.link || rawResult.file) {
+                      resolvedStreams = [__mergeStreamHeaders(topHeaders, rawResult)];
                     }
                     if (Array.isArray(rawResult.subtitles)) resolvedSubtitles = rawResult.subtitles;
                   }
-                  const epOut = { streams: resolvedStreams, subtitles: resolvedSubtitles };
+                  if (!resolvedSubtitles.length) {
+                    resolvedStreams.forEach(function(st) {
+                      if (st && Array.isArray(st.subtitles)) {
+                        resolvedSubtitles = resolvedSubtitles.concat(st.subtitles);
+                      }
+                    });
+                  }
+                  const epOut = {
+                    streams: resolvedStreams,
+                    subtitles: resolvedSubtitles,
+                    headers: (rawResult && typeof rawResult === "object" && !Array.isArray(rawResult) && rawResult.headers && typeof rawResult.headers === "object")
+                      ? rawResult.headers
+                      : {}
+                  };
                   __extractSkipFields(rawResult, epOut);
                   window.ApertureBridge.submitResult(JSON.stringify(epOut));
                   return;
@@ -1570,17 +1607,40 @@ class NuvioJsRunner @Inject constructor(
                 let resolvedStreams = [];
                 let resolvedSubtitles = [];
                 if (typeof rawResult === "string") {
-                  resolvedStreams = [{ url: rawResult, quality: "Auto" }];
-                } else if (Array.isArray(rawResult)) {
-                  resolvedStreams = rawResult;
+                  try {
+                    rawResult = JSON.parse(rawResult);
+                  } catch (_) {
+                    resolvedStreams = [{ url: rawResult, quality: "Auto" }];
+                  }
+                }
+                const __mergeStreamHeaders2 = function(baseHeaders, item) {
+                  if (typeof item === "string") {
+                    return { url: item, quality: "Auto", headers: baseHeaders || {} };
+                  }
+                  if (!item || typeof item !== "object") return item;
+                  const mergedHdrs = Object.assign({}, baseHeaders || {}, item.headers || {});
+                  return Object.assign({}, item, { headers: mergedHdrs });
+                };
+                if (Array.isArray(rawResult)) {
+                  resolvedStreams = rawResult.map(function(it) { return __mergeStreamHeaders2({}, it); });
                 } else if (rawResult && typeof rawResult === "object") {
-                  if (Array.isArray(rawResult.streams)) resolvedStreams = rawResult.streams;
-                  else if (Array.isArray(rawResult.videoSources)) {
-                    resolvedStreams = rawResult.videoSources.map(function(vs) {
-                      return Object.assign({ headers: rawResult.headers || {} }, vs);
-                    });
+                  const topHeaders = (rawResult.headers && typeof rawResult.headers === "object") ? rawResult.headers : {};
+                  if (Array.isArray(rawResult.streams)) {
+                    resolvedStreams = rawResult.streams.map(function(it) { return __mergeStreamHeaders2(topHeaders, it); });
+                  } else if (Array.isArray(rawResult.videoSources)) {
+                    resolvedStreams = rawResult.videoSources.map(function(vs) { return __mergeStreamHeaders2(topHeaders, vs); });
+                  } else if (Array.isArray(rawResult.sources)) {
+                    resolvedStreams = rawResult.sources.map(function(vs) { return __mergeStreamHeaders2(topHeaders, vs); });
                   } else if (rawResult.stream) {
-                    resolvedStreams = [{ url: rawResult.stream, quality: "Auto", headers: rawResult.headers || {} }];
+                    resolvedStreams = [{
+                      url: rawResult.stream,
+                      quality: rawResult.quality || "Auto",
+                      container: rawResult.container || "",
+                      mimeType: rawResult.mimeType || rawResult.mime_type || "",
+                      headers: topHeaders
+                    }];
+                  } else if (rawResult.url || rawResult.link || rawResult.file) {
+                    resolvedStreams = [__mergeStreamHeaders2(topHeaders, rawResult)];
                   }
                   if (Array.isArray(rawResult.subtitles)) resolvedSubtitles = rawResult.subtitles;
                 }
@@ -1591,7 +1651,13 @@ class NuvioJsRunner @Inject constructor(
                     }
                   });
                 }
-                const streamOut = { streams: resolvedStreams, subtitles: resolvedSubtitles };
+                const streamOut = {
+                  streams: resolvedStreams,
+                  subtitles: resolvedSubtitles,
+                  headers: (rawResult && typeof rawResult === "object" && !Array.isArray(rawResult) && rawResult.headers && typeof rawResult.headers === "object")
+                    ? rawResult.headers
+                    : {}
+                };
                 __extractSkipFields(rawResult, streamOut);
                 window.ApertureBridge.submitResult(JSON.stringify(streamOut));
               } catch (e) {
@@ -1969,6 +2035,28 @@ class NuvioJsRunner @Inject constructor(
         private const val MAX_EXTRACTORS_PER_ADDON = 24
         private const val MAX_SCRIPT_CACHE_ENTRIES = 32
 
+        private val KNOWN_CONTAINERS = setOf(
+            "hls", "m3u8", "mp4", "dash", "mpd", "mkv", "webm", "ts", "avi", "flv", "smooth", "ism",
+        )
+
+        private fun parseStreamHeadersMap(obj: JsonObject?): Map<String, String> {
+            if (obj == null) return emptyMap()
+            val out = LinkedHashMap<String, String>()
+            for ((rawKey, rawVal) in obj.entries) {
+                val trimmedKey = rawKey.trim()
+                val valStr = (rawVal as? JsonPrimitive)?.contentOrNull?.trim() ?: continue
+                if (trimmedKey.isEmpty() || valStr.isEmpty()) continue
+                val canonicalKey = when (trimmedKey.lowercase(Locale.ROOT)) {
+                    "referer" -> "Referer"
+                    "origin" -> "Origin"
+                    "user-agent" -> "User-Agent"
+                    else -> trimmedKey
+                }
+                out[canonicalKey] = valStr
+            }
+            return out
+        }
+
         internal fun parseJsResult(
             rawResultJson: String,
             providerId: String,
@@ -1979,6 +2067,7 @@ class NuvioJsRunner @Inject constructor(
                 ?: return emptyList<StreamSource>() to "Invalid response from JS provider."
             val errMsg = (root["error"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
             val rootSkipSegments = SkipSegmentParser.parseFromJsonObject(root)
+            val rootHeaders = parseStreamHeadersMap(root["headers"] as? JsonObject)
             val streamsArr = root["streams"] as? JsonArray
                 ?: return emptyList<StreamSource>() to errMsg
 
@@ -2005,25 +2094,71 @@ class NuvioJsRunner @Inject constructor(
                     .find(qualityText)
                     ?.groupValues?.getOrNull(1)?.toIntOrNull()
                     ?: if (qualityText.contains("4k", ignoreCase = true)) 2160 else 1080
-                val headers = (obj["headers"] as? JsonObject)?.entries
-                    ?.mapNotNull { (k, v) ->
-                        val valStr = (v as? JsonPrimitive)?.contentOrNull?.trim() ?: return@mapNotNull null
-                        if (valStr.isEmpty()) null else k to valStr
-                    }?.toMap().orEmpty()
+
+                val headers = LinkedHashMap<String, String>(rootHeaders).apply {
+                    putAll(parseStreamHeadersMap(obj["headers"] as? JsonObject))
+                    listOf(
+                        "Referer" to listOf("referer", "Referer"),
+                        "Origin" to listOf("origin", "Origin"),
+                        "User-Agent" to listOf("user-agent", "User-Agent", "userAgent"),
+                    ).forEach { (canonical, aliases) ->
+                        if (keys.none { it.equals(canonical, ignoreCase = true) }) {
+                            val fallbackVal = aliases.firstNotNullOfOrNull { alias ->
+                                (obj[alias] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                            }
+                            if (fallbackVal != null) {
+                                put(canonical, fallbackVal)
+                            }
+                        }
+                    }
+                }
+
+                val isM3u8Flag = (obj["isM3U8"] as? JsonPrimitive)?.booleanOrNull == true ||
+                    (obj["isHls"] as? JsonPrimitive)?.booleanOrNull == true
+                val rawContainer = ((obj["container"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["format"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["type"] as? JsonPrimitive)?.contentOrNull?.takeIf {
+                        it.trim().lowercase(Locale.ROOT) in KNOWN_CONTAINERS
+                    })
+                    ?.trim()
+                    .orEmpty()
+                val container = when {
+                    rawContainer.isNotEmpty() -> rawContainer.lowercase(Locale.ROOT)
+                    isM3u8Flag -> "hls"
+                    else -> ""
+                }
+                val mimeType = ((obj["mimeType"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["mime_type"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["mime"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["contentType"] as? JsonPrimitive)?.contentOrNull)
+                    ?.trim()
+                    .orEmpty()
+
                 val streamSkipSegments = SkipSegmentParser.merge(
                     SkipSegmentParser.parseFromJsonObject(obj),
                     rootSkipSegments,
                 )
+                val lowerMime = mimeType.lowercase(Locale.ROOT)
                 val format = when {
                     safeUrl.startsWith("magnet:", ignoreCase = true) -> "MAGNET"
-                    safeUrl.contains(".m3u8", ignoreCase = true) -> "HLS"
-                    safeUrl.contains(".mpd", ignoreCase = true) -> "DASH"
-                    safeUrl.contains(".ism", ignoreCase = true) -> "SMOOTH"
-                    safeUrl.contains(".mkv", ignoreCase = true) -> "MKV"
-                    safeUrl.contains(".webm", ignoreCase = true) -> "WEBM"
-                    safeUrl.contains(".ts", ignoreCase = true) -> "TS"
-                    safeUrl.contains(".avi", ignoreCase = true) -> "AVI"
-                    safeUrl.contains(".flv", ignoreCase = true) -> "FLV"
+                    container == "hls" || container == "m3u8" ||
+                        lowerMime == "application/x-mpegurl" || lowerMime == "application/vnd.apple.mpegurl" ||
+                        safeUrl.contains(".m3u8", ignoreCase = true) -> "HLS"
+                    container == "dash" || container == "mpd" ||
+                        lowerMime == "application/dash+xml" ||
+                        safeUrl.contains(".mpd", ignoreCase = true) -> "DASH"
+                    container == "smooth" || container == "ism" ||
+                        lowerMime == "application/vnd.ms-sstr+xml" ||
+                        safeUrl.contains(".ism", ignoreCase = true) -> "SMOOTH"
+                    container == "mkv" || lowerMime == "video/x-matroska" ||
+                        safeUrl.contains(".mkv", ignoreCase = true) -> "MKV"
+                    container == "webm" || lowerMime == "video/webm" ||
+                        safeUrl.contains(".webm", ignoreCase = true) -> "WEBM"
+                    container == "ts" || lowerMime == "video/mp2t" ||
+                        safeUrl.contains(".ts", ignoreCase = true) -> "TS"
+                    container == "avi" || safeUrl.contains(".avi", ignoreCase = true) -> "AVI"
+                    container == "flv" || safeUrl.contains(".flv", ignoreCase = true) -> "FLV"
+                    container == "mp4" || lowerMime == "video/mp4" -> "MP4"
                     else -> "MP4"
                 }
                 streams.add(
@@ -2038,6 +2173,8 @@ class NuvioJsRunner @Inject constructor(
                         providerName = providerName,
                         headers = headers,
                         skipSegments = streamSkipSegments,
+                        container = container,
+                        mimeType = mimeType,
                     ),
                 )
             }
