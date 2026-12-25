@@ -18,9 +18,11 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +53,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
@@ -68,7 +71,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -85,6 +87,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -106,9 +109,9 @@ import com.aperture.app.domain.model.PlayerUiScale
 import com.aperture.app.domain.model.UserPreferences
 import com.aperture.app.ui.components.ApertureWavyProgressBar
 import com.aperture.app.ui.components.GlassPanel
-import com.aperture.app.ui.components.LocalExpressiveColorTheme
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
+import com.aperture.app.ui.components.RoundIconButton
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.aperturePressScale
 import com.aperture.app.ui.screens.player.ExternalVideoApp
@@ -117,85 +120,28 @@ import com.aperture.app.ui.theme.ApertureColors
 import com.aperture.app.ui.theme.ApertureMotion
 import com.aperture.app.ui.theme.expressivePaletteFor
 
-@Composable
 internal fun SettingsSubMenuHeader(
     title: String,
     subtitle: String,
     onBack: () -> Unit,
     showBackButton: Boolean = true,
 ) {
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         if (showBackButton) {
-            val backShape = if (isExpressive) RoundedCornerShape(14.dp) else CircleShape
-            IconButton(
+            RoundIconButton(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                label = "Back to Settings",
                 onClick = onBack,
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .apertureFocusRing(shape = backShape, borderWidth = 2.dp)
-                    .testTag("settings_submenu_back_button"),
-            ) {
-                val useGlass = LocalUseGlassUi.current
-                val fallbackBorder = ApertureColors.GlassBorder
-                val backRim = remember(useGlass, isExpressive, fallbackBorder) {
-                    if (useGlass) {
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.42f),
-                                Color.White.copy(alpha = 0.12f),
-                                Color.White.copy(alpha = 0.22f),
-                            ),
-                        )
-                    } else {
-                        Brush.verticalGradient(listOf(fallbackBorder, fallbackBorder))
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(backShape)
-                        .background(
-                            when {
-                                isExpressive -> ApertureColors.SecondaryContainer.copy(alpha = 0.85f)
-                                useGlass -> Color(0x8814161D)
-                                else -> ApertureColors.CharcoalElevated
-                            },
-                        )
-                        .border(0.85.dp, backRim, backShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back to Settings",
-                        tint = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = ApertureColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (isExpressive) ApertureColors.TextSecondary else ApertureColors.TextTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.offset(x = (-4).dp).testTag("settings_submenu_back_button"),
             )
         }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineLarge,
+            color = ApertureColors.TextPrimary,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = ApertureColors.TextTertiary)
     }
 }
 
@@ -1328,14 +1274,15 @@ internal fun StorageSubMenu(
     onOpenHiddenCategories: () -> Unit,
     onSaveDataJson: () -> Unit,
     onShareDataJson: () -> Unit,
+    onRestoreData: () -> Unit,
     onOpenLogs: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        SettingsSection(title = "Storage & History") {
+        SettingsSection(title = "Storage") {
             SettingsValueRow(
                 icon = Icons.Rounded.Storage,
-                title = "Cached Images & Metadata",
-                subtitle = "Tap to recalculate size",
+                title = "Cached images and details",
+                subtitle = "Tap to measure again",
                 value = cacheSize,
                 onClick = onRefreshCache,
                 modifier = Modifier.testTag("settings_cache_size"),
@@ -1343,8 +1290,8 @@ internal fun StorageSubMenu(
             SettingsDivider()
             SettingsValueRow(
                 icon = Icons.Rounded.CleaningServices,
-                title = "Clear Cache",
-                subtitle = "Remove cached posters and feed metadata",
+                title = "Clear cache",
+                subtitle = "Posters and catalogs load again when needed",
                 value = "Clear",
                 onClick = onClearCache,
                 modifier = Modifier.testTag("settings_clear_cache"),
@@ -1352,7 +1299,7 @@ internal fun StorageSubMenu(
             SettingsDivider()
             SettingsValueRow(
                 icon = Icons.Rounded.History,
-                title = "Clear Watch History",
+                title = "Clear watch history",
                 subtitle = "Reset Continue Watching and watched progress",
                 value = "Reset",
                 valueColor = ApertureColors.ErrorRed,
@@ -1362,7 +1309,7 @@ internal fun StorageSubMenu(
             SettingsDivider()
             SettingsValueRow(
                 icon = Icons.Rounded.SearchOff,
-                title = "Clear Recent Searches",
+                title = "Clear recent searches",
                 subtitle = "Remove saved search terms",
                 value = "Reset",
                 valueColor = ApertureColors.ErrorRed,
@@ -1372,19 +1319,19 @@ internal fun StorageSubMenu(
             SettingsDivider()
             SettingsValueRow(
                 icon = Icons.Rounded.VisibilityOff,
-                title = "Hidden Categories",
-                subtitle = "Restore MovieBox Aperture rows you removed from Home",
+                title = "Hidden categories",
+                subtitle = "Bring back rows you removed from Home",
                 value = if (hiddenCount == 0) "None" else "$hiddenCount hidden",
                 onClick = onOpenHiddenCategories,
                 modifier = Modifier.testTag("settings_hidden_categories"),
             )
         }
 
-        SettingsSection(title = "Export Your Data") {
+        SettingsSection(title = "Backup") {
             SettingsValueRow(
                 icon = Icons.Rounded.Download,
-                title = "Save Data as JSON",
-                subtitle = "Export watchlist, favorites, watch history & addons to any folder (Trakt / Simkl compatible)",
+                title = "Save a backup",
+                subtitle = "Watchlist, favorites, history and addons in one file",
                 value = "Save",
                 onClick = onSaveDataJson,
                 modifier = Modifier.testTag("settings_export_json_save"),
@@ -1392,19 +1339,28 @@ internal fun StorageSubMenu(
             SettingsDivider()
             SettingsValueRow(
                 icon = Icons.Rounded.Share,
-                title = "Share Data JSON",
-                subtitle = "Send or save your JSON export via another app",
+                title = "Share a backup",
+                subtitle = "Send the file to another app or device",
                 value = "Share",
                 onClick = onShareDataJson,
                 modifier = Modifier.testTag("settings_export_json_share"),
+            )
+            SettingsDivider()
+            SettingsValueRow(
+                icon = Icons.Rounded.Restore,
+                title = "Restore a backup",
+                subtitle = "Adds a saved backup to this profile",
+                value = "Choose",
+                onClick = onRestoreData,
+                modifier = Modifier.testTag("settings_import_json"),
             )
         }
 
         SettingsSection(title = "Diagnostics") {
             SettingsValueRow(
                 icon = Icons.Rounded.BugReport,
-                title = "App & Crash Logs",
-                subtitle = "Inspect, copy, or share full runtime logs",
+                title = "App and crash logs",
+                subtitle = "Read, copy or share them",
                 value = logSize,
                 onClick = onOpenLogs,
                 modifier = Modifier.testTag("settings_view_logs"),
@@ -1547,25 +1503,25 @@ internal fun AboutDeveloperSubMenu(
     }
 }
 
-@Composable
 internal fun SettingsSection(
     title: String,
     content: @Composable () -> Unit,
 ) {
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (isExpressive) FontWeight.Bold else FontWeight.SemiBold,
-            color = if (isExpressive) ApertureColors.AccentWhite else ApertureColors.TextSecondary,
-            modifier = Modifier.padding(start = 6.dp),
+            style = MaterialTheme.typography.titleSmall,
+            color = ApertureColors.TextSecondary,
+            modifier = Modifier.padding(start = 16.dp),
         )
-        GlassPanel(shape = RoundedCornerShape(if (isExpressive) 26.dp else 20.dp)) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                content()
-            }
-        }
+        SettingsPanel(content)
+    }
+}
+
+@Composable
+internal fun SettingsPanel(content: @Composable () -> Unit) {
+    GlassPanel(shape = RoundedCornerShape(26.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) { content() }
     }
 }
 
@@ -1573,50 +1529,17 @@ internal fun SettingsSection(
 internal fun SettingsDivider() {
     HorizontalDivider(
         color = ApertureColors.GlassBorderSubtle,
-        modifier = Modifier.padding(start = 60.dp),
+        modifier = Modifier.padding(start = 64.dp),
     )
 }
 
-@Composable
 internal fun SettingsLeadingIcon(icon: ImageVector) {
-    val useGlass = LocalUseGlassUi.current
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    val iconShape = RoundedCornerShape(if (isExpressive) 12.dp else 10.dp)
-    val fallbackBorder = ApertureColors.GlassBorderSubtle
-    val iconRim = remember(useGlass, isExpressive, fallbackBorder) {
-        if (useGlass) {
-            Brush.verticalGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = if (isExpressive) 0.40f else 0.34f),
-                    Color.White.copy(alpha = 0.10f),
-                    Color.White.copy(alpha = 0.16f),
-                ),
-            )
-        } else {
-            Brush.verticalGradient(listOf(fallbackBorder, fallbackBorder))
-        }
-    }
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .clip(iconShape)
-            .background(
-                when {
-                    isExpressive -> ApertureColors.SecondaryContainer.copy(alpha = 0.86f)
-                    useGlass -> Color.White.copy(alpha = 0.10f)
-                    else -> ApertureColors.CharcoalElevated
-                },
-            )
-            .border(0.75.dp, iconRim, iconShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
-            modifier = Modifier.size(18.dp),
-        )
-    }
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = ApertureColors.TextSecondary,
+        modifier = Modifier.padding(horizontal = 4.dp).size(24.dp),
+    )
 }
 
 @Composable
@@ -1632,16 +1555,16 @@ internal fun SettingsToggleRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 60.dp)
-            .apertureFocusRing(shape = RoundedCornerShape(14.dp))
+            .defaultMinSize(minHeight = 66.dp)
+            .apertureFocusRing(shape = RoundedCornerShape(20.dp))
             .clickable { onCheckedChange(!checked) }
             .padding(horizontal = 14.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SettingsLeadingIcon(icon)
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = ApertureColors.TextPrimary)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = ApertureColors.TextPrimary)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ApertureColors.TextTertiary)
         }
         Switch(
@@ -1677,49 +1600,32 @@ internal fun SettingsValueRow(
     subtitle: String? = null,
     valueColor: Color = Color.Unspecified,
 ) {
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    val resolvedValueColor = when {
-        valueColor != Color.Unspecified -> valueColor
-        isExpressive -> ApertureColors.OnSecondaryContainer
-        else -> ApertureColors.TextSecondary
-    }
+    val resolvedValueColor = valueColor.takeOrElse { ApertureColors.TextSecondary }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
-            .apertureFocusRing(shape = RoundedCornerShape(14.dp))
+            .defaultMinSize(minHeight = 66.dp)
+            .apertureFocusRing(shape = RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SettingsLeadingIcon(icon)
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = ApertureColors.TextPrimary)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = ApertureColors.TextPrimary)
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ApertureColors.TextTertiary)
             }
         }
-        val useGlass = LocalUseGlassUi.current
-        Surface(
-            shape = RoundedCornerShape(if (isExpressive || useGlass) 50 else 10),
-            color = when {
-                isExpressive -> ApertureColors.SecondaryContainer.copy(alpha = 0.86f)
-                useGlass -> Color.White.copy(alpha = 0.11f)
-                else -> ApertureColors.CharcoalElevated
-            },
-            border = BorderStroke(
-                0.7.dp,
-                if (useGlass) Color.White.copy(alpha = 0.24f) else ApertureColors.GlassBorderSubtle,
-            ),
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelMedium,
-                color = resolvedValueColor,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-            )
-        }
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelLarge,
+            color = resolvedValueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 160.dp),
+        )
     }
 }
 

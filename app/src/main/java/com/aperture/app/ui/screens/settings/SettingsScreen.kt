@@ -18,11 +18,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,14 +29,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -63,6 +59,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -96,17 +94,17 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.BuildConfig
 import com.aperture.app.data.logging.DiagnosticsLogFilter
+import com.aperture.app.data.repository.ApertureUserDataExport
+import com.aperture.app.data.repository.UserDataExportRepository.Companion.missingAddons
 import com.aperture.app.data.update.UpdateCheckState
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ExpressiveColorTheme
 import com.aperture.app.ui.components.GlassPanel
-import com.aperture.app.ui.components.LocalExpressiveColorTheme
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.ProfileAvatar
 import com.aperture.app.ui.components.apertureFocusRing
-import com.aperture.app.ui.components.aperturePressScale
 import com.aperture.app.ui.theme.ApertureColors
 import com.aperture.app.ui.theme.ApertureMotion
 import java.io.File
@@ -116,14 +114,14 @@ private enum class SettingsSubMenu(
     val subtitle: String,
 ) {
     HUB("Settings", "Everything organized cleanly in one place"),
-    ACCOUNT("Account & Profiles", "Cloud sync, Google Sign-In, and watch profiles"),
-    APPEARANCE("Appearance & UI", "Switch between M3 Expressive, Glass, and Classic"),
-    PLAYBACK("Playback & Subtitles", "Quality, audio, speed, aspect ratio, and captions"),
-    GESTURES("Gestures & Controls", "Touch swipes, hold for 2x, seek step, and timer"),
+    ACCOUNT("Account and profiles", "Sync and watch profiles"),
+    APPEARANCE("Appearance", "Style and colors"),
+    PLAYBACK("Playback and subtitles", "Quality, audio, speed and captions"),
+    GESTURES("Gestures", "Swipes, hold for 2x and seek step"),
     ADDONS("Addons", "Movies & TV, Anime, Repositories & more"),
-    SAFETY("Content & Safety", "NSFW / 18+ content filtering"),
-    STORAGE("Storage & Diagnostics", "Cache, watch history, hidden categories, and logs"),
-    ABOUT("About & Developer", "App version, links, and creator channels"),
+    SAFETY("Content safety", "Filtering of 18+ content"),
+    STORAGE("Storage and backup", "Cache, history, backups and logs"),
+    ABOUT("About", "Version, updates and links"),
 }
 
 @Composable
@@ -176,6 +174,24 @@ fun SettingsScreen(
         }
     }
 
+    var pendingBackup by remember { mutableStateOf<ApertureUserDataExport?>(null) }
+    val importJsonLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            viewModel.readBackup(uri) { result ->
+                result.onSuccess { pendingBackup = it }
+                    .onFailure { statusBanner = it.message ?: "Could not read this file" }
+            }
+        }
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(statusBanner) {
+        statusBanner?.let {
+            snackbarHostState.showSnackbar(it)
+            statusBanner = null
+        }
+    }
+
     val density = LocalDensity.current
     val swipeBackThresholdPx = remember(density) { with(density) { 80.dp.toPx() } }
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
@@ -222,8 +238,6 @@ fun SettingsScreen(
             val title: String,
             val summary: String,
             val icon: ImageVector,
-            val badge: String?,
-            val accentSlot: Int,
             val testTag: String,
             val leadingSlot: (@Composable () -> Unit)? = null,
         )
@@ -240,21 +254,18 @@ fun SettingsScreen(
             prefs.holdTo2xEnabled,
         ).count { it }
         val enabledAddonsCount = installedAddons.count { it.isEnabled }
-        val addonsEcoCount = installedAddons.map { it.manifest.resolvedEcosystem }.distinct().size
 
         val hubBoxes = buildList {
             add(
                 HubBoxSpec(
                     menu = SettingsSubMenu.ACCOUNT,
-                    title = "Account & Profiles",
+                    title = "Account and profiles",
                     summary = if (accountSession.signedIn) {
-                        "${accountSession.effectiveDisplayName} • ${accountSession.profiles.size} profile(s)"
+                        "${accountSession.effectiveDisplayName}"
                     } else {
-                        "Guest • Sign in with Google for cloud sync & profiles"
+                        "Sign in to sync across devices"
                     },
                     icon = Icons.Rounded.AccountCircle,
-                    badge = if (accountSession.signedIn) "Synced" else "Guest",
-                    accentSlot = 0,
                     testTag = "settings_box_account",
                     leadingSlot = if (accountSession.signedIn) {
                         {
@@ -275,33 +286,27 @@ fun SettingsScreen(
             add(
                 HubBoxSpec(
                     menu = SettingsSubMenu.APPEARANCE,
-                    title = "Appearance & UI",
-                    summary = "${currentUiStyle.label} interface • $surfaceSummary",
+                    title = "Appearance",
+                    summary = "${currentUiStyle.label}, $surfaceSummary",
                     icon = if (currentUiStyle == ApertureUiStyle.CLASSIC) Icons.Rounded.Layers else Icons.Rounded.AutoAwesome,
-                    badge = if (currentUiStyle == ApertureUiStyle.EXPRESSIVE) activeColorTheme.label else currentUiStyle.label,
-                    accentSlot = 1,
                     testTag = "settings_box_appearance",
                 ),
             )
             add(
                 HubBoxSpec(
                     menu = SettingsSubMenu.PLAYBACK,
-                    title = "Playback & Subtitles",
-                    summary = "${prefs.playerTargetName} • ${prefs.preferredQuality} • ${prefs.defaultPlaybackSpeed}x",
+                    title = "Playback and subtitles",
+                    summary = "${prefs.playerTargetName}, ${prefs.preferredQuality} quality",
                     icon = Icons.Rounded.PlayCircleOutline,
-                    badge = prefs.preferredQuality,
-                    accentSlot = 2,
                     testTag = "settings_box_playback",
                 ),
             )
             add(
                 HubBoxSpec(
                     menu = SettingsSubMenu.GESTURES,
-                    title = "Gestures & Controls",
-                    summary = "$activeGestureCount touch gestures active • ${prefs.seekStepSeconds}s skip step",
+                    title = "Gestures",
+                    summary = "$activeGestureCount on, ${prefs.seekStepSeconds}s seek step",
                     icon = Icons.Rounded.TouchApp,
-                    badge = "${prefs.seekStepSeconds}s",
-                    accentSlot = 0,
                     testTag = "settings_box_gestures",
                 ),
             )
@@ -310,13 +315,11 @@ fun SettingsScreen(
                     menu = SettingsSubMenu.ADDONS,
                     title = "Addons",
                     summary = if (installedAddons.isEmpty()) {
-                        "Movies & TV, Anime & Repositories"
+                        "Add sources for films, series and anime"
                     } else {
-                        "$enabledAddonsCount of ${installedAddons.size} active • $addonsEcoCount ecosystem${if (addonsEcoCount == 1) "" else "s"}"
+                        "$enabledAddonsCount of ${installedAddons.size} on"
                     },
                     icon = Icons.Rounded.Extension,
-                    badge = "${installedAddons.size}",
-                    accentSlot = 1,
                     testTag = "settings_box_addons",
                 ),
             )
@@ -324,15 +327,13 @@ fun SettingsScreen(
                 add(
                     HubBoxSpec(
                         menu = SettingsSubMenu.SAFETY,
-                        title = "Content & Safety",
+                        title = "Content safety",
                         summary = if (prefs.allowNsfwContent) {
-                            "18+ / NSFW posters and playback enabled"
+                            "18+ content is shown"
                         } else {
-                            "Strict safety active — NSFW blocked everywhere"
+                            "18+ content is hidden"
                         },
                         icon = Icons.Rounded.Shield,
-                        badge = if (prefs.allowNsfwContent) "18+" else "Safe",
-                        accentSlot = 2,
                         testTag = "settings_box_safety",
                     ),
                 )
@@ -340,26 +341,22 @@ fun SettingsScreen(
             add(
                 HubBoxSpec(
                     menu = SettingsSubMenu.STORAGE,
-                    title = "Storage & Diagnostics",
-                    summary = "$cacheSize cache • ${hiddenCategories.size} hidden • Logs $logSize",
+                    title = "Storage and backup",
+                    summary = "$cacheSize cached",
                     icon = Icons.Rounded.Storage,
-                    badge = cacheSize,
-                    accentSlot = 0,
                     testTag = "settings_box_storage",
                 ),
             )
             add(
                 HubBoxSpec(
                     menu = SettingsSubMenu.ABOUT,
-                    title = "About & Developer",
+                    title = "About",
                     summary = if (updateState is UpdateCheckState.UpdateAvailable) {
-                        "Update v${(updateState as UpdateCheckState.UpdateAvailable).info.latestVersion} available on GitHub"
+                        "Update v${(updateState as UpdateCheckState.UpdateAvailable).info.latestVersion} is available"
                     } else {
-                        "Aperture v${BuildConfig.VERSION_NAME} • Updates & Developer"
+                        "Version ${BuildConfig.VERSION_NAME}"
                     },
                     icon = Icons.Rounded.Info,
-                    badge = if (updateState is UpdateCheckState.UpdateAvailable) "Update" else "v${BuildConfig.VERSION_NAME}",
-                    accentSlot = 1,
                     testTag = "settings_box_about",
                 ),
             )
@@ -562,6 +559,10 @@ fun SettingsScreen(
                                 }
                             }
                         },
+                        onRestoreData = {
+                            runCatching { importJsonLauncher.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }
+                                .onFailure { statusBanner = "No file picker on this device" }
+                        },
                         onOpenLogs = {
                             viewModel.refreshLogs()
                             showLogsDialog = true
@@ -633,72 +634,43 @@ fun SettingsScreen(
                         end = horizontalPadding,
                         bottom = 118.dp,
                     ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     item(key = "settings_header") {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                            modifier = Modifier.padding(bottom = 6.dp),
-                        ) {
-                            Text(
-                                text = "Settings",
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = ApertureColors.TextPrimary,
-                            )
-                            Text(
-                                text = statusBanner ?: "Open any category box below to customize Aperture",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (statusBanner != null) ApertureColors.AccentWhite else ApertureColors.TextTertiary,
-                            )
-                        }
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = ApertureColors.TextPrimary,
+                            modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
+                        )
                     }
 
-                    if (isTablet) {
-                        val boxRows = hubBoxes.chunked(2)
-                        boxRows.forEachIndexed { rowIdx, pair ->
-                                item(key = "hub_row_$rowIdx") {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        pair.forEach { box ->
-                                            SettingsHubBoxCard(
-                                                title = box.title,
-                                                summary = box.summary,
-                                                icon = box.icon,
-                                                badge = box.badge,
-                                                accentSlot = box.accentSlot,
-                                                onClick = { activeMenu = box.menu },
-                                                leadingSlot = box.leadingSlot,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag(box.testTag),
-                                            )
-                                        }
-                                        if (pair.size == 1) {
-                                            Spacer(modifier = Modifier.weight(1f))
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            hubBoxes.forEach { box ->
-                                item(key = box.testTag) {
-                                    SettingsHubBoxCard(
-                                        title = box.title,
-                                        summary = box.summary,
-                                        icon = box.icon,
-                                        badge = box.badge,
-                                        accentSlot = box.accentSlot,
-                                        onClick = { activeMenu = box.menu },
-                                        leadingSlot = box.leadingSlot,
-                                        modifier = Modifier.testTag(box.testTag),
-                                    )
-                                }
+                    val columns = if (isTablet) hubBoxes.chunked((hubBoxes.size + 1) / 2) else listOf(hubBoxes.take(1), hubBoxes.drop(1))
+                    val panels = @Composable { boxes: List<HubBoxSpec> ->
+                        SettingsPanel {
+                            boxes.forEachIndexed { index, box ->
+                                if (index > 0) SettingsDivider()
+                                SettingsHubRow(
+                                    title = box.title,
+                                    summary = box.summary,
+                                    icon = box.icon,
+                                    onClick = { activeMenu = box.menu },
+                                    leadingSlot = box.leadingSlot,
+                                    modifier = Modifier.testTag(box.testTag),
+                                )
                             }
                         }
                     }
+                    if (isTablet) {
+                        item(key = "settings_panels") {
+                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                columns.forEach { boxes -> Box(Modifier.weight(1f)) { panels(boxes) } }
+                            }
+                        }
+                    } else {
+                        columns.forEachIndexed { index, boxes -> item(key = "settings_panel_$index") { panels(boxes) } }
+                    }
+                }
                 } else {
                     val swipeBackModifier = if (!isTv) {
                         Modifier.pointerInput(menu) {
@@ -733,13 +705,13 @@ fun SettingsScreen(
                             end = horizontalPadding,
                             bottom = 118.dp,
                         ),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
                         if (menu != SettingsSubMenu.ADDONS) {
                             item(key = "submenu_header") {
                                 SettingsSubMenuHeader(
                                     title = menu.title,
-                                    subtitle = statusBanner ?: menu.subtitle,
+                                    subtitle = menu.subtitle,
                                     onBack = { activeMenu = SettingsSubMenu.HUB },
                                 )
                             }
@@ -752,6 +724,51 @@ fun SettingsScreen(
                 }
             }
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 104.dp),
+        )
+    }
+
+    pendingBackup?.let { backup ->
+        val newAddons = backup.missingAddons(installedAddons.map { it.manifest.id }.toSet())
+        AlertDialog(
+            onDismissRequest = { pendingBackup = null },
+            containerColor = ApertureColors.CharcoalElevated,
+            title = { Text("Restore this backup?", color = ApertureColors.TextPrimary) },
+            text = {
+                Text(
+                    text = buildString {
+                        append("${backup.summary.watchlistCount} in watchlist, ${backup.summary.favoritesCount} favorites and ")
+                        append("${backup.summary.watchHistoryCount} watched items are added to this profile. Nothing is removed.")
+                        if (newAddons.isNotEmpty()) {
+                            append("\n\nThese addons are installed. Only continue if you trust them:\n")
+                            append(newAddons.joinToString("\n") { it.name })
+                        }
+                    },
+                    color = ApertureColors.TextSecondary,
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingBackup = null
+                    viewModel.restoreBackup(backup) { result ->
+                        statusBanner = result.fold(
+                            onSuccess = { failed ->
+                                if (failed.isEmpty()) "Backup restored" else "Restored, but these addons failed: ${failed.joinToString()}"
+                            },
+                            onFailure = { it.message ?: "Could not restore this backup" },
+                        )
+                    }
+                }) { Text("Restore", color = ApertureColors.AccentWhite) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingBackup = null }) { Text("Cancel", color = ApertureColors.TextSecondary) }
+            },
+        )
+    }
 
     if (showClearHistoryDialog) {
         AlertDialog(
@@ -1019,147 +1036,55 @@ fun SettingsScreen(
     }
 }
 
-@Composable
-private fun SettingsHubBoxCard(
+private fun SettingsHubRow(
     title: String,
     summary: String,
     icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    badge: String? = null,
-    accentSlot: Int = 0,
-    selected: Boolean = false,
     leadingSlot: (@Composable () -> Unit)? = null,
 ) {
-    val useGlass = LocalUseGlassUi.current
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    val shape = RoundedCornerShape(
-        when {
-            isExpressive -> 24.dp
-            useGlass -> 22.dp
-            else -> 18.dp
-        },
-    )
-    val interactionSource = remember { MutableInteractionSource() }
-    val (containerTone, contentTone) = when {
-        !isExpressive -> ApertureColors.CharcoalElevated to ApertureColors.AccentWhite
-        accentSlot % 3 == 0 -> ApertureColors.AccentContainer to ApertureColors.OnAccentContainer
-        accentSlot % 3 == 1 -> ApertureColors.SecondaryContainer to ApertureColors.OnSecondaryContainer
-        else -> ApertureColors.TertiaryContainer to ApertureColors.OnTertiaryContainer
-    }
-    val cardBackground = when {
-        selected && isExpressive -> ApertureColors.AccentContainer.copy(alpha = 0.72f)
-        selected -> ApertureColors.CharcoalElevated
-        else -> Color.Unspecified
-    }
-    val cardBorder = when {
-        selected && isExpressive -> ApertureColors.AccentWhite.copy(alpha = 0.65f)
-        selected -> ApertureColors.GlassBorder
-        else -> Color.Unspecified
-    }
-
-    GlassPanel(
-        shape = shape,
-        backgroundColor = cardBackground,
-        borderColor = cardBorder,
+    val shape = RoundedCornerShape(22.dp)
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .aperturePressScale(interactionSource = interactionSource)
+            .defaultMinSize(minHeight = 76.dp)
             .apertureFocusRing(shape = shape)
             .clip(shape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(),
-                onClick = onClick,
-            ),
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 72.dp)
-                .padding(horizontal = 14.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            if (leadingSlot != null) {
-                leadingSlot()
-            } else {
-                val iconShape = RoundedCornerShape(if (isExpressive) 16.dp else 14.dp)
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(iconShape)
-                        .background(
-                            when {
-                                isExpressive -> containerTone
-                                useGlass -> Color.White.copy(alpha = 0.09f)
-                                else -> ApertureColors.CharcoalElevated
-                            },
-                        )
-                        .border(0.65.dp, ApertureColors.GlassBorderSubtle, iconShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = contentTone,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+        if (leadingSlot != null) {
+            leadingSlot()
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(ApertureColors.AccentContainer),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ApertureColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (selected) ApertureColors.TextSecondary else ApertureColors.TextTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Icon(icon, contentDescription = null, tint = ApertureColors.OnAccentContainer, modifier = Modifier.size(23.dp))
             }
-
-            if (!badge.isNullOrBlank()) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(
-                            when {
-                                isExpressive -> containerTone
-                                useGlass -> Color.White.copy(alpha = 0.10f)
-                                else -> ApertureColors.CharcoalElevated
-                            },
-                        )
-                        .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(50))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = badge,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = contentTone,
-                        maxLines = 1,
-                    )
-                }
-            }
-
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = "Open $title",
-                tint = if (selected) ApertureColors.AccentWhite else ApertureColors.TextSecondary,
-                modifier = Modifier.size(20.dp),
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = ApertureColors.TextPrimary)
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = ApertureColors.TextTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = ApertureColors.TextTertiary,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
