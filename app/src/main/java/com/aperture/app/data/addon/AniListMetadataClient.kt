@@ -78,9 +78,9 @@ data class AniListMediaMeta(
         val yearLabel = seasonYear?.toString().orEmpty()
         val isManga = mediaType == AniListMediaType.MANGA
         val badge = when {
-            isManga && (chapters ?: 0) > 0 -> "${chapters}CH"
-            isManga && status == "RELEASING" -> "ONGOING"
-            isManga && format == "ONE_SHOT" -> "ONE-SHOT"
+            isManga && (chapters ?: 0) > 0 -> "$chapters ch"
+            isManga && status == "RELEASING" -> "Ongoing"
+            isManga && format == "ONE_SHOT" -> "One-shot"
             status == "RELEASING" -> "Airing"
             format == "MOVIE" -> "Movie"
             episodes > 1 -> "$episodes eps"

@@ -754,6 +754,7 @@ private fun StepDelayChip(label: String, onClick: () -> Unit) {
     }
 }
 
+@Composable
 private fun SheetOptionRow(
     title: String,
     subtitle: String? = null,

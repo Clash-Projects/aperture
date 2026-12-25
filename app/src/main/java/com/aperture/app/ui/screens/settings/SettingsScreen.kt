@@ -1034,6 +1034,7 @@ fun SettingsScreen(
     }
 }
 
+@Composable
 private fun SettingsHubRow(
     title: String,
     summary: String,

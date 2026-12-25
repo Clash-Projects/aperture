@@ -632,7 +632,7 @@ class AddonValidatorTest {
         assertEquals(1, page.items.size)
         val item = page.items.first()
         assertEquals(com.aperture.app.domain.model.MediaCategory.MANGA, item.category)
-        assertEquals("376CH", item.cornerBadge)
+        assertEquals("376 ch", item.cornerBadge)
         val meta = page.metaById["30002"]
         assertNotNull(meta)
         assertEquals(AniListMediaType.MANGA, meta!!.mediaType)

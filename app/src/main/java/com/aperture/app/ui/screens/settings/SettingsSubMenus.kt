@@ -120,6 +120,7 @@ import com.aperture.app.ui.theme.ApertureColors
 import com.aperture.app.ui.theme.ApertureMotion
 import com.aperture.app.ui.theme.expressivePaletteFor
 
+@Composable
 internal fun SettingsSubMenuHeader(
     title: String,
     subtitle: String,
@@ -1503,6 +1504,7 @@ internal fun AboutDeveloperSubMenu(
     }
 }
 
+@Composable
 internal fun SettingsSection(
     title: String,
     content: @Composable () -> Unit,
@@ -1533,6 +1535,7 @@ internal fun SettingsDivider() {
     )
 }
 
+@Composable
 internal fun SettingsLeadingIcon(icon: ImageVector) {
     Icon(
         imageVector = icon,
