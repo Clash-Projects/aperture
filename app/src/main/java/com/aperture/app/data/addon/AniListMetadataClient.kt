@@ -7,6 +7,9 @@ import com.aperture.app.domain.model.HomeSection
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.domain.model.deduplicatedByName
+import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -20,14 +23,12 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.util.Locale
-import javax.inject.Inject
-import javax.inject.Singleton
 
 enum class AniListMediaType { ANIME, MANGA }
 
@@ -65,6 +66,10 @@ data class AniListMediaMeta(
     val cast: List<CastMember> = emptyList(),
     val streamingEpisodes: List<AniListStreamingEpisode> = emptyList(),
     val isAdult: Boolean = false,
+    val nextAiringEpisode: Int? = null,
+    val nextAiringAtSec: Long? = null,
+    val trailerUrl: String = "",
+    val related: List<MediaItem> = emptyList(),
 ) {
     fun toMediaItem(): MediaItem {
         val ratingLabel = averageScore?.takeIf { it > 0 }?.let {
@@ -561,6 +566,7 @@ class AniListMetadataClient @Inject constructor(
             duration
             nextAiringEpisode {
               episode
+              airingAt
             }
             averageScore
             season
@@ -607,12 +613,35 @@ class AniListMetadataClient @Inject constructor(
             }
         """.trimIndent()
 
+        private val CARD_FIELDS = """
+            id
+            type
+            title { english romaji native }
+            averageScore
+            seasonYear
+            startDate { year }
+            format
+            status
+            genres
+            isAdult
+            bannerImage
+            coverImage { extraLarge large }
+        """.trimIndent()
+
+        // Only for a single title: AniList rejects these on list queries as too complex.
+        private val DETAIL_ONLY_FIELDS = """
+            trailer { id site }
+            relations { edges { relationType(version: 2) node { $CARD_FIELDS } } }
+            recommendations(sort: RATING_DESC, perPage: 16) { nodes { mediaRecommendation { $CARD_FIELDS } } }
+        """.trimIndent()
+
         private fun buildDetailQuery(mediaType: AniListMediaType?): String {
             val typeArg = mediaType?.let { ", type: ${it.name}" }.orEmpty()
             return """
                 query (${'$'}id: Int) {
                   Media(id: ${'$'}id$typeArg) {
                     $MEDIA_FIELDS
+                    $DETAIL_ONLY_FIELDS
                   }
                 }
             """.trimIndent()
@@ -810,8 +839,51 @@ class AniListMetadataClient @Inject constructor(
             val meta = parseMediaObject(mediaObj, defaultMediaType) ?: return null
             if (!allowNsfwContent && (meta.isAdult || hasBlockedSafeGenre(meta.genres))) return null
             if (!allowNsfwContent && !ContentSafetyFilter.isSafe(meta.toMediaItem())) return null
-            return meta
+            return meta.copy(
+                trailerUrl = parseTrailerUrl(mediaObj["trailer"] as? JsonObject),
+                related = parseRelated(mediaObj, allowNsfwContent),
+            )
         }
+
+        private fun parseTrailerUrl(trailer: JsonObject?): String {
+            val id = trailer?.string("id").orEmpty().trim()
+            if (!TRAILER_ID.matches(id)) return ""
+            return when (trailer?.string("site")?.lowercase(Locale.ROOT)) {
+                "youtube" -> "https://www.youtube.com/watch?v=$id"
+                "dailymotion" -> "https://www.dailymotion.com/video/$id"
+                else -> ""
+            }
+        }
+
+        /** Sequels and other direct relations first, then what AniList users recommend. */
+        private fun parseRelated(media: JsonObject, allowNsfwContent: Boolean): List<MediaItem> {
+            val relations = ((media["relations"] as? JsonObject)?.get("edges") as? JsonArray).orEmpty().mapNotNull { el ->
+                val edge = el as? JsonObject ?: return@mapNotNull null
+                val label = RELATION_LABELS[edge.string("relationType")] ?: return@mapNotNull null
+                (edge["node"] as? JsonObject)?.let { it to label }
+            }
+            val recommendations = ((media["recommendations"] as? JsonObject)?.get("nodes") as? JsonArray).orEmpty()
+                .mapNotNull { ((it as? JsonObject)?.get("mediaRecommendation") as? JsonObject)?.let { node -> node to "" } }
+            return (relations + recommendations).mapNotNull { (node, label) ->
+                val meta = parseMediaObject(node) ?: return@mapNotNull null
+                if (!allowNsfwContent && (meta.isAdult || hasBlockedSafeGenre(meta.genres))) return@mapNotNull null
+                val item = meta.toMediaItem().copy(cornerBadge = label)
+                item.takeIf { allowNsfwContent || ContentSafetyFilter.isSafe(it) }
+            }.distinctBy { it.id }
+        }
+
+        private val TRAILER_ID = Regex("[A-Za-z0-9_-]{5,20}")
+
+        private val RELATION_LABELS = mapOf(
+            "SEQUEL" to "Sequel",
+            "PREQUEL" to "Prequel",
+            "SIDE_STORY" to "Side story",
+            "SPIN_OFF" to "Spin-off",
+            "PARENT" to "Main story",
+            "ALTERNATIVE" to "Alternative",
+            "ADAPTATION" to "Adaptation",
+            "SOURCE" to "Source",
+        )
 
         private fun parseMediaObject(
             obj: JsonObject,
@@ -844,7 +916,8 @@ class AniListMetadataClient @Inject constructor(
                 .normalizeHttps()
             val backdrop = obj.string("bannerImage").orEmpty().normalizeHttps()
 
-            val nextEp = (obj["nextAiringEpisode"] as? JsonObject)?.int("episode")
+            val nextAiring = obj["nextAiringEpisode"] as? JsonObject
+            val nextEp = nextAiring?.int("episode")
             val airedEps = nextEp?.minus(1)?.takeIf { it > 0 }
             val chaptersCount = obj.int("chapters")?.takeIf { it > 0 }
             val volumesCount = obj.int("volumes")?.takeIf { it > 0 }
@@ -946,6 +1019,8 @@ class AniListMetadataClient @Inject constructor(
                 cast = cast,
                 streamingEpisodes = streamingEpisodes,
                 isAdult = obj.bool("isAdult") ?: false,
+                nextAiringEpisode = nextEp,
+                nextAiringAtSec = (nextAiring?.get("airingAt") as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 },
             )
         }
 

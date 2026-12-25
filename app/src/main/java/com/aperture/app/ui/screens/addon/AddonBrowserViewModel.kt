@@ -1944,7 +1944,7 @@ class AddonBrowserViewModel @Inject constructor(
 
             val anilistId = cachedMeta?.anilistId ?: item.id.toIntOrNull()
             val metaJob = async {
-                if (useAniList && (cachedMeta == null || (!isManga && cachedMeta.streamingEpisodes.isEmpty()) || cachedMeta.cast.isEmpty()) && anilistId != null && anilistId > 0) {
+                if (useAniList && (cachedMeta == null || (!isManga && cachedMeta.streamingEpisodes.isEmpty()) || cachedMeta.cast.isEmpty() || cachedMeta.related.isEmpty()) && anilistId != null && anilistId > 0) {
                     aniListMetadataClient.fetchMediaDetail(anilistId, allowNsfwContent = safe, mediaType = mediaType)
                         ?.also { aniListMetaCache[item.id] = it }
                         ?: cachedMeta
