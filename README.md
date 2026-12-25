@@ -27,21 +27,24 @@ By default, Aperture ships with **no bundled media files or preloaded streams**�
 
 ### Design & Adaptive Layouts
 - **Material 3 Expressive UI (Default):** Tactile spring animations, frosted-glass containers, wavy progress indicators, and expressive typography across four color palettes—**Dynamic** (Material You wallpaper colors on Android 12+), **Google Default**, **Gray**, and **Black**.
-- **Glass & Classic Modes:** Switch anytime in **Settings → Appearance & UI** between **M3 Expressive**, frosted **Glass** (with tab-swipe gestures and an interactive floating dock), and minimal **Classic** surfaces.
-- **Phone, Tablet & TV Optimized:** Automatically adapts from a single-handed bottom dock on phones to multi-column grids and a full-screen two-pane **Master-Detail Settings** workspace on tablets, plus a dedicated **Android TV / Google TV** side navigation rail with high-contrast D-pad focus rings.
+- **Glass & Classic Modes:** Switch anytime in **Settings → Appearance** between **M3 Expressive**, frosted **Glass** (with tab-swipe gestures and an interactive floating dock), and minimal **Classic** surfaces.
+- **Phone, Tablet & TV Optimized:** Automatically adapts from a single-handed bottom dock on phones to multi-column grids and grouped settings on tablets, plus a dedicated **Android TV / Google TV** side navigation rail with high-contrast D-pad focus rings.
 
 ### Unified Discovery & Library
 - **Four Content Hubs:** Organize your experience cleanly across **Movies & Series**, **Anime**, **Manga**, and **Novels**, complete with an inline **Catalog Loader** on Home and built-in **AniList** anime/manga browsing.
-- **Rich Detail Pages:** View artwork, ratings, cast lists, season/episode breakdowns (thumbnails, runtime, air dates, filler/recap tags), dub tracks, and chapter lists in one place.
+- **Rich Detail Pages:** View artwork, ratings, cast lists, season/episode breakdowns (thumbnails, runtime, air dates, filler/recap tags), dub tracks, and chapter lists in one place, plus **trailers**, **related titles**, and a **next-episode countdown** for airing anime.
 - **Personal Library & Clean Feeds:** Manage **Watchlist**, **Favorites**, **Continue Watching**, **Watch History**, and **Recent Searches**—and long-press any Home row or chip to hide categories you don't want to see.
-- **Data Backup & Trackers:** Export or share your full library, history, preferences, and setup as a portable JSON file, and optionally link **Trakt.tv** via OAuth 2.0 PKCE.
+- **Watched Marks & Quick Actions:** Mark one episode, or everything up to it, as watched. Long-press any poster to save, favorite, or share it.
+- **Voice Search, Sorting & Shortcuts:** Search by voice, sort and filter saved titles, and jump to Search or Library from the launcher icon.
+- **Backup & Restore:** Save the library, history, and addon list as one JSON file and restore it on another device. Newer progress on the device is kept.
+- **Trakt.tv:** Connect an account (OAuth 2.0 PKCE) to add finished films and episodes with an IMDb id to your Trakt history.
 
 ### Playback, Readers & Downloads
-- **Aperture Player (Media3 / ExoPlayer):** Supports HLS, DASH, MP4, MKV, and local files with quality picking, audio track switching, styled subtitles (online & local `.srt`/`.vtt`), speed presets, aspect ratio modes (`Fit`, `Fill`, `Zoom`, `16:9`, `4:3`), intro/outro skip prompts, sleep timer, and playable **Picture-in-Picture** controls.
-- **Touch & TV Controls:** Swipe vertically for volume and brightness, press-and-hold for **2× speed**, or use Android TV remote keys (`Rewind`/`Fast Forward`/`Left`/`Right`) for instant `±10s` seeking without losing focus.
+- **Aperture Player (Media3 / ExoPlayer):** Supports HLS, DASH, MP4, MKV, and local files with quality picking, audio track switching, styled subtitles (online & local `.srt`/`.vtt`), speed presets, aspect ratio modes (`Fit`, `Fill`, `Zoom`, `16:9`, `4:3`), intro/outro skip prompts, sleep timer, playable **Picture-in-Picture** controls, and headset, Bluetooth, and system media controls.
+- **Touch & TV Controls:** Swipe vertically for volume and brightness, press-and-hold for **2× speed**, or use Android TV remote keys (`Rewind`/`Fast Forward`/`Left`/`Right`) for instant seeking without losing focus.
 - **External Player Integration:** Launch streams directly in your favorite installed external video player (or choose **Ask Every Time**) with an in-app quality selector beforehand.
 - **Manga & Novel Readers:** Built-in image chapter reader for manga and customizable text reader for novels with saved reading progress.
-- **Offline Downloads:** Download videos and subtitles directly to `Downloads/Aperture/<Title>/` and watch offline from **Saved → Downloads**.
+- **Offline Downloads:** Download videos and subtitles directly to `Downloads/Aperture/<Title>/` and watch offline from **Library → Downloads**.
 
 ### Profiles, Sync & Safety
 - **Zero-Login Ready:** Everything works locally on your device with zero account requirement.

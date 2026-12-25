@@ -69,9 +69,10 @@ com.aperture.app/
 │   │   ├── EpisodeMetadataRepository.kt  # Episode titles/metadata lookup and caching
 │   │   ├── LibraryRepository.kt          # Watchlist, Favorites, History, Continue Watching, Recent Searches, cloud sync helpers
 │   │   ├── MediaRepository.kt            # Maps remote DTOs to domain models (deduplicated cast, NSFW checks, fallback helpers)
-│   │   └── UserDataExportRepository.kt   # Exports active-profile watchlist, favorites, history, addons & preferences to JSON
+│   │   └── UserDataExportRepository.kt   # Backup and restore of watchlist, favorites, history & addons as JSON
 │   └── tracker/
-│       └── TraktAuthRepository.kt        # Trakt.tv OAuth 2.0 PKCE login (BuildConfig.TRAKT_CLIENT_ID only, DataStore session)
+│       ├── TraktAuthRepository.kt        # Trakt.tv OAuth 2.0 PKCE login and token renewal (BuildConfig.TRAKT_CLIENT_ID only, DataStore session)
+│       └── TraktHistorySync.kt           # Adds finished items with an IMDb id to Trakt history
 ├── data/update/
 │   └── AppUpdateChecker.kt               # Checks GitHub Clash-Projects/aperture latest release & opens release/APK links
 ├── domain/
@@ -83,8 +84,13 @@ com.aperture.app/
 │       └── PlaybackPreferenceResolver.kt # Quality, audio, and subtitle preference matching
 └── ui/
     ├── theme/
-    │   └── ApertureTheme.kt              # Pure black color scheme, typography, shapes
+    │   └── ApertureTheme.kt              # Color schemes, Figtree typography, shapes
     ├── components/
+    │   ├── DetailParts.kt                # Shared title page: DetailHero, DetailAction, EpisodeRow, CastRow, ExpandableText
+    │   ├── HeroCarousel.kt               # Featured titles on Home and addon catalogs
+    │   ├── Controls.kt                   # ApertureChip, PillButton, SortMenuButton, TitleMetaLine, StatusBarScrim, KeepScreenOn
+    │   ├── TitleActions.kt               # Long-press sheet on posters (save, favorite, share)
+    │   ├── ArtworkTint.kt                # Background tint taken from artwork
     │   ├── ApertureComponents.kt         # GlassPanel, apertureFocusRing (on-top TV ring), Poster/Search/Continue cards, Rows
     │   ├── AppOpenRefreshHintPopup.kt    # Subtle launch/refresh status pill
     │   ├── ProfileAvatar.kt              # Reusable circular avatar (base64 data URI, HTTPS URL, or colored initial fallback)
@@ -124,7 +130,7 @@ com.aperture.app/
    - Picture-in-Picture registers play/pause and seek `RemoteAction`s so users can control playback while minimized.
    - Vertical volume/brightness swipes and press-and-hold-for-2x speed are user-toggleable from Settings (`UserPreferencesRepository`).
 6. **Optional Firebase Auth & Firestore Rules**:
-   - **Never block the app behind login.** Home, Search, Saved, Downloads, and Player must stay fully usable when signed out.
+   - **Never block the app behind login.** Home, Search, Library, Downloads, and Player must stay fully usable when signed out.
    - Always obtain Firestore via `FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))`.
    - Never attach Firestore snapshot listeners or execute queries when `auth.currentUser?.uid` is null or blank.
    - Only use Google Sign-In via Credential Manager (`GetSignInWithGoogleOption`); never call `signInAnonymously()` or `signInWithEmailAndPassword()`.
@@ -145,12 +151,16 @@ com.aperture.app/
 10. **Android TV / Google TV Compatibility**:
     - `ApertureNavigation` provides `LocalIsTv` (`isTelevisionDevice(context)`) and switches to a side `NavigationRail`.
     - Interactive UI elements use `Modifier.apertureFocusRing(...)`, which draws a high-contrast white ring via `drawWithContent` **above** child layers so posters/backgrounds never obscure focus, and disables heavy card/icon scale animations & Coil crossfade on TV to prevent D-pad scroll lag.
-    - Both `PlayerScreen` and `EmbedPlayerScreen` wire a focusable root with `onPreviewKeyEvent` + `playPauseFocusRequester` so pressing `Rewind` / `Fast Forward` / `Skip` / `Step` remote keys (or `DPAD_LEFT` / `DPAD_RIGHT` while controls are hidden) seeks immediately by `±10s` with a cumulative `-10s`/`+10s` HUD pill without moving D-pad highlight onto a button, while other remote keys wake playback controls and `Menu`/`Settings`/`Info` opens Playback Settings directly.
+    - Both `PlayerScreen` and `EmbedPlayerScreen` wire a focusable root with `onPreviewKeyEvent` + `playPauseFocusRequester` so pressing `Rewind` / `Fast Forward` / `Skip` / `Step` remote keys (or `DPAD_LEFT` / `DPAD_RIGHT` while controls are hidden) seeks immediately by the chosen step with a cumulative `-10s`/`+10s` HUD pill without moving D-pad highlight onto a button, while other remote keys wake playback controls and `Menu`/`Settings`/`Info` opens Playback Settings directly.
 11. **User Data Export & External Trackers (Trakt PKCE)**:
-    - **JSON Export (`UserDataExportRepository`)**: Exposed in **Settings → Storage & Diagnostics → Export Your Data** (`Save Data as JSON` via `CreateDocument("application/json")` and `Share Data JSON` via `FileProvider` `shared_logs/`). Exports `schemaVersion = 1` JSON with `watchlist`, `favorites`, `watchHistory`, `continueWatching`, `recentSearches`, `hiddenCategories`, `installedAddons`, `downloads`, and `preferences`.
+    - **JSON Export (`UserDataExportRepository`)**: Exposed in **Settings → Storage and backup → Backup** (`Save a backup` via `CreateDocument("application/json")` and `Share a backup` via `FileProvider` `shared_logs/`). Exports `schemaVersion = 1` JSON with `watchlist`, `favorites`, `watchHistory`, `continueWatching`, `recentSearches`, `hiddenCategories`, `installedAddons`, `downloads`, and `preferences`.
+    - **Restore**: `readBackup` only parses, the settings dialog names the addons that would be installed, and `restoreBackup` then merges: saved titles are united and newer progress on the device wins.
     - **Model Property Conventions**: `InstalledAddon` wraps `manifest: AddonManifest` (`id`, `name`, `ecosystem: String`, `type: String`) alongside `sourceUrl` and `isEnabled` (not top-level `id`/`name`/`manifestUrl`/`enabled`). `UserPreferences` uses `defaultPlaybackSpeed` (not `playbackSpeed`).
-    - **Trakt PKCE (`TraktAuthRepository`)**: Uses OAuth 2.0 PKCE (`S256`) with `BuildConfig.TRAKT_CLIENT_ID` (from `TRAKT_CLIENT_ID` env/secret; no embedded client secret) and `aperture://trakt/callback` deep-link handling in `AndroidManifest.xml` + `MainActivity` (`onCreate` and `onNewIntent`).
+    - **Trakt PKCE (`TraktAuthRepository`)**: Uses OAuth 2.0 PKCE (`S256`) with `BuildConfig.TRAKT_CLIENT_ID` (from `TRAKT_CLIENT_ID` env/secret; no embedded client secret) and `aperture://trakt/callback` deep-link handling in `AndroidManifest.xml` + `MainActivity.handleLink` (first `onCreate` and `onNewIntent`).
     - **R8 Keep Rules**: Whenever adding `@kotlinx.serialization.Serializable` classes in a new package (e.g., `data.repository`, `data.tracker`), add `-keep @kotlinx.serialization.Serializable` and `$$serializer` rules to `app/proguard-rules.pro` because `android.enableR8.fullMode=true` is enabled.
+12. **Player State**:
+    - The ExoPlayer listener is registered once. Values it reads that are not Compose state (current stream, next episode) must go through `rememberUpdatedState`, or it keeps acting on the first episode.
+    - The player owns audio focus and one `MediaSession`. Release the session before the player.
 
 ---
 
