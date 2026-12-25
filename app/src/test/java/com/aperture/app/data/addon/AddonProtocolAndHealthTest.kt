@@ -776,6 +776,10 @@ class AddonProtocolAndHealthTest {
         assertEquals("video/mp4", mp4Stream.mimeType)
         assertEquals("MP4", mp4Stream.format)
         assertEquals(null, com.aperture.app.ui.screens.player.resolvePlaybackMimeType(mp4Stream))
+        assertEquals(
+            androidx.media3.common.MimeTypes.APPLICATION_M3U8,
+            com.aperture.app.ui.screens.player.resolvePlaybackMimeType(mp4Stream.copy(container = "", format = "", url = "https://cdn.example.com/master.m3u8")),
+        )
         assertTrue(com.aperture.app.data.download.MediaDownloadManager.isDirectDownloadable(mp4Stream))
     }
 

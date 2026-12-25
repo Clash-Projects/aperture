@@ -2285,7 +2285,8 @@ internal fun resolvePlaybackMimeType(stream: StreamSource): String? {
     val mime = stream.mimeType.trim()
     val format = stream.format.trim()
     val urlPath = stream.url.trim().substringBefore('?').substringBefore('#')
-    if (mime.isNotBlank()) {
+    // Addons often label HLS as video/mp4, so a plain video type must not hide what the container or URL says.
+    if (mime.isNotBlank() && !mime.startsWith("video/", ignoreCase = true)) {
         return when {
             mime.equals(MimeTypes.APPLICATION_M3U8, ignoreCase = true) ||
                 mime.equals("application/vnd.apple.mpegurl", ignoreCase = true) -> MimeTypes.APPLICATION_M3U8
