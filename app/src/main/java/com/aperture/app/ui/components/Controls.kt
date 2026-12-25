@@ -10,12 +10,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,7 +41,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -206,4 +211,20 @@ fun <T> SortMenuButton(
             }
         }
     }
+}
+
+/** Keeps the clock and battery readable once content scrolls behind them. */
+@Composable
+fun StatusBarScrim(listState: LazyListState, modifier: Modifier = Modifier) {
+    val color = ApertureColors.PureBlack
+    Box(
+        modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / 400f).coerceAtMost(1f)
+            }
+            .background(Brush.verticalGradient(0f to color.copy(alpha = 0.8f), 0.6f to color.copy(alpha = 0.55f), 1f to Color.Transparent))
+            .statusBarsPadding()
+            .height(10.dp),
+    )
 }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -89,6 +90,7 @@ import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.RoundIconButton
+import com.aperture.app.ui.components.StatusBarScrim
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.shareTitle
 import com.aperture.app.ui.screens.addon.nextUnwatchedEpisode
@@ -373,7 +375,9 @@ fun DetailsScreen(
                     )
                 }
 
+                val listState = rememberLazyListState()
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 80.dp),
                 ) {
@@ -725,6 +729,7 @@ fun DetailsScreen(
                         item(key = "cast") { CastRow(uniqueCast, Modifier.padding(top = 18.dp)) }
                     }
                 }
+                StatusBarScrim(listState)
 
                 if (state.showSourcesSheet) {
                     ModalBottomSheet(

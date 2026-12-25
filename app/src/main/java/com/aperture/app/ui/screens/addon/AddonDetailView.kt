@@ -107,6 +107,7 @@ import com.aperture.app.ui.components.ExpandableText
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.MediaHorizontalRow
+import com.aperture.app.ui.components.StatusBarScrim
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.nextEpisodeLabel
 import com.aperture.app.ui.components.shareTitle
@@ -1133,6 +1134,7 @@ fun AddonDetailView(
             }
         }
     }
+    StatusBarScrim(listState)
 
     if (showDownloadSheet) {
         val sheetSeasons = remember(seasons, stremioSeasons, totalEpisodes, isSeries) {
