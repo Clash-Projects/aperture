@@ -473,7 +473,6 @@ fun SettingsScreen(
                         updatingAddonIds = updatingAddonIds,
                         isBulkUpdatingAddons = isBulkUpdatingAddons,
                         showRepoCreatorBadge = prefs.showRepoCreatorBadge,
-                        statusMessage = statusBanner,
                         showBackButton = showBackButtonInBody,
                         onNavigateBack = { activeMenu = SettingsSubMenu.HUB },
                         onSetShowRepoCreatorBadge = viewModel::setShowRepoCreatorBadge,

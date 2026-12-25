@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,18 +45,14 @@ import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FactCheck
-import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
@@ -76,7 +71,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -87,7 +81,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -103,7 +96,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
@@ -132,9 +124,9 @@ import com.aperture.app.data.addon.supportedLanguages
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.RoundIconButton
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -162,7 +154,6 @@ fun AddonsSection(
     updatingAddonIds: Set<String> = emptySet(),
     isBulkUpdatingAddons: Boolean = false,
     showRepoCreatorBadge: Boolean = true,
-    statusMessage: String? = null,
     onNavigateBack: () -> Unit = {},
     onSetShowRepoCreatorBadge: (Boolean) -> Unit = {},
     onInstallUrl: (String, String, (Result<InstalledAddon>) -> Unit) -> Unit,
@@ -210,7 +201,6 @@ fun AddonsSection(
         ExtensionsWorkspaceTopBar(
             workspace = workspace,
             installedCount = addons.size,
-            statusMessage = statusMessage,
             showBackButton = showBackButton,
             onBackClick = {
                 if (workspace != AddonWorkspace.EXTENSIONS) {
@@ -373,7 +363,6 @@ fun AddonsSection(
 private fun ExtensionsWorkspaceTopBar(
     workspace: AddonWorkspace,
     installedCount: Int,
-    statusMessage: String?,
     showBackButton: Boolean = true,
     onBackClick: () -> Unit,
     onSwitchWorkspace: (AddonWorkspace) -> Unit,
@@ -385,85 +374,36 @@ private fun ExtensionsWorkspaceTopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Left header pill
-        GlassPanel(
-            shape = RoundedCornerShape(28.dp),
-            borderColor = ApertureColors.GlassBorder,
+        Row(
             modifier = Modifier.weight(1f, fill = false),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier.padding(
-                    start = if (showBackButton || workspace != AddonWorkspace.EXTENSIONS) 4.dp else 14.dp,
-                    end = 16.dp,
-                    top = 6.dp,
-                    bottom = 6.dp,
-                ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (showBackButton || workspace != AddonWorkspace.EXTENSIONS) {
-                    IconButton(
-                        onClick = onBackClick,
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .apertureFocusRing(shape = CircleShape)
-                            .testTag("addons_back_button"),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(ApertureColors.SecondaryContainer),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
-                                tint = ApertureColors.OnSecondaryContainer,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                }
-
+            if (showBackButton || workspace != AddonWorkspace.EXTENSIONS) {
+                RoundIconButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    label = "Back",
+                    onClick = onBackClick,
+                    modifier = Modifier.testTag("addons_back_button"),
+                )
+            }
+            Column {
+                Text(
+                    text = when (workspace) {
+                        AddonWorkspace.EXTENSIONS -> "Addons"
+                        AddonWorkspace.TESTING -> "Test addons"
+                    },
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = ApertureColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (workspace != AddonWorkspace.TESTING) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(ApertureColors.AccentWhite),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = installedCount.toString(),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = ApertureColors.OnAccent,
-                        )
-                    }
-                }
-
-                Column {
                     Text(
-                        text = when (workspace) {
-                            AddonWorkspace.EXTENSIONS -> "Addons"
-                            AddonWorkspace.TESTING -> "Addon Testing"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ApertureColors.TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = if (installedCount == 0) "None installed yet" else "$installedCount installed",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ApertureColors.TextTertiary,
                     )
-                    if (workspace != AddonWorkspace.TESTING) {
-                        Text(
-                            text = statusMessage ?: "Installed & downloadable addons",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (statusMessage != null) ApertureColors.AccentWhite else ApertureColors.TextTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
         }
