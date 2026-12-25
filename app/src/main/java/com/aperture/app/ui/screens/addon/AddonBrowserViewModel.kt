@@ -55,6 +55,7 @@ import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
 import com.aperture.app.domain.model.deduplicatedByName
 import com.aperture.app.ui.screens.details.DownloadOptionsSheetState
+import com.aperture.app.ui.screens.details.EpisodePlaybackHint
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.screens.player.DEFAULT_EMBED_QUALITIES
 import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
@@ -2568,6 +2569,23 @@ class AddonBrowserViewModel @Inject constructor(
         )
         val mergedTitles = (snap.episodeMetadataBySeason[season].orEmpty() + snap.episodeMetadataByEp)
             .mapValues { it.value.title }
+        val resolvedSeasons = if (isSeries) {
+            snap.seasons.ifEmpty {
+                stremioMeta?.seasons?.keys?.let(::sortSeasonKeys)?.map { s ->
+                    SeasonInfo(
+                        seasonNumber = s,
+                        totalEpisodes = stremioMeta.seasons[s]?.size?.coerceAtLeast(1) ?: 1,
+                        resolutions = emptyList(),
+                    )
+                }.orEmpty()
+            }.ifEmpty {
+                listOf(SeasonInfo(seasonNumber = season.coerceAtLeast(1), totalEpisodes = totalEps.coerceAtLeast(epNumber), resolutions = emptyList()))
+            }
+        } else {
+            emptyList()
+        }
+        val allSeasonMeta = if (isSeries) buildAllSeasonMetadata(snap, season, snap.episodeMetadataByEp) else emptyMap()
+        val playbackHints = if (isSeries) buildEpisodePlaybackHints(snap) else emptyMap()
 
         dismissSourcesSheet()
         onLaunchNativePlayer(
@@ -2598,8 +2616,55 @@ class AddonBrowserViewModel @Inject constructor(
                 episodeTitles = mergedTitles,
                 addonId = stream.providerId.ifBlank { snap.addon?.manifest?.id ?: snap.addonId },
                 sourceItemId = item.id,
+                releaseYear = stremioMeta?.releaseYear?.ifBlank { item.releaseYear }
+                    ?: meta?.seasonYear?.toString()
+                    ?: item.releaseYear,
+                originalTitle = meta?.romajiTitle.orEmpty(),
+                seasons = resolvedSeasons,
+                episodeMetadataBySeason = allSeasonMeta,
+                episodePlaybackHints = playbackHints,
             ),
         )
+    }
+
+    private fun buildAllSeasonMetadata(
+        snap: AddonBrowserUiState,
+        activeSeason: Int,
+        activeSeasonMap: Map<Int, EpisodeMetadata>,
+    ): Map<Int, Map<Int, EpisodeMetadata>> {
+        val out = LinkedHashMap<Int, Map<Int, EpisodeMetadata>>()
+        snap.stremioMeta?.seasons?.forEach { (s, _) ->
+            val seed = buildStremioEpisodeMetaSeed(snap.stremioMeta, s)
+            if (seed.isNotEmpty()) out[s] = seed
+        }
+        snap.episodeMetadataBySeason.forEach { (s, map) ->
+            out[s] = mergeEpisodeMaps(out[s].orEmpty(), map)
+        }
+        if (activeSeasonMap.isNotEmpty()) {
+            out[activeSeason] = mergeEpisodeMaps(out[activeSeason].orEmpty(), activeSeasonMap)
+        }
+        return out
+    }
+
+    private fun buildEpisodePlaybackHints(
+        snap: AddonBrowserUiState,
+    ): Map<Pair<Int, Int>, EpisodePlaybackHint> {
+        val hints = LinkedHashMap<Pair<Int, Int>, EpisodePlaybackHint>()
+        snap.stremioMeta?.seasons?.forEach { (s, eps) ->
+            eps.forEach { ep ->
+                if (ep.videoId.isNotBlank()) {
+                    hints[s to ep.episode] = EpisodePlaybackHint(videoId = ep.videoId)
+                }
+            }
+        }
+        snap.jsDetail?.episodes?.forEach { ep ->
+            val s = ep.season.coerceAtLeast(1)
+            val prev = hints[s to ep.number]
+            if (ep.url.isNotBlank()) {
+                hints[s to ep.number] = (prev ?: EpisodePlaybackHint()).copy(episodeUrl = ep.url)
+            }
+        }
+        return hints
     }
 
     fun clearPlaybackError() {
@@ -2825,6 +2890,35 @@ class AddonBrowserViewModel @Inject constructor(
                 stateSnapshot.episodeMetadataByEp
                     .forEach { (ep, epMeta) -> if (epMeta.title.isNotBlank()) put(ep, epMeta.title) }
             }
+            val isSeriesPayload = resolved.effectiveSeason > 0
+            val payloadSeasons = if (isSeriesPayload) {
+                resolved.nativeDetail?.seasons?.takeIf { it.isNotEmpty() }
+                    ?: stateSnapshot.seasons.ifEmpty {
+                        listOf(
+                            SeasonInfo(
+                                seasonNumber = resolved.effectiveSeason,
+                                totalEpisodes = maxOf(
+                                    resolved.totalEpisodes,
+                                    resolved.effectiveEpisode,
+                                ),
+                                resolutions = emptyList(),
+                            ),
+                        )
+                    }
+            } else {
+                emptyList()
+            }
+            val allSeasonMeta = if (isSeriesPayload) {
+                buildAllSeasonMetadata(
+                    snap = stateSnapshot,
+                    activeSeason = resolved.effectiveSeason,
+                    activeSeasonMap = stateSnapshot.episodeMetadataBySeason[resolved.effectiveSeason].orEmpty() +
+                        stateSnapshot.episodeMetadataByEp,
+                )
+            } else {
+                emptyMap()
+            }
+            val playbackHints = if (isSeriesPayload) buildEpisodePlaybackHints(stateSnapshot) else emptyMap()
 
             onLaunchNativePlayer(
                 PlaybackLaunchPayload(
@@ -2857,6 +2951,13 @@ class AddonBrowserViewModel @Inject constructor(
                     episodeTitles = episodeTitles,
                     addonId = _uiState.value.addon?.manifest?.id ?: _uiState.value.addonId,
                     sourceItemId = item.id,
+                    releaseYear = stremioMetaSnap?.releaseYear?.ifBlank { item.releaseYear }
+                        ?: meta?.seasonYear?.toString()
+                        ?: item.releaseYear,
+                    originalTitle = meta?.romajiTitle.orEmpty(),
+                    seasons = payloadSeasons,
+                    episodeMetadataBySeason = allSeasonMeta,
+                    episodePlaybackHints = playbackHints,
                 ),
             )
         }

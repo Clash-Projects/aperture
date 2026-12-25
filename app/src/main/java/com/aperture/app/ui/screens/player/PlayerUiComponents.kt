@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
@@ -560,6 +561,9 @@ fun PlayerBottomBar(
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
     isPlaying: Boolean = true,
+    isSeries: Boolean = false,
+    episodesPanelOpen: Boolean = false,
+    onEpisodesClick: () -> Unit = {},
 ) {
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val uiScale = LocalPlayerUiScale.current.factor
@@ -638,6 +642,15 @@ fun PlayerBottomBar(
                 horizontalArrangement = Arrangement.spacedBy((6f * uiScale).dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (isSeries) {
+                    ExpressiveGlassPill(
+                        label = "Episodes",
+                        icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                        onClick = onEpisodesClick,
+                        active = episodesPanelOpen,
+                        modifier = Modifier.testTag("player_episodes_button"),
+                    )
+                }
                 ExpressiveGlassPill(
                     label = formatSpeedLabel(playbackSpeed),
                     icon = Icons.Rounded.Speed,

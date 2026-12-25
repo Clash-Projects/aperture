@@ -18,6 +18,7 @@ import com.aperture.app.domain.model.EpisodeMetadata
 import com.aperture.app.domain.model.MediaDetail
 import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.domain.model.ProviderResolutionResult
+import com.aperture.app.domain.model.SeasonInfo
 import com.aperture.app.domain.model.SkipSegment
 import com.aperture.app.domain.model.SkipSegmentParser
 import com.aperture.app.domain.model.StreamSource
@@ -57,6 +58,11 @@ data class DetailsUiState(
     val isLoadingEpisodeTitles: Boolean = false,
 )
 
+data class EpisodePlaybackHint(
+    val videoId: String = "",
+    val episodeUrl: String = "",
+)
+
 data class PlaybackLaunchPayload(
     val subjectId: String,
     val detailPath: String,
@@ -75,6 +81,11 @@ data class PlaybackLaunchPayload(
     val episodeTitles: Map<Int, String> = emptyMap(),
     val addonId: String = "",
     val sourceItemId: String = "",
+    val releaseYear: String = "",
+    val originalTitle: String = "",
+    val seasons: List<SeasonInfo> = emptyList(),
+    val episodeMetadataBySeason: Map<Int, Map<Int, EpisodeMetadata>> = emptyMap(),
+    val episodePlaybackHints: Map<Pair<Int, Int>, EpisodePlaybackHint> = emptyMap(),
 )
 
 @HiltViewModel
@@ -608,6 +619,10 @@ class DetailsViewModel @Inject constructor(
                         dubs = detail.dubs,
                         skipSegments = allSkipSegments,
                         episodeTitles = seasonTitles,
+                        releaseYear = detail.item.releaseYear,
+                        originalTitle = detail.originalTitle,
+                        seasons = if (isSeries) effectiveSeasons else emptyList(),
+                        episodeMetadataBySeason = if (isSeries) _uiState.value.episodeMetadataBySeason else emptyMap(),
                     )
                 )
             }
@@ -652,6 +667,10 @@ class DetailsViewModel @Inject constructor(
             dubs = detail.dubs,
             skipSegments = allSkipSegments,
             episodeTitles = seasonTitles,
+            releaseYear = detail.item.releaseYear,
+            originalTitle = detail.originalTitle,
+            seasons = if (isSeries) detail.seasons else emptyList(),
+            episodeMetadataBySeason = if (isSeries) _uiState.value.episodeMetadataBySeason else emptyMap(),
         )
     }
 }

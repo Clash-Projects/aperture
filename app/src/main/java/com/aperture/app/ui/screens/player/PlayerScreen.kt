@@ -154,6 +154,11 @@ fun PlayerScreen(
     val subtitleCues by viewModel.subtitleCues.collectAsStateWithLifecycle()
     val useExoFallbackSubtitle by viewModel.useExoFallbackSubtitle.collectAsStateWithLifecycle()
     val introDbSkipSegments by viewModel.introDbSkipSegments.collectAsStateWithLifecycle()
+    val seasons by viewModel.seasons.collectAsStateWithLifecycle()
+    val episodeMetadataBySeason by viewModel.episodeMetadataBySeason.collectAsStateWithLifecycle()
+    val isLoadingSeasonEpisodes by viewModel.isLoadingSeasonEpisodes.collectAsStateWithLifecycle()
+    val switchingTarget by viewModel.switchingTarget.collectAsStateWithLifecycle()
+    val episodeProgressMap by viewModel.episodeProgressMap.collectAsStateWithLifecycle()
 
     var activePayload by remember { mutableStateOf(payload) }
     var currentStreamIndex by remember {
@@ -245,12 +250,13 @@ fun PlayerScreen(
     var availableEmbeddedSubs by remember { mutableStateOf<List<EmbeddedSubtitleOption>>(emptyList()) }
     var availableAbrHeights by remember { mutableStateOf<List<Int>>(emptyList()) }
 
-    // Bottom sheets
+    // Bottom sheets & side panels
     var showAudioSheet by remember { mutableStateOf(false) }
     var showSubtitleSheet by remember { mutableStateOf(false) }
     var showQualitySheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
+    var showEpisodesPanel by remember { mutableStateOf(false) }
 
     // Sleep timer
     var sleepTimerOption by remember { mutableStateOf(SleepTimerOption.OFF) }
@@ -287,6 +293,7 @@ fun PlayerScreen(
         val listener = Consumer<PictureInPictureModeChangedInfo> { info ->
             inPipMode = info.isInPictureInPictureMode
             if (info.isInPictureInPictureMode) {
+                showEpisodesPanel = false
                 resetWindowBrightness(activity)
             }
         }
@@ -303,12 +310,43 @@ fun PlayerScreen(
         }
     }
 
-    val isSeries = activePayload.season > 0
-    val hasPrevEpisode = isSeries && activePayload.episode > 1
-    val hasNextEpisode = isSeries && (
-        activePayload.totalEpisodesInSeason == 0 ||
-            activePayload.episode < activePayload.totalEpisodesInSeason
+    val isSeries = activePayload.season > 0 || seasons.isNotEmpty()
+    val nextEpisodeTarget = remember(
+        activePayload.season,
+        activePayload.episode,
+        seasons,
+        activePayload.totalEpisodesInSeason,
+    ) {
+        PlayerSeriesNavigation.findNextEpisodeTarget(
+            currentSeason = activePayload.season,
+            currentEpisode = activePayload.episode,
+            seasons = seasons,
+            totalEpisodesInSeason = activePayload.totalEpisodesInSeason,
         )
+    }
+    val prevEpisodeTarget = remember(
+        activePayload.season,
+        activePayload.episode,
+        seasons,
+    ) {
+        PlayerSeriesNavigation.findPreviousEpisodeTarget(
+            currentSeason = activePayload.season,
+            currentEpisode = activePayload.episode,
+            seasons = seasons,
+        )
+    }
+    val hasPrevEpisode = isSeries && prevEpisodeTarget != null
+    val hasNextEpisode = isSeries && nextEpisodeTarget != null
+
+    LaunchedEffect(
+        activePayload.subjectId,
+        activePayload.season,
+        activePayload.episode,
+        activePayload.seasons,
+        activePayload.episodeMetadataBySeason,
+    ) {
+        viewModel.syncSeriesContext(activePayload)
+    }
 
     // Sync saved user preferences when DataStore emits (unless manually changed in-session)
     LaunchedEffect(prefs.preferredQuality) {
@@ -521,6 +559,7 @@ fun PlayerScreen(
     // System Back button handling
     BackHandler {
         when {
+            showEpisodesPanel -> showEpisodesPanel = false
             showAudioSheet -> showAudioSheet = false
             showSubtitleSheet -> showSubtitleSheet = false
             showQualitySheet -> showQualitySheet = false
@@ -562,12 +601,18 @@ fun PlayerScreen(
         return builder.build()
     }
 
-    fun triggerEpisodeSwitch(targetEp: Int) {
+    fun triggerEpisodeSwitch(
+        targetEp: Int,
+        targetSeason: Int = activePayload.season,
+    ) {
+        val openedFromPanel = showEpisodesPanel
         viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration)
         viewModel.switchEpisode(
             current = activePayload,
             targetEpisode = targetEp,
+            targetSeason = targetSeason,
             onResolved = { nextPayload ->
+                showEpisodesPanel = false
                 pendingSeekMs = 0L
                 currentPosMs = 0L
                 activePayload = nextPayload
@@ -588,7 +633,13 @@ fun PlayerScreen(
                     preferredSubtitleLanguage = prefs.subtitleLanguage,
                 )
             },
-            onError = { errMsg -> playbackError = errMsg },
+            onError = { errMsg ->
+                if (openedFromPanel || exoPlayer.currentMediaItem != null) {
+                    toastMessage = errMsg
+                } else {
+                    playbackError = errMsg
+                }
+            },
         )
     }
 
@@ -665,8 +716,8 @@ fun PlayerScreen(
                         sleepTimerOption = SleepTimerOption.OFF
                         sleepRemainingSeconds = 0
                         exoPlayer.pause()
-                    } else if (hasNextEpisode && prefs.autoPlayNextEpisode && !nextEpisodeDismissed) {
-                        triggerEpisodeSwitch(activePayload.episode + 1)
+                    } else if (nextEpisodeTarget != null && prefs.autoPlayNextEpisode && !nextEpisodeDismissed) {
+                        triggerEpisodeSwitch(nextEpisodeTarget.second, nextEpisodeTarget.first)
                     }
                 }
             }
@@ -917,7 +968,7 @@ fun PlayerScreen(
     }
 
     // Auto-hide controls after inactivity
-    val anySheetOpen = showAudioSheet || showSubtitleSheet || showQualitySheet || showSpeedSheet || showMoreSheet
+    val anySheetOpen = showAudioSheet || showSubtitleSheet || showQualitySheet || showSpeedSheet || showMoreSheet || showEpisodesPanel
     LaunchedEffect(controlsVisible, interactionNonce, isPlaying, anySheetOpen, isLocked, isScrubbing, prefs.controlsAutoHideMs) {
         if (controlsVisible && isPlaying && !anySheetOpen && !isLocked && !isScrubbing) {
             delay(prefs.controlsAutoHideMs.coerceIn(1500L, 10_000L))
@@ -1219,13 +1270,14 @@ fun PlayerScreen(
                 false
             }
             .onSizeChanged { containerWidthPx = it.width.coerceAtLeast(1) }
-            .pointerInput(isLocked, durationMs, prefs.seekStepSeconds) {
+            .pointerInput(isLocked, showEpisodesPanel, durationMs, prefs.seekStepSeconds) {
                 detectTapGestures(
                     onTap = {
                         if (suppressNextTap) {
                             suppressNextTap = false
                             return@detectTapGestures
                         }
+                        if (showEpisodesPanel) return@detectTapGestures
                         if (isLocked) {
                             showUnlockControls = !showUnlockControls
                         } else {
@@ -1233,13 +1285,14 @@ fun PlayerScreen(
                         }
                     },
                     onDoubleTap = { offset ->
-                        if (isLocked) return@detectTapGestures
+                        if (isLocked || showEpisodesPanel) return@detectTapGestures
                         triggerSeekBy(offset.x < containerWidthPx / 2f)
                     },
                 )
             }
             .pointerInput(
                 isLocked,
+                showEpisodesPanel,
                 durationMs,
                 prefs.volumeGestureEnabled,
                 prefs.brightnessGestureEnabled,
@@ -1247,7 +1300,7 @@ fun PlayerScreen(
                 isPlaybackBlocked,
                 inPipMode,
             ) {
-                if (isLocked) return@pointerInput
+                if (isLocked || showEpisodesPanel) return@pointerInput
                 val touchSlop = viewConfig.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -1566,7 +1619,7 @@ fun PlayerScreen(
         }
 
         // Skip Intro / Recap / Outro / Credits Pill (from addons or IntroDB fallback)
-        if (!inPipMode && !isLocked && nextEpisodeCountdown == 0) {
+        if (!inPipMode && !isLocked && !showEpisodesPanel && nextEpisodeCountdown == 0) {
             SkipSegmentOverlay(
                 segment = activeSkipSegment,
                 controlsVisible = controlsVisible,
@@ -1590,14 +1643,17 @@ fun PlayerScreen(
         }
 
         // Next Episode Countdown Card
-        if (nextEpisodeCountdown > 0 && !inPipMode && !isLocked) {
+        if (nextEpisodeCountdown > 0 && nextEpisodeTarget != null && !inPipMode && !isLocked && !showEpisodesPanel) {
+            val (nextS, nextE) = nextEpisodeTarget
+            val nextTitle = episodeMetadataBySeason[nextS]?.get(nextE)?.title?.takeIf { it.isNotBlank() }
+                ?: if (nextS == activePayload.season) activePayload.episodeTitles[nextE] else null
             NextEpisodeCountdownCard(
-                nextEpisodeNumber = activePayload.episode + 1,
-                nextEpisodeTitle = activePayload.episodeTitles[activePayload.episode + 1],
+                nextEpisodeNumber = nextE,
+                nextEpisodeTitle = nextTitle,
                 countdownSeconds = nextEpisodeCountdown,
                 controlsVisible = controlsVisible,
                 onCancel = { nextEpisodeDismissed = true },
-                onPlayNext = { triggerEpisodeSwitch(activePayload.episode + 1) },
+                onPlayNext = { triggerEpisodeSwitch(nextE, nextS) },
                 modifier = Modifier.align(Alignment.BottomEnd),
             )
         }
@@ -1620,7 +1676,7 @@ fun PlayerScreen(
 
         // Main Player Controls (Top Bar + Centre Transport + Bottom Bar)
         AnimatedVisibility(
-            visible = controlsVisible && !isLocked && !inPipMode,
+            visible = controlsVisible && !isLocked && !inPipMode && !showEpisodesPanel,
             enter = fadeIn(animationSpec = tween(180)),
             exit = fadeOut(animationSpec = tween(220)),
             modifier = Modifier.fillMaxSize(),
@@ -1638,7 +1694,11 @@ fun PlayerScreen(
                     ),
             ) {
                 val currentEpisodeTitle = if (isSeries) {
-                    activePayload.episodeTitles[activePayload.episode]?.takeIf { it.isNotBlank() }
+                    episodeMetadataBySeason[activePayload.season]
+                        ?.get(activePayload.episode)
+                        ?.title
+                        ?.takeIf { it.isNotBlank() }
+                        ?: activePayload.episodeTitles[activePayload.episode]?.takeIf { it.isNotBlank() }
                 } else {
                     null
                 }
@@ -1681,7 +1741,9 @@ fun PlayerScreen(
                     isSeries = isSeries,
                     hasPrevEpisode = hasPrevEpisode,
                     hasNextEpisode = hasNextEpisode,
-                    onPrevEpisode = { triggerEpisodeSwitch(activePayload.episode - 1) },
+                    onPrevEpisode = {
+                        prevEpisodeTarget?.let { (prevS, prevE) -> triggerEpisodeSwitch(prevE, prevS) }
+                    },
                     onRewind10 = {
                         val target = (exoPlayer.currentPosition - seekStepMs).coerceAtLeast(0L)
                         exoPlayer.seekTo(target)
@@ -1697,7 +1759,9 @@ fun PlayerScreen(
                         exoPlayer.seekTo(target)
                         currentPosMs = target
                     },
-                    onNextEpisode = { triggerEpisodeSwitch(activePayload.episode + 1) },
+                    onNextEpisode = {
+                        nextEpisodeTarget?.let { (nextS, nextE) -> triggerEpisodeSwitch(nextE, nextS) }
+                    },
                     playPauseFocusRequester = playPauseFocusRequester,
                     modifier = Modifier.align(Alignment.Center),
                 )
@@ -1712,6 +1776,11 @@ fun PlayerScreen(
                     aspectMode = aspectMode,
                     pipSupported = pipSupported,
                     isPlaying = isPlaying,
+                    isSeries = isSeries,
+                    episodesPanelOpen = showEpisodesPanel,
+                    onEpisodesClick = {
+                        showEpisodesPanel = true
+                    },
                     onToggleRemainingTime = { showRemainingTime = !showRemainingTime },
                     onScrubStartOrChange = { fraction ->
                         isScrubbing = true
@@ -1724,6 +1793,7 @@ fun PlayerScreen(
                     },
                     onSpeedClick = { showSpeedSheet = true },
                     onLockClick = {
+                        showEpisodesPanel = false
                         isLocked = true
                         controlsVisible = false
                         showUnlockControls = true
@@ -1753,6 +1823,30 @@ fun PlayerScreen(
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
+        }
+
+        // Right-side Episodes & Seasons Side Panel
+        if (isSeries && !inPipMode && !isLocked) {
+            PlayerEpisodesSidePanel(
+                visible = showEpisodesPanel,
+                seriesTitle = activePayload.title,
+                currentSeason = activePayload.season,
+                currentEpisode = activePayload.episode,
+                totalEpisodesInCurrentSeason = activePayload.totalEpisodesInSeason,
+                seasons = seasons,
+                episodeMetadataBySeason = episodeMetadataBySeason,
+                progressByEpisode = episodeProgressMap,
+                isLoadingSeasonEpisodes = isLoadingSeasonEpisodes,
+                switchingTarget = switchingTarget,
+                onSelectSeason = { seasonNum ->
+                    viewModel.loadSeasonEpisodesIfNeeded(activePayload, seasonNum)
+                },
+                onSelectEpisode = { targetS, targetE ->
+                    triggerEpisodeSwitch(targetEp = targetE, targetSeason = targetS)
+                },
+                onDismiss = { showEpisodesPanel = false },
+                modifier = Modifier.align(Alignment.CenterEnd),
+            )
         }
         } // end scaled overlay Box
         } // end LocalPlayerUiScale provider
