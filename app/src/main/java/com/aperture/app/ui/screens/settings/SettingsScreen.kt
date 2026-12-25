@@ -723,7 +723,6 @@ fun SettingsScreen(
                     }
                 }
             }
-        }
 
         SnackbarHost(
             hostState = snackbarHostState,
