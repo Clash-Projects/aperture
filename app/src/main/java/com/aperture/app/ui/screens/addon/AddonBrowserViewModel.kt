@@ -19,6 +19,9 @@ import com.aperture.app.data.addon.LegadoRuleEngine
 import com.aperture.app.data.addon.M3uChannelEntry
 import com.aperture.app.data.addon.M3uPlaylistParser
 import com.aperture.app.data.addon.NuvioJsRunner
+import com.aperture.app.data.addon.ProviderFailureReason
+import com.aperture.app.data.addon.ReadingCatalogMerger
+import com.aperture.app.data.addon.ReadingProviderHomeResult
 import com.aperture.app.data.addon.RestEmbedAddonClient
 import com.aperture.app.data.addon.StremioEpisodeItem
 import com.aperture.app.data.addon.StremioHttpClient
@@ -27,6 +30,8 @@ import com.aperture.app.data.addon.addonContentCategoriesFor
 import com.aperture.app.data.addon.isStreamCategoryCompatible
 import com.aperture.app.data.addon.matchesCategories
 import com.aperture.app.data.addon.primaryCategory
+import com.aperture.app.data.addon.resolvedContentType
+import com.aperture.app.data.addon.resolvedHomeRows
 import com.aperture.app.data.addon.sharesCategoryWith
 import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.download.MediaDownloadManager
@@ -845,11 +850,97 @@ class AddonBrowserViewModel @Inject constructor(
 
             if (manifest.isProviderRepo) {
                 val activeJsProv = pickActiveJsProvider(manifest)
+                val targetReadingType = (activeJsProv?.resolvedContentType(manifest) ?: manifest.resolvedContentType())
+                    .takeIf { it == "manga" || it == "novel" }
+                if (targetReadingType != null) {
+                    val readingProviders = addonRepository.getEnabledAddons().flatMap { installed ->
+                        installed.manifest.resolvedProviders
+                            .filter { it.isEnabled && it.resolvedContentType(installed.manifest) == targetReadingType && it.format.equals("js", ignoreCase = true) }
+                            .map { installed.manifest to it }
+                    }
+                    if (readingProviders.isEmpty()) {
+                        _uiState.update {
+                            it.copy(
+                                isLoadingFeed = false,
+                                isRefreshing = false,
+                                isJsCatalog = true,
+                                useAniListCatalog = false,
+                                featuredBanners = emptyList(),
+                                sections = emptyList(),
+                                feedError = ReadingCatalogMerger.emptyStateMessage(
+                                    categoryLabel = targetReadingType,
+                                    hasInstalledProvider = false,
+                                ),
+                            )
+                        }
+                        return@launch
+                    }
+                    val settled = coroutineScope {
+                        readingProviders.map { (pManifest, prov) ->
+                            async {
+                                val startMs = System.currentTimeMillis()
+                                val res = runCatching {
+                                    nuvioJsRunner.fetchJsHomeSections(pManifest, prov)
+                                }.getOrElse { Result.failure(it) }
+                                val latencyMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+                                val secList = res.getOrNull().orEmpty()
+                                if (res.isSuccess && secList.any { it.items.isNotEmpty() }) {
+                                    addonRepository.recordProviderSuccess(pManifest.id, prov.id, latencyMs)
+                                } else {
+                                    val status = res.exceptionOrNull()?.message ?: "EMPTY_CATALOG"
+                                    addonRepository.recordProviderFailureAndAutoDisable(
+                                        addonId = pManifest.id,
+                                        providerId = prov.id,
+                                        url = prov.sourceUrl.ifBlank { pManifest.baseUrl },
+                                        status = status,
+                                        reason = ProviderFailureReason.NETWORK_ERROR,
+                                    )
+                                }
+                                ReadingProviderHomeResult(
+                                    providerKey = "${pManifest.id}:${prov.id}",
+                                    providerName = prov.name,
+                                    homeRows = pManifest.resolvedHomeRows(prov),
+                                    sectionsResult = res,
+                                    itemsBySection = { sec -> sanitize(sec.items.map { it.toMediaItem(pManifest, prov) }, safe) },
+                                    itemUrlKey = { item -> decodeJsDetailPath(item.detailPath)?.third ?: item.id },
+                                )
+                            }
+                        }.awaitAll()
+                    }
+                    val mergedHome = ReadingCatalogMerger.mergeHomeRows(settled)
+                    val banners = mergedHome.sections.flatMap { it.items }
+                        .distinctBy { decodeJsDetailPath(it.detailPath)?.third ?: it.id }
+                        .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
+                        .take(5)
+                    _uiState.update {
+                        it.copy(
+                            isLoadingFeed = false,
+                            isRefreshing = false,
+                            isJsCatalog = true,
+                            useAniListCatalog = false,
+                            isMangaCatalog = targetReadingType == "manga",
+                            activeJsProviderId = activeJsProv?.id.orEmpty(),
+                            featuredBanners = banners,
+                            sections = mergedHome.sections,
+                            feedError = if (mergedHome.sections.isEmpty()) {
+                                ReadingCatalogMerger.emptyStateMessage(
+                                    categoryLabel = targetReadingType,
+                                    hasInstalledProvider = true,
+                                    errors = mergedHome.errors,
+                                )
+                            } else null,
+                        )
+                    }
+                    return@launch
+                }
+
                 val shouldTryJsHome = activeJsProv != null && activeJsProv.scriptFormat != "nuvio"
                 var jsHomeError: String? = null
                 if (shouldTryJsHome && activeJsProv != null) {
                     _uiState.update { it.copy(activeJsProviderId = activeJsProv.id, isJsCatalog = true) }
+                    val startMs = System.currentTimeMillis()
                     val jsResult = nuvioJsRunner.fetchJsHomeSections(manifest, activeJsProv)
+                    val latencyMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
                     jsHomeError = jsResult.exceptionOrNull()?.message
                     val jsSections = jsResult.getOrDefault(emptyList())
                         .mapNotNull { sec ->
@@ -857,6 +948,7 @@ class AddonBrowserViewModel @Inject constructor(
                             if (mapped.isEmpty()) null else HomeSection(sec.title, mapped)
                         }
                     if (jsSections.isNotEmpty()) {
+                        addonRepository.recordProviderSuccess(manifest.id, activeJsProv.id, latencyMs)
                         val banners = jsSections.flatMap { it.items }
                             .distinctBy { it.id }
                             .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
@@ -874,6 +966,13 @@ class AddonBrowserViewModel @Inject constructor(
                         }
                         return@launch
                     }
+                    addonRepository.recordProviderFailureAndAutoDisable(
+                        addonId = manifest.id,
+                        providerId = activeJsProv.id,
+                        url = activeJsProv.sourceUrl.ifBlank { manifest.baseUrl },
+                        status = jsHomeError ?: "EMPTY_CATALOG",
+                        reason = ProviderFailureReason.NETWORK_ERROR,
+                    )
                     if (jsHomeError == null) {
                         jsHomeError = "${activeJsProv.name} returned an empty catalog."
                     }
@@ -1429,6 +1528,79 @@ class AddonBrowserViewModel @Inject constructor(
                 }
             } else if (manifest != null && manifest.isProviderRepo) {
                 val activeJsProv = pickActiveJsProvider(manifest)
+                val targetReadingType = (activeJsProv?.resolvedContentType(manifest) ?: manifest.resolvedContentType())
+                    .takeIf { it == "manga" || it == "novel" }
+                if (targetReadingType != null) {
+                    val readingProviders = addonRepository.getEnabledAddons().flatMap { installed ->
+                        installed.manifest.resolvedProviders
+                            .filter { it.isEnabled && it.resolvedContentType(installed.manifest) == targetReadingType && it.format.equals("js", ignoreCase = true) }
+                            .map { installed.manifest to it }
+                    }
+                    if (readingProviders.isEmpty()) {
+                        _uiState.update {
+                            it.copy(
+                                isSearching = false,
+                                isLoadingMoreSearch = false,
+                                searchResults = emptyList(),
+                                searchHasNextPage = false,
+                                searchError = ReadingCatalogMerger.emptyStateMessage(
+                                    categoryLabel = targetReadingType,
+                                    hasInstalledProvider = false,
+                                ),
+                            )
+                        }
+                        return@launch
+                    }
+                    val settled = coroutineScope {
+                        readingProviders.map { (pManifest, prov) ->
+                            async {
+                                val startMs = System.currentTimeMillis()
+                                val res = runCatching {
+                                    nuvioJsRunner.fetchJsSearch(pManifest, prov, query, page)
+                                }.getOrElse { Result.failure(it) }
+                                val latencyMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+                                if (res.isSuccess) {
+                                    addonRepository.recordProviderSuccess(pManifest.id, prov.id, latencyMs)
+                                    val mapped = sanitize(res.getOrThrow().map { it.toMediaItem(pManifest, prov) }, safe)
+                                    prov.name to Result.success(mapped)
+                                } else {
+                                    val err = res.exceptionOrNull() ?: IllegalStateException("Search failed")
+                                    addonRepository.recordProviderFailureAndAutoDisable(
+                                        addonId = pManifest.id,
+                                        providerId = prov.id,
+                                        url = prov.sourceUrl.ifBlank { pManifest.baseUrl },
+                                        status = err.message ?: "SEARCH_ERROR",
+                                        reason = ProviderFailureReason.NETWORK_ERROR,
+                                    )
+                                    prov.name to Result.failure<List<MediaItem>>(err)
+                                }
+                            }
+                        }.awaitAll()
+                    }
+                    val (mergedItems, errors) = ReadingCatalogMerger.mergeSearchResults(
+                        results = settled,
+                        itemUrlKey = { item -> decodeJsDetailPath(item.detailPath)?.third ?: item.id },
+                    )
+                    _uiState.update {
+                        it.copy(
+                            isSearching = false,
+                            isLoadingMoreSearch = false,
+                            isJsCatalog = true,
+                            activeJsProviderId = activeJsProv?.id.orEmpty(),
+                            searchResults = mergedItems,
+                            searchHasNextPage = false,
+                            searchError = if (mergedItems.isEmpty()) {
+                                ReadingCatalogMerger.emptyStateMessage(
+                                    categoryLabel = targetReadingType,
+                                    hasInstalledProvider = true,
+                                    errors = errors,
+                                )
+                            } else null,
+                        )
+                    }
+                    return@launch
+                }
+
                 var jsSearchError: String? = null
                 if (activeJsProv != null && activeJsProv.scriptFormat != "nuvio") {
                     val jsSearchRes = nuvioJsRunner.fetchJsSearch(manifest, activeJsProv, query, page)
@@ -1825,14 +1997,65 @@ class AddonBrowserViewModel @Inject constructor(
                 } ?: pickActiveJsProvider(manifest)
                 val rawUrl = decoded?.third ?: item.id
                 if (targetProv != null) {
-                    val fetchedJs = nuvioJsRunner.fetchJsDetail(
+                    val startMs = System.currentTimeMillis()
+                    val detailRes = nuvioJsRunner.fetchJsDetail(
                         manifest = manifest,
                         provider = targetProv,
                         itemUrl = rawUrl,
                         fallbackTitle = item.title,
                         category = _uiState.value.preferredLanguage,
-                    ).getOrNull()
+                    )
+                    var fetchedJs = detailRes.getOrNull()
+                    var readingChapterError: String? = null
+                    if (isManga || isNovel) {
+                        if (fetchedJs == null || fetchedJs.episodes.isEmpty()) {
+                            val chRes = jsReadingBridge.fetchChapters(manifest, targetProv, rawUrl)
+                            val chItems = chRes.getOrNull().orEmpty()
+                            if (chItems.isNotEmpty()) {
+                                val mappedEps = chItems.mapIndexed { idx, ch ->
+                                    com.aperture.app.data.addon.JsEpisodeItem(
+                                        id = ch.id,
+                                        title = ch.name,
+                                        number = ch.number.toDoubleOrNull()?.toInt()?.coerceAtLeast(1) ?: (idx + 1),
+                                        url = ch.url,
+                                        season = 1,
+                                        volume = ch.volume,
+                                        date = ch.date,
+                                    )
+                                }
+                                fetchedJs = (fetchedJs ?: JsMediaDetail(
+                                    id = item.id,
+                                    title = item.title,
+                                    url = rawUrl,
+                                    cover = item.posterUrl,
+                                    backdrop = item.backdropUrl,
+                                    description = item.description,
+                                )).copy(episodes = mappedEps)
+                            } else {
+                                readingChapterError = chRes.exceptionOrNull()?.message
+                                    ?: detailRes.exceptionOrNull()?.message
+                                    ?: "${targetProv.name} returned zero chapters."
+                                addonRepository.recordProviderFailureAndAutoDisable(
+                                    addonId = manifest.id,
+                                    providerId = targetProv.id,
+                                    url = rawUrl,
+                                    status = readingChapterError,
+                                    reason = ProviderFailureReason.NETWORK_ERROR,
+                                )
+                            }
+                        }
+                        if (fetchedJs != null && fetchedJs.episodes.isNotEmpty()) {
+                            addonRepository.recordProviderSuccess(
+                                manifest.id,
+                                targetProv.id,
+                                (System.currentTimeMillis() - startMs).coerceAtLeast(1L),
+                            )
+                        }
+                    }
                     if (_uiState.value.selectedItem?.id == item.id) {
+                        if (readingChapterError != null && fetchedJs?.episodes.isNullOrEmpty()) {
+                            _uiState.update { it.copy(playbackError = readingChapterError) }
+                        }
                         val jsBySeason = fetchedJs?.episodes.orEmpty().groupBy { ep -> ep.season.coerceAtLeast(1) }
                         var jsSeasons = sortSeasonKeys(jsBySeason.keys).map { s ->
                             SeasonInfo(
@@ -3992,39 +4215,115 @@ class AddonBrowserViewModel @Inject constructor(
             manifest.resolvedProviders.firstOrNull { it.id == pid }
         } ?: pickActiveJsProvider(manifest) ?: return
         val jsDetail = snap.jsDetail ?: return
-        val chapter = jsDetail.episodes.firstOrNull { it.number == chapterNumber }
-            ?: jsDetail.episodes.getOrNull(chapterNumber - 1)
+        val chapterList = jsDetail.episodes
+        val chapterIndex = chapterList.indexOfFirst { it.number == chapterNumber }
+            .takeIf { it >= 0 }
+            ?: (chapterNumber - 1).takeIf { it in chapterList.indices }
             ?: return
+        val chapter = chapterList[chapterIndex]
+        val prevChapter = chapterList.getOrNull(chapterIndex - 1)
+        val nextChapter = chapterList.getOrNull(chapterIndex + 1)
+        val subjectIds = listOf(item.id, AddonWatchHistoryRepository.embedSubjectId(manifest.id, item.id))
+
+        val launchPrev: (() -> Unit)? = prevChapter?.let { prev ->
+            {
+                // Same provider only.
+                openChapterInReader(item, prev.number, onLaunchMangaReader, onLaunchNovelReader)
+            }
+        }
+        val launchNext: (() -> Unit)? = nextChapter?.let { next ->
+            {
+                // Same provider only.
+                openChapterInReader(item, next.number, onLaunchMangaReader, onLaunchNovelReader)
+            }
+        }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isResolvingPlayback = true, resolvingEpisode = chapterNumber, playbackError = null) }
-            val isNovel = item.category == MediaCategory.NOVEL || prov.scriptFormat == "lnreader" || prov.scriptFormat == "legado"
+            _uiState.update { it.copy(isResolvingPlayback = true, resolvingEpisode = chapter.number, playbackError = null) }
+            val startMs = System.currentTimeMillis()
+            val isNovel = item.category == MediaCategory.NOVEL ||
+                prov.resolvedContentType(manifest) == "novel" ||
+                prov.scriptFormat == "lnreader" ||
+                prov.scriptFormat == "legado"
             if (isNovel) {
                 val res = jsReadingBridge.fetchNovelChapter(manifest, prov, chapter.title, chapter.url)
+                val latencyMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
                 _uiState.update { it.copy(isResolvingPlayback = false, resolvingEpisode = 0) }
+                if (res.isSuccess) {
+                    addonRepository.recordProviderSuccess(manifest.id, prov.id, latencyMs)
+                } else {
+                    addonRepository.recordProviderFailureAndAutoDisable(
+                        addonId = manifest.id,
+                        providerId = prov.id,
+                        url = chapter.url,
+                        status = res.exceptionOrNull()?.message ?: "CHAPTER_CONTENT_ERROR",
+                        reason = ProviderFailureReason.NETWORK_ERROR,
+                    )
+                }
                 onLaunchNovelReader(
                     NovelReaderPayload(
                         title = jsDetail.title.ifBlank { item.title },
                         chapterTitle = chapter.title,
                         content = res.getOrNull(),
                         error = res.exceptionOrNull()?.message,
+                        onSaveProgress = { scrollIndex ->
+                            if (scrollIndex > 0) {
+                                viewModelScope.launch {
+                                    libraryRepository.setEpisodesWatched(
+                                        item = item,
+                                        subjectIds = subjectIds,
+                                        season = 1,
+                                        episodes = listOf(chapter.number),
+                                        watched = true,
+                                    )
+                                }
+                            }
+                        },
+                        onPreviousChapter = launchPrev,
+                        onNextChapter = launchNext,
+                        onRetry = { openChapterInReader(item, chapter.number, onLaunchMangaReader, onLaunchNovelReader) },
                     ),
                 )
             } else {
                 val res = jsReadingBridge.fetchMangaPages(manifest, prov, chapter.url)
+                val latencyMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
                 _uiState.update { it.copy(isResolvingPlayback = false, resolvingEpisode = 0) }
-                val pages = res.getOrNull().orEmpty()
+                val pages = res.getOrNull().orEmpty().sortedBy { it.index }
                 if (pages.isNotEmpty()) {
+                    addonRepository.recordProviderSuccess(manifest.id, prov.id, latencyMs)
                     onLaunchMangaReader(
                         MangaReaderPayload(
                             title = jsDetail.title.ifBlank { item.title },
                             chapterTitle = chapter.title,
                             pages = pages,
+                            onSaveProgress = { pageIndex, totalPages ->
+                                if (totalPages > 0 && pageIndex >= totalPages - 1) {
+                                    viewModelScope.launch {
+                                        libraryRepository.setEpisodesWatched(
+                                            item = item,
+                                            subjectIds = subjectIds,
+                                            season = 1,
+                                            episodes = listOf(chapter.number),
+                                            watched = true,
+                                        )
+                                    }
+                                }
+                            },
+                            onPreviousChapter = launchPrev,
+                            onNextChapter = launchNext,
                         ),
                     )
                 } else {
+                    val errMsg = res.exceptionOrNull()?.message ?: "Could not load manga pages."
+                    addonRepository.recordProviderFailureAndAutoDisable(
+                        addonId = manifest.id,
+                        providerId = prov.id,
+                        url = chapter.url,
+                        status = errMsg,
+                        reason = ProviderFailureReason.NETWORK_ERROR,
+                    )
                     _uiState.update {
-                        it.copy(playbackError = res.exceptionOrNull()?.message ?: "Could not load manga pages.")
+                        it.copy(playbackError = errMsg)
                     }
                 }
             }

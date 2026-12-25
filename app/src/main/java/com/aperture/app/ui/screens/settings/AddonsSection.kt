@@ -109,6 +109,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.aperture.app.R
+import com.aperture.app.data.addon.AddonCapabilityValidator
 import com.aperture.app.data.addon.AddonContentCategory
 import com.aperture.app.data.addon.AddonEcosystem
 import com.aperture.app.data.addon.AddonHubConfig
@@ -119,6 +120,7 @@ import com.aperture.app.data.addon.AddonTestResult
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.SavedAddonRepository
 import com.aperture.app.data.addon.TvTransferState
+import com.aperture.app.data.addon.resolvedContentType
 import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.addon.supportedLanguages
 import com.aperture.app.ui.components.ApertureLoadingIndicator
@@ -1095,6 +1097,23 @@ private fun ExtensionsWorkspaceContent(
                                         showRepoCreatorBadge = showRepoCreatorBadge,
                                         isInstalling = installingProviderKey == installKey,
                                         onInstall = {
+                                            val candidateManifest = item.repo.manifest?.copy(providers = listOf(item.provider))
+                                                ?: AddonManifest(
+                                                    id = item.provider.id,
+                                                    name = item.provider.name,
+                                                    baseUrl = item.repo.url.ifBlank { "https://addons.aperture.local" },
+                                                    providers = listOf(item.provider),
+                                                    contentType = item.provider.contentType,
+                                                    capabilities = item.provider.capabilities,
+                                                )
+                                            val compat = AddonCapabilityValidator.validateInstallForCategory(
+                                                manifest = candidateManifest,
+                                                targetCategory = category,
+                                            )
+                                            if (compat.isFailure) {
+                                                onStatusMessage(compat.exceptionOrNull()?.message ?: "Incompatible contentType.")
+                                                return@AvailableProviderRowCard
+                                            }
                                             installingProviderKey = installKey
                                             val chosenLang = item.provider.languages.firstOrNull().orEmpty()
                                             onInstallSelectedProviders(
@@ -1625,8 +1644,11 @@ private fun InstalledAddonRowCard(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         MetadataBadgePill(
-                            text = languageChipText(primaryLang),
+                            text = manifest.resolvedContentType().uppercase(),
                             highlighted = true,
+                        )
+                        MetadataBadgePill(
+                            text = languageChipText(primaryLang),
                         )
                         MetadataBadgePill(
                             text = "V${manifest.version}",
@@ -1791,8 +1813,11 @@ private fun AvailableProviderRowCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     MetadataBadgePill(
-                        text = languageChipText(primaryLang),
+                        text = provider.resolvedContentType(item.repo.manifest).uppercase(),
                         highlighted = true,
+                    )
+                    MetadataBadgePill(
+                        text = languageChipText(primaryLang),
                     )
                     val formatBadge = provider.displayFormatBadge(ecosystem)
                     if (versionMatch.isNotBlank()) {

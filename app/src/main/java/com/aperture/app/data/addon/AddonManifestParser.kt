@@ -160,6 +160,15 @@ object AddonManifestParser {
                 }
             }
             val detectedNsfw = extractNsfwFlag(obj) || parsed.isNsfw
+            val parsedHomeRows = parseHomeRows(obj["homeRows"]).ifEmpty { parsed.homeRows }
+            val parsedImageHeaders = parseStringMap(obj["imageHeaders"]).ifEmpty { parsed.imageHeaders }
+            val parsedDefaultReferer = ((obj["defaultReferer"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty())
+                .ifBlank { parsed.defaultReferer }
+            val parsedDefaultOrigin = ((obj["defaultOrigin"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty())
+                .ifBlank { parsed.defaultOrigin }
+            val parsedRequiresReferer = ((obj["requiresReferer"] as? JsonPrimitive)?.booleanOrNull) ?: parsed.requiresReferer
+            val parsedContentType = ((obj["contentType"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty())
+                .ifBlank { parsed.contentType }
             return AddonValidator.validateManifest(
                 parsed.copy(
                     ecosystem = detectedEco.key,
@@ -167,6 +176,12 @@ object AddonManifestParser {
                     capabilities = enrichedCaps,
                     maintainer = detectedMaintainer,
                     isNsfw = detectedNsfw,
+                    contentType = parsedContentType,
+                    homeRows = parsedHomeRows,
+                    defaultReferer = parsedDefaultReferer,
+                    defaultOrigin = parsedDefaultOrigin,
+                    imageHeaders = parsedImageHeaders,
+                    requiresReferer = parsedRequiresReferer,
                 ),
             )
         }
@@ -520,6 +535,45 @@ object AddonManifestParser {
             .filter { it.isNotEmpty() }
             .distinct()
         val repoCatalogs = parseStremioCatalogs(obj["catalogs"])
+        val declaredCaps = parseStringArray(obj["capabilities"]).map { it.trim().lowercase(Locale.ROOT) }
+        val parsedContentType = (obj["contentType"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        val parsedHomeRows = parseHomeRows(obj["homeRows"])
+        val parsedDefaultReferer = (obj["defaultReferer"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        val parsedDefaultOrigin = (obj["defaultOrigin"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        val parsedImageHeaders = parseStringMap(obj["imageHeaders"])
+        val parsedRequiresReferer = (obj["requiresReferer"] as? JsonPrimitive)?.booleanOrNull ?: false
+
+        val normalizedCaps = if (declaredCaps.isNotEmpty()) {
+            declaredCaps.distinct()
+        } else {
+            buildList {
+                val lowerContent = parsedContentType.lowercase(Locale.ROOT)
+                val hasManga = lowerContent == "manga" || repoTypes.any { it in setOf("manga", "manhwa", "manhua", "comic") } ||
+                    effectiveProviders.any { p -> p.contentType.equals("manga", true) || "pages" in p.capabilities || "manga" in p.types }
+                val hasNovel = lowerContent == "novel" || repoTypes.any { it in setOf("novel", "lightnovel", "webnovel") } ||
+                    effectiveProviders.any { p -> p.contentType.equals("novel", true) || "content" in p.capabilities || "novel" in p.types }
+                if (hasManga) {
+                    add("manga")
+                    add("pages")
+                }
+                if (hasNovel) {
+                    add("novel")
+                    add("content")
+                }
+                if (!hasManga && !hasNovel) add("stream")
+                add("providers")
+                if (repoCatalogs.isNotEmpty()) add("catalog")
+                if (repoTypes.any { it in setOf("sport", "sports", "live", "iptv", "highlight", "highlights") }) add("sports")
+            }.distinct()
+        }
+
+        val normalizedContentType = parsedContentType.ifBlank {
+            when {
+                "pages" in normalizedCaps && "content" !in normalizedCaps -> "manga"
+                "content" in normalizedCaps && "pages" !in normalizedCaps -> "novel"
+                else -> ""
+            }
+        }
 
         return AddonValidator.validateManifest(
             AddonManifest(
@@ -531,12 +585,7 @@ object AddonManifestParser {
                 ecosystem = detectedEco.key,
                 baseUrl = validBase,
                 websiteUrl = websiteUrl,
-                capabilities = buildList {
-                    add("stream")
-                    add("providers")
-                    if (repoCatalogs.isNotEmpty()) add("catalog")
-                    if (repoTypes.any { it in setOf("sport", "sports", "live", "iptv", "highlight", "highlights") }) add("sports")
-                }.distinct(),
+                capabilities = normalizedCaps,
                 providers = effectiveProviders,
                 extractors = parsedExtractors,
                 configFields = parsedConfigFields,
@@ -547,6 +596,12 @@ object AddonManifestParser {
                 logoUrl = logoUrl,
                 maintainer = repoMaintainer,
                 isNsfw = isNsfw,
+                contentType = normalizedContentType,
+                homeRows = parsedHomeRows,
+                defaultReferer = parsedDefaultReferer,
+                defaultOrigin = parsedDefaultOrigin,
+                imageHeaders = parsedImageHeaders,
+                requiresReferer = parsedRequiresReferer,
             ),
         )
     }
@@ -615,10 +670,62 @@ object AddonManifestParser {
 
         val safeSource = AddonValidator.validateAddonEndpointUrl(sourceUrl).orEmpty()
 
+        val explicitCapsMatch = Regex("""capabilities\s*:\s*\[([^\]]*)\]""", RegexOption.IGNORE_CASE)
+            .find(rawScript)?.groupValues?.getOrNull(1)
+        val explicitCaps = explicitCapsMatch
+            ?.let { inner ->
+                Regex("""["']([^"']+)["']""").findAll(inner).map { it.groupValues[1].trim().lowercase(Locale.ROOT) }.toList()
+            }.orEmpty()
+        val explicitContentType = Regex("""contentType\s*:\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+            .find(rawScript)?.groupValues?.getOrNull(1)?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val explicitDefaultReferer = Regex("""defaultReferer\s*:\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+            .find(rawScript)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val explicitDefaultOrigin = Regex("""defaultOrigin\s*:\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+            .find(rawScript)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val explicitRequiresReferer = Regex("""requiresReferer\s*:\s*(true|false)""", RegexOption.IGNORE_CASE)
+            .find(rawScript)?.groupValues?.getOrNull(1)?.equals("true", ignoreCase = true) ?: false
+
+        // Validate explicitly declared capabilities against actual exported functions on install.
+        if (explicitCaps.isNotEmpty()) {
+            AddonCapabilityValidator.validateCapabilitiesForScript(
+                scriptCode = rawScript,
+                declaredCapabilities = explicitCaps,
+                addonName = resolvedName,
+            ).getOrElse { return Result.failure(it) }
+        }
+
+        val resolvedCapabilities = if (explicitCaps.isNotEmpty()) {
+            explicitCaps.distinct()
+        } else {
+            buildList {
+                if (AddonCapabilityValidator.isFunctionExported(rawScript, "getPages")) add("pages")
+                if (AddonCapabilityValidator.isFunctionExported(rawScript, "getChapterContent")) add("content")
+                if (detectedScriptFormat == "lnreader" || "novel" in detectedTypes) add("novel")
+                if ("manga" in detectedTypes) add("manga")
+                if ("sports" in detectedTypes) add("sports")
+                if (detectedScriptFormat != "lnreader" && "pages" !in this && "content" !in this) add("stream")
+                add("providers")
+            }.distinct()
+        }
+
+        val resolvedContentType = explicitContentType.ifBlank {
+            when {
+                "pages" in resolvedCapabilities -> "manga"
+                "content" in resolvedCapabilities -> "novel"
+                else -> ""
+            }
+        }
+
+        val finalTypes = when (resolvedContentType) {
+            "manga" -> (listOf("manga") + detectedTypes.filter { it == "manga" }).distinct()
+            "novel" -> (listOf("novel") + detectedTypes.filter { it == "novel" }).distinct()
+            else -> detectedTypes
+        }
+
         val provider = AddonProviderEntry(
             id = resolvedId,
             name = resolvedName.take(64),
-            types = detectedTypes,
+            types = finalTypes,
             languages = listOf("en"),
             sourceUrl = safeSource,
             format = "js",
@@ -627,6 +734,11 @@ object AddonManifestParser {
             isEnabled = true,
             inlineScript = rawScript,
             maintainer = maintainerMatch,
+            contentType = resolvedContentType,
+            capabilities = resolvedCapabilities,
+            defaultReferer = explicitDefaultReferer,
+            defaultOrigin = explicitDefaultOrigin,
+            requiresReferer = explicitRequiresReferer,
         )
 
         return AddonValidator.validateManifest(
@@ -639,16 +751,14 @@ object AddonManifestParser {
                 ecosystem = eco.key,
                 baseUrl = baseFromSource,
                 websiteUrl = safeSource,
-                capabilities = buildList {
-                    if (detectedScriptFormat == "lnreader" || "novel" in detectedTypes) add("novel")
-                    if ("manga" in detectedTypes) add("manga")
-                    if ("sports" in detectedTypes) add("sports")
-                    if (detectedScriptFormat != "lnreader") add("stream")
-                    add("providers")
-                }.distinct(),
+                capabilities = resolvedCapabilities,
                 providers = listOf(provider),
                 supportsDirectDownload = true,
                 maintainer = maintainerMatch,
+                contentType = resolvedContentType,
+                defaultReferer = explicitDefaultReferer,
+                defaultOrigin = explicitDefaultOrigin,
+                requiresReferer = explicitRequiresReferer,
             ),
         )
     }
@@ -1057,6 +1167,20 @@ object AddonManifestParser {
                     }
                     val entryMaintainer = extractMaintainer(entry, resolvedEntryUrl).ifBlank { defaultMaintainer }
                     val entryNsfw = extractNsfwFlag(entry)
+                    val entryContentType = (entry["contentType"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                    val entryCapabilities = parseStringArray(entry["capabilities"]).map { it.trim().lowercase(Locale.ROOT) }
+                    val entryHomeRows = parseHomeRows(entry["homeRows"])
+                    val entryDefaultReferer = (entry["defaultReferer"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                    val entryDefaultOrigin = (entry["defaultOrigin"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                    val entryImageHeaders = parseStringMap(entry["imageHeaders"])
+                    val entryRequiresReferer = (entry["requiresReferer"] as? JsonPrimitive)?.booleanOrNull ?: false
+
+                    val routedTypes = buildList {
+                        addAll(pTypes)
+                        val lowerCt = entryContentType.lowercase(Locale.ROOT)
+                        if (lowerCt == "manga" || "pages" in entryCapabilities) add("manga")
+                        if (lowerCt == "novel" || "content" in entryCapabilities) add("novel")
+                    }.distinct()
 
                     if (pId.isEmpty() && pName.isEmpty()) {
                         null
@@ -1064,7 +1188,7 @@ object AddonManifestParser {
                         AddonProviderEntry(
                             id = pId.ifBlank { pName.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._-]+"), "-") },
                             name = pName.ifBlank { pId },
-                            types = pTypes,
+                            types = routedTypes,
                             languages = pLangs,
                             sourceUrl = resolvedEntryUrl,
                             streamPath = streamPath,
@@ -1075,6 +1199,13 @@ object AddonManifestParser {
                             isEnabled = enabledFlag,
                             maintainer = entryMaintainer,
                             isNsfw = entryNsfw,
+                            contentType = entryContentType,
+                            capabilities = entryCapabilities,
+                            homeRows = entryHomeRows,
+                            defaultReferer = entryDefaultReferer,
+                            defaultOrigin = entryDefaultOrigin,
+                            imageHeaders = entryImageHeaders,
+                            requiresReferer = entryRequiresReferer,
                         )
                     }
                 }
@@ -1345,6 +1476,46 @@ object AddonManifestParser {
         return arr.mapNotNull { entry ->
             (entry as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
         }.distinct()
+    }
+
+    private fun parseStringMap(elem: JsonElement?): Map<String, String> {
+        val obj = elem as? JsonObject ?: return emptyMap()
+        return obj.entries.mapNotNull { (k, v) ->
+            val valStr = (v as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            if (k.isBlank() || valStr.isEmpty()) null else k.trim() to valStr
+        }.toMap()
+    }
+
+    private fun parseHomeRows(elem: JsonElement?): List<AddonHomeRowSpec> {
+        val arr = elem as? JsonArray ?: return emptyList()
+        return arr.mapNotNull { entry ->
+            when (entry) {
+                is JsonPrimitive -> {
+                    val label = entry.contentOrNull?.trim().orEmpty()
+                    if (label.isEmpty()) null else AddonHomeRowSpec(id = label, title = label)
+                }
+                is JsonObject -> {
+                    val id = ((entry["id"] as? JsonPrimitive)?.contentOrNull
+                        ?: (entry["key"] as? JsonPrimitive)?.contentOrNull).orEmpty().trim()
+                    val title = ((entry["title"] as? JsonPrimitive)?.contentOrNull
+                        ?: (entry["label"] as? JsonPrimitive)?.contentOrNull
+                        ?: (entry["name"] as? JsonPrimitive)?.contentOrNull).orEmpty().trim()
+                    val key = ((entry["key"] as? JsonPrimitive)?.contentOrNull).orEmpty().trim()
+                    val type = ((entry["type"] as? JsonPrimitive)?.contentOrNull).orEmpty().trim()
+                    if (id.isEmpty() && title.isEmpty() && key.isEmpty()) {
+                        null
+                    } else {
+                        AddonHomeRowSpec(
+                            id = id.ifBlank { key.ifBlank { title } },
+                            title = title.ifBlank { id.ifBlank { key } },
+                            key = key,
+                            type = type,
+                        )
+                    }
+                }
+                else -> null
+            }
+        }
     }
 
     private fun parseStremioCatalogs(elem: JsonElement?): List<StremioCatalogEntry> {

@@ -84,6 +84,36 @@ class SourceHealthStore @Inject constructor() {
         }
     }
 
+    /**
+     * Records a failure and returns true if this provider has reached [AUTO_DISABLE_FAILURE_THRESHOLD]
+     * consecutive failures and should be auto-disabled until manually re-enabled.
+     */
+    fun recordFailureWithThreshold(
+        providerKey: String,
+        reason: ProviderFailureReason,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (providerKey.isBlank()) return false
+        var reachedThreshold = false
+        entries.compute(providerKey) { _, prev ->
+            val count = (prev?.consecutiveFailures ?: 0) + 1
+            if (count >= AUTO_DISABLE_FAILURE_THRESHOLD) reachedThreshold = true
+            val cooldownMs = when {
+                reason == ProviderFailureReason.TIMED_OUT && count >= 2 -> TIMEOUT_COOLDOWN_MS
+                reason == ProviderFailureReason.NETWORK_ERROR && count >= 3 -> NETWORK_COOLDOWN_MS
+                else -> 0L
+            }
+            ProviderHealthSnapshot(
+                lastSuccessAtMs = prev?.lastSuccessAtMs ?: 0L,
+                avgLatencyMs = prev?.avgLatencyMs ?: 0L,
+                consecutiveFailures = count,
+                coolingUntilMs = if (cooldownMs > 0L) nowMs + cooldownMs else 0L,
+                lastFailureReason = reason,
+            )
+        }
+        return reachedThreshold
+    }
+
     fun isCoolingDown(providerKey: String, nowMs: Long = System.currentTimeMillis()): Boolean {
         val snap = entries[providerKey] ?: return false
         return snap.coolingUntilMs > nowMs
@@ -132,6 +162,7 @@ class SourceHealthStore @Inject constructor() {
     }
 
     companion object {
+        const val AUTO_DISABLE_FAILURE_THRESHOLD = 5
         private const val RECENT_SUCCESS_WINDOW_MS = 10 * 60 * 1000L // 10 minutes
         private const val TIMEOUT_COOLDOWN_MS = 90 * 1000L // 90 seconds
         private const val NETWORK_COOLDOWN_MS = 60 * 1000L // 60 seconds

@@ -161,7 +161,7 @@ fun NovelReaderScreen(
     val hasContentError = payload.error != null || payload.content == null
     val listState = rememberLazyListState()
 
-    // Parse HTML into structured blocks off the main thread.
+    // Parse HTML (or plain text fallback) into structured blocks off the main thread.
     LaunchedEffect(payload.content, payload.error) {
         val content = payload.content
         if (payload.error != null || content == null) {
@@ -171,7 +171,12 @@ fun NovelReaderScreen(
         }
         isParsing = true
         val parsed = withContext(Dispatchers.Default) {
-            parseNovelHtml(content.html, content.localBaseDir)
+            val htmlBlocks = if (content.html.isNotBlank()) {
+                parseNovelHtml(content.html, content.localBaseDir)
+            } else {
+                emptyList()
+            }
+            htmlBlocks.ifEmpty { parseNovelPlainText(content.text) }
         }
         blocks = parsed
         isParsing = false
@@ -413,6 +418,7 @@ fun NovelReaderScreen(
                                 theme = theme,
                                 fontSizeSp = fontSizeSp,
                                 lineSpacing = lineSpacing,
+                                imageHeaders = payload.content?.imageHeaders.orEmpty(),
                             )
                         }
                     }
@@ -712,6 +718,7 @@ private fun NovelBlockItem(
     theme: NovelTheme,
     fontSizeSp: Float,
     lineSpacing: NovelLineSpacing,
+    imageHeaders: Map<String, String> = emptyMap(),
 ) {
     when (block) {
         is NovelBlock.Heading -> {
@@ -749,9 +756,16 @@ private fun NovelBlockItem(
 
         is NovelBlock.Image -> {
             val context = LocalContext.current
-            val request = remember(block.url, context) {
+            val request = remember(block.url, imageHeaders, context) {
                 ImageRequest.Builder(context)
                     .data(block.url)
+                    .apply {
+                        imageHeaders.forEach { (key, value) ->
+                            if (key.isNotBlank() && value.isNotBlank()) {
+                                addHeader(key, value)
+                            }
+                        }
+                    }
                     .crossfade(true)
                     .build()
             }
@@ -833,6 +847,15 @@ private fun NovelErrorState(
             }
         }
     }
+}
+
+private fun parseNovelPlainText(text: String): List<NovelBlock> {
+    if (text.isBlank()) return emptyList()
+    return text.replace("\r\n", "\n")
+        .split(Regex("\\n\\s*\\n"))
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .map { NovelBlock.Paragraph(it) }
 }
 
 private fun parseNovelHtml(

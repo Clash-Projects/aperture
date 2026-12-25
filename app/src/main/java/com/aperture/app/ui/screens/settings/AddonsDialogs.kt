@@ -85,6 +85,7 @@ import com.aperture.app.data.addon.AddonProviderEntry
 import com.aperture.app.data.addon.AddonTestResult
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.SavedAddonRepository
+import com.aperture.app.data.addon.resolvedContentType
 import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.addon.supportedLanguages
 import com.aperture.app.ui.components.ApertureLoadingIndicator
@@ -994,6 +995,7 @@ internal fun AddonSettingsAndDetailsDialog(
                     val details = buildList {
                         add("ID: ${manifest.id}")
                         add("Protocol: ${manifest.type}")
+                        add("Content Type: ${manifest.resolvedContentType().uppercase()}")
                         if (manifest.capabilities.isNotEmpty()) {
                             add("Capabilities: ${manifest.capabilities.joinToString(", ")}")
                         }

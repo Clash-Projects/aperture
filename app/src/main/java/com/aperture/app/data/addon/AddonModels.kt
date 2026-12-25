@@ -223,6 +223,17 @@ enum class AddonContentCategory(
 }
 
 @Serializable
+data class AddonHomeRowSpec(
+    val id: String = "",
+    val title: String = "",
+    val key: String = "",
+    val type: String = "",
+) {
+    val displayTitle: String
+        get() = title.trim().ifBlank { id.trim() }.ifBlank { key.trim() }
+}
+
+@Serializable
 data class AddonProviderEntry(
     val id: String = "",
     val name: String = "",
@@ -238,6 +249,13 @@ data class AddonProviderEntry(
     val inlineScript: String = "",
     val maintainer: String = "",
     val isNsfw: Boolean = false,
+    val contentType: String = "",
+    val capabilities: List<String> = emptyList(),
+    val homeRows: List<AddonHomeRowSpec> = emptyList(),
+    val defaultReferer: String = "",
+    val defaultOrigin: String = "",
+    val imageHeaders: Map<String, String> = emptyMap(),
+    val requiresReferer: Boolean = false,
 ) {
     fun displayFormatBadge(parentEcosystem: AddonEcosystem = AddonEcosystem.OTHERS): String {
         val clean = format.trim().lowercase(Locale.ROOT)
@@ -348,6 +366,12 @@ data class AddonManifest(
     val logoUrl: String = "",
     val maintainer: String = "",
     val isNsfw: Boolean = false,
+    val contentType: String = "",
+    val homeRows: List<AddonHomeRowSpec> = emptyList(),
+    val defaultReferer: String = "",
+    val defaultOrigin: String = "",
+    val imageHeaders: Map<String, String> = emptyMap(),
+    val requiresReferer: Boolean = false,
 ) {
     val isEmbedOnly: Boolean
         get() = type.equals(TYPE_REST_EMBED, ignoreCase = true) ||
@@ -572,11 +596,129 @@ data class AddonTestResult(
     val testedAtMs: Long = System.currentTimeMillis(),
 )
 
+fun AddonManifest.resolvedContentType(): String {
+    val explicit = contentType.trim().lowercase(Locale.ROOT)
+    if (explicit.isNotEmpty()) {
+        return when (explicit) {
+            "pages", "manga", "manhwa", "manhua", "comic", "comics" -> "manga"
+            "content", "novel", "novels", "lightnovel", "webnovel" -> "novel"
+            "sport", "sports", "live", "iptv" -> "sports"
+            "video", "movie", "movies", "series", "tv", "anime" -> "video"
+            else -> explicit
+        }
+    }
+    val lowerCaps = capabilities.map { it.trim().lowercase(Locale.ROOT) }.toSet()
+    return when {
+        "pages" in lowerCaps -> "manga"
+        "content" in lowerCaps -> "novel"
+        "manga" in lowerCaps -> "manga"
+        "novel" in lowerCaps -> "novel"
+        isIptvM3u || "sports" in lowerCaps -> "sports"
+        else -> {
+            val provTypes = providers.mapNotNull { p ->
+                p.contentType.trim().lowercase(Locale.ROOT).takeIf { it.isNotEmpty() }
+            }.distinct()
+            when {
+                provTypes.size == 1 -> provTypes.first()
+                else -> {
+                    val rawTypes = (stremioTypes + stremioCatalogs.map { it.type } + providers.flatMap { it.types })
+                        .map { it.trim().lowercase(Locale.ROOT) }
+                    when {
+                        rawTypes.any { it in setOf("manga", "manhwa", "manhua", "comic") } &&
+                            rawTypes.none { it in setOf("movie", "series", "tv", "anime") } -> "manga"
+                        rawTypes.any { it in setOf("novel", "lightnovel", "webnovel") } &&
+                            rawTypes.none { it in setOf("movie", "series", "tv", "anime") } -> "novel"
+                        rawTypes.any { it in setOf("sports", "sport", "live", "iptv") } &&
+                            rawTypes.none { it in setOf("movie", "series", "tv", "anime") } -> "sports"
+                        else -> "video"
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun AddonProviderEntry.resolvedContentType(parentManifest: AddonManifest? = null): String {
+    val explicit = contentType.trim().lowercase(Locale.ROOT)
+    if (explicit.isNotEmpty()) {
+        return when (explicit) {
+            "pages", "manga", "manhwa", "manhua", "comic", "comics" -> "manga"
+            "content", "novel", "novels", "lightnovel", "webnovel" -> "novel"
+            "sport", "sports", "live", "iptv" -> "sports"
+            "video", "movie", "movies", "series", "tv", "anime" -> "video"
+            else -> explicit
+        }
+    }
+    val lowerCaps = (capabilities + parentManifest?.capabilities.orEmpty())
+        .map { it.trim().lowercase(Locale.ROOT) }
+        .toSet()
+    return when {
+        "pages" in lowerCaps && "content" !in lowerCaps -> "manga"
+        "content" in lowerCaps && "pages" !in lowerCaps -> "novel"
+        types.any { it.lowercase(Locale.ROOT) in setOf("manga", "manhwa", "manhua", "comic") } &&
+            types.none { it.lowercase(Locale.ROOT) in setOf("movie", "series", "tv", "anime") } -> "manga"
+        types.any { it.lowercase(Locale.ROOT) in setOf("novel", "lightnovel", "webnovel") } &&
+            types.none { it.lowercase(Locale.ROOT) in setOf("movie", "series", "tv", "anime") } -> "novel"
+        types.any { it.lowercase(Locale.ROOT) in setOf("sports", "sport", "live", "iptv") } &&
+            types.none { it.lowercase(Locale.ROOT) in setOf("movie", "series", "tv", "anime") } -> "sports"
+        parentManifest != null -> parentManifest.resolvedContentType()
+        else -> "video"
+    }
+}
+
+/**
+ * Uniformly resolves image/page fetch headers strictly from manifest & provider config.
+ * Never branches on hostname to choose headers.
+ */
+fun resolveManifestImageHeaders(
+    manifest: AddonManifest,
+    provider: AddonProviderEntry? = null,
+    perItemHeaders: Map<String, String> = emptyMap(),
+): Map<String, String> {
+    val result = linkedMapOf<String, String>()
+    manifest.imageHeaders.forEach { (k, v) ->
+        if (k.isNotBlank() && v.isNotBlank()) result[k.trim()] = v.trim()
+    }
+    provider?.imageHeaders?.forEach { (k, v) ->
+        if (k.isNotBlank() && v.isNotBlank()) result[k.trim()] = v.trim()
+    }
+    val effectiveOrigin = provider?.defaultOrigin?.trim().orEmpty()
+        .ifBlank { manifest.defaultOrigin.trim() }
+    if (effectiveOrigin.isNotEmpty() && result.keys.none { it.equals("Origin", ignoreCase = true) }) {
+        result["Origin"] = effectiveOrigin
+    }
+    val needsReferer = provider?.requiresReferer == true || manifest.requiresReferer
+    val effectiveReferer = provider?.defaultReferer?.trim().orEmpty()
+        .ifBlank { manifest.defaultReferer.trim() }
+    if (needsReferer && effectiveReferer.isNotEmpty() && result.keys.none { it.equals("Referer", ignoreCase = true) }) {
+        result["Referer"] = effectiveReferer
+    }
+    perItemHeaders.forEach { (k, v) ->
+        if (k.isNotBlank() && v.isNotBlank()) result[k.trim()] = v.trim()
+    }
+    return result
+}
+
+fun AddonManifest.resolvedHomeRows(provider: AddonProviderEntry? = null): List<AddonHomeRowSpec> =
+    provider?.homeRows?.takeIf { it.isNotEmpty() } ?: homeRows
+
 fun AddonManifest.supportedCategories(): Set<AddonContentCategory> {
     val allTypes = buildList {
+        if (contentType.isNotBlank()) add(contentType)
+        val lowerCaps = capabilities.map { it.trim().lowercase(Locale.ROOT) }
+        if ("pages" in lowerCaps) add("manga")
+        if ("content" in lowerCaps) add("novel")
         addAll(stremioTypes)
         addAll(stremioCatalogs.map { it.type })
-        addAll(providers.flatMap { it.types })
+        addAll(providers.flatMap { p ->
+            buildList {
+                if (p.contentType.isNotBlank()) add(p.contentType)
+                val pCaps = p.capabilities.map { it.trim().lowercase(Locale.ROOT) }
+                if ("pages" in pCaps) add("manga")
+                if ("content" in pCaps) add("novel")
+                addAll(p.types)
+            }
+        })
         if (isIptvM3u) add("sports")
     }
     return AddonContentCategory.fromRawTypes(
@@ -589,10 +731,20 @@ fun AddonManifest.supportedCategories(): Set<AddonContentCategory> {
 }
 
 fun AddonProviderEntry.supportedCategories(parentManifest: AddonManifest? = null): Set<AddonContentCategory> {
-    val rawTypes = if (types.isNotEmpty()) {
-        types
-    } else {
-        parentManifest?.let { it.stremioTypes + it.stremioCatalogs.map { cat -> cat.type } }.orEmpty()
+    val rawTypes = buildList {
+        if (contentType.isNotBlank()) add(contentType)
+        val lowerCaps = capabilities.map { it.trim().lowercase(Locale.ROOT) }
+        if ("pages" in lowerCaps) add("manga")
+        if ("content" in lowerCaps) add("novel")
+        if (types.isNotEmpty()) {
+            addAll(types)
+        } else {
+            parentManifest?.let {
+                if (it.contentType.isNotBlank()) add(it.contentType)
+                addAll(it.stremioTypes)
+                addAll(it.stremioCatalogs.map { cat -> cat.type })
+            }
+        }
     }
     return AddonContentCategory.fromRawTypes(
         types = rawTypes,
@@ -666,6 +818,105 @@ fun isStreamCategoryCompatible(
     val targetPrimary = targetCategories.primaryCategory() ?: return false
     val candidatePrimary = candidateCategories.primaryCategory() ?: return false
     return targetPrimary == candidatePrimary
+}
+
+/**
+ * Validates that manifest-declared capabilities match the functions actually exported
+ * by a JS plugin script, and prevents installing mismatched content types (e.g. a video
+ * addon into Manga or Novel sections).
+ */
+object AddonCapabilityValidator {
+
+    private val STRICT_CAPABILITY_EXPORTS: Map<String, List<String>> = mapOf(
+        "pages" to listOf("getPages"),
+        "content" to listOf("getChapterContent"),
+        "chapters" to listOf("getChapters", "getDetail"),
+        "catalog" to listOf("getHome", "getHomePage"),
+        "home" to listOf("getHome", "getHomePage"),
+        "search" to listOf("search"),
+        "detail" to listOf("getDetail"),
+        "stream" to listOf("getVideoSources", "getStreams", "extractStreamUrl", "findEpisodeServer"),
+    )
+
+    fun isFunctionExported(scriptCode: String, fnName: String): Boolean {
+        val escaped = Regex.escape(fnName)
+        val patterns = listOf(
+            Regex("""\bfunction\s+$escaped\s*\("""),
+            Regex("""\basync\s+function\s+$escaped\s*\("""),
+            Regex("""\b(?:const|let|var)\s+$escaped\s*=\s*(?:async\s*)?(?:function|\([^)]*\)\s*=>|[a-zA-Z0-9_$]+\s*=>)"""),
+            Regex("""\b$escaped\s*:\s*(?:async\s*)?(?:function|\([^)]*\)\s*=>|[a-zA-Z0-9_$]+\s*=>)"""),
+            Regex("""\b$escaped\s*\([^)]*\)\s*\{"""),
+            Regex("""\basync\s+$escaped\s*\([^)]*\)\s*\{"""),
+            Regex("""\b(?:exports|module\.exports|window|globalThis)\.$escaped\s*="""),
+            Regex("""["']$escaped["']\s*:\s*(?:async\s*)?(?:function|\([^)]*\)\s*=>|[a-zA-Z0-9_$]+\s*=>)"""),
+        )
+        return patterns.any { it.containsMatchIn(scriptCode) }
+    }
+
+    /**
+     * Checks that every explicitly declared capability matches at least one exported function
+     * in [scriptCode]. Returns [Result.failure] with a clear human-readable reason if mismatched.
+     */
+    fun validateCapabilitiesForScript(
+        scriptCode: String,
+        declaredCapabilities: List<String>,
+        addonName: String = "Addon",
+        enforceAllCatalogCaps: Boolean = false,
+    ): Result<Unit> {
+        if (scriptCode.isBlank()) return Result.success(Unit)
+        val normalized = declaredCapabilities
+            .map { it.trim().lowercase(Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (normalized.isEmpty()) return Result.success(Unit)
+
+        val isReadingManifest = "pages" in normalized || "content" in normalized
+        val missing = mutableListOf<String>()
+        for (cap in normalized) {
+            val expectedFns = STRICT_CAPABILITY_EXPORTS[cap] ?: continue
+            if (!isReadingManifest && !enforceAllCatalogCaps && cap in setOf("catalog", "home", "search", "detail", "chapters")) {
+                continue
+            }
+            if (expectedFns.none { fn -> isFunctionExported(scriptCode, fn) }) {
+                missing.add("$cap (expected ${expectedFns.joinToString(" or ")})")
+            }
+        }
+        if (missing.isNotEmpty()) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "$addonName capability mismatch: missing exported functions for ${missing.joinToString(", ")}.",
+                ),
+            )
+        }
+        return Result.success(Unit)
+    }
+
+    /**
+     * Refuses installing an addon whose contentType doesn't match the target section
+     * (e.g. a video addon cannot be installed into manga or novels).
+     */
+    fun validateInstallForCategory(
+        manifest: AddonManifest,
+        targetCategory: AddonContentCategory,
+    ): Result<Unit> {
+        val ct = manifest.resolvedContentType()
+        val incompatible = when (targetCategory) {
+            AddonContentCategory.MANGA -> ct != "manga"
+            AddonContentCategory.NOVELS -> ct != "novel"
+            AddonContentCategory.SPORTS -> ct != "sports" && AddonContentCategory.SPORTS !in manifest.supportedCategories()
+            AddonContentCategory.ANIME,
+            AddonContentCategory.MOVIES_TV,
+            -> ct == "manga" || ct == "novel"
+        }
+        if (incompatible) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "${manifest.name} has contentType \"$ct\" and cannot be installed into ${targetCategory.shortLabel}.",
+                ),
+            )
+        }
+        return Result.success(Unit)
+    }
 }
 
 /**

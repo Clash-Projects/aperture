@@ -439,7 +439,16 @@ class AddonRepository @Inject constructor(
         var prefetchedCount = 0
         val prefetchLimit = if (overwriteCachedScripts) MAX_UPDATE_PREFETCH_SCRIPTS else MAX_PREFETCH_SCRIPTS
         val compactedProviders = validated.providers.map { prov ->
+            val declaredCaps = (prov.capabilities.ifEmpty { validated.capabilities })
+            val isReadingDeclared = declaredCaps.any { it.equals("pages", true) || it.equals("content", true) }
             val savedFromInline = prov.inlineScript.isNotBlank()
+            if (savedFromInline && isReadingDeclared) {
+                AddonCapabilityValidator.validateCapabilitiesForScript(
+                    scriptCode = prov.inlineScript,
+                    declaredCapabilities = declaredCaps,
+                    addonName = prov.name.ifBlank { validated.name },
+                ).getOrElse { return Result.failure(it) }
+            }
             val savedInline = if (savedFromInline) {
                 runCatching {
                     scriptStore.saveScript(validated.id, prov.id, prov.inlineScript)
@@ -467,6 +476,13 @@ class AddonRepository @Inject constructor(
                     ).getOrNull()
                     val code = bytes?.toString(Charsets.UTF_8)
                     if (!code.isNullOrBlank() && code.length <= AddonValidator.MAX_INLINE_SCRIPT_CHARS) {
+                        if (isReadingDeclared) {
+                            AddonCapabilityValidator.validateCapabilitiesForScript(
+                                scriptCode = code,
+                                declaredCapabilities = declaredCaps,
+                                addonName = savedInline.name.ifBlank { validated.name },
+                            ).getOrElse { return Result.failure(it) }
+                        }
                         runCatching {
                             scriptStore.saveScript(validated.id, savedInline.id, code)
                             scriptStore.putCachedRemoteScript(safeUrl, code)
@@ -680,6 +696,9 @@ class AddonRepository @Inject constructor(
     }
 
     suspend fun setProviderEnabled(addonId: String, providerId: String, enabled: Boolean) {
+        if (enabled) {
+            sourceHealthStore.clearKeys(listOf(providerId, "$addonId:$providerId"))
+        }
         context.addonsDataStore.edit { prefs ->
             val current = decodeAddons(prefs[Keys.INSTALLED_ADDONS_JSON].orEmpty())
             val updated = current.map { addon ->
@@ -697,6 +716,35 @@ class AddonRepository @Inject constructor(
             }
             prefs[Keys.INSTALLED_ADDONS_JSON] = encodeAddons(updated)
         }
+    }
+
+    fun recordProviderSuccess(addonId: String, providerId: String, latencyMs: Long = 1L) {
+        val key = "$addonId:$providerId"
+        sourceHealthStore.recordSuccess(key, latencyMs)
+    }
+
+    /**
+     * Logs provider id, url, and status on every failure. After 5 consecutive failures,
+     * persistently disables the provider so it must be re-enabled manually.
+     */
+    suspend fun recordProviderFailureAndAutoDisable(
+        addonId: String,
+        providerId: String,
+        url: String,
+        status: String,
+        reason: ProviderFailureReason = ProviderFailureReason.NETWORK_ERROR,
+    ): Boolean {
+        val key = "$addonId:$providerId"
+        appLogger.w(TAG, "Provider failure id=$key url=$url status=$status")
+        val shouldDisable = sourceHealthStore.recordFailureWithThreshold(key, reason)
+        if (shouldDisable) {
+            appLogger.w(
+                TAG,
+                "Auto-disabling provider id=$key after ${SourceHealthStore.AUTO_DISABLE_FAILURE_THRESHOLD} consecutive failures (last url=$url status=$status). Re-enable manually in Addons.",
+            )
+            setProviderEnabled(addonId = addonId, providerId = providerId, enabled = false)
+        }
+        return shouldDisable
     }
 
     suspend fun setAllProvidersEnabled(addonId: String, enabled: Boolean) {

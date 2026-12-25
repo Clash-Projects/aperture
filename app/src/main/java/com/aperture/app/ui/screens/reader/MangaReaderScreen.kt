@@ -82,6 +82,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.imageLoader
+import coil.memory.MemoryCache
 import coil.request.ImageRequest
 import com.aperture.app.data.provider.ReadingPage
 import com.aperture.app.ui.components.KeepScreenOn
@@ -90,6 +92,7 @@ import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.navigation.MangaReaderPayload
 import com.aperture.app.ui.theme.ApertureColors
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -105,10 +108,11 @@ fun MangaReaderScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val pages = payload.pages
+    val pages = remember(payload.pages) { payload.pages.sortedBy { it.index } }
     val safeInitialPage = if (pages.isEmpty()) 0 else payload.initialPage.coerceIn(0, pages.lastIndex)
     val isTv = LocalIsTv.current
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     KeepScreenOn()
     var readingMode by rememberSaveable { mutableStateOf(MangaReadingMode.VERTICAL) }
@@ -117,14 +121,17 @@ fun MangaReaderScreen(
     var currentPage by remember(payload) { mutableIntStateOf(safeInitialPage) }
     var globalRetryTick by remember(payload) { mutableIntStateOf(0) }
     var isCurrentPageZoomed by remember { mutableStateOf(false) }
+    var chapterEndAdvanced by remember(payload) { mutableStateOf(false) }
 
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubValue by remember { mutableFloatStateOf(safeInitialPage.toFloat()) }
 
+    val hasNextChapter = payload.onNextChapter != null
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = safeInitialPage)
+    val pagerPageCount = if (pages.isEmpty()) 1 else pages.size + if (hasNextChapter) 1 else 0
     val pagerState = rememberPagerState(
         initialPage = safeInitialPage,
-        pageCount = { pages.size.coerceAtLeast(1) },
+        pageCount = { pagerPageCount },
     )
 
     // Keep list and pager positions synchronized when switching modes.
@@ -152,14 +159,44 @@ fun MangaReaderScreen(
         }
     }
 
-    // Track visible page in horizontal paged modes.
-    LaunchedEffect(readingMode, pagerState, pages.size) {
+    // Track visible page in horizontal paged modes, and auto-advance on trailing end-of-chapter page.
+    LaunchedEffect(readingMode, pagerState, pages.size, hasNextChapter) {
         if (readingMode != MangaReadingMode.VERTICAL && pages.isNotEmpty()) {
             snapshotFlow { pagerState.currentPage }
                 .distinctUntilChanged()
                 .collect { index ->
-                    currentPage = index.coerceIn(0, pages.lastIndex)
+                    if (hasNextChapter && index >= pages.size && !chapterEndAdvanced) {
+                        chapterEndAdvanced = true
+                        payload.onNextChapter?.invoke()
+                    } else {
+                        currentPage = index.coerceIn(0, pages.lastIndex)
+                    }
                 }
+        }
+    }
+
+    // Prefetch 3 pages ahead and retain 2 pages behind in Coil memory cache.
+    LaunchedEffect(currentPage, pages, globalRetryTick) {
+        if (pages.isEmpty()) return@LaunchedEffect
+        val loader = context.imageLoader
+        val retainStart = (currentPage - MANGA_RETAIN_BEHIND).coerceAtLeast(0)
+        val prefetchEnd = (currentPage + MANGA_PREFETCH_AHEAD).coerceAtMost(pages.lastIndex)
+        for (idx in (currentPage + 1)..prefetchEnd) {
+            loader.enqueue(
+                buildPageImageRequest(
+                    context = context,
+                    page = pages[idx],
+                    retryToken = "${globalRetryTick}_0",
+                ),
+            )
+        }
+        val memCache = loader.memoryCache
+        if (memCache != null) {
+            pages.forEachIndexed { idx, page ->
+                if (idx < retainStart || idx > prefetchEnd) {
+                    memCache.remove(MemoryCache.Key("${page.url}#${globalRetryTick}_0"))
+                }
+            }
         }
     }
 
@@ -204,13 +241,25 @@ fun MangaReaderScreen(
                     ) {
                         itemsIndexed(
                             items = pages,
-                            key = { index, page -> "${index}_${page.url}" },
+                            key = { index, page -> "${page.index}_${index}_${page.url}" },
                         ) { index, page ->
                             VerticalMangaPageItem(
                                 page = page,
                                 pageNumber = index + 1,
                                 globalRetryTick = globalRetryTick,
                             )
+                        }
+                        if (hasNextChapter) {
+                            item(key = "chapter_end_next") {
+                                ChapterEndTile(
+                                    onNextChapter = {
+                                        if (!chapterEndAdvanced) {
+                                            chapterEndAdvanced = true
+                                            payload.onNextChapter?.invoke()
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -220,23 +269,42 @@ fun MangaReaderScreen(
                 -> {
                     HorizontalPager(
                         state = pagerState,
+                        beyondViewportPageCount = MANGA_PREFETCH_AHEAD,
                         reverseLayout = readingMode == MangaReadingMode.HORIZONTAL_RTL,
                         userScrollEnabled = !isCurrentPageZoomed,
-                        key = { index -> "${index}_${pages[index].url}" },
+                        key = { index ->
+                            if (index in pages.indices) "${pages[index].index}_${index}_${pages[index].url}" else "chapter_end_next"
+                        },
                         modifier = Modifier.fillMaxSize(),
                     ) { pageIndex ->
-                        ZoomableMangaPageItem(
-                            page = pages[pageIndex],
-                            pageNumber = pageIndex + 1,
-                            isActivePage = pagerState.currentPage == pageIndex,
-                            globalRetryTick = globalRetryTick,
-                            onTap = { showHud = !showHud },
-                            onZoomChanged = { zoomed ->
-                                if (pagerState.currentPage == pageIndex) {
-                                    isCurrentPageZoomed = zoomed
-                                }
-                            },
-                        )
+                        if (pageIndex >= pages.size) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                ChapterEndTile(
+                                    onNextChapter = {
+                                        if (!chapterEndAdvanced) {
+                                            chapterEndAdvanced = true
+                                            payload.onNextChapter?.invoke()
+                                        }
+                                    },
+                                )
+                            }
+                        } else {
+                            ZoomableMangaPageItem(
+                                page = pages[pageIndex],
+                                pageNumber = pageIndex + 1,
+                                isActivePage = pagerState.currentPage == pageIndex,
+                                globalRetryTick = globalRetryTick,
+                                onTap = { showHud = !showHud },
+                                onZoomChanged = { zoomed ->
+                                    if (pagerState.currentPage == pageIndex) {
+                                        isCurrentPageZoomed = zoomed
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -303,8 +371,17 @@ private fun VerticalMangaPageItem(
 ) {
     val context = LocalContext.current
     var localRetryTick by remember(page.url) { mutableIntStateOf(0) }
+    var autoRetryCount by remember(page.url, globalRetryTick) { mutableIntStateOf(0) }
     var isLoading by remember(page.url, globalRetryTick, localRetryTick) { mutableStateOf(true) }
     var isError by remember(page.url, globalRetryTick, localRetryTick) { mutableStateOf(false) }
+
+    LaunchedEffect(isError, autoRetryCount, page.url, globalRetryTick) {
+        if (isError && autoRetryCount < MANGA_PAGE_AUTO_RETRIES) {
+            delay(350L)
+            autoRetryCount += 1
+            localRetryTick += 1
+        }
+    }
 
     val request = remember(page.url, page.headers, globalRetryTick, localRetryTick, context) {
         buildPageImageRequest(
@@ -339,12 +416,15 @@ private fun VerticalMangaPageItem(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        if (isLoading) {
+        if (isLoading || (isError && autoRetryCount < MANGA_PAGE_AUTO_RETRIES)) {
             PageLoadingPlaceholder(pageNumber = pageNumber)
         } else if (isError) {
             PageErrorPlaceholder(
                 pageNumber = pageNumber,
-                onRetry = { localRetryTick += 1 },
+                onRetry = {
+                    autoRetryCount = 0
+                    localRetryTick += 1
+                },
             )
         }
     }
@@ -361,8 +441,17 @@ private fun ZoomableMangaPageItem(
 ) {
     val context = LocalContext.current
     var localRetryTick by remember(page.url) { mutableIntStateOf(0) }
+    var autoRetryCount by remember(page.url, globalRetryTick) { mutableIntStateOf(0) }
     var isLoading by remember(page.url, globalRetryTick, localRetryTick) { mutableStateOf(true) }
     var isError by remember(page.url, globalRetryTick, localRetryTick) { mutableStateOf(false) }
+
+    LaunchedEffect(isError, autoRetryCount, page.url, globalRetryTick) {
+        if (isError && autoRetryCount < MANGA_PAGE_AUTO_RETRIES) {
+            delay(350L)
+            autoRetryCount += 1
+            localRetryTick += 1
+        }
+    }
 
     var scale by remember(page.url) { mutableFloatStateOf(1f) }
     var offset by remember(page.url) { mutableStateOf(Offset.Zero) }
@@ -465,12 +554,15 @@ private fun ZoomableMangaPageItem(
                 },
         )
 
-        if (isLoading) {
+        if (isLoading || (isError && autoRetryCount < MANGA_PAGE_AUTO_RETRIES)) {
             PageLoadingPlaceholder(pageNumber = pageNumber)
         } else if (isError) {
             PageErrorPlaceholder(
                 pageNumber = pageNumber,
-                onRetry = { localRetryTick += 1 },
+                onRetry = {
+                    autoRetryCount = 0
+                    localRetryTick += 1
+                },
             )
         }
     }
@@ -524,6 +616,52 @@ private fun PageLoadingPlaceholder(pageNumber: Int) {
     }
 }
 
+private const val MANGA_PREFETCH_AHEAD = 3
+private const val MANGA_RETAIN_BEHIND = 2
+private const val MANGA_PAGE_AUTO_RETRIES = 2
+
+@Composable
+private fun ChapterEndTile(
+    onNextChapter: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 32.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(ApertureColors.Charcoal)
+            .border(1.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(16.dp))
+            .clickable(onClick = onNextChapter)
+            .padding(24.dp),
+    ) {
+        Text(
+            text = "End of chapter",
+            style = MaterialTheme.typography.titleMedium,
+            color = ApertureColors.TextPrimary,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Button(
+            onClick = onNextChapter,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = ApertureColors.AccentWhite,
+                contentColor = ApertureColors.OnAccent,
+            ),
+            modifier = Modifier.apertureFocusRing(RoundedCornerShape(50)),
+        ) {
+            Text(text = "Next chapter")
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun PageErrorPlaceholder(
     pageNumber: Int,
@@ -538,6 +676,7 @@ private fun PageErrorPlaceholder(
             .clip(RoundedCornerShape(14.dp))
             .background(ApertureColors.Charcoal)
             .border(1.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(14.dp))
+            .clickable(onClick = onRetry)
             .padding(20.dp),
     ) {
         Icon(
@@ -548,7 +687,7 @@ private fun PageErrorPlaceholder(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Failed to load page $pageNumber",
+            text = "Failed to load page $pageNumber — tap to retry",
             style = MaterialTheme.typography.bodyMedium,
             color = ApertureColors.TextPrimary,
             textAlign = TextAlign.Center,

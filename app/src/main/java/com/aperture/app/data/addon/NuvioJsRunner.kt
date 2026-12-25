@@ -88,6 +88,8 @@ data class JsEpisodeItem(
     val url: String,
     val season: Int = 1,
     val thumbnailUrl: String = "",
+    val volume: String = "",
+    val date: String = "",
 )
 
 data class JsMediaDetail(
@@ -1290,6 +1292,7 @@ class NuvioJsRunner @Inject constructor(
                 if (__inv.mode === "home") {
                   const pg = __inv.page || 1;
                   const fnHome = __pickFn("getHome");
+                  const fnHomePage = __pickFn("getHomePage");
                   const fnPopular = __pickFn("popular");
                   const fnPopNovels = __pickFn("popularNovels");
                   const fnSearchRes = __pickFn("searchResults");
@@ -1297,6 +1300,8 @@ class NuvioJsRunner @Inject constructor(
                   let out = null;
                   if (fnHome) {
                     out = await fnHome({ page: pg });
+                  } else if (fnHomePage) {
+                    out = await fnHomePage(pg);
                   } else if (fnPopular) {
                     const items = await fnPopular({ page: pg });
                     out = [{ title: "Popular", items: Array.isArray(items) ? items : [] }];
@@ -1310,7 +1315,7 @@ class NuvioJsRunner @Inject constructor(
                     const items = await fnSearch("a", pg, {});
                     out = [{ title: "Featured", items: Array.isArray(items) ? items : [] }];
                   } else {
-                    window.ApertureBridge.submitResult(JSON.stringify({ error: "No catalog method found (getHome, popular, popularNovels, searchResults, or search)." }));
+                    window.ApertureBridge.submitResult(JSON.stringify({ error: "No catalog method found (getHome, getHomePage, popular, popularNovels, searchResults, or search)." }));
                     return;
                   }
                   window.ApertureBridge.submitResult(JSON.stringify({ sections: out }));
@@ -1368,8 +1373,13 @@ class NuvioJsRunner @Inject constructor(
                   }
                   if (fnGetDetail) {
                     let det = await fnGetDetail(targetUrl, { category: cat });
-                    if (det && (!Array.isArray(det.episodes) || det.episodes.length === 0) && fnGetEpisodes) {
-                      try { det.episodes = await fnGetEpisodes(targetUrl, { category: cat }); } catch (_) {}
+                    const fnGetChapters = __pickFn("getChapters");
+                    if (det && (!Array.isArray(det.chapters) || det.chapters.length === 0) && (!Array.isArray(det.episodes) || det.episodes.length === 0)) {
+                      if (fnGetChapters) {
+                        try { det.chapters = await fnGetChapters(targetUrl); } catch (_) {}
+                      } else if (fnGetEpisodes) {
+                        try { det.episodes = await fnGetEpisodes(targetUrl, { category: cat }); } catch (_) {}
+                      }
                     }
                     window.ApertureBridge.submitResult(JSON.stringify({ detail: det }));
                     return;
@@ -2371,6 +2381,8 @@ class NuvioJsRunner @Inject constructor(
                         rawThumb.startsWith("//") -> "https:$rawThumb"
                         else -> ""
                     }
+                    val epVolume = epObj.str("volume", "vol")
+                    val epDate = epObj.str("date", "dateUpload", "releaseDate", "updatedAt", "publishedAt")
                     JsEpisodeItem(
                         id = epId,
                         title = epTitle,
@@ -2378,6 +2390,8 @@ class NuvioJsRunner @Inject constructor(
                         url = epUrl,
                         season = inferredSeason.coerceAtLeast(1),
                         thumbnailUrl = epThumb,
+                        volume = epVolume,
+                        date = epDate,
                     )
                 }
             }
@@ -2408,10 +2422,12 @@ class NuvioJsRunner @Inject constructor(
                 else -> Unit
             }
 
-            val rawEps = (obj["episodes"] as? JsonArray)
-                ?: (obj["chapters"] as? JsonArray)
-                ?: (obj["data"] as? JsonArray)
-            val flatEpisodes = parseJsEpisodeList(rawEps, defaultSeason = 1)
+            val rawChapters = obj["chapters"] as? JsonArray
+            val rawEps = obj["episodes"] as? JsonArray
+            val rawFallbackData = obj["data"] as? JsonArray
+            val flatEpisodes = (parseJsEpisodeList(rawChapters, defaultSeason = 1) +
+                parseJsEpisodeList(rawEps, defaultSeason = 1) +
+                if (rawChapters == null && rawEps == null) parseJsEpisodeList(rawFallbackData, defaultSeason = 1) else emptyList())
             val episodes = (seasonEpisodes + flatEpisodes)
                 .distinctBy { "${it.season}:${it.number}:${it.url}" }
                 .sortedWith(compareBy<JsEpisodeItem> { it.season }.thenBy { it.number })
