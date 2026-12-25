@@ -56,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -196,6 +197,8 @@ fun AddonBrowserScreen(
         state.isVirtualAniListCatalog -> "AniList • Anime"
         else -> ""
     }
+    // Titles left through "More like this", so Back walks the same way home.
+    val openedFrom = remember { mutableStateListOf<MediaItem>() }
     val loadedAddonBarProviders = remember(state.addon, installedAddons) {
         buildList {
             val active = state.addon
@@ -394,7 +397,17 @@ fun AddonBrowserScreen(
                             )
                         }
                     },
+                    onSetEpisodesWatched = viewModel::setEpisodesWatched,
+                    onOpenRelated = { related ->
+                        openedFrom.add(item)
+                        viewModel.openItemDetail(related)
+                    },
                     onBack = {
+                        val previous = openedFrom.removeLastOrNull()
+                        if (previous != null) {
+                            viewModel.openItemDetail(previous)
+                            return@AddonDetailView
+                        }
                         viewModel.closeItemDetail()
                         if (shouldExitOnDetailBack) {
                             shouldExitOnDetailBack = false

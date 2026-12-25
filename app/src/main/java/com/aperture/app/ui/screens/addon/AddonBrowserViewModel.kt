@@ -1539,6 +1539,29 @@ class AddonBrowserViewModel @Inject constructor(
         }
     }
 
+    fun setEpisodesWatched(episodes: List<Int>, watched: Boolean) {
+        val state = _uiState.value
+        val enriched = buildEnrichedSelectedMediaItem(state) ?: return
+        val currentAddonId = state.addon?.manifest?.id ?: state.addonId
+        viewModelScope.launch {
+            if (currentAddonId.isNotBlank()) {
+                addonWatchHistoryRepository.recordAttribution(
+                    subjectId = enriched.id,
+                    addonId = currentAddonId,
+                    sourceItemId = enriched.id,
+                    sourceDetailPath = enriched.detailPath,
+                )
+            }
+            libraryRepository.setEpisodesWatched(
+                item = enriched,
+                subjectIds = listOf(enriched.id, AddonWatchHistoryRepository.embedSubjectId(currentAddonId, enriched.id)),
+                season = state.selectedSeason,
+                episodes = episodes,
+                watched = watched,
+            )
+        }
+    }
+
     private fun buildEnrichedSelectedMediaItem(state: AddonBrowserUiState = _uiState.value): MediaItem? {
         val base = state.selectedItem ?: return null
         val stremio = state.stremioMeta
