@@ -21,6 +21,7 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
+-keep class com.aperture.app.data.addon.** { *; }
 -keep @kotlinx.serialization.Serializable class com.aperture.app.data.addon.** { *; }
 -keep,includedescriptorclasses class com.aperture.app.data.addon.**$$serializer { *; }
 -keepclassmembers class com.aperture.app.data.addon.** {
@@ -29,6 +30,9 @@
 -keepclasseswithmembers class com.aperture.app.data.addon.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keep class com.aperture.app.domain.model.StreamSource { *; }
+-keep class com.aperture.app.domain.model.StreamDrmConfig { *; }
+-keep class com.aperture.app.ui.screens.player.ClearKeyDrmHelper { *; }
 
 -keep @kotlinx.serialization.Serializable class com.aperture.app.data.repository.** { *; }
 -keep,includedescriptorclasses class com.aperture.app.data.repository.**$$serializer { *; }

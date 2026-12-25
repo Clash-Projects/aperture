@@ -348,6 +348,8 @@ object M3uPlaylistParser {
             headers = entry.headers,
             container = container,
             mimeType = mimeType,
+            kind = if (entry.isLive) "live" else "vod",
+            label = entry.title,
         )
     }
 

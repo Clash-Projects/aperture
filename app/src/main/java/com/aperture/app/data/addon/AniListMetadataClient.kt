@@ -619,6 +619,10 @@ class AniListMetadataClient @Inject constructor(
         }
 
         fun isAnimeAddon(manifest: AddonManifest): Boolean {
+            val categories = manifest.supportedCategories()
+            if (AddonContentCategory.SPORTS in categories && AddonContentCategory.ANIME !in categories) {
+                return false
+            }
             val haystack = buildString {
                 append(manifest.id)
                 append(' ')

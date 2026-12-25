@@ -131,6 +131,11 @@ data class MediaDetail(
     val trailerUrl: String? = null,
 )
 
+data class StreamDrmConfig(
+    val scheme: String = "",
+    val clearKeys: Map<String, String> = emptyMap(),
+)
+
 data class StreamSource(
     val id: String,
     val url: String,
@@ -145,7 +150,22 @@ data class StreamSource(
     val skipSegments: List<SkipSegment> = emptyList(),
     val container: String = "",
     val mimeType: String = "",
-)
+    val kind: String = "",
+    val audioLang: String = "",
+    val label: String = "",
+    val clearKeys: Map<String, String> = emptyMap(),
+    val drm: StreamDrmConfig? = null,
+) {
+    val isLive: Boolean
+        get() = kind.equals("live", ignoreCase = true)
+
+    val resolvedClearKeys: Map<String, String>
+        get() = when {
+            clearKeys.isNotEmpty() -> clearKeys
+            drm != null && drm.scheme.equals("clearkey", ignoreCase = true) && drm.clearKeys.isNotEmpty() -> drm.clearKeys
+            else -> emptyMap()
+        }
+}
 
 data class SubtitleTrack(
     val id: String,

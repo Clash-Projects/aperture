@@ -109,6 +109,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.ui.CaptionStyleCompat
@@ -207,8 +208,10 @@ fun PlayerScreen(
     var currentPosMs by remember { mutableLongStateOf(0L) }
     var bufferedPosMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
+    var isCurrentTimelineLive by remember { mutableStateOf(false) }
     var bufferedPercent by remember { mutableIntStateOf(0) }
     var showRemainingTime by remember { mutableStateOf(false) }
+    val isLivePlayback = currentStream?.isLive == true || isCurrentTimelineLive
 
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubPosMs by remember { mutableLongStateOf(0L) }
@@ -382,10 +385,10 @@ fun PlayerScreen(
     }
 
     // Load resume position when activePayload changes
-    LaunchedEffect(activePayload.subjectId, activePayload.season, activePayload.episode) {
+    LaunchedEffect(activePayload.subjectId, activePayload.season, activePayload.episode, isLivePlayback) {
         nextEpisodeDismissed = false
         nextEpisodeCountdown = 0
-        viewModel.loadResumePosition(activePayload, prefs.resumePlayback)
+        viewModel.loadResumePosition(activePayload, prefs.resumePlayback, isLive = isLivePlayback)
     }
 
     // Load sidecar subtitle cues whenever track changes
@@ -428,14 +431,17 @@ fun PlayerScreen(
         DefaultDataSource.Factory(context, okHttpDataSourceFactory)
     }
 
+    val mediaExtractorsFactory = remember {
+        DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+    }
+    var activeDrmSessionManager by remember { mutableStateOf<DefaultDrmSessionManager?>(null) }
+
     val exoPlayer = remember(context) {
         val renderersFactory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
-        val extractorsFactory = DefaultExtractorsFactory()
-            .setConstantBitrateSeekingEnabled(true)
         ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(mediaDataSourceFactory, extractorsFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(mediaDataSourceFactory, mediaExtractorsFactory))
             .build()
     }
 
@@ -551,7 +557,7 @@ fun PlayerScreen(
             if (event == Lifecycle.Event.ON_PAUSE) {
                 resetWindowBrightness(activity)
                 if (!currentlyInPip) {
-                    viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration)
+                    viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration, isLive = isLivePlayback)
                     exoPlayer.pause()
                 }
             }
@@ -571,7 +577,7 @@ fun PlayerScreen(
             showMoreSheet -> showMoreSheet = false
             isLocked -> showUnlockControls = true
             else -> {
-                viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration)
+                viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration, isLive = isLivePlayback)
                 onBack()
             }
         }
@@ -611,7 +617,7 @@ fun PlayerScreen(
         targetSeason: Int = activePayload.season,
     ) {
         val openedFromPanel = showEpisodesPanel
-        viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration)
+        viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration, isLive = isLivePlayback)
         viewModel.switchEpisode(
             current = activePayload,
             targetEpisode = targetEp,
@@ -669,13 +675,31 @@ fun PlayerScreen(
         okHttpDataSourceFactory.setUserAgent(explicitUserAgent)
         okHttpDataSourceFactory.setDefaultRequestProperties(stream.headers)
         val targetSeek = when {
+            stream.isLive -> 0L
             pendingSeekMs >= 0L -> pendingSeekMs
             else -> savedResumeMs
         }
         pendingSeekMs = -1L
 
         val wasPlaying = exoPlayer.playWhenReady || isPlaying
-        exoPlayer.setMediaItem(buildMediaItem(stream))
+        val mediaItem = buildMediaItem(stream)
+        val prevDrm = activeDrmSessionManager
+        activeDrmSessionManager = null
+        val clearKeys = stream.resolvedClearKeys
+        if (clearKeys.isNotEmpty()) {
+            val drmManager = ClearKeyDrmHelper.buildClearKeyDrmSessionManager(clearKeys)
+            if (drmManager != null) {
+                activeDrmSessionManager = drmManager
+                val drmMediaSourceFactory = DefaultMediaSourceFactory(mediaDataSourceFactory, mediaExtractorsFactory)
+                    .setDrmSessionManagerProvider { drmManager }
+                exoPlayer.setMediaSource(drmMediaSourceFactory.createMediaSource(mediaItem))
+            } else {
+                exoPlayer.setMediaItem(mediaItem)
+            }
+        } else {
+            exoPlayer.setMediaItem(mediaItem)
+        }
+        runCatching { prevDrm?.release() }
         exoPlayer.prepare()
         if (targetSeek > 0L) {
             exoPlayer.seekTo(targetSeek)
@@ -714,6 +738,7 @@ fun PlayerScreen(
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     durationMs = exoPlayer.duration.coerceAtLeast(0L)
+                    isCurrentTimelineLive = exoPlayer.isCurrentMediaItemLive
                     val fmt = exoPlayer.videoFormat
                     if (fmt != null && fmt.width > 0 && fmt.height > 0) {
                         videoWidth = fmt.width
@@ -722,11 +747,12 @@ fun PlayerScreen(
                     }
                 }
                 if (playbackState == Player.STATE_ENDED) {
+                    val liveNow = currentStream?.isLive == true || exoPlayer.isCurrentMediaItemLive
                     if (sleepTimerOption == SleepTimerOption.END_OF_EPISODE) {
                         sleepTimerOption = SleepTimerOption.OFF
                         sleepRemainingSeconds = 0
                         exoPlayer.pause()
-                    } else if (nextEpisodeTarget != null && prefs.autoPlayNextEpisode && !nextEpisodeDismissed) {
+                    } else if (!liveNow && nextEpisodeTarget != null && prefs.autoPlayNextEpisode && !nextEpisodeDismissed) {
                         triggerEpisodeSwitch(nextEpisodeTarget.second, nextEpisodeTarget.first)
                     }
                 }
@@ -902,10 +928,25 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                val msg = error.localizedMessage ?: "Playback failed"
-                viewModel.logPlaybackError("ExoPlayer error on stream[$currentStreamIndex]: $msg", error)
+                if (ClearKeyDrmHelper.isBehindLiveWindow(error)) {
+                    playbackError = null
+                    isBuffering = true
+                    exoPlayer.seekToDefaultPosition()
+                    exoPlayer.prepare()
+                    exoPlayer.playWhenReady = true
+                    return
+                }
+                val liveNow = currentStream?.isLive == true || exoPlayer.isCurrentMediaItemLive
+                val httpStatus = ClearKeyDrmHelper.findHttpStatusCode(error)
+                val friendlyMsg = ClearKeyDrmHelper.formatFriendlyPlaybackError(error, isLive = liveNow)
+                val rawRedacted = ClearKeyDrmHelper.redactSensitiveInfo(error.localizedMessage ?: "Playback failed")
+                viewModel.logPlaybackError(
+                    "ExoPlayer error on stream[$currentStreamIndex] (http=${httpStatus ?: "n/a"}, live=$liveNow): $rawRedacted",
+                    error,
+                )
                 failedStreamIndices.add(currentStreamIndex)
-                val fallbackIdx = if (failedStreamIndices.size <= 3) {
+                val hardLiveHttpError = liveNow && httpStatus in setOf(401, 403, 451)
+                val fallbackIdx = if (!hardLiveHttpError && failedStreamIndices.size <= 3) {
                     activePayload.streams.indices
                         .filter { it !in failedStreamIndices }
                         .maxByOrNull { idx -> activePayload.streams[idx].resolution }
@@ -913,27 +954,29 @@ fun PlayerScreen(
                     null
                 }
                 if (fallbackIdx != null) {
-                    val resumeAt = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    val resumeAt = if (liveNow) 0L else exoPlayer.currentPosition.coerceAtLeast(0L)
                     if (resumeAt > 0L) pendingSeekMs = resumeAt
                     playbackError = null
                     isBuffering = true
                     currentStreamIndex = fallbackIdx
                 } else {
                     isBuffering = false
-                    playbackError = msg
+                    playbackError = friendlyMsg
                 }
             }
         }
         exoPlayer.addListener(listener)
         onDispose {
-            viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration)
+            viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration, isLive = isLivePlayback)
             exoPlayer.removeListener(listener)
             exoPlayer.release()
+            runCatching { activeDrmSessionManager?.release() }
+            activeDrmSessionManager = null
         }
     }
 
     // High-responsiveness position ticker (150ms when subtitles or controls are active, 500ms otherwise)
-    LaunchedEffect(isPlaying, isScrubbing, isHorizontalSeeking, sleepTimerOption, subtitleCues.isNotEmpty(), controlsVisible) {
+    LaunchedEffect(isPlaying, isScrubbing, isHorizontalSeeking, sleepTimerOption, subtitleCues.isNotEmpty(), controlsVisible, isLivePlayback) {
         var elapsedMs = 0L
         while (true) {
             if (!isScrubbing && !isHorizontalSeeking) {
@@ -941,9 +984,10 @@ fun PlayerScreen(
                 bufferedPosMs = exoPlayer.bufferedPosition.coerceAtLeast(0L)
                 durationMs = exoPlayer.duration.coerceAtLeast(0L)
                 bufferedPercent = exoPlayer.bufferedPercentage
+                isCurrentTimelineLive = exoPlayer.isCurrentMediaItemLive
             }
 
-            if (hasNextEpisode && prefs.autoPlayNextEpisode && !nextEpisodeDismissed && durationMs > 30_000L) {
+            if (!isLivePlayback && hasNextEpisode && prefs.autoPlayNextEpisode && !nextEpisodeDismissed && durationMs > 30_000L) {
                 val remSec = ((durationMs - currentPosMs) / 1000L).toInt()
                 nextEpisodeCountdown = if (remSec in 1..12) remSec else 0
             } else {
@@ -969,11 +1013,12 @@ fun PlayerScreen(
         }
     }
 
-    // Periodic watch-progress save every 5 seconds while playing
-    LaunchedEffect(isPlaying, activePayload) {
+    // Periodic watch-progress save every 5 seconds while playing (skipped for live streams)
+    LaunchedEffect(isPlaying, activePayload, isLivePlayback) {
+        if (isLivePlayback) return@LaunchedEffect
         while (isPlaying) {
             delay(5000L)
-            viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration)
+            viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration, isLive = isLivePlayback)
         }
     }
 
@@ -1552,20 +1597,45 @@ fun PlayerScreen(
                             Text("Go Back")
                         }
                     } else {
-                        Button(
-                            onClick = {
-                                playbackError = null
-                                exoPlayer.prepare()
-                                exoPlayer.playWhenReady = true
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = Color.Black,
-                            ),
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Retry")
+                            Button(
+                                onClick = {
+                                    playbackError = null
+                                    if (isLivePlayback) {
+                                        exoPlayer.seekToDefaultPosition()
+                                    }
+                                    exoPlayer.prepare()
+                                    exoPlayer.playWhenReady = true
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color.White,
+                                    contentColor = Color.Black,
+                                ),
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Retry")
+                            }
+                            if (activePayload.streams.size > 1 || isSeries) {
+                                Button(
+                                    onClick = {
+                                        if (activePayload.streams.size > 1) {
+                                            showQualitySheet = true
+                                        } else {
+                                            showEpisodesPanel = true
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color.White.copy(alpha = 0.2f),
+                                        contentColor = Color.White,
+                                    ),
+                                ) {
+                                    Text(if (isLivePlayback) "Switch Channel" else "Try Another")
+                                }
+                            }
                         }
                     }
                 }
@@ -1736,7 +1806,7 @@ fun PlayerScreen(
                     qualityLabel = activeQualityBadge,
                     subtitleActive = selectedSidecarSubIndex >= 0 || selectedEmbeddedSubTrack != null,
                     onBack = {
-                        viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration)
+                        viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration, isLive = isLivePlayback)
                         onBack()
                     },
                     onAudioClick = { showAudioSheet = true },
@@ -1788,6 +1858,15 @@ fun PlayerScreen(
                     isPlaying = isPlaying,
                     isSeries = isSeries,
                     episodesPanelOpen = showEpisodesPanel,
+                    isLive = isLivePlayback,
+                    onSeekToLiveEdge = {
+                        exoPlayer.seekToDefaultPosition()
+                        exoPlayer.playWhenReady = true
+                    },
+                    hasSwitchableStreams = activePayload.streams.size > 1,
+                    onOpenStreamsClick = {
+                        showQualitySheet = true
+                    },
                     onEpisodesClick = {
                         showEpisodesPanel = true
                     },
@@ -2205,20 +2284,25 @@ internal fun resolvePlaybackMimeType(stream: StreamSource): String? {
     val container = stream.container.trim()
     val mime = stream.mimeType.trim()
     val format = stream.format.trim()
-    val url = stream.url.trim()
-    return when {
-        container.equals("hls", ignoreCase = true) ||
-            container.equals("m3u8", ignoreCase = true) ||
+    val urlPath = stream.url.trim().substringBefore('?').substringBefore('#')
+    if (mime.isNotBlank()) {
+        return when {
             mime.equals(MimeTypes.APPLICATION_M3U8, ignoreCase = true) ||
-            mime.equals("application/vnd.apple.mpegurl", ignoreCase = true) ||
-            format.equals("HLS", ignoreCase = true) ||
-            url.contains(".m3u8", ignoreCase = true) -> MimeTypes.APPLICATION_M3U8
-
+                mime.equals("application/vnd.apple.mpegurl", ignoreCase = true) -> MimeTypes.APPLICATION_M3U8
+            mime.equals(MimeTypes.APPLICATION_MPD, ignoreCase = true) -> MimeTypes.APPLICATION_MPD
+            else -> mime
+        }
+    }
+    return when {
         container.equals("dash", ignoreCase = true) ||
             container.equals("mpd", ignoreCase = true) ||
-            mime.equals(MimeTypes.APPLICATION_MPD, ignoreCase = true) ||
             format.equals("DASH", ignoreCase = true) ||
-            url.contains(".mpd", ignoreCase = true) -> MimeTypes.APPLICATION_MPD
+            urlPath.contains(".mpd", ignoreCase = true) -> MimeTypes.APPLICATION_MPD
+
+        container.equals("hls", ignoreCase = true) ||
+            container.equals("m3u8", ignoreCase = true) ||
+            format.equals("HLS", ignoreCase = true) ||
+            urlPath.contains(".m3u8", ignoreCase = true) -> MimeTypes.APPLICATION_M3U8
 
         else -> null
     }

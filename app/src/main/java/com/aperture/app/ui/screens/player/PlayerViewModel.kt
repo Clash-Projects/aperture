@@ -415,9 +415,10 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun loadResumePosition(payload: PlaybackLaunchPayload, resumeEnabled: Boolean) {
+    fun loadResumePosition(payload: PlaybackLaunchPayload, resumeEnabled: Boolean, isLive: Boolean = false) {
         _resumeLoaded.value = false
-        if (!resumeEnabled) {
+        val streamIsLive = isLive || payload.streams.getOrNull(payload.initialStreamIndex)?.isLive == true
+        if (!resumeEnabled || streamIsLive) {
             _savedPositionMs.value = 0L
             _resumeLoaded.value = true
             return
@@ -503,8 +504,10 @@ class PlayerViewModel @Inject constructor(
         payload: PlaybackLaunchPayload,
         positionMs: Long,
         durationMs: Long,
+        isLive: Boolean = false,
     ) {
-        if (durationMs <= 0L || positionMs < 0L) return
+        val streamIsLive = isLive || payload.streams.getOrNull(payload.initialStreamIndex)?.isLive == true
+        if (streamIsLive || durationMs <= 0L || positionMs < 0L) return
         viewModelScope.launch {
             val effectiveAddonId = payload.addonId.ifBlank {
                 addonRepository.activeCatalogAddonId.first()
@@ -767,6 +770,6 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun logPlaybackError(message: String, throwable: Throwable? = null) {
-        appLogger.e("PlayerScreen", message, throwable)
+        appLogger.e("PlayerScreen", ClearKeyDrmHelper.redactSensitiveInfo(message), throwable)
     }
 }

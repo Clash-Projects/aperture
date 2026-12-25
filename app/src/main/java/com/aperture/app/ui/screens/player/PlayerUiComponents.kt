@@ -564,6 +564,10 @@ fun PlayerBottomBar(
     isSeries: Boolean = false,
     episodesPanelOpen: Boolean = false,
     onEpisodesClick: () -> Unit = {},
+    isLive: Boolean = false,
+    onSeekToLiveEdge: () -> Unit = {},
+    hasSwitchableStreams: Boolean = false,
+    onOpenStreamsClick: () -> Unit = {},
 ) {
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val uiScale = LocalPlayerUiScale.current.factor
@@ -612,57 +616,119 @@ fun PlayerBottomBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val timeText = if (showRemainingTime && durationMs > 0L) {
-                "-${formatPlayerTime((durationMs - displayPosMs).coerceAtLeast(0L))} / ${formatPlayerTime(durationMs)}"
+            if (isLive) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color(0xFFD32F2F).copy(alpha = 0.90f),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onSeekToLiveEdge)
+                        .testTag("player_live_badge"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = (10f * uiScale).dp, vertical = (5f * uiScale).dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size((7f * uiScale).dp)
+                                .clip(CircleShape)
+                                .background(Color.White),
+                        )
+                        Text(
+                            text = "LIVE",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = (11f * uiScale).sp,
+                                lineHeight = (14f * uiScale).sp,
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                        )
+                    }
+                }
             } else {
-                "${formatPlayerTime(displayPosMs)} / ${formatPlayerTime(durationMs)}"
-            }
-            Box(
-                contentAlignment = Alignment.CenterStart,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .apertureFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onToggleRemainingTime)
-                    .padding(horizontal = (4f * uiScale).dp, vertical = (4f * uiScale).dp)
-                    .testTag("player_time_display"),
-            ) {
-                Text(
-                    text = timeText,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = (12f * uiScale).sp,
-                        lineHeight = (16f * uiScale).sp,
-                    ),
-                    fontWeight = FontWeight.Medium,
-                    color = Color.White.copy(alpha = 0.92f),
-                )
+                val timeText = if (showRemainingTime && durationMs > 0L) {
+                    "-${formatPlayerTime((durationMs - displayPosMs).coerceAtLeast(0L))} / ${formatPlayerTime(durationMs)}"
+                } else {
+                    "${formatPlayerTime(displayPosMs)} / ${formatPlayerTime(durationMs)}"
+                }
+                Box(
+                    contentAlignment = Alignment.CenterStart,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .apertureFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onToggleRemainingTime)
+                        .padding(horizontal = (4f * uiScale).dp, vertical = (4f * uiScale).dp)
+                        .testTag("player_time_display"),
+                ) {
+                    Text(
+                        text = timeText,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = (12f * uiScale).sp,
+                            lineHeight = (16f * uiScale).sp,
+                        ),
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.92f),
+                    )
+                }
             }
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy((6f * uiScale).dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (isLive && hasSwitchableStreams) {
+                    ExpressiveGlassPill(
+                        label = if (isSeries) "Servers" else "Channels",
+                        icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                        onClick = onOpenStreamsClick,
+                        active = false,
+                        modifier = Modifier.testTag("player_live_channels_button"),
+                    )
+                }
                 if (isSeries) {
                     ExpressiveGlassPill(
-                        label = "Episodes",
+                        label = if (isLive) "Channels" else "Episodes",
                         icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
                         onClick = onEpisodesClick,
                         active = episodesPanelOpen,
                         modifier = Modifier.testTag("player_episodes_button"),
                     )
                 }
-                ExpressiveGlassPill(
-                    label = formatSpeedLabel(playbackSpeed),
-                    icon = Icons.Rounded.Speed,
-                    onClick = onSpeedClick,
-                    active = kotlin.math.abs(playbackSpeed - 1.0f) > 0.01f,
-                    modifier = Modifier.testTag("player_speed_chip"),
-                )
+                if (!isLive) {
+                    ExpressiveGlassPill(
+                        label = formatSpeedLabel(playbackSpeed),
+                        icon = Icons.Rounded.Speed,
+                        onClick = onSpeedClick,
+                        active = kotlin.math.abs(playbackSpeed - 1.0f) > 0.01f,
+                        modifier = Modifier.testTag("player_speed_chip"),
+                    )
+                }
             }
         }
 
-        // Row 2: Interactive Seek Bar with buffered track + M3 Expressive wavy active track
-        Box(
+        // Row 2: Live pulse line when live, otherwise interactive Seek Bar
+        if (isLive) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height((16f * uiScale).dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = (6f * uiScale).dp)
+                        .height(trackHeight)
+                        .clip(CircleShape)
+                        .background(Color(0xFFE53935).copy(alpha = 0.80f)),
+                )
+            }
+        } else Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()

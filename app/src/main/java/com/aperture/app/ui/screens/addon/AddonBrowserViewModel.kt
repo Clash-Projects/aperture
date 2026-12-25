@@ -903,10 +903,16 @@ class AddonBrowserViewModel @Inject constructor(
                     val fmt = p.format.lowercase()
                     fmt in setOf("cs3", "apk", "mangayomi", "legado")
                 }
-                val isAnimeFocused = manifest.resolvedProviders.any { p ->
-                    p.types.any { it.contains("anime", ignoreCase = true) }
-                } || manifest.resolvedEcosystem == com.aperture.app.data.addon.AddonEcosystem.ZANGETSU
-                if (isAnimeFocused || (hasAnyNonJsDescriptors && jsHomeError == null)) {
+                val isSportsOnly = AddonContentCategory.SPORTS in categories &&
+                    AddonContentCategory.ANIME !in categories &&
+                    AddonContentCategory.MANGA !in categories &&
+                    AddonContentCategory.MOVIES_TV !in categories
+                val isAnimeFocused = !isSportsOnly && (
+                    manifest.resolvedProviders.any { p ->
+                        p.types.any { it.contains("anime", ignoreCase = true) }
+                    } || manifest.resolvedEcosystem == com.aperture.app.data.addon.AddonEcosystem.ZANGETSU
+                    )
+                if (isAnimeFocused || (!isSportsOnly && hasAnyNonJsDescriptors && jsHomeError == null)) {
                     val fallbackType = if (isManga) AniListMediaType.MANGA else AniListMediaType.ANIME
                     val feed = aniListMetadataClient.fetchHomeFeed(
                         mediaType = fallbackType,

@@ -515,6 +515,11 @@ object AddonManifestParser {
             ?: "https://addons.aperture.local"
 
         val isNsfw = extractNsfwFlag(obj)
+        val repoTypes = (parseStringArray(obj["types"]) + parseStringArray(obj["tvTypes"]))
+            .map { it.trim().lowercase(Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        val repoCatalogs = parseStremioCatalogs(obj["catalogs"])
 
         return AddonValidator.validateManifest(
             AddonManifest(
@@ -526,12 +531,19 @@ object AddonManifestParser {
                 ecosystem = detectedEco.key,
                 baseUrl = validBase,
                 websiteUrl = websiteUrl,
-                capabilities = listOf("stream", "providers"),
+                capabilities = buildList {
+                    add("stream")
+                    add("providers")
+                    if (repoCatalogs.isNotEmpty()) add("catalog")
+                    if (repoTypes.any { it in setOf("sport", "sports", "live", "iptv", "highlight", "highlights") }) add("sports")
+                }.distinct(),
                 providers = effectiveProviders,
                 extractors = parsedExtractors,
                 configFields = parsedConfigFields,
                 pluginLists = pluginListUrls,
                 supportsDirectDownload = true,
+                stremioTypes = repoTypes,
+                stremioCatalogs = repoCatalogs,
                 logoUrl = logoUrl,
                 maintainer = repoMaintainer,
                 isNsfw = isNsfw,

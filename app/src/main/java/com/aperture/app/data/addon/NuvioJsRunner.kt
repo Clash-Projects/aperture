@@ -23,6 +23,7 @@ import com.aperture.app.domain.model.CastMember
 import com.aperture.app.domain.model.ProviderResolutionResult
 import com.aperture.app.domain.model.SkipSegment
 import com.aperture.app.domain.model.SkipSegmentParser
+import com.aperture.app.domain.model.StreamDrmConfig
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
 import com.aperture.app.domain.model.deduplicatedByName
@@ -2038,6 +2039,21 @@ class NuvioJsRunner @Inject constructor(
             "hls", "m3u8", "mp4", "dash", "mpd", "mkv", "webm", "ts", "avi", "flv", "smooth", "ism",
         )
 
+        private val HEX_32_REGEX = Regex("^[0-9a-fA-F]{32}$")
+
+        private fun parseClearKeysObject(obj: JsonObject?): Map<String, String> {
+            if (obj == null) return emptyMap()
+            val out = LinkedHashMap<String, String>()
+            for ((rawKid, rawKey) in obj.entries) {
+                val kid = rawKid.trim().lowercase(Locale.ROOT)
+                val key = (rawKey as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase(Locale.ROOT) ?: continue
+                if (HEX_32_REGEX.matches(kid) && HEX_32_REGEX.matches(key)) {
+                    out[kid] = key
+                }
+            }
+            return out
+        }
+
         private fun parseStreamHeadersMap(obj: JsonObject?): Map<String, String> {
             if (obj == null) return emptyMap()
             val out = LinkedHashMap<String, String>()
@@ -2049,6 +2065,7 @@ class NuvioJsRunner @Inject constructor(
                     "referer" -> "Referer"
                     "origin" -> "Origin"
                     "user-agent" -> "User-Agent"
+                    "cookie" -> "Cookie"
                     else -> trimmedKey
                 }
                 out[canonicalKey] = valStr
@@ -2100,6 +2117,7 @@ class NuvioJsRunner @Inject constructor(
                         "Referer" to listOf("referer", "Referer"),
                         "Origin" to listOf("origin", "Origin"),
                         "User-Agent" to listOf("user-agent", "User-Agent", "userAgent"),
+                        "Cookie" to listOf("cookie", "Cookie"),
                     ).forEach { (canonical, aliases) ->
                         if (keys.none { it.equals(canonical, ignoreCase = true) }) {
                             val fallbackVal = aliases.firstNotNullOfOrNull { alias ->
@@ -2132,6 +2150,37 @@ class NuvioJsRunner @Inject constructor(
                     ?: (obj["contentType"] as? JsonPrimitive)?.contentOrNull)
                     ?.trim()
                     .orEmpty()
+                val kind = ((obj["kind"] as? JsonPrimitive)?.contentOrNull)?.trim().orEmpty()
+                val audioLang = ((obj["audioLang"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["audio_lang"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["lang"] as? JsonPrimitive)?.contentOrNull)
+                    ?.trim()
+                    .orEmpty()
+                val explicitLabel = ((obj["label"] as? JsonPrimitive)?.contentOrNull)?.trim().orEmpty()
+                val directClearKeys = parseClearKeysObject(
+                    (obj["clearKeys"] as? JsonObject) ?: (obj["clearkeys"] as? JsonObject),
+                )
+                val drmObj = obj["drm"] as? JsonObject
+                val drmConfig = drmObj?.let { d ->
+                    val scheme = ((d["scheme"] as? JsonPrimitive)?.contentOrNull
+                        ?: (d["type"] as? JsonPrimitive)?.contentOrNull)
+                        ?.trim()
+                        .orEmpty()
+                    val drmKeys = parseClearKeysObject(
+                        (d["clearKeys"] as? JsonObject) ?: (d["clearkeys"] as? JsonObject),
+                    )
+                    if (scheme.isNotEmpty() || drmKeys.isNotEmpty()) {
+                        StreamDrmConfig(scheme = scheme, clearKeys = drmKeys)
+                    } else null
+                }
+                val resolvedClearKeys = if (directClearKeys.isNotEmpty()) {
+                    directClearKeys
+                } else if (drmConfig != null && drmConfig.scheme.equals("clearkey", ignoreCase = true)) {
+                    drmConfig.clearKeys
+                } else {
+                    emptyMap()
+                }
+                val isLiveStream = kind.equals("live", ignoreCase = true)
 
                 val streamSkipSegments = SkipSegmentParser.merge(
                     SkipSegmentParser.parseFromJsonObject(obj),
@@ -2160,12 +2209,18 @@ class NuvioJsRunner @Inject constructor(
                     container == "mp4" || lowerMime == "video/mp4" -> "MP4"
                     else -> "MP4"
                 }
+                val displayQualityLabel = when {
+                    isLiveStream && explicitLabel.isNotBlank() -> explicitLabel.take(64)
+                    explicitLabel.isNotBlank() && qualityText.equals("auto", ignoreCase = true) -> explicitLabel.take(64)
+                    resolution > 0 && !qualityText.equals("auto", ignoreCase = true) -> "${resolution}p"
+                    else -> "Auto"
+                }
                 streams.add(
                     StreamSource(
                         id = "${providerId}_$idx",
                         url = safeUrl,
-                        qualityLabel = if (resolution > 0) "${resolution}p" else "Auto",
-                        resolution = resolution,
+                        qualityLabel = displayQualityLabel,
+                        resolution = if (qualityText.equals("auto", ignoreCase = true)) 0 else resolution,
                         format = format,
                         codec = rawTitle.take(80),
                         providerId = providerId,
@@ -2174,6 +2229,11 @@ class NuvioJsRunner @Inject constructor(
                         skipSegments = streamSkipSegments,
                         container = container,
                         mimeType = mimeType,
+                        kind = kind,
+                        audioLang = audioLang,
+                        label = explicitLabel.ifBlank { rawTitle },
+                        clearKeys = resolvedClearKeys,
+                        drm = drmConfig,
                     ),
                 )
             }
