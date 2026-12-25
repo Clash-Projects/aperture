@@ -125,6 +125,7 @@ dependencies {
     implementation(libs.media3.exoplayer.dash)
     implementation(libs.media3.exoplayer.smoothstreaming)
     // implementation(libs.media3.exoplayer.rtsp) // Unused
+    implementation(libs.media3.session)
     implementation(libs.media3.ui)
     implementation(libs.media3.common)
     implementation(libs.media3.datasource.okhttp)

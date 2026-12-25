@@ -64,6 +64,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,8 +82,6 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalViewConfiguration
-import com.aperture.app.ui.components.ApertureLoadingIndicator
-import com.aperture.app.ui.components.LocalIsTv
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -97,8 +96,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -112,6 +113,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.session.MediaSession
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.aperture.app.R
@@ -120,12 +122,15 @@ import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.domain.model.PlayerUiScale
 import com.aperture.app.domain.model.SkipSegmentParser
 import com.aperture.app.domain.model.StreamSource
+import com.aperture.app.ui.components.ApertureLoadingIndicator
+import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.theme.ApertureColors
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val ACTION_PIP_CONTROL = "com.aperture.app.ACTION_PIP_CONTROL"
 private const val EXTRA_PIP_COMMAND = "pip_command"
@@ -172,7 +177,9 @@ fun PlayerScreen(
     }
     var selectedAbrHeight by remember { mutableStateOf<Int?>(null) }
     val currentStream = activePayload.streams.getOrNull(currentStreamIndex)
-    val failedStreamIndices = remember(activePayload) { mutableSetOf<Int>() }
+    // The player listener outlives recompositions, so it has to read these through updated state.
+    val latestStream by rememberUpdatedState(currentStream)
+    val failedStreamIndices by rememberUpdatedState(remember(activePayload) { mutableSetOf<Int>() })
 
     var hasUserOverriddenQuality by remember { mutableStateOf(false) }
     var hasUserOverriddenSpeed by remember { mutableStateOf(false) }
@@ -442,7 +449,20 @@ fun PlayerScreen(
             .setEnableDecoderFallback(true)
         ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(mediaDataSourceFactory, mediaExtractorsFactory))
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                true,
+            )
+            .setHandleAudioBecomingNoisy(true)
             .build()
+    }
+
+    // Lets headsets, watches, Bluetooth remotes and the TV system bar control playback.
+    val mediaSession = remember(exoPlayer) {
+        MediaSession.Builder(context, exoPlayer).setId(UUID.randomUUID().toString()).build()
     }
 
     LaunchedEffect(prefs.defaultPlaybackSpeed) {
@@ -584,7 +604,15 @@ fun PlayerScreen(
     }
 
     fun buildMediaItem(stream: StreamSource): MediaItem {
-        val builder = MediaItem.Builder().setUri(Uri.parse(stream.url))
+        val builder = MediaItem.Builder()
+            .setUri(Uri.parse(stream.url))
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(activePayload.title)
+                    .setArtist(if (activePayload.season > 0) "S${activePayload.season} E${activePayload.episode}" else null)
+                    .setArtworkUri(activePayload.posterUrl.takeIf { it.isNotBlank() }?.let(Uri::parse))
+                    .build(),
+            )
         resolvePlaybackMimeType(stream)?.let { builder.setMimeType(it) }
         // Only attach SubtitleConfiguration to ExoPlayer if falling back for ASS/SSA or unparsed track
         val sub = activePayload.subtitles.getOrNull(selectedSidecarSubIndex)
@@ -653,6 +681,8 @@ fun PlayerScreen(
             },
         )
     }
+
+    val latestNextEpisode by rememberUpdatedState(nextEpisodeTarget)
 
     // Prepare ExoPlayer once resume position is loaded or when dub/stream/fallback subtitle changes
     val fallbackSubUrl = if (useExoFallbackSubtitle && selectedEmbeddedSubTrack == null) activeSidecarTrack?.url else null
@@ -747,13 +777,13 @@ fun PlayerScreen(
                     }
                 }
                 if (playbackState == Player.STATE_ENDED) {
-                    val liveNow = currentStream?.isLive == true || exoPlayer.isCurrentMediaItemLive
+                    val liveNow = latestStream?.isLive == true || exoPlayer.isCurrentMediaItemLive
                     if (sleepTimerOption == SleepTimerOption.END_OF_EPISODE) {
                         sleepTimerOption = SleepTimerOption.OFF
                         sleepRemainingSeconds = 0
                         exoPlayer.pause()
-                    } else if (!liveNow && nextEpisodeTarget != null && prefs.autoPlayNextEpisode && !nextEpisodeDismissed) {
-                        triggerEpisodeSwitch(nextEpisodeTarget.second, nextEpisodeTarget.first)
+                    } else if (!liveNow && prefs.autoPlayNextEpisode && !nextEpisodeDismissed) {
+                        latestNextEpisode?.let { (season, episode) -> triggerEpisodeSwitch(episode, season) }
                     }
                 }
             }
@@ -828,7 +858,7 @@ fun PlayerScreen(
                 }
                 availableAbrHeights = videoHeights.sortedDescending()
 
-                val streamUrl = currentStream?.url
+                val streamUrl = latestStream?.url
                 if (streamUrl != null &&
                     autoAppliedAudioForUrl != streamUrl &&
                     audioList.isNotEmpty()
@@ -936,7 +966,7 @@ fun PlayerScreen(
                     exoPlayer.playWhenReady = true
                     return
                 }
-                val liveNow = currentStream?.isLive == true || exoPlayer.isCurrentMediaItemLive
+                val liveNow = latestStream?.isLive == true || exoPlayer.isCurrentMediaItemLive
                 val httpStatus = ClearKeyDrmHelper.findHttpStatusCode(error)
                 val friendlyMsg = ClearKeyDrmHelper.formatFriendlyPlaybackError(error, isLive = liveNow)
                 val rawRedacted = ClearKeyDrmHelper.redactSensitiveInfo(error.localizedMessage ?: "Playback failed")
@@ -969,6 +999,7 @@ fun PlayerScreen(
         onDispose {
             viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration, isLive = isLivePlayback)
             exoPlayer.removeListener(listener)
+            mediaSession.release()
             exoPlayer.release()
             runCatching { activeDrmSessionManager?.release() }
             activeDrmSessionManager = null
@@ -976,7 +1007,7 @@ fun PlayerScreen(
     }
 
     // High-responsiveness position ticker (150ms when subtitles or controls are active, 500ms otherwise)
-    LaunchedEffect(isPlaying, isScrubbing, isHorizontalSeeking, sleepTimerOption, subtitleCues.isNotEmpty(), controlsVisible, isLivePlayback) {
+    LaunchedEffect(isPlaying, isScrubbing, isHorizontalSeeking, sleepTimerOption, subtitleCues.isNotEmpty(), controlsVisible, isLivePlayback, hasNextEpisode) {
         var elapsedMs = 0L
         while (true) {
             if (!isScrubbing && !isHorizontalSeeking) {
@@ -1842,6 +1873,7 @@ fun PlayerScreen(
                     onNextEpisode = {
                         nextEpisodeTarget?.let { (nextS, nextE) -> triggerEpisodeSwitch(nextE, nextS) }
                     },
+                    seekStepSeconds = (seekStepMs / 1000L).toInt(),
                     playPauseFocusRequester = playPauseFocusRequester,
                     modifier = Modifier.align(Alignment.Center),
                 )
@@ -1908,7 +1940,6 @@ fun PlayerScreen(
                             activity.enterPictureInPictureMode(params)
                         }
                     },
-                    onMoreClick = { showMoreSheet = true },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
