@@ -102,6 +102,7 @@ import com.aperture.app.ui.theme.ApertureMotion
 fun LibraryScreen(
     onMediaClick: (MediaItem) -> Unit,
     onResumeClick: (WatchProgressEntity) -> Unit,
+    onAddonMediaClick: (addonId: String, item: MediaItem) -> Unit = { _, item -> onMediaClick(item) },
     onPlayDownload: (PlaybackLaunchPayload) -> Unit = {},
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
@@ -114,6 +115,23 @@ fun LibraryScreen(
     val activeProfileLabel by viewModel.activeProfileLabel.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    val handleMediaClick: (MediaItem) -> Unit = { item ->
+        val addonTarget = viewModel.resolveAddonMediaTarget(item)
+        if (addonTarget != null) {
+            onAddonMediaClick(addonTarget.first, addonTarget.second)
+        } else {
+            onMediaClick(item)
+        }
+    }
+    val handleResumeClick: (WatchProgressEntity) -> Unit = { entry ->
+        val addonTarget = viewModel.resolveAddonProgressTarget(entry)
+        if (addonTarget != null) {
+            onAddonMediaClick(addonTarget.first, addonTarget.second)
+        } else {
+            onResumeClick(entry)
+        }
+    }
 
     LaunchedEffect(downloadNotice) {
         val msg = downloadNotice
@@ -305,7 +323,7 @@ fun LibraryScreen(
                         ) { _, entry ->
                             ContinueWatchingCard(
                                 entry = entry,
-                                onClick = { onResumeClick(entry) },
+                                onClick = { handleResumeClick(entry) },
                                 onRemove = {
                                     viewModel.removeProgressEntry(entry) { removed ->
                                         scope.launch {
@@ -348,7 +366,7 @@ fun LibraryScreen(
                         ) { _, item ->
                             AperturePosterCard(
                                 item = item,
-                                onClick = { onMediaClick(item) },
+                                onClick = { handleMediaClick(item) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("saved_watchlist_card_${item.id}"),
@@ -376,7 +394,7 @@ fun LibraryScreen(
                         ) { _, item ->
                             AperturePosterCard(
                                 item = item,
-                                onClick = { onMediaClick(item) },
+                                onClick = { handleMediaClick(item) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("saved_favorite_card_${item.id}"),
@@ -404,7 +422,7 @@ fun LibraryScreen(
                         ) { _, entry ->
                             HistoryCompactBox(
                                 entry = entry,
-                                onClick = { onResumeClick(entry) },
+                                onClick = { handleResumeClick(entry) },
                                 onRemove = {
                                     viewModel.removeProgressEntry(entry) { removed ->
                                         scope.launch {

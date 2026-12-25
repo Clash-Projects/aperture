@@ -580,4 +580,146 @@ class AddonProtocolAndHealthTest {
             url,
         )
     }
+
+    @Test
+    fun `StremioProtocolParser parseMetaDetail extracts castMembers runtimeMinutes and contentRating`() {
+        val metaJson = """
+            {
+              "meta": {
+                "id": "tt0903747",
+                "type": "series",
+                "name": "Breaking Bad",
+                "runtime": "47 min",
+                "ageRating": "TV-MA",
+                "credits_cast": [
+                  { "name": "Bryan Cranston", "character": "Walter White" }
+                ],
+                "cast": ["Bryan Cranston", "Aaron Paul"],
+                "videos": [
+                  { "id": "tt0903747:1:1", "title": "Pilot", "season": 1, "episode": 1 }
+                ]
+              }
+            }
+        """.trimIndent()
+        val manifest = AddonManifest(
+            id = "org.example.cinemeta",
+            name = "Cinemeta",
+            version = "1.0.0",
+            type = AddonManifest.TYPE_STREMIO_HTTP,
+            baseUrl = "https://v3-cinemeta.strem.io",
+        )
+        val detail = StremioProtocolParser.parseMetaDetail(
+            body = metaJson,
+            fallbackType = "series",
+            fallbackId = "tt0903747",
+            allowNsfwContent = true,
+            json = json,
+            manifest = manifest,
+        )!!
+        assertEquals(47, detail.runtimeMinutes)
+        assertEquals("TV-MA", detail.contentRating)
+        assertTrue(detail.castMembers.any { it.name == "Bryan Cranston" && it.character == "Walter White" })
+        assertTrue(detail.castMembers.any { it.name == "Aaron Paul" })
+    }
+
+    @Test
+    fun `NuvioJsRunner parseJsDetail extracts multi-season episodes runtime year rating and cast`() {
+        val raw = """
+            {
+              "detail": {
+                "id": "show-42",
+                "title": "Sample Drama",
+                "year": "2023",
+                "rating": "8.9",
+                "runtime": 42,
+                "cast": [
+                  { "name": "Actor One", "character": "Lead", "avatarUrl": "https://img.example.com/a1.jpg" },
+                  "Actor Two"
+                ],
+                "seasons": [
+                  {
+                    "seasonNumber": 1,
+                    "episodes": [
+                      { "id": "s1e1", "number": 1, "title": "Start", "url": "https://example.com/s1e1" }
+                    ]
+                  },
+                  {
+                    "seasonNumber": 2,
+                    "episodes": [
+                      { "id": "s2e1", "number": 1, "title": "Next", "url": "https://example.com/s2e1" },
+                      { "id": "s2e2", "number": 2, "title": "Finale", "url": "https://example.com/s2e2" }
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val detail = NuvioJsRunner.parseJsDetail(raw, "show-42", "Fallback", json).getOrThrow()
+        assertEquals("2023", detail.releaseYear)
+        assertEquals("8.9", detail.rating)
+        assertEquals(42, detail.runtimeMinutes)
+        assertEquals(2, detail.cast.size)
+        assertEquals("Actor One", detail.cast[0].name)
+        assertEquals("Lead", detail.cast[0].character)
+        assertEquals(3, detail.episodes.size)
+        assertEquals(1, detail.episodes[0].season)
+        assertEquals(2, detail.episodes[1].season)
+        assertEquals(2, detail.episodes[2].number)
+    }
+
+    @Test
+    fun `AddonWatchHistoryRepository resolveAddonTarget routes addon items and preserves direct rest details`() {
+        val stremioAddon = InstalledAddon(
+            manifest = AddonManifest(
+                id = "org.stremio.test",
+                name = "Stremio Test",
+                version = "1.0.0",
+                type = AddonManifest.TYPE_STREMIO_HTTP,
+                stremioResources = listOf("catalog", "meta", "stream"),
+                baseUrl = "https://stremio.example.com",
+            ),
+            sourceUrl = "https://stremio.example.com/manifest.json",
+            isEnabled = true,
+        )
+        val directMovieBox = InstalledAddon(
+            manifest = AddonManifest(
+                id = "com.moviebox.rest",
+                name = "MovieBox",
+                version = "1.0.0",
+                type = AddonManifest.TYPE_REST_DIRECT,
+                baseUrl = "https://moviebox.example.com",
+                endpoints = AddonEndpoints(searchPath = "/search"),
+            ),
+            sourceUrl = "https://moviebox.example.com/manifest.json",
+            isEnabled = true,
+        )
+        val attrs = mapOf(
+            "tt0903747" to com.aperture.app.data.preferences.AddonWatchAttribution(
+                addonId = "org.stremio.test",
+                sourceItemId = "tt0903747",
+            ),
+            "mb-100" to com.aperture.app.data.preferences.AddonWatchAttribution(
+                addonId = "com.moviebox.rest",
+                sourceItemId = "mb-100",
+            ),
+            "anilist-99" to com.aperture.app.data.preferences.AddonWatchAttribution(
+                addonId = AddonHubConfig.ANILIST_ANIME_CATALOG_ID,
+                sourceItemId = "99",
+            ),
+        )
+        val addons = listOf(stremioAddon, directMovieBox)
+
+        assertEquals(
+            "org.stremio.test" to "tt0903747",
+            com.aperture.app.data.preferences.AddonWatchHistoryRepository.resolveAddonTarget("tt0903747", "", attrs, addons),
+        )
+        assertEquals(
+            AddonHubConfig.ANILIST_ANIME_CATALOG_ID to "99",
+            com.aperture.app.data.preferences.AddonWatchHistoryRepository.resolveAddonTarget("anilist-99", "", attrs, addons),
+        )
+        assertEquals(
+            null,
+            com.aperture.app.data.preferences.AddonWatchHistoryRepository.resolveAddonTarget("mb-100", "movie-slug", attrs, addons),
+        )
+    }
 }

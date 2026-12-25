@@ -1,10 +1,12 @@
 package com.aperture.app.data.addon
 
 import com.aperture.app.data.logging.AppLogger
+import com.aperture.app.domain.model.CastMember
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.HomeSection
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
+import com.aperture.app.domain.model.deduplicatedByName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -60,6 +62,7 @@ data class AniListMediaMeta(
     val status: String = "",
     val genres: List<String> = emptyList(),
     val studios: List<String> = emptyList(),
+    val cast: List<CastMember> = emptyList(),
     val streamingEpisodes: List<AniListStreamingEpisode> = emptyList(),
     val isAdult: Boolean = false,
 ) {
@@ -587,6 +590,21 @@ class AniListMetadataClient @Inject constructor(
                 name
               }
             }
+            characters(sort: [ROLE, RELEVANCE], perPage: 12) {
+              edges {
+                role
+                node {
+                  id
+                  name {
+                    full
+                  }
+                  image {
+                    large
+                    medium
+                  }
+                }
+              }
+            }
         """.trimIndent()
 
         private fun buildDetailQuery(mediaType: AniListMediaType?): String {
@@ -854,6 +872,35 @@ class AniListMetadataClient @Inject constructor(
                 ?.mapNotNull { (it as? JsonObject)?.string("name")?.trim()?.takeIf(String::isNotEmpty) }
                 ?: emptyList()
 
+            val cast = ((obj["characters"] as? JsonObject)?.get("edges") as? JsonArray)
+                ?.mapIndexedNotNull { idx, el ->
+                    val edge = el as? JsonObject ?: return@mapIndexedNotNull null
+                    val node = edge["node"] as? JsonObject ?: return@mapIndexedNotNull null
+                    val nameObj = node["name"] as? JsonObject
+                    val fullName = nameObj?.string("full").orEmpty().trim()
+                    if (fullName.isEmpty()) return@mapIndexedNotNull null
+                    val rawRole = edge.string("role").orEmpty().lowercase(Locale.ROOT)
+                    val roleLabel = when (rawRole) {
+                        "main" -> "Main"
+                        "supporting" -> "Supporting"
+                        else -> rawRole.replaceFirstChar { it.uppercase() }
+                    }
+                    val imgObj = node["image"] as? JsonObject
+                    val avatar = imgObj?.string("large")
+                        .orEmpty()
+                        .ifBlank { imgObj?.string("medium").orEmpty() }
+                        .normalizeHttps()
+                        .ifBlank { null }
+                    CastMember(
+                        id = node.int("id")?.toString() ?: "anilist_char_$idx",
+                        name = fullName,
+                        character = roleLabel,
+                        avatarUrl = avatar,
+                    )
+                }
+                ?.deduplicatedByName()
+                ?: emptyList()
+
             val streamingEpisodes = (obj["streamingEpisodes"] as? JsonArray)
                 ?.mapNotNull { el ->
                     val epObj = el as? JsonObject ?: return@mapNotNull null
@@ -892,6 +939,7 @@ class AniListMetadataClient @Inject constructor(
                 status = obj.string("status").orEmpty(),
                 genres = genres,
                 studios = studios,
+                cast = cast,
                 streamingEpisodes = streamingEpisodes,
                 isAdult = obj.bool("isAdult") ?: false,
             )

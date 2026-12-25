@@ -1,9 +1,11 @@
 package com.aperture.app.data.repository
 
 import com.aperture.app.data.logging.AppLogger
+import com.aperture.app.domain.model.CastMember
 import com.aperture.app.domain.model.EpisodeMetadata
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaDetail
+import com.aperture.app.domain.model.deduplicatedByName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -40,6 +42,7 @@ class EpisodeMetadataRepository @Inject constructor(
     private val appLogger: AppLogger,
 ) {
     private data class CachedTvMazeShow(
+        val showId: Int?,
         val episodesBySeason: Map<Int, Map<Int, EpisodeMetadata>>,
         val expiresAtMs: Long,
     )
@@ -62,6 +65,7 @@ class EpisodeMetadataRepository @Inject constructor(
     )
 
     private val tvMazeCache = ConcurrentHashMap<String, CachedTvMazeShow>()
+    private val tvMazeCastCache = ConcurrentHashMap<Int, Pair<List<CastMember>, Long>>()
     private val jikanCache = ConcurrentHashMap<String, CachedJikanShow>()
     private val cacheTtlMs = 6 * 60 * 60 * 1000L
     private val negativeTtlMs = 15 * 60 * 1000L
@@ -167,6 +171,69 @@ class EpisodeMetadataRepository @Inject constructor(
         }
     }
 
+    suspend fun getAllSeasonsAndEpisodes(
+        detail: MediaDetail,
+    ): Map<Int, Map<Int, EpisodeMetadata>> = withContext(Dispatchers.IO) {
+        val rawTitle = detail.item.title.trim()
+        if (rawTitle.isBlank()) return@withContext emptyMap()
+
+        val releaseYear = detail.item.releaseYear.trim().toIntOrNull()
+        val cleanTitle = EpisodeMetadataMatcher.cleanShowTitle(rawTitle)
+        val baseTitle = EpisodeMetadataMatcher.stripSeasonSuffix(cleanTitle)
+        val titleSeasonHint = EpisodeMetadataMatcher.extractSeasonNumber(cleanTitle)
+        val fallbackOriginal = detail.originalTitle.takeIf { it.isNotBlank() && it != rawTitle }
+            ?.let { EpisodeMetadataMatcher.stripSeasonSuffix(EpisodeMetadataMatcher.cleanShowTitle(it)) }
+
+        try {
+            val allSeasons = fetchAllTvMazeSeasons(
+                query = baseTitle.ifBlank { cleanTitle },
+                fallbackQuery = fallbackOriginal,
+                targetYear = releaseYear,
+            )
+            if (allSeasons.isEmpty()) return@withContext emptyMap()
+            if (titleSeasonHint != null && allSeasons.containsKey(titleSeasonHint)) {
+                mapOf(1 to remapSeasonEntries(allSeasons[titleSeasonHint].orEmpty(), 1))
+            } else {
+                allSeasons
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (err: Throwable) {
+            appLogger.w("EpisodeMetadataRepo", "Failed to discover seasons for '$rawTitle': ${err.message}")
+            emptyMap()
+        }
+    }
+
+    suspend fun getCastForShow(
+        title: String,
+        originalTitle: String = "",
+        releaseYear: Int? = null,
+    ): List<CastMember> = withContext(Dispatchers.IO) {
+        val clean = EpisodeMetadataMatcher.cleanShowTitle(title)
+        val baseQuery = EpisodeMetadataMatcher.stripSeasonSuffix(clean).ifBlank { title.trim() }
+        if (baseQuery.isBlank()) return@withContext emptyList()
+        val fallbackQuery = originalTitle.takeIf { it.isNotBlank() && !it.equals(title, ignoreCase = true) }
+            ?.let { EpisodeMetadataMatcher.stripSeasonSuffix(EpisodeMetadataMatcher.cleanShowTitle(it)) }
+
+        try {
+            val showId = ensureTvMazeShow(baseQuery, fallbackQuery, releaseYear)?.showId
+                ?: return@withContext emptyList()
+            val now = System.currentTimeMillis()
+            tvMazeCastCache[showId]?.let { (cached, expiresAt) ->
+                if (now < expiresAt) return@withContext cached
+            }
+            val castJson = httpGetString("https://api.tvmaze.com/shows/$showId/cast") ?: return@withContext emptyList()
+            val parsed = parseTvMazeCast(castJson, json)
+            tvMazeCastCache[showId] = parsed to (now + cacheTtlMs)
+            parsed
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (err: Throwable) {
+            appLogger.w("EpisodeMetadataRepo", "Failed to load cast for '$title': ${err.message}")
+            emptyList()
+        }
+    }
+
     private suspend fun fetchFromTvMaze(
         query: String,
         fallbackQuery: String?,
@@ -174,12 +241,28 @@ class EpisodeMetadataRepository @Inject constructor(
         requestedSeason: Int,
         remapToSeason: Int,
     ): Map<Int, EpisodeMetadata> {
+        val all = fetchAllTvMazeSeasons(query, fallbackQuery, targetYear)
+        return remapSeasonEntries(all[requestedSeason].orEmpty(), remapToSeason)
+    }
+
+    private suspend fun fetchAllTvMazeSeasons(
+        query: String,
+        fallbackQuery: String?,
+        targetYear: Int?,
+    ): Map<Int, Map<Int, EpisodeMetadata>> {
+        val cached = ensureTvMazeShow(query, fallbackQuery, targetYear) ?: return emptyMap()
+        return cached.episodesBySeason
+    }
+
+    private suspend fun ensureTvMazeShow(
+        query: String,
+        fallbackQuery: String?,
+        targetYear: Int?,
+    ): CachedTvMazeShow? {
         val cacheKey = "${EpisodeMetadataMatcher.normalize(query)}_${targetYear ?: 0}"
         val now = System.currentTimeMillis()
         tvMazeCache[cacheKey]?.let { cached ->
-            if (now < cached.expiresAtMs) {
-                return remapSeasonEntries(cached.episodesBySeason[requestedSeason].orEmpty(), remapToSeason)
-            }
+            if (now < cached.expiresAtMs) return cached
         }
 
         val showId = findTvMazeShowId(query, targetYear)
@@ -187,14 +270,16 @@ class EpisodeMetadataRepository @Inject constructor(
                 ?.let { findTvMazeShowId(it, targetYear) }
 
         if (showId == null) {
-            tvMazeCache[cacheKey] = CachedTvMazeShow(emptyMap(), now + negativeTtlMs)
-            return emptyMap()
+            val emptyEntry = CachedTvMazeShow(null, emptyMap(), now + negativeTtlMs)
+            tvMazeCache[cacheKey] = emptyEntry
+            return emptyEntry
         }
 
-        val episodesJson = httpGetString("https://api.tvmaze.com/shows/$showId/episodes") ?: return emptyMap()
-        val parsed = parseTvMazeEpisodes(episodesJson)
-        tvMazeCache[cacheKey] = CachedTvMazeShow(parsed, now + cacheTtlMs)
-        return remapSeasonEntries(parsed[requestedSeason].orEmpty(), remapToSeason)
+        val episodesJson = httpGetString("https://api.tvmaze.com/shows/$showId/episodes")
+        val parsed = if (episodesJson != null) parseTvMazeEpisodes(episodesJson) else emptyMap()
+        val cached = CachedTvMazeShow(showId, parsed, now + cacheTtlMs)
+        tvMazeCache[cacheKey] = cached
+        return cached
     }
 
     private suspend fun findTvMazeShowId(query: String, targetYear: Int?): Int? {
@@ -482,6 +567,44 @@ class EpisodeMetadataRepository @Inject constructor(
                 )
             }
             return bySeason
+        }
+
+        internal fun parseTvMazeCast(
+            rawJson: String,
+            json: Json,
+        ): List<CastMember> {
+            val arr = runCatching { json.parseToJsonElement(rawJson).jsonArray }.getOrNull() ?: return emptyList()
+            val members = mutableListOf<CastMember>()
+            for (elem in arr.take(24)) {
+                val obj = elem as? JsonObject ?: continue
+                val person = obj["person"] as? JsonObject ?: continue
+                val characterObj = obj["character"] as? JsonObject
+                val name = person["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (name.isEmpty()) continue
+                val charName = characterObj?.get("name")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val imgObj = (person["image"] as? JsonObject) ?: (characterObj?.get("image") as? JsonObject)
+                val avatar = (imgObj?.get("medium") as? JsonPrimitive)?.contentOrNull
+                    .orEmpty()
+                    .ifBlank { (imgObj?.get("original") as? JsonPrimitive)?.contentOrNull.orEmpty() }
+                    .let { rawImg ->
+                        when {
+                            rawImg.startsWith("https://", ignoreCase = true) -> rawImg
+                            rawImg.startsWith("http://", ignoreCase = true) -> "https://${rawImg.substringAfter("://")}"
+                            rawImg.startsWith("//") -> "https:$rawImg"
+                            else -> null
+                        }
+                    }
+                val id = person["id"]?.jsonPrimitive?.intOrNull?.toString() ?: "tvmaze_cast_${members.size}"
+                members.add(
+                    CastMember(
+                        id = id,
+                        name = name,
+                        character = charName,
+                        avatarUrl = avatar,
+                    ),
+                )
+            }
+            return members.deduplicatedByName()
         }
     }
 }

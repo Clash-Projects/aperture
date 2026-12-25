@@ -2,11 +2,15 @@ package com.aperture.app.ui.screens.library
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aperture.app.data.addon.AddonRepository
+import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.cloud.AccountRepository
 import com.aperture.app.data.download.DownloadItemUi
 import com.aperture.app.data.download.MediaDownloadManager
 import com.aperture.app.data.local.LibraryItemEntity
 import com.aperture.app.data.local.WatchProgressEntity
+import com.aperture.app.data.preferences.AddonWatchAttribution
+import com.aperture.app.data.preferences.AddonWatchHistoryRepository
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.domain.model.ContentSafetyFilter
@@ -32,7 +36,17 @@ class LibraryViewModel @Inject constructor(
     private val downloadManager: MediaDownloadManager,
     preferencesRepository: UserPreferencesRepository,
     accountRepository: AccountRepository,
+    addonWatchHistoryRepository: AddonWatchHistoryRepository,
+    addonRepository: AddonRepository,
 ) : ViewModel() {
+
+    private val addonAttributions: StateFlow<Map<String, AddonWatchAttribution>> =
+        addonWatchHistoryRepository.attributions
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    private val installedAddons: StateFlow<List<InstalledAddon>> =
+        addonRepository.addons
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val activeProfileLabel: StateFlow<String?> = accountRepository.sessionState
         .map { session -> if (session.signedIn) session.effectiveDisplayName else null }
@@ -153,6 +167,41 @@ class LibraryViewModel @Inject constructor(
 
     fun clearDownloadNotice() {
         _downloadNotice.value = null
+    }
+
+    fun resolveAddonMediaTarget(item: MediaItem): Pair<String, MediaItem>? {
+        val attrs = addonAttributions.value
+        val addons = installedAddons.value
+        val (addonId, sourceId) = AddonWatchHistoryRepository.resolveAddonTarget(
+            subjectId = item.id,
+            detailPath = item.detailPath,
+            attributions = attrs,
+            installedAddons = addons,
+        ) ?: return null
+        val resolvedDetailPath = attrs[item.id]?.sourceDetailPath?.takeIf { it.isNotBlank() }
+            ?: item.detailPath
+        return addonId to item.copy(id = sourceId, detailPath = resolvedDetailPath)
+    }
+
+    fun resolveAddonProgressTarget(entry: WatchProgressEntity): Pair<String, MediaItem>? {
+        val attrs = addonAttributions.value
+        val addons = installedAddons.value
+        val (addonId, sourceId) = AddonWatchHistoryRepository.resolveAddonTarget(
+            subjectId = entry.subjectId,
+            detailPath = entry.detailPath,
+            attributions = attrs,
+            installedAddons = addons,
+        ) ?: return null
+        val resolvedDetailPath = attrs[entry.subjectId]?.sourceDetailPath?.takeIf { it.isNotBlank() }
+            ?: entry.detailPath
+        return addonId to MediaItem(
+            id = sourceId,
+            detailPath = resolvedDetailPath,
+            title = entry.title,
+            posterUrl = entry.posterUrl,
+            backdropUrl = entry.backdropUrl,
+            category = MediaCategory.fromSubjectType(entry.categoryValue),
+        )
     }
 
     private fun LibraryItemEntity.toMediaItem(): MediaItem = MediaItem(

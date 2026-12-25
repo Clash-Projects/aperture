@@ -149,6 +149,9 @@ fun AddonBrowserScreen(
     val installedAddons by viewModel.installedAddons.collectAsStateWithLifecycle()
     val continueWatching by viewModel.continueWatching.collectAsStateWithLifecycle()
     val recentlyWatched by viewModel.recentlyWatched.collectAsStateWithLifecycle()
+    val selectedLibraryEntry by viewModel.selectedLibraryEntry.collectAsStateWithLifecycle()
+    val selectedLatestProgress by viewModel.selectedLatestProgress.collectAsStateWithLifecycle()
+    val selectedEpisodeProgress by viewModel.selectedEpisodeProgress.collectAsStateWithLifecycle()
     var shouldExitOnDetailBack by rememberSaveable(addonIdOverride) { mutableStateOf(exitOnDetailBack) }
     var consumedInitialItemKey by rememberSaveable(addonIdOverride) { mutableStateOf("") }
 
@@ -263,6 +266,20 @@ fun AddonBrowserScreen(
             state.selectedItem != null -> {
                 val item = state.selectedItem!!
                 val activeManifest = state.addon?.manifest
+                val downloadSheetState = remember(
+                    state.isPreparingDownload,
+                    state.isQueueingDownloads,
+                    state.downloadSeason,
+                    state.downloadEpisode,
+                    state.downloadSelectedDubId,
+                    state.downloadAudioLabel,
+                    state.downloadStreams,
+                    state.downloadSubtitles,
+                    state.downloadError,
+                    state.episodeMetadataBySeason,
+                ) {
+                    state.toDownloadSheetState()
+                }
                 AddonDetailView(
                     addonName = activeManifest?.name ?: if (state.isMangaCatalog) "AniList Manga" else "AniList Anime",
                     ecosystemLabel = activeManifest?.resolvedEcosystem?.displayName ?: "AniList",
@@ -271,14 +288,32 @@ fun AddonBrowserScreen(
                     detail = state.selectedDetail,
                     stremioMeta = state.stremioMeta,
                     jsDetail = state.jsDetail,
-                    selectedSeason = state.stremioSelectedSeason,
-                    onSelectSeason = viewModel::selectStremioSeason,
+                    seasons = state.seasons,
+                    selectedSeason = state.selectedSeason,
+                    selectedEpisode = state.selectedEpisode,
+                    onSelectSeason = viewModel::selectSeason,
+                    onSelectEpisode = viewModel::selectEpisode,
                     isStremioAddon = state.isStremioAddon,
                     isLoadingDetail = state.isLoadingDetail,
                     matchStatus = state.matchStatus,
                     preferredLanguage = state.preferredLanguage,
                     preferredQuality = state.preferredQuality,
+                    episodeMetadataBySeason = state.episodeMetadataBySeason,
                     episodeMetadataByEp = state.episodeMetadataByEp,
+                    cast = state.cast,
+                    dubs = state.dubs,
+                    libraryEntry = selectedLibraryEntry,
+                    latestProgress = selectedLatestProgress,
+                    episodeProgressList = selectedEpisodeProgress,
+                    subjectDownloads = state.subjectDownloads,
+                    showDownloadSheet = state.showDownloadSheet,
+                    downloadSheetState = downloadSheetState,
+                    onToggleWatchlist = viewModel::toggleWatchlist,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onOpenDownloadSheet = viewModel::openDownloadSheet,
+                    onDismissDownloadSheet = viewModel::dismissDownloadSheet,
+                    onChangeDownloadSelection = viewModel::loadDownloadSources,
+                    onConfirmDownload = viewModel::startDownloads,
                     isLoadingEpisodeMeta = state.isLoadingEpisodeMeta,
                     isResolvingSources = state.isResolvingSources,
                     showSourcesSheet = state.showSourcesSheet,
@@ -286,6 +321,12 @@ fun AddonBrowserScreen(
                     availableSourceResults = state.availableSourceResults,
                     sourcesError = state.sourcesError,
                     onOpenSourcesForEpisode = { epNum ->
+                        viewModel.openSourcesForEpisode(item, state.selectedDetail, epNum)
+                    },
+                    onOpenSourcesForSeasonEpisode = { sNum, epNum ->
+                        if (sNum != state.selectedSeason) {
+                            viewModel.selectSeason(sNum)
+                        }
                         viewModel.openSourcesForEpisode(item, state.selectedDetail, epNum)
                     },
                     onDismissSourcesSheet = viewModel::dismissSourcesSheet,
@@ -302,7 +343,7 @@ fun AddonBrowserScreen(
                     onSelectQuality = viewModel::setPreferredQuality,
                     isResolvingPlayback = state.isResolvingPlayback,
                     resolvingEpisode = state.resolvingEpisode,
-                    retryEpisode = state.fallbackEmbedPayload?.episode ?: 1,
+                    retryEpisode = state.fallbackEmbedPayload?.episode ?: state.selectedEpisode,
                     playbackError = state.playbackError,
                     hasFallbackEmbed = state.fallbackEmbedPayload != null,
                     onDismissPlaybackError = viewModel::clearPlaybackError,
@@ -317,14 +358,32 @@ fun AddonBrowserScreen(
                     downloadedEpisodes = state.downloadedEpisodes,
                     onDismissDownloadStatus = viewModel::clearDownloadStatus,
                     onDownloadEpisode = { epNum ->
-                        viewModel.downloadEpisode(
-                            item = item,
-                            detail = state.selectedDetail,
-                            episode = epNum,
-                            meta = state.selectedAniListMeta,
-                        )
+                        viewModel.openDownloadSheet(state.selectedSeason, epNum)
                     },
                     onPlayEpisode = { epNum ->
+                        val isReadingJs = state.jsDetail != null &&
+                            (item.category == MediaCategory.MANGA || item.category == MediaCategory.NOVEL)
+                        if (isReadingJs) {
+                            viewModel.openChapterInReader(
+                                item = item,
+                                chapterNumber = epNum,
+                                onLaunchMangaReader = onLaunchMangaReader,
+                                onLaunchNovelReader = onLaunchNovelReader,
+                            )
+                        } else {
+                            viewModel.playEpisodeInNativePlayer(
+                                item = item,
+                                detail = state.selectedDetail,
+                                episode = epNum,
+                                meta = state.selectedAniListMeta,
+                                onLaunchNativePlayer = onLaunchPlayer,
+                            )
+                        }
+                    },
+                    onPlaySeasonEpisode = { sNum, epNum ->
+                        if (sNum != state.selectedSeason) {
+                            viewModel.selectSeason(sNum)
+                        }
                         val isReadingJs = state.jsDetail != null &&
                             (item.category == MediaCategory.MANGA || item.category == MediaCategory.NOVEL)
                         if (isReadingJs) {

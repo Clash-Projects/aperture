@@ -322,6 +322,15 @@ fun ApertureNavHost(
                                         sectionTitle = "Home",
                                         onMediaClick = { item -> navigateToDetails(item.id, item.detailPath, item.title) },
                                         onResumeClick = { entry -> navigateToDetails(entry.subjectId, entry.detailPath, entry.title) },
+                                        onAddonMediaClick = { addonId, item ->
+                                            playbackSessionHolder.pendingAddonItem = PendingAddonItemPayload(
+                                                addonId = addonId,
+                                                item = item,
+                                                aniListMeta = null,
+                                            )
+                                            val encoded = android.net.Uri.encode(addonId)
+                                            navController.navigate("addon_browser/$encoded?openItem=true")
+                                        },
                                         onSearchClick = { navigateToTopDestination(TopDestination.SEARCH) },
                                         onAddonClick = { addonId ->
                                             val encoded = android.net.Uri.encode(addonId)
@@ -366,6 +375,15 @@ fun ApertureNavHost(
                                     LibraryScreen(
                                         onMediaClick = { item -> navigateToDetails(item.id, item.detailPath, item.title) },
                                         onResumeClick = { entry -> navigateToDetails(entry.subjectId, entry.detailPath, entry.title) },
+                                        onAddonMediaClick = { addonId, item ->
+                                            playbackSessionHolder.pendingAddonItem = PendingAddonItemPayload(
+                                                addonId = addonId,
+                                                item = item,
+                                                aniListMeta = null,
+                                            )
+                                            val encoded = android.net.Uri.encode(addonId)
+                                            navController.navigate("addon_browser/$encoded?openItem=true")
+                                        },
                                         onPlayDownload = ::launchVideoPayload,
                                     )
                                 }

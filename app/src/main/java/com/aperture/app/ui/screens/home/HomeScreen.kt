@@ -164,6 +164,7 @@ fun HomeScreen(
     sectionTitle: String,
     onMediaClick: (MediaItem) -> Unit,
     onResumeClick: (WatchProgressEntity) -> Unit,
+    onAddonMediaClick: (addonId: String, item: MediaItem) -> Unit = { _, item -> onMediaClick(item) },
     onSearchClick: () -> Unit = {},
     onAddonClick: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
@@ -173,6 +174,22 @@ fun HomeScreen(
     onLaunchNovelReader: (NovelReaderPayload) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
+    val handleMediaClick: (MediaItem) -> Unit = { item ->
+        val addonTarget = viewModel.resolveAddonMediaTarget(item)
+        if (addonTarget != null) {
+            onAddonMediaClick(addonTarget.first, addonTarget.second)
+        } else {
+            onMediaClick(item)
+        }
+    }
+    val handleResumeClick: (WatchProgressEntity) -> Unit = { entry ->
+        val addonTarget = viewModel.resolveAddonProgressTarget(entry)
+        if (addonTarget != null) {
+            onAddonMediaClick(addonTarget.first, addonTarget.second)
+        } else {
+            onResumeClick(entry)
+        }
+    }
     val uiState by viewModel.stateForTab(tabId).collectAsStateWithLifecycle()
     val continueWatching by viewModel.continueWatching.collectAsStateWithLifecycle()
     val recentlyWatched by viewModel.recentlyWatched.collectAsStateWithLifecycle()
@@ -387,7 +404,7 @@ fun HomeScreen(
                                     activeAddonName = activeAddonName,
                                     activeAddonLogoRes = activeAddonLogoRes,
                                     onActiveAddonClick = { showAddonSwitcher = true },
-                                    onItemClick = onMediaClick,
+                                    onItemClick = handleMediaClick,
                                     onSearchClick = onSearchClick,
                                 )
                             }
@@ -626,7 +643,7 @@ fun HomeScreen(
                                         rowItems.forEach { item ->
                                             AperturePosterCard(
                                                 item = item,
-                                                onClick = { onMediaClick(item) },
+                                                onClick = { handleMediaClick(item) },
                                                 modifier = Modifier.weight(1f),
                                             )
                                         }
@@ -666,7 +683,7 @@ fun HomeScreen(
                                             items(continueWatching, key = { it.key }) { entry ->
                                                 ContinueWatchingCard(
                                                     entry = entry,
-                                                    onClick = { onResumeClick(entry) },
+                                                    onClick = { handleResumeClick(entry) },
                                                     onRemove = {
                                                         viewModel.removeContinueWatchingItem(entry) { removed ->
                                                             scope.launch {
@@ -694,7 +711,7 @@ fun HomeScreen(
                                     MediaHorizontalRow(
                                         title = "Recently Watched",
                                         items = recentlyWatched,
-                                        onItemClick = onMediaClick,
+                                        onItemClick = handleMediaClick,
                                         onRemoveItem = { item ->
                                             viewModel.removeRecentlyWatchedItem(item) { removedEntries ->
                                                 scope.launch {
@@ -719,7 +736,7 @@ fun HomeScreen(
                                     MediaHorizontalRow(
                                         title = "From Your Watchlist",
                                         items = watchlist,
-                                        onItemClick = onMediaClick,
+                                        onItemClick = handleMediaClick,
                                     )
                                 }
                             }
@@ -732,7 +749,7 @@ fun HomeScreen(
                                     MediaHorizontalRow(
                                         title = section.title,
                                         items = section.items,
-                                        onItemClick = onMediaClick,
+                                        onItemClick = handleMediaClick,
                                         onHideSection = { pendingHideCategory = section.title },
                                     )
                                 }

@@ -59,6 +59,7 @@ import coil.compose.AsyncImage
 import com.aperture.app.data.download.MediaDownloadManager
 import com.aperture.app.data.local.DownloadEntity
 import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.domain.model.EpisodeMetadata
 import com.aperture.app.domain.model.MediaDetail
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
@@ -67,11 +68,60 @@ import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.theme.ApertureColors
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+data class DownloadOptionsSheetState(
+    val isPreparingDownload: Boolean = false,
+    val isQueueingDownloads: Boolean = false,
+    val downloadSeason: Int = 1,
+    val downloadEpisode: Int = 1,
+    val downloadSelectedDubId: String = "",
+    val downloadAudioLabel: String = "",
+    val downloadStreams: List<StreamSource> = emptyList(),
+    val downloadSubtitles: List<SubtitleTrack> = emptyList(),
+    val downloadError: String? = null,
+    val episodeMetadataBySeason: Map<Int, Map<Int, EpisodeMetadata>> = emptyMap(),
+)
+
 @Composable
 fun DownloadOptionsSheet(
     detail: MediaDetail,
     state: DetailsUiState,
+    existingDownloads: List<DownloadEntity>,
+    onDismiss: () -> Unit,
+    onChangeSelection: (season: Int, episode: Int, dubSubjectId: String?, audioLabel: String?) -> Unit,
+    onConfirmDownload: (
+        episodes: List<Int>,
+        season: Int,
+        stream: StreamSource,
+        audioLabel: String,
+        subtitle: SubtitleTrack?,
+    ) -> Unit,
+) {
+    DownloadOptionsSheet(
+        detail = detail,
+        state = DownloadOptionsSheetState(
+            isPreparingDownload = state.isPreparingDownload,
+            isQueueingDownloads = state.isQueueingDownloads,
+            downloadSeason = state.downloadSeason,
+            downloadEpisode = state.downloadEpisode,
+            downloadSelectedDubId = state.downloadSelectedDubId,
+            downloadAudioLabel = state.downloadAudioLabel,
+            downloadStreams = state.downloadStreams,
+            downloadSubtitles = state.downloadSubtitles,
+            downloadError = state.downloadError,
+            episodeMetadataBySeason = state.episodeMetadataBySeason,
+        ),
+        existingDownloads = existingDownloads,
+        onDismiss = onDismiss,
+        onChangeSelection = onChangeSelection,
+        onConfirmDownload = onConfirmDownload,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun DownloadOptionsSheet(
+    detail: MediaDetail,
+    state: DownloadOptionsSheetState,
     existingDownloads: List<DownloadEntity>,
     onDismiss: () -> Unit,
     onChangeSelection: (season: Int, episode: Int, dubSubjectId: String?, audioLabel: String?) -> Unit,
@@ -224,7 +274,9 @@ fun DownloadOptionsSheet(
                                             state.downloadAudioLabel,
                                         )
                                     },
-                                    label = { Text("Season ${season.seasonNumber}") },
+                                    label = {
+                                        Text(if (season.seasonNumber == 0) "Specials" else "Season ${season.seasonNumber}")
+                                    },
                                     modifier = Modifier
                                         .defaultMinSize(minHeight = 48.dp)
                                         .testTag("download_season_chip_${season.seasonNumber}"),
@@ -298,7 +350,14 @@ fun DownloadOptionsSheet(
                                         selectedEpisodes + epNum
                                     }
                                     selectedEpisodes = updated
-                                    if (!isSelected && selectedEpisodes.size == 1) {
+                                    if (updated.size == 1 && updated.first() != state.downloadEpisode) {
+                                        onChangeSelection(
+                                            effectiveSeason,
+                                            updated.first(),
+                                            state.downloadSelectedDubId,
+                                            state.downloadAudioLabel,
+                                        )
+                                    } else if (!isSelected && state.downloadStreams.isEmpty()) {
                                         onChangeSelection(
                                             effectiveSeason,
                                             epNum,

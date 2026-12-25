@@ -7,6 +7,7 @@ import com.aperture.app.data.addon.AddonRepository
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.local.LibraryItemEntity
 import com.aperture.app.data.local.WatchProgressEntity
+import com.aperture.app.data.preferences.AddonWatchAttribution
 import com.aperture.app.data.preferences.AddonWatchHistoryRepository
 import com.aperture.app.data.preferences.HiddenCategoriesRepository
 import com.aperture.app.data.preferences.UserPreferencesRepository
@@ -62,6 +63,10 @@ class HomeViewModel @Inject constructor(
 
     val installedAddons: StateFlow<List<InstalledAddon>> = addonRepository.addons
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val addonAttributions: StateFlow<Map<String, AddonWatchAttribution>> =
+        addonWatchHistoryRepository.attributions
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     private val _hasLoadedAddons = MutableStateFlow(false)
     val hasLoadedAddons: StateFlow<Boolean> = _hasLoadedAddons.asStateFlow()
@@ -590,6 +595,41 @@ class HomeViewModel @Inject constructor(
                     }
                 }
         }
+    }
+
+    fun resolveAddonMediaTarget(item: MediaItem): Pair<String, MediaItem>? {
+        val attrs = addonAttributions.value
+        val addons = installedAddons.value
+        val (addonId, sourceId) = AddonWatchHistoryRepository.resolveAddonTarget(
+            subjectId = item.id,
+            detailPath = item.detailPath,
+            attributions = attrs,
+            installedAddons = addons,
+        ) ?: return null
+        val resolvedDetailPath = attrs[item.id]?.sourceDetailPath?.takeIf { it.isNotBlank() }
+            ?: item.detailPath
+        return addonId to item.copy(id = sourceId, detailPath = resolvedDetailPath)
+    }
+
+    fun resolveAddonProgressTarget(entry: WatchProgressEntity): Pair<String, MediaItem>? {
+        val attrs = addonAttributions.value
+        val addons = installedAddons.value
+        val (addonId, sourceId) = AddonWatchHistoryRepository.resolveAddonTarget(
+            subjectId = entry.subjectId,
+            detailPath = entry.detailPath,
+            attributions = attrs,
+            installedAddons = addons,
+        ) ?: return null
+        val resolvedDetailPath = attrs[entry.subjectId]?.sourceDetailPath?.takeIf { it.isNotBlank() }
+            ?: entry.detailPath
+        return addonId to MediaItem(
+            id = sourceId,
+            detailPath = resolvedDetailPath,
+            title = entry.title,
+            posterUrl = entry.posterUrl,
+            backdropUrl = entry.backdropUrl,
+            category = MediaCategory.fromSubjectType(entry.categoryValue),
+        )
     }
 
     private fun LibraryItemEntity.toMediaItem(): MediaItem = MediaItem(

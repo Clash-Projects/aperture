@@ -19,11 +19,13 @@ import androidx.annotation.Keep
 import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.network.RawIsoHttpSender
 import com.aperture.app.data.network.TrackerBlocker
+import com.aperture.app.domain.model.CastMember
 import com.aperture.app.domain.model.ProviderResolutionResult
 import com.aperture.app.domain.model.SkipSegment
 import com.aperture.app.domain.model.SkipSegmentParser
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
+import com.aperture.app.domain.model.deduplicatedByName
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -96,6 +98,10 @@ data class JsMediaDetail(
     val genres: List<String> = emptyList(),
     val type: String = "",
     val episodes: List<JsEpisodeItem> = emptyList(),
+    val cast: List<CastMember> = emptyList(),
+    val releaseYear: String = "",
+    val rating: String = "",
+    val runtimeMinutes: Int = 0,
 )
 
 /**
@@ -403,6 +409,7 @@ class NuvioJsRunner @Inject constructor(
         episodeUrl: String,
         episodeNumber: Int,
         title: String,
+        season: Int = 1,
         settings: Map<String, String> = emptyMap(),
         timeoutMs: Long = DEFAULT_EXECUTION_TIMEOUT_MS,
     ): ProviderResolutionResult {
@@ -427,6 +434,7 @@ class NuvioJsRunner @Inject constructor(
             put("episodeUrl", episodeUrl)
             put("subjectId", episodeUrl)
             put("id", episodeUrl)
+            put("season", season.coerceAtLeast(1))
             put("episode", episodeNumber.coerceAtLeast(1))
             put("title", title)
             put("providerId", provider.id)
@@ -1431,7 +1439,7 @@ class NuvioJsRunner @Inject constructor(
                     }
                     const collected = [];
                     const srvSkipCarry = {};
-                    const epObj = { id: epUrl, url: epUrl, number: __inv.episode || 1, title: __inv.title || "", provider: __inv.providerId || "" };
+                    const epObj = { id: epUrl, url: epUrl, season: __inv.season || 1, number: __inv.episode || 1, title: __inv.title || "", provider: __inv.providerId || "" };
                     for (let i = 0; i < serverNames.length; i++) {
                       try {
                         const srv = await fnFindServer(epObj, serverNames[i]);
@@ -1449,7 +1457,7 @@ class NuvioJsRunner @Inject constructor(
                     }
                     rawResult = Object.assign({ streams: collected }, srvSkipCarry);
                   } else if (fnGetStreams) {
-                    rawResult = await fnGetStreams(epUrl, "tv", 1, __inv.episode || 1);
+                    rawResult = await fnGetStreams(epUrl, "tv", __inv.season || 1, __inv.episode || 1);
                   } else {
                     window.ApertureBridge.submitResult(JSON.stringify({ error: "No episode stream method found in plugin." }));
                     return;
@@ -2139,29 +2147,102 @@ class NuvioJsRunner @Inject constructor(
                 else -> emptyList()
             }
 
+            fun parseJsEpisodeList(arr: JsonArray?, defaultSeason: Int): List<JsEpisodeItem> {
+                if (arr == null) return emptyList()
+                return arr.mapIndexedNotNull { idx, elem ->
+                    val epObj = elem as? JsonObject ?: return@mapIndexedNotNull null
+                    val epUrl = epObj.str("url", "href", "path", "id")
+                    if (epUrl.isBlank()) return@mapIndexedNotNull null
+                    val epTitleRaw = epObj.str("title", "name")
+                    val inferredSeason = (epObj["season"] as? JsonPrimitive)?.intOrNull
+                        ?: (epObj["seasonNumber"] as? JsonPrimitive)?.intOrNull
+                        ?: Regex("""\bS(\d{1,2})E\d+""", RegexOption.IGNORE_CASE).find(epTitleRaw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                        ?: Regex("""\bSeason\s+(\d{1,2})\b""", RegexOption.IGNORE_CASE).find(epTitleRaw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                        ?: defaultSeason
+                    val rawNum = (epObj["number"] as? JsonPrimitive)?.doubleOrNull?.toInt()
+                        ?: (epObj["episodeNumber"] as? JsonPrimitive)?.intOrNull
+                        ?: (epObj["episode"] as? JsonPrimitive)?.intOrNull
+                        ?: (epObj["chapterNumber"] as? JsonPrimitive)?.doubleOrNull?.toInt()
+                        ?: Regex("""\bS\d{1,2}E(\d+)\b""", RegexOption.IGNORE_CASE).find(epTitleRaw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                        ?: Regex("""(\d+)""").find(epTitleRaw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                        ?: (idx + 1)
+                    val epTitle = epTitleRaw.ifBlank { "Episode $rawNum" }
+                    val epId = epObj.str("id", "url", "href", "path").ifBlank { epUrl }
+                    JsEpisodeItem(
+                        id = epId,
+                        title = epTitle,
+                        number = rawNum.coerceAtLeast(1),
+                        url = epUrl,
+                        season = inferredSeason.coerceAtLeast(1),
+                    )
+                }
+            }
+
+            val seasonEpisodes = mutableListOf<JsEpisodeItem>()
+            when (val rawSeasons = obj["seasons"]) {
+                is JsonArray -> {
+                    rawSeasons.forEachIndexed { sIdx, sElem ->
+                        val sObj = sElem as? JsonObject ?: return@forEachIndexed
+                        val sNum = (sObj["season"] as? JsonPrimitive)?.intOrNull
+                            ?: (sObj["seasonNumber"] as? JsonPrimitive)?.intOrNull
+                            ?: (sObj["number"] as? JsonPrimitive)?.intOrNull
+                            ?: (sIdx + 1)
+                        val epsArr = (sObj["episodes"] as? JsonArray) ?: (sObj["data"] as? JsonArray)
+                        seasonEpisodes.addAll(parseJsEpisodeList(epsArr, sNum.coerceAtLeast(1)))
+                    }
+                }
+                is JsonObject -> {
+                    rawSeasons.forEach { (k, v) ->
+                        val sNum = k.toIntOrNull()
+                            ?: Regex("""(\d+)""").find(k)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                            ?: 1
+                        val epsArr = v as? JsonArray
+                            ?: (v as? JsonObject)?.get("episodes") as? JsonArray
+                        seasonEpisodes.addAll(parseJsEpisodeList(epsArr, sNum.coerceAtLeast(1)))
+                    }
+                }
+                else -> Unit
+            }
+
             val rawEps = (obj["episodes"] as? JsonArray)
                 ?: (obj["chapters"] as? JsonArray)
                 ?: (obj["data"] as? JsonArray)
-            val episodes = rawEps?.mapIndexedNotNull { idx, elem ->
-                val epObj = elem as? JsonObject ?: return@mapIndexedNotNull null
-                val epUrl = epObj.str("url", "href", "path", "id")
-                if (epUrl.isBlank()) return@mapIndexedNotNull null
-                val rawNum = (epObj["number"] as? JsonPrimitive)?.doubleOrNull?.toInt()
-                    ?: (epObj["episodeNumber"] as? JsonPrimitive)?.intOrNull
-                    ?: (epObj["chapterNumber"] as? JsonPrimitive)?.doubleOrNull?.toInt()
-                    ?: Regex("""(\d+)""").find(epObj.str("title", "name"))?.groupValues?.getOrNull(1)?.toIntOrNull()
-                    ?: (idx + 1)
-                val epTitle = epObj.str("title", "name").ifBlank { "Episode $rawNum" }
-                val epId = epObj.str("id", "url", "href", "path").ifBlank { epUrl }
-                val epSeason = (epObj["season"] as? JsonPrimitive)?.intOrNull ?: 1
-                JsEpisodeItem(
-                    id = epId,
-                    title = epTitle,
-                    number = rawNum.coerceAtLeast(1),
-                    url = epUrl,
-                    season = epSeason.coerceAtLeast(1),
-                )
-            }.orEmpty()
+            val flatEpisodes = parseJsEpisodeList(rawEps, defaultSeason = 1)
+            val episodes = (seasonEpisodes + flatEpisodes)
+                .distinctBy { "${it.season}:${it.number}:${it.url}" }
+                .sortedWith(compareBy<JsEpisodeItem> { it.season }.thenBy { it.number })
+
+            val rawCastArr = (obj["cast"] as? JsonArray)
+                ?: (obj["actors"] as? JsonArray)
+                ?: (obj["characters"] as? JsonArray)
+            val cast = rawCastArr?.mapIndexedNotNull { idx, elem ->
+                when (elem) {
+                    is JsonObject -> {
+                        val name = elem.str("name", "actor", "fullName")
+                        if (name.isBlank()) null else {
+                            CastMember(
+                                id = elem.str("id").ifBlank { "js_cast_$idx" },
+                                name = name,
+                                character = elem.str("character", "role"),
+                                avatarUrl = elem.str("avatar", "image", "photo", "avatarUrl").ifBlank { null },
+                            )
+                        }
+                    }
+                    is JsonPrimitive -> {
+                        val name = elem.contentOrNull?.trim().orEmpty()
+                        if (name.isBlank()) null else CastMember("js_cast_$idx", name, "", null)
+                    }
+                    else -> null
+                }
+            }?.deduplicatedByName()?.take(24) ?: emptyList()
+
+            val releaseYear = Regex("""\b(19\d{2}|20\d{2})\b""")
+                .find(obj.str("year", "releaseYear", "releaseDate", "aired"))
+                ?.groupValues?.getOrNull(1).orEmpty()
+            val rating = obj.str("rating", "score", "imdbRating")
+            val runtimeMinutes = Regex("""(\d+)""")
+                .find(obj.str("runtime", "duration"))
+                ?.groupValues?.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 600) ?: 0
 
             return Result.success(
                 JsMediaDetail(
@@ -2175,6 +2256,10 @@ class NuvioJsRunner @Inject constructor(
                     genres = genres,
                     type = type,
                     episodes = episodes,
+                    cast = cast,
+                    releaseYear = releaseYear,
+                    rating = rating,
+                    runtimeMinutes = runtimeMinutes,
                 ),
             )
         }

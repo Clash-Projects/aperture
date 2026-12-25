@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.aperture.app.data.addon.AddonHubConfig
+import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.cloud.ActiveProfileStore
 import com.aperture.app.data.local.WatchProgressEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -151,6 +153,51 @@ class AddonWatchHistoryRepository @Inject constructor(
             val fromAttr = attributions[subjectId]?.sourceItemId
             if (!fromAttr.isNullOrBlank()) return fromAttr
             return extractEmbedItemId(subjectId) ?: subjectId
+        }
+
+        fun resolveAddonTarget(
+            subjectId: String,
+            detailPath: String,
+            attributions: Map<String, AddonWatchAttribution>,
+            installedAddons: List<InstalledAddon>,
+        ): Pair<String, String>? {
+            val cleanSubjectId = subjectId.trim()
+            val cleanDetailPath = detailPath.trim()
+            if (cleanSubjectId.isBlank()) return null
+
+            val attr = attributions[cleanSubjectId]
+            val jsAddonId = if (cleanDetailPath.startsWith("js::")) {
+                cleanDetailPath.removePrefix("js::").substringBefore("::").takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+            val candidateAddonId = attr?.addonId?.takeIf { it.isNotBlank() }
+                ?: extractEmbedAddonId(cleanSubjectId)
+                ?: jsAddonId
+                ?: run {
+                    val isStremioStyleId = cleanSubjectId.startsWith("tt", ignoreCase = true) ||
+                        cleanSubjectId.contains(':') ||
+                        cleanDetailPath.startsWith("stremio", ignoreCase = true)
+                    if (isStremioStyleId) {
+                        installedAddons.firstOrNull {
+                            it.isEnabled && it.manifest.isStremioHttp && it.manifest.supportsStremioMeta
+                        }?.manifest?.id
+                    } else {
+                        null
+                    }
+                }
+                ?: return null
+
+            val isBuiltInVirtual = AddonHubConfig.isBuiltInAniListCatalog(candidateAddonId)
+            if (!isBuiltInVirtual) {
+                val matchedAddon = installedAddons.firstOrNull { it.manifest.id == candidateAddonId }
+                if (matchedAddon == null || !matchedAddon.isEnabled || matchedAddon.manifest.isDirectRestCatalog) {
+                    return null
+                }
+            }
+
+            val sourceItemId = resolveSourceItemId(cleanSubjectId, attributions)
+            return candidateAddonId to sourceItemId
         }
     }
 }

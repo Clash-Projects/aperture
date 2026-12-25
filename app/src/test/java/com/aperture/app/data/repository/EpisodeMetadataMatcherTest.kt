@@ -92,4 +92,24 @@ class EpisodeMetadataMatcherTest {
         assertEquals("https://static.tvmaze.com/uploads/images/original_untouched/1/3.jpg", ep?.thumbnailUrl)
         assertEquals("An intense battle unfolds' indoors.", ep?.overview)
     }
+
+    @Test
+    fun `parseTvMazeCast extracts cast member names, roles, and https avatar urls`() {
+        val payload = """
+            [
+              {
+                "person": {
+                  "name": "Pedro Pascal",
+                  "image": { "medium": "http://static.tvmaze.com/uploads/images/medium_portrait/1/1.jpg" }
+                },
+                "character": { "name": "Joel Miller" }
+              }
+            ]
+        """.trimIndent()
+        val cast = EpisodeMetadataRepository.parseTvMazeCast(payload, json)
+        assertEquals(1, cast.size)
+        assertEquals("Pedro Pascal", cast[0].name)
+        assertEquals("Joel Miller", cast[0].character)
+        assertEquals("https://static.tvmaze.com/uploads/images/medium_portrait/1/1.jpg", cast[0].avatarUrl)
+    }
 }

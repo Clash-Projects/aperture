@@ -27,16 +27,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
@@ -82,19 +87,30 @@ import com.aperture.app.data.addon.AniListMediaType
 import com.aperture.app.data.addon.JsMediaDetail
 import com.aperture.app.data.addon.StremioEpisodeItem
 import com.aperture.app.data.addon.StremioMetaDetail
+import com.aperture.app.data.local.DownloadEntity
+import com.aperture.app.data.local.LibraryItemEntity
+import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.domain.model.CastMember
+import com.aperture.app.domain.model.DubTrack
 import com.aperture.app.domain.model.EpisodeMetadata
 import com.aperture.app.domain.model.EpisodeQueryParser
 import com.aperture.app.domain.model.MediaCategory
+import com.aperture.app.domain.model.MediaDetail
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.domain.model.ProviderResolutionResult
+import com.aperture.app.domain.model.SeasonInfo
 import com.aperture.app.domain.model.StreamSource
+import com.aperture.app.domain.model.SubtitleTrack
+import com.aperture.app.domain.model.deduplicatedByName
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.aperturePressScale
+import com.aperture.app.ui.screens.details.DownloadOptionsSheet
+import com.aperture.app.ui.screens.details.DownloadOptionsSheetState
 import com.aperture.app.ui.screens.player.DEFAULT_EMBED_QUALITIES
 import com.aperture.app.ui.screens.player.formatLanguageLabel
 import com.aperture.app.ui.screens.player.formatQualityLabel
@@ -113,14 +129,32 @@ fun AddonDetailView(
     detail: AddonSeriesDetail?,
     stremioMeta: StremioMetaDetail? = null,
     jsDetail: JsMediaDetail? = null,
+    seasons: List<SeasonInfo> = emptyList(),
     selectedSeason: Int = 1,
+    selectedEpisode: Int = 1,
     onSelectSeason: (Int) -> Unit = {},
+    onSelectEpisode: (Int) -> Unit = {},
     isStremioAddon: Boolean = false,
     isLoadingDetail: Boolean,
     matchStatus: AddonMatchStatus,
     preferredLanguage: String,
     preferredQuality: String,
+    episodeMetadataBySeason: Map<Int, Map<Int, EpisodeMetadata>> = emptyMap(),
     episodeMetadataByEp: Map<Int, EpisodeMetadata> = emptyMap(),
+    cast: List<CastMember> = emptyList(),
+    dubs: List<DubTrack> = emptyList(),
+    libraryEntry: LibraryItemEntity? = null,
+    latestProgress: WatchProgressEntity? = null,
+    episodeProgressList: List<WatchProgressEntity> = emptyList(),
+    subjectDownloads: List<DownloadEntity> = emptyList(),
+    showDownloadSheet: Boolean = false,
+    downloadSheetState: DownloadOptionsSheetState = DownloadOptionsSheetState(),
+    onToggleWatchlist: () -> Unit = {},
+    onToggleFavorite: () -> Unit = {},
+    onOpenDownloadSheet: (season: Int, episode: Int) -> Unit = { _, _ -> },
+    onDismissDownloadSheet: () -> Unit = {},
+    onChangeDownloadSelection: (season: Int, episode: Int, dubSubjectId: String?, audioLabel: String?) -> Unit = { _, _, _, _ -> },
+    onConfirmDownload: (episodes: List<Int>, season: Int, stream: StreamSource, audioLabel: String, subtitle: SubtitleTrack?) -> Unit = { _, _, _, _, _ -> },
     isLoadingEpisodeMeta: Boolean = false,
     isResolvingSources: Boolean = false,
     showSourcesSheet: Boolean = false,
@@ -128,6 +162,7 @@ fun AddonDetailView(
     availableSourceResults: List<ProviderResolutionResult> = emptyList(),
     sourcesError: String? = null,
     onOpenSourcesForEpisode: (Int) -> Unit = {},
+    onOpenSourcesForSeasonEpisode: ((season: Int, episode: Int) -> Unit)? = null,
     onDismissSourcesSheet: () -> Unit = {},
     onPlaySourceStream: (StreamSource) -> Unit = {},
     isResolvingPlayback: Boolean = false,
@@ -145,10 +180,12 @@ fun AddonDetailView(
     onSelectLanguage: (String) -> Unit,
     onSelectQuality: (String) -> Unit,
     onPlayEpisode: (Int) -> Unit,
+    onPlaySeasonEpisode: ((season: Int, episode: Int) -> Unit)? = null,
     onBack: () -> Unit,
     bottomContentPadding: Dp = 44.dp,
 ) {
     BackHandler(onBack = onBack)
+    var synopsisExpanded by remember(item.id) { mutableStateOf(false) }
     var showAllEpisodes by remember(item.id, selectedSeason) { mutableStateOf(false) }
     var isEpisodeSearchOpen by remember(item.id) { mutableStateOf(false) }
     var episodeSearchQuery by remember(item.id) { mutableStateOf("") }
@@ -178,34 +215,81 @@ fun AddonDetailView(
         ?: item.description
     val stremioSeasons = stremioMeta?.seasons.orEmpty()
     val stremioEpisodes: List<StremioEpisodeItem> = stremioSeasons[selectedSeason].orEmpty()
-    val isStremioMovie = isStremioAddon && stremioSeasons.isEmpty() && item.category == MediaCategory.MOVIE
     val jsEpisodes = jsDetail?.episodes.orEmpty()
+    val availableSeasonNums = remember(seasons, stremioSeasons) {
+        (seasons.map { it.seasonNumber } + stremioSeasons.keys).distinct()
+    }
+    val jsHasSeasonTags = remember(jsEpisodes, availableSeasonNums) {
+        jsEpisodes.any { it.season > 1 } || (availableSeasonNums.size > 1 && jsEpisodes.any { it.season > 0 })
+    }
+    val filteredJsEpisodes = remember(jsEpisodes, selectedSeason, jsHasSeasonTags) {
+        when {
+            jsEpisodes.isEmpty() -> emptyList()
+            jsHasSeasonTags -> jsEpisodes.filter { it.season == selectedSeason }.ifEmpty {
+                if (selectedSeason == 1) jsEpisodes else emptyList()
+            }
+            selectedSeason == 1 -> jsEpisodes
+            else -> emptyList()
+        }
+    }
+    val isMangaItem = item.category == MediaCategory.MANGA ||
+        item.category == MediaCategory.NOVEL ||
+        aniListMeta?.mediaType == AniListMediaType.MANGA
+    val isSeries = !isMangaItem && (
+        availableSeasonNums.size > 1 ||
+            (stremioSeasons.isNotEmpty() && item.category != MediaCategory.MOVIE) ||
+            (seasons.isNotEmpty() && item.category != MediaCategory.MOVIE) ||
+            jsEpisodes.size > 1 ||
+            (detail?.totalEpisodes ?: 0) > 1 ||
+            (aniListMeta?.episodes ?: 0) > 1 ||
+            item.category == MediaCategory.TV_SERIES ||
+            item.category == MediaCategory.ANIME
+        )
+    val isStremioMovie = isStremioAddon && stremioSeasons.isEmpty() && item.category == MediaCategory.MOVIE
+    val isMovieItem = !isMangaItem && !isSeries && (isStremioMovie || item.category == MediaCategory.MOVIE || aniListMeta?.format == "MOVIE")
+    val activeSeasonMetaMap = remember(episodeMetadataBySeason, episodeMetadataByEp, selectedSeason) {
+        episodeMetadataBySeason[selectedSeason].orEmpty().ifEmpty { episodeMetadataByEp }
+    }
     val totalEpisodes = when {
         stremioEpisodes.isNotEmpty() -> stremioEpisodes.size
-        jsEpisodes.isNotEmpty() -> jsEpisodes.size
-        isStremioMovie -> 1
+        filteredJsEpisodes.isNotEmpty() -> filteredJsEpisodes.size
+        seasons.any { it.seasonNumber == selectedSeason } ->
+            seasons.first { it.seasonNumber == selectedSeason }.totalEpisodes.coerceAtLeast(1)
+        activeSeasonMetaMap.isNotEmpty() -> activeSeasonMetaMap.keys.maxOrNull()?.coerceAtLeast(1) ?: 1
+        isMovieItem -> 1
         else -> maxOf(detail?.totalEpisodes ?: 1, aniListMeta?.episodes ?: 1).coerceAtLeast(1)
     }
     val genres = stremioMeta?.genres?.takeIf { it.isNotEmpty() }
         ?: jsDetail?.genres?.takeIf { it.isNotEmpty() }
         ?: aniListMeta?.genres?.takeIf { it.isNotEmpty() }
+        ?: detail?.genres?.takeIf { it.isNotEmpty() }
         ?: item.genres
-    val ratingLabel = stremioMeta?.rating?.takeIf { it.isNotBlank() }
+    val ratingLabel = stremioMeta?.rating?.takeIf { it.isNotBlank() && it != "0" && it != "0.0" }
+        ?: jsDetail?.rating?.takeIf { it.isNotBlank() && it != "0" && it != "0.0" }
+        ?: detail?.rating?.takeIf { it.isNotBlank() && it != "0" && it != "0.0" }
         ?: aniListMeta?.averageScore?.takeIf { it > 0 }?.let {
             String.format(Locale.US, "%.1f", it / 10.0)
         }
-        ?: item.rating
+        ?: item.rating.takeIf { it.isNotBlank() && it != "0" && it != "0.0" }.orEmpty()
     val yearOrSeason = buildString {
         if (!aniListMeta?.season.isNullOrBlank()) {
             append(aniListMeta!!.season.lowercase().replaceFirstChar { it.uppercase() })
             append(' ')
         }
         val yr = stremioMeta?.releaseYear?.takeIf { it.isNotBlank() }
+            ?: jsDetail?.releaseYear?.takeIf { it.isNotBlank() }
+            ?: detail?.releaseYear?.takeIf { it.isNotBlank() }
             ?: aniListMeta?.seasonYear?.toString()
             ?: item.releaseYear
         if (yr.isNotBlank()) append(yr)
     }.trim()
-    val isMangaItem = item.category == MediaCategory.MANGA || aniListMeta?.mediaType == AniListMediaType.MANGA
+    val heroRuntimeMinutes = (stremioMeta?.runtimeMinutes ?: 0).takeIf { it > 0 }
+        ?: (jsDetail?.runtimeMinutes ?: 0).takeIf { it > 0 }
+        ?: (aniListMeta?.durationMinutes ?: 0).takeIf { it > 0 }
+        ?: (item.durationSeconds / 60).takeIf { it > 0 }
+        ?: 0
+    val heroRuntimeLabel = formatAddonEpisodeDuration(heroRuntimeMinutes).orEmpty()
+    val contentRatingLabel = stremioMeta?.contentRating?.takeIf { it.isNotBlank() }.orEmpty()
     val statusLabel = when (aniListMeta?.status) {
         "RELEASING" -> if (isMangaItem) "Ongoing" else "Airing"
         "FINISHED" -> "Finished"
@@ -213,8 +297,8 @@ fun AddonDetailView(
         else -> ""
     }
     val formatLabel = when {
-        isStremioMovie -> "Movie"
-        isStremioAddon && stremioSeasons.isNotEmpty() -> "${stremioSeasons.size} Season" + if (stremioSeasons.size > 1) "s" else ""
+        isMovieItem -> "Movie"
+        availableSeasonNums.size > 1 -> "${availableSeasonNums.size} Seasons"
         aniListMeta?.format == "MANGA" -> "Manga"
         aniListMeta?.format == "ONE_SHOT" -> "One-Shot"
         aniListMeta?.format == "NOVEL" -> "Novel"
@@ -227,6 +311,7 @@ fun AddonDetailView(
         else -> ""
     }
     val studioLabel = aniListMeta?.studios?.firstOrNull().orEmpty()
+    val uniqueCast = remember(cast) { cast.deduplicatedByName() }
 
     val availableLanguages = detail?.availableLanguages?.takeIf { it.isNotEmpty() }
         ?: listOf("sub", "dub")
@@ -405,8 +490,12 @@ fun AddonDetailView(
                                 }
                             }
                             if (formatLabel.isNotBlank()) MetaPill(formatLabel)
+                            if (heroRuntimeLabel.isNotBlank()) MetaPill(heroRuntimeLabel)
+                            if (contentRatingLabel.isNotBlank()) MetaPill(contentRatingLabel)
                             if (statusLabel.isNotBlank()) MetaPill(statusLabel)
-                            MetaPill(if (isMangaItem) "$totalEpisodes Ch" else "$totalEpisodes Ep")
+                            if (!isMovieItem) {
+                                MetaPill(if (isMangaItem) "$totalEpisodes Ch" else "$totalEpisodes Ep")
+                            }
                             if (isMangaItem && (aniListMeta?.volumes ?: 0) > 0) {
                                 MetaPill("${aniListMeta!!.volumes} Vol")
                             }
@@ -434,8 +523,34 @@ fun AddonDetailView(
             ) {
                 val playInteraction = remember { MutableInteractionSource() }
                 val primaryCtaShape = if (isExpressive) CircleShape else RoundedCornerShape(14.dp)
+                val secondaryActionShape = if (isExpressive) CircleShape else RoundedCornerShape(12.dp)
                 val iconActionShape = RoundedCornerShape(if (isExpressive) 18.dp else 14.dp)
-                val iconActionContainer = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal
+                val iconActionContainer = if (isExpressive) ApertureColors.SecondaryContainer else ApertureColors.CharcoalElevated
+                val secondaryContainerColor = if (isExpressive) ApertureColors.SecondaryContainer else if (useGlassUi) ApertureColors.GlassSurface else ApertureColors.Charcoal
+                val secondaryContentColor = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary
+
+                val resumeEntry = latestProgress?.takeIf { !it.completed && it.positionMs > 5000L }
+                val targetSeason = resumeEntry?.takeIf { it.season > 0 }?.season ?: selectedSeason
+                val targetEpisode = resumeEntry?.takeIf { it.episode > 0 }?.episode
+                    ?: stremioEpisodes.firstOrNull()?.episode?.takeIf { selectedEpisode == 1 && stremioEpisodes.none { ep -> ep.episode == 1 } }
+                    ?: selectedEpisode
+                val targetEpisodeTitle = if (isSeries && !isMangaItem) {
+                    val targetSeasonMeta = episodeMetadataBySeason[targetSeason].orEmpty()
+                        .ifEmpty { if (targetSeason == selectedSeason) activeSeasonMetaMap else emptyMap() }
+                    targetSeasonMeta[targetEpisode]?.title
+                        ?.takeIf { it.isNotBlank() && !it.equals("Episode $targetEpisode", ignoreCase = true) }
+                        ?: stremioSeasons[targetSeason]?.firstOrNull { it.episode == targetEpisode }?.title
+                            ?.takeIf { it.isNotBlank() && !it.equals("Episode $targetEpisode", ignoreCase = true) }
+                } else {
+                    null
+                }
+                val playLabel = when {
+                    isMangaItem && resumeEntry != null -> "Continue Ch $targetEpisode"
+                    isMangaItem -> if (totalEpisodes > 1) "Read Ch $targetEpisode" else "Read Now"
+                    resumeEntry != null -> if (isSeries) "Continue S$targetSeason E$targetEpisode" else "Continue Watching"
+                    isSeries -> "Play S$selectedSeason E$targetEpisode"
+                    else -> "Play Now"
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -443,7 +558,14 @@ fun AddonDetailView(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Button(
-                        onClick = { onPlayEpisode(1) },
+                        onClick = {
+                            val playFn = onPlaySeasonEpisode
+                            if (playFn != null) {
+                                playFn(targetSeason, targetEpisode)
+                            } else {
+                                onPlayEpisode(targetEpisode)
+                            }
+                        },
                         interactionSource = playInteraction,
                         enabled = !isResolvingPlayback,
                         shape = primaryCtaShape,
@@ -468,7 +590,7 @@ fun AddonDetailView(
                             )
                             Spacer(Modifier.size(8.dp))
                             Text(
-                                text = if (resolvingEpisode > 0 && !isStremioMovie) {
+                                text = if (resolvingEpisode > 0 && !isMovieItem) {
                                     "Opening Ep $resolvingEpisode..."
                                 } else {
                                     "Resolving streams..."
@@ -484,19 +606,8 @@ fun AddonDetailView(
                                 modifier = Modifier.size(22.dp),
                             )
                             Spacer(Modifier.size(6.dp))
-                            val firstEp = stremioEpisodes.firstOrNull()?.episode ?: 1
                             Text(
-                                text = when {
-                                    isMangaItem -> if (totalEpisodes > 1) "Read Ch 1" else "Read Now"
-                                    isStremioAddon -> if (isStremioMovie) "Watch Now" else "Play S$selectedSeason Ep $firstEp"
-                                    else -> buildString {
-                                        append(if (totalEpisodes > 1) "Play Ep 1" else "Watch Now")
-                                        append(" • ")
-                                        append(formatLanguageLabel(preferredLanguage))
-                                        append(" • ")
-                                        append(formatQualityLabel(preferredQuality))
-                                    }
-                                },
+                                text = playLabel,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -504,65 +615,135 @@ fun AddonDetailView(
                         }
                     }
 
-                    val firstEp = stremioEpisodes.firstOrNull()?.episode ?: 1
+                    val targetEpDownloaded = targetEpisode in downloadedEpisodes
                     OutlinedButton(
-                        onClick = { onOpenSourcesForEpisode(firstEp) },
+                        onClick = {
+                            onOpenDownloadSheet(
+                                if (isSeries) targetSeason else 0,
+                                if (isSeries) targetEpisode else 0,
+                            )
+                        },
+                        enabled = !isResolvingPlayback,
                         shape = iconActionShape,
-                        border = BorderStroke(1.dp, ApertureColors.GlassBorder),
+                        border = BorderStroke(
+                            1.dp,
+                            if (targetEpDownloaded) Color(0xFF4ADE80).copy(alpha = 0.6f) else ApertureColors.GlassBorder,
+                        ),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = iconActionContainer,
-                            contentColor = ApertureColors.AccentWhite,
+                            contentColor = when {
+                                targetEpDownloaded -> Color(0xFF4ADE80)
+                                isExpressive -> ApertureColors.OnSecondaryContainer
+                                else -> ApertureColors.AccentWhite
+                            },
                         ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         modifier = Modifier
                             .defaultMinSize(minWidth = 52.dp, minHeight = 50.dp)
                             .apertureFocusRing(shape = iconActionShape)
+                            .testTag("addon_detail_download_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = "Download",
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+
+                if (!targetEpisodeTitle.isNullOrBlank()) {
+                    Text(
+                        text = "S$targetSeason E$targetEpisode • $targetEpisodeTitle",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ApertureColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .padding(horizontal = 2.dp)
+                            .testTag("addon_detail_target_episode_title"),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val inWatchlist = libraryEntry?.inWatchlist == true
+                    val isFav = libraryEntry?.isFavorite == true
+
+                    OutlinedButton(
+                        onClick = onToggleWatchlist,
+                        shape = secondaryActionShape,
+                        border = BorderStroke(1.dp, ApertureColors.GlassBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = secondaryContainerColor,
+                            contentColor = secondaryContentColor,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .apertureFocusRing(shape = secondaryActionShape)
+                            .testTag("addon_detail_watchlist_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (inWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (inWatchlist) "Saved" else "Watchlist", maxLines = 1)
+                    }
+
+                    OutlinedButton(
+                        onClick = onToggleFavorite,
+                        shape = secondaryActionShape,
+                        border = BorderStroke(1.dp, ApertureColors.GlassBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = secondaryContainerColor,
+                            contentColor = secondaryContentColor,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .apertureFocusRing(shape = secondaryActionShape)
+                            .testTag("addon_detail_favorite_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = null,
+                            tint = if (isFav) ApertureColors.ErrorRed else secondaryContentColor,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isFav) "Favorited" else "Favorite", maxLines = 1)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val srcFn = onOpenSourcesForSeasonEpisode
+                            if (srcFn != null) {
+                                srcFn(selectedSeason, selectedEpisode)
+                            } else {
+                                onOpenSourcesForEpisode(selectedEpisode)
+                            }
+                        },
+                        shape = secondaryActionShape,
+                        border = BorderStroke(1.dp, ApertureColors.GlassBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = secondaryContainerColor,
+                            contentColor = secondaryContentColor,
+                        ),
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .apertureFocusRing(shape = secondaryActionShape)
                             .testTag("addon_detail_sources_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Dns,
-                            contentDescription = "Browse stream sources",
-                            modifier = Modifier.size(20.dp),
+                            contentDescription = "Sources",
+                            modifier = Modifier.size(18.dp),
                         )
-                    }
-
-                    val ep1Downloaded = 1 in downloadedEpisodes
-                    val ep1Downloading = downloadingEpisode == 1
-                    OutlinedButton(
-                        onClick = { onDownloadEpisode(1) },
-                        enabled = downloadingEpisode == 0,
-                        shape = iconActionShape,
-                        border = BorderStroke(
-                            1.dp,
-                            if (ep1Downloaded) Color(0xFF4ADE80).copy(alpha = 0.6f) else ApertureColors.GlassBorder,
-                        ),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = iconActionContainer,
-                            contentColor = if (ep1Downloaded) Color(0xFF4ADE80) else ApertureColors.AccentWhite,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 56.dp, minHeight = 50.dp)
-                            .apertureFocusRing(shape = iconActionShape)
-                            .testTag("addon_detail_download_button"),
-                    ) {
-                        when {
-                            ep1Downloading -> ApertureLoadingIndicator(
-                                size = 18.dp,
-                                color = ApertureColors.AccentWhite,
-                                strokeWidth = 2.dp,
-                            )
-                            ep1Downloaded -> Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = "Downloaded Ep 1",
-                                modifier = Modifier.size(20.dp),
-                            )
-                            else -> Icon(
-                                imageVector = Icons.Rounded.Download,
-                                contentDescription = if (totalEpisodes > 1) "Download Ep 1" else "Download",
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
                     }
                 }
 
@@ -811,34 +992,54 @@ fun AddonDetailView(
                 }
 
                 if (description.isNotBlank()) {
-                    GlassPanel(shape = RoundedCornerShape(16.dp)) {
-                        Text(
-                            text = description,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = ApertureColors.TextSecondary,
+                    GlassPanel(
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { synopsisExpanded = !synopsisExpanded }
+                            .testTag("addon_detail_synopsis"),
+                    ) {
+                        Column(
                             modifier = Modifier.padding(14.dp),
-                        )
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = description,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ApertureColors.TextSecondary,
+                                maxLines = if (synopsisExpanded) Int.MAX_VALUE else 4,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (description.length > 180) {
+                                Text(
+                                    text = if (synopsisExpanded) "Show less" else "Read more",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ApertureColors.AccentWhite,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
-        if (!isStremioMovie) {
+        if (!isMovieItem) {
             item(key = "addon_detail_episodes") {
                 val stremioByEp = remember(stremioEpisodes) { stremioEpisodes.associateBy { it.episode } }
-                val jsByEp = remember(jsEpisodes) { jsEpisodes.associateBy { it.number } }
-                val episodeNumbers: List<Int> = remember(stremioEpisodes, jsEpisodes, totalEpisodes) {
+                val jsByEp = remember(filteredJsEpisodes) { filteredJsEpisodes.associateBy { it.number } }
+                val episodeNumbers: List<Int> = remember(stremioEpisodes, filteredJsEpisodes, totalEpisodes) {
                     when {
                         stremioEpisodes.isNotEmpty() -> stremioEpisodes.map { it.episode }.distinct()
-                        jsEpisodes.isNotEmpty() -> jsEpisodes.map { it.number }.distinct()
+                        filteredJsEpisodes.isNotEmpty() -> filteredJsEpisodes.map { it.number }.distinct()
                         else -> (1..totalEpisodes.coerceIn(1, 5000)).toList()
                     }
                 }
-                val availableSeasonNums = remember(stremioSeasons) { stremioSeasons.keys.toList() }
-                val mergedEpisodeTitles = remember(episodeNumbers, episodeMetadataByEp, stremioByEp, jsByEp) {
+                val mergedEpisodeTitles = remember(episodeNumbers, activeSeasonMetaMap, stremioByEp, jsByEp) {
                     buildMap {
                         episodeNumbers.forEach { ep ->
-                            val resolved = episodeMetadataByEp[ep]?.title
+                            val resolved = activeSeasonMetaMap[ep]?.title
                                 ?.takeIf { it.isNotBlank() && !it.equals("Episode $ep", true) }
                                 ?: stremioByEp[ep]?.title
                                     ?.takeIf { it.isNotBlank() && !it.equals("Episode $ep", true) }
@@ -848,10 +1049,10 @@ fun AddonDetailView(
                         }
                     }
                 }
-                val mergedEpisodeOverviews = remember(episodeNumbers, episodeMetadataByEp, stremioByEp) {
+                val mergedEpisodeOverviews = remember(episodeNumbers, activeSeasonMetaMap, stremioByEp) {
                     buildMap {
                         episodeNumbers.forEach { ep ->
-                            val ov = episodeMetadataByEp[ep]?.overview?.ifBlank { null }
+                            val ov = activeSeasonMetaMap[ep]?.overview?.ifBlank { null }
                                 ?: stremioByEp[ep]?.overview?.ifBlank { null }
                             if (!ov.isNullOrBlank()) put(ep, ov)
                         }
@@ -885,23 +1086,47 @@ fun AddonDetailView(
 
                 val isSearching = episodeSearchQuery.isNotBlank()
                 val matchingEpisodes = if (isSearching) parsedSearch.filteredEpisodes else episodeNumbers
-                val otherSeasonMatches = remember(isSearching, episodeSearchQuery, stremioSeasons, selectedSeason) {
-                    if (!isSearching || stremioSeasons.size <= 1) {
+                val otherSeasonMatches = remember(
+                    isSearching,
+                    episodeSearchQuery,
+                    availableSeasonNums,
+                    episodeMetadataBySeason,
+                    stremioSeasons,
+                    seasons,
+                    selectedSeason,
+                ) {
+                    if (!isSearching || availableSeasonNums.size <= 1) {
                         emptyList()
                     } else {
-                        stremioSeasons.entries
-                            .filter { (seasonNum, _) -> seasonNum != selectedSeason }
-                            .mapNotNull { (seasonNum, eps) ->
-                                val epNums = eps.map { it.episode }.distinct()
-                                val titles = eps.associate { it.episode to it.title }
-                                val overviews = eps.associate { it.episode to it.overview }
+                        availableSeasonNums
+                            .filter { it != selectedSeason }
+                            .mapNotNull { seasonNum ->
+                                val stremioForSeason = stremioSeasons[seasonNum].orEmpty()
+                                val metaForSeason = episodeMetadataBySeason[seasonNum].orEmpty()
+                                val seasonEpNums = when {
+                                    stremioForSeason.isNotEmpty() -> stremioForSeason.map { it.episode }.distinct()
+                                    metaForSeason.isNotEmpty() -> metaForSeason.keys.sorted()
+                                    else -> {
+                                        val count = seasons.firstOrNull { it.seasonNumber == seasonNum }?.totalEpisodes ?: 0
+                                        if (count > 0) (1..count).toList() else emptyList()
+                                    }
+                                }
+                                if (seasonEpNums.isEmpty()) return@mapNotNull null
+                                val titles = buildMap {
+                                    stremioForSeason.forEach { if (it.title.isNotBlank()) put(it.episode, it.title) }
+                                    metaForSeason.forEach { (ep, meta) -> if (meta.title.isNotBlank()) put(ep, meta.title) }
+                                }
+                                val overviews = buildMap {
+                                    stremioForSeason.forEach { if (it.overview.isNotBlank()) put(it.episode, it.overview) }
+                                    metaForSeason.forEach { (ep, meta) -> if (meta.overview.isNotBlank()) put(ep, meta.overview) }
+                                }
                                 val res = EpisodeQueryParser.filterEpisodes(
                                     query = episodeSearchQuery,
                                     availableSeasons = availableSeasonNums,
                                     currentSeason = seasonNum,
-                                    totalEpisodes = epNums.size.coerceAtLeast(1),
+                                    totalEpisodes = seasonEpNums.size.coerceAtLeast(1),
                                     episodeTitles = titles,
-                                    availableEpisodes = epNums,
+                                    availableEpisodes = seasonEpNums,
                                     episodeOverviews = overviews,
                                 )
                                 if (res.filteredEpisodes.isNotEmpty()) seasonNum to res.filteredEpisodes.size else null
@@ -933,7 +1158,11 @@ fun AddonDetailView(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = if (isMangaItem) "Chapters" else "Episodes",
+                                text = when {
+                                    isMangaItem -> "Chapters"
+                                    availableSeasonNums.size > 1 -> "Seasons & Episodes"
+                                    else -> "Episodes"
+                                },
                                 style = MaterialTheme.typography.titleLarge,
                                 color = ApertureColors.TextPrimary,
                             )
@@ -959,7 +1188,7 @@ fun AddonDetailView(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ApertureColors.TextTertiary,
                             )
-                            if (episodeNumbers.size > 1 || stremioSeasons.size > 1) {
+                            if (episodeNumbers.size > 1 || availableSeasonNums.size > 1) {
                                 IconButton(
                                     onClick = {
                                         isEpisodeSearchOpen = !isEpisodeSearchOpen
@@ -1059,12 +1288,12 @@ fun AddonDetailView(
                         )
                     }
 
-                    if (stremioSeasons.size > 1) {
+                    if (availableSeasonNums.size > 1) {
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.padding(bottom = 4.dp),
                         ) {
-                            items(stremioSeasons.keys.toList(), key = { "season_$it" }) { seasonNum ->
+                            items(availableSeasonNums, key = { "season_$it" }) { seasonNum ->
                                 val selected = seasonNum == selectedSeason
                                 val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(8.dp)
                                 FilterChip(
@@ -1095,7 +1324,7 @@ fun AddonDetailView(
                                 .padding(vertical = 8.dp),
                         ) {
                             Text(
-                                text = if (stremioSeasons.size > 1) {
+                                text = if (availableSeasonNums.size > 1) {
                                     val seasonLabel = if (selectedSeason == 0) "Specials" else "Season $selectedSeason"
                                     "No $unitPlural matching \"$episodeSearchQuery\" in $seasonLabel."
                                 } else {
@@ -1142,7 +1371,11 @@ fun AddonDetailView(
                     displayedEpisodes.forEach { epNum ->
                         val stremioEp = stremioByEp[epNum]
                         val jsEp = jsByEp[epNum]
-                        val epMeta = episodeMetadataByEp[epNum]
+                        val epMeta = activeSeasonMetaMap[epNum]
+                        val epProgress = episodeProgressList.firstOrNull {
+                            (it.season == selectedSeason || (!isSeries && it.season <= 1)) && it.episode == epNum
+                        }
+                        val isEpSelected = epNum == selectedEpisode
                         val isEpDownloaded = epNum in downloadedEpisodes
                         val isEpDownloading = downloadingEpisode == epNum
                         val isEpResolving = isResolvingPlayback && resolvingEpisode == epNum
@@ -1170,11 +1403,16 @@ fun AddonDetailView(
                         val epCardShape = RoundedCornerShape(if (isExpressive) 22.dp else 18.dp)
                         GlassPanel(
                             shape = epCardShape,
+                            backgroundColor = if (isEpSelected) Color(0xA61A1C24) else Color.Unspecified,
+                            borderColor = if (isEpSelected) ApertureColors.AccentWhite.copy(alpha = 0.72f) else Color.Unspecified,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(epCardShape)
                                 .apertureFocusRing(shape = epCardShape, borderWidth = 2.dp)
-                                .clickable(enabled = !isResolvingPlayback) { onPlayEpisode(epNum) }
+                                .clickable(enabled = !isResolvingPlayback) {
+                                    onSelectEpisode(epNum)
+                                    onPlayEpisode(epNum)
+                                }
                                 .testTag("addon_episode_$epNum"),
                         ) {
                             Row(
@@ -1315,6 +1553,16 @@ fun AddonDetailView(
                                         if (isEpDownloaded) {
                                             MiniBadge("Saved", highlight = Color(0xFF4ADE80))
                                         }
+                                        val statusText = when {
+                                            epProgress == null -> "Not started"
+                                            epProgress.completed -> "Watched"
+                                            else -> "In progress"
+                                        }
+                                        Text(
+                                            text = statusText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (epProgress?.completed == true) Color(0xFF4ADE80) else ApertureColors.TextTertiary,
+                                        )
                                     }
 
                                     if (overviewText.isNotBlank()) {
@@ -1350,7 +1598,7 @@ fun AddonDetailView(
                                         )
                                     }
                                     IconButton(
-                                        onClick = { onDownloadEpisode(epNum) },
+                                        onClick = { onOpenDownloadSheet(selectedSeason, epNum) },
                                         enabled = downloadingEpisode == 0,
                                         modifier = Modifier
                                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -1412,6 +1660,101 @@ fun AddonDetailView(
                 }
             }
         }
+
+        if (uniqueCast.isNotEmpty()) {
+            item(key = "addon_detail_cast") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Cast & Crew",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = ApertureColors.TextPrimary,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        itemsIndexed(
+                            items = uniqueCast,
+                            key = { idx, member -> "addon_cast_${idx}_${member.name.lowercase()}" },
+                        ) { _, member ->
+                            AddonCastCard(member)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDownloadSheet) {
+        val sheetSeasons = remember(seasons, stremioSeasons, totalEpisodes, isSeries) {
+            when {
+                seasons.isNotEmpty() -> seasons
+                stremioSeasons.isNotEmpty() -> stremioSeasons.map { (s, eps) ->
+                    SeasonInfo(
+                        seasonNumber = s,
+                        totalEpisodes = eps.size.coerceAtLeast(1),
+                        resolutions = emptyList(),
+                    )
+                }
+                isSeries -> listOf(
+                    SeasonInfo(
+                        seasonNumber = selectedSeason.coerceAtLeast(1),
+                        totalEpisodes = totalEpisodes.coerceAtLeast(1),
+                        resolutions = emptyList(),
+                    ),
+                )
+                else -> emptyList()
+            }
+        }
+        val downloadDetail = remember(
+            item,
+            title,
+            poster,
+            backdrop,
+            genres,
+            yearOrSeason,
+            ratingLabel,
+            description,
+            heroRuntimeMinutes,
+            contentRatingLabel,
+            sheetSeasons,
+            uniqueCast,
+            dubs,
+            aniListMeta,
+        ) {
+            MediaDetail(
+                item = item.copy(
+                    title = title,
+                    posterUrl = poster,
+                    backdropUrl = backdrop,
+                    genres = genres,
+                    releaseYear = yearOrSeason,
+                    rating = ratingLabel,
+                    description = description,
+                    durationSeconds = heroRuntimeMinutes * 60,
+                ),
+                originalTitle = aniListMeta?.romajiTitle.orEmpty(),
+                contentRating = contentRatingLabel,
+                totalSeasons = sheetSeasons.size,
+                seasons = sheetSeasons,
+                cast = uniqueCast,
+                dubs = dubs,
+            )
+        }
+        DownloadOptionsSheet(
+            detail = downloadDetail,
+            state = downloadSheetState,
+            existingDownloads = subjectDownloads,
+            onDismiss = onDismissDownloadSheet,
+            onChangeSelection = onChangeDownloadSelection,
+            onConfirmDownload = onConfirmDownload,
+        )
     }
 
     if (showSourcesSheet) {
@@ -1432,7 +1775,7 @@ fun AddonDetailView(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = if (isStremioMovie) "Available Sources" else "Sources • Episode $sourcesSheetEpisode",
+                    text = if (isMovieItem) "Available Sources" else "Sources • S$selectedSeason E$sourcesSheetEpisode",
                     style = MaterialTheme.typography.titleLarge,
                     color = ApertureColors.TextPrimary,
                 )
@@ -1529,6 +1872,42 @@ fun AddonDetailView(
                 }
                 Spacer(modifier = Modifier.height(20.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun AddonCastCard(member: CastMember) {
+    Column(
+        modifier = Modifier.width(86.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        AsyncImage(
+            model = member.avatarUrl,
+            contentDescription = member.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(68.dp)
+                .clip(CircleShape)
+                .background(ApertureColors.Charcoal)
+                .border(0.75.dp, ApertureColors.GlassBorderSubtle, CircleShape),
+        )
+        Text(
+            text = member.name,
+            style = MaterialTheme.typography.labelMedium,
+            color = ApertureColors.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (member.character.isNotBlank()) {
+            Text(
+                text = member.character,
+                style = MaterialTheme.typography.labelSmall,
+                color = ApertureColors.TextTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

@@ -1,11 +1,13 @@
 package com.aperture.app.data.addon
 
+import com.aperture.app.domain.model.CastMember
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.domain.model.SkipSegment
 import com.aperture.app.domain.model.SkipSegmentParser
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
+import com.aperture.app.domain.model.deduplicatedByName
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -371,6 +373,11 @@ internal object StremioProtocolParser {
             }
 
         val metaSkipSegments = SkipSegmentParser.parseFromJsonElement(metaObj)
+        val contentRating = metaObj.str("ageRating")
+            .ifBlank { metaObj.str("certification") }
+            .ifBlank { metaObj.str("ratingClassification") }
+            .ifBlank { metaObj.str("mpaaRating") }
+        val castMembers = extractCastMembers(metaObj, cast, director)
 
         return StremioMetaDetail(
             id = id,
@@ -387,7 +394,60 @@ internal object StremioProtocolParser {
             defaultVideoId = defaultVideoId,
             cast = cast,
             director = director,
+            castMembers = castMembers,
+            runtimeMinutes = defaultDurationMin,
+            contentRating = contentRating,
         )
+    }
+
+    private fun extractCastMembers(
+        metaObj: JsonObject,
+        plainCast: List<String>,
+        directors: List<String>,
+    ): List<CastMember> {
+        val members = mutableListOf<CastMember>()
+        val richCast = (metaObj["credits_cast"] as? JsonArray)
+            ?: (metaObj["app_extras"] as? JsonObject)?.get("cast") as? JsonArray
+            ?: (metaObj["cast"] as? JsonArray)
+        richCast?.forEachIndexed { idx, elem ->
+            when (elem) {
+                is JsonObject -> {
+                    val name = elem.str("name").ifBlank { elem.str("actor") }
+                    if (name.isNotBlank()) {
+                        val character = elem.str("character").ifBlank { elem.str("role") }
+                        val photo = sanitizeImageUrl(
+                            elem.str("photo").ifBlank { elem.str("avatar") }.ifBlank { elem.str("image") },
+                        ).ifBlank { null }
+                        members.add(
+                            CastMember(
+                                id = elem.str("id").ifBlank { "stremio_cast_$idx" },
+                                name = name,
+                                character = character,
+                                avatarUrl = photo,
+                            ),
+                        )
+                    }
+                }
+                is JsonPrimitive -> {
+                    val name = elem.contentOrNull?.trim().orEmpty()
+                    if (name.isNotBlank()) {
+                        members.add(CastMember(id = "stremio_cast_$idx", name = name, character = "Actor", avatarUrl = null))
+                    }
+                }
+                else -> Unit
+            }
+        }
+        plainCast.forEachIndexed { idx, name ->
+            if (name.isNotBlank()) {
+                members.add(CastMember(id = "stremio_plain_cast_$idx", name = name, character = "Cast", avatarUrl = null))
+            }
+        }
+        directors.forEachIndexed { idx, name ->
+            if (name.isNotBlank()) {
+                members.add(CastMember(id = "stremio_director_$idx", name = name, character = "Director", avatarUrl = null))
+            }
+        }
+        return members.deduplicatedByName().take(24)
     }
 
     fun buildCatalogUrl(

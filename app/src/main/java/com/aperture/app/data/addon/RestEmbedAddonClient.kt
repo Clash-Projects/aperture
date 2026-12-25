@@ -2,12 +2,15 @@ package com.aperture.app.data.addon
 
 import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.repository.EpisodeMetadataMatcher
+import com.aperture.app.domain.model.CastMember
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.domain.model.ProviderResolutionResult
+import com.aperture.app.domain.model.SeasonInfo
 import com.aperture.app.domain.model.SkipSegmentParser
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
+import com.aperture.app.domain.model.deduplicatedByName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -38,6 +41,11 @@ data class AddonSeriesDetail(
     val addonName: String,
     val availableLanguages: List<String> = emptyList(),
     val availableQualities: List<String> = emptyList(),
+    val seasons: List<SeasonInfo> = emptyList(),
+    val cast: List<CastMember> = emptyList(),
+    val genres: List<String> = emptyList(),
+    val releaseYear: String = "",
+    val rating: String = "",
 )
 
 /**
@@ -371,6 +379,12 @@ class RestEmbedAddonClient @Inject constructor(
                 .filter { it.isNotEmpty() }
                 .distinct()
 
+            val parsedSeasons = parseSeasonsList(obj, epCount.coerceAtLeast(1))
+            val parsedCast = parseCastList(obj)
+            val parsedGenres = obj.stringListAny("genres", "genre").distinct()
+            val releaseYear = obj.stringAny("year", "releaseYear", "seasonYear").orEmpty().take(4)
+            val rating = obj.stringAny("rating", "score", "averageScore", "imdbRating").orEmpty()
+
             return AddonSeriesDetail(
                 animeId = id,
                 title = obj.extractTitle().ifBlank { "Anime #$id" },
@@ -385,7 +399,89 @@ class RestEmbedAddonClient @Inject constructor(
                 addonName = manifest.name,
                 availableLanguages = availableLanguages,
                 availableQualities = availableQualities,
+                seasons = parsedSeasons,
+                cast = parsedCast,
+                genres = parsedGenres,
+                releaseYear = releaseYear,
+                rating = rating,
             )
+        }
+
+        private fun parseSeasonsList(obj: JsonObject, fallbackEpCount: Int): List<SeasonInfo> {
+            val seasonsEl = obj["seasons"]
+            val list = when (seasonsEl) {
+                is JsonArray -> seasonsEl.mapIndexedNotNull { idx, elem ->
+                    when (elem) {
+                        is JsonObject -> {
+                            val num = elem.intAny("season", "seasonNumber", "number") ?: (idx + 1)
+                            val eps = elem.intAny("totalEpisodes", "episodeCount", "episodesCount", "count")
+                                ?: (elem["episodes"] as? JsonArray)?.size
+                                ?: fallbackEpCount
+                            SeasonInfo(
+                                seasonNumber = num.coerceAtLeast(1),
+                                totalEpisodes = eps.coerceAtLeast(1),
+                                resolutions = emptyList(),
+                            )
+                        }
+                        is JsonPrimitive -> {
+                            val num = elem.intOrNull ?: elem.contentOrNull?.toIntOrNull() ?: (idx + 1)
+                            SeasonInfo(
+                                seasonNumber = num.coerceAtLeast(1),
+                                totalEpisodes = fallbackEpCount,
+                                resolutions = emptyList(),
+                            )
+                        }
+                        else -> null
+                    }
+                }
+                is JsonPrimitive -> {
+                    val count = seasonsEl.intOrNull ?: seasonsEl.contentOrNull?.toIntOrNull() ?: 0
+                    if (count > 1) {
+                        (1..count.coerceAtMost(60)).map { s ->
+                            SeasonInfo(seasonNumber = s, totalEpisodes = fallbackEpCount, resolutions = emptyList())
+                        }
+                    } else emptyList()
+                }
+                else -> emptyList()
+            }
+            if (list.isNotEmpty()) return list.distinctBy { it.seasonNumber }.sortedBy { it.seasonNumber }
+
+            val totalSeasons = obj.intAny("totalSeasons", "seasonCount") ?: 0
+            return if (totalSeasons > 1) {
+                (1..totalSeasons.coerceAtMost(60)).map { s ->
+                    SeasonInfo(seasonNumber = s, totalEpisodes = fallbackEpCount, resolutions = emptyList())
+                }
+            } else {
+                emptyList()
+            }
+        }
+
+        private fun parseCastList(obj: JsonObject): List<CastMember> {
+            val arr = (obj["cast"] as? JsonArray)
+                ?: (obj["actors"] as? JsonArray)
+                ?: (obj["characters"] as? JsonArray)
+                ?: return emptyList()
+            return arr.mapIndexedNotNull { idx, elem ->
+                when (elem) {
+                    is JsonObject -> {
+                        val name = elem.stringAny("name", "actor", "fullName").orEmpty().trim()
+                        if (name.isEmpty()) return@mapIndexedNotNull null
+                        val role = elem.stringAny("character", "role").orEmpty().trim()
+                        val avatar = elem.stringAny("avatar", "avatarUrl", "image", "photo").orEmpty().normalizeImageUrl().ifBlank { null }
+                        CastMember(
+                            id = elem.stringAny("id").orEmpty().ifBlank { "rest_cast_$idx" },
+                            name = name,
+                            character = role,
+                            avatarUrl = avatar,
+                        )
+                    }
+                    is JsonPrimitive -> {
+                        val name = elem.contentOrNull?.trim().orEmpty()
+                        if (name.isEmpty()) null else CastMember("rest_cast_$idx", name, "", null)
+                    }
+                    else -> null
+                }
+            }.deduplicatedByName().take(24)
         }
 
         private fun findResultArray(root: JsonElement): JsonArray? = when (root) {

@@ -3,6 +3,7 @@ package com.aperture.app.data.addon
 import com.aperture.app.data.addon.StremioProtocolParser.str
 import com.aperture.app.data.addon.StremioProtocolParser.strList
 import com.aperture.app.data.logging.AppLogger
+import com.aperture.app.domain.model.CastMember
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.HomeSection
 import com.aperture.app.domain.model.MediaCategory
@@ -53,6 +54,9 @@ data class StremioMetaDetail(
     val defaultVideoId: String = "",
     val cast: List<String> = emptyList(),
     val director: List<String> = emptyList(),
+    val castMembers: List<CastMember> = emptyList(),
+    val runtimeMinutes: Int = 0,
+    val contentRating: String = "",
 )
 
 data class StremioStreamsResult(
