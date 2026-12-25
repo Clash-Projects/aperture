@@ -7,7 +7,7 @@ on:
       steps:
         description: Steps for capture_screens.py, separated by "|"
         required: false
-        default: wait:12|shot:home|swipe:up|wait:2|shot:home-scrolled|tap:Search|wait:3|shot:search|tap:Saved|wait:2|shot:saved|tap:Settings|wait:2|shot:settings
+        default: wait:12|shot:home|swipe:up|wait:2|shot:home-scrolled|tap:Search|wait:3|shot:search|tap:Library|wait:2|shot:saved|tap:Settings|wait:2|shot:settings
       device:
         description: Which device to use
         type: choice

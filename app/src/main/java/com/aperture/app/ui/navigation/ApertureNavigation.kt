@@ -140,7 +140,7 @@ enum class TopDestination(
 ) {
     HOME("home", "Home", Icons.Rounded.Home),
     SEARCH("search", "Search", Icons.Rounded.Search),
-    LIBRARY("library", "Saved", Icons.Rounded.Bookmark),
+    LIBRARY("library", "Library", Icons.Rounded.Bookmark),
     SETTINGS("settings", "Settings", Icons.Rounded.Settings),
 }
 
