@@ -92,6 +92,12 @@ class SettingsViewModel @Inject constructor(
     private val _testingAddonIds = MutableStateFlow<Set<String>>(emptySet())
     val testingAddonIds: StateFlow<Set<String>> = _testingAddonIds.asStateFlow()
 
+    private val _updatingAddonIds = MutableStateFlow<Set<String>>(emptySet())
+    val updatingAddonIds: StateFlow<Set<String>> = _updatingAddonIds.asStateFlow()
+
+    private val _isBulkUpdatingAddons = MutableStateFlow(false)
+    val isBulkUpdatingAddons: StateFlow<Boolean> = _isBulkUpdatingAddons.asStateFlow()
+
     private val _cacheSizeLabel = MutableStateFlow("Calculating...")
     val cacheSizeLabel: StateFlow<String> = _cacheSizeLabel.asStateFlow()
 
@@ -354,8 +360,20 @@ class SettingsViewModel @Inject constructor(
         onResult(addonRepository.installFromUri(uri, ecosystemHint = ecosystemHint))
     }
 
-    fun refreshAddon(addonId: String, onResult: (Result<InstalledAddon>) -> Unit = {}) = viewModelScope.launch {
-        onResult(addonRepository.refreshAddon(addonId))
+    fun refreshAddon(addonId: String, onResult: (Result<InstalledAddon>) -> Unit = {}) {
+        if (addonId in _updatingAddonIds.value) return
+        viewModelScope.launch {
+            _updatingAddonIds.value = _updatingAddonIds.value + addonId
+            try {
+                val res = addonRepository.refreshAddon(addonId)
+                if (res.isSuccess) {
+                    mediaRepository.clearApiCache()
+                }
+                onResult(res)
+            } finally {
+                _updatingAddonIds.value = _updatingAddonIds.value - addonId
+            }
+        }
     }
 
     fun setAddonEnabled(addonId: String, enabled: Boolean) = viewModelScope.launch {
@@ -436,12 +454,42 @@ class SettingsViewModel @Inject constructor(
         addonRepository.moveAddon(addonId, direction)
     }
 
-    fun checkForAddonUpdates(onResult: (Result<Int>) -> Unit = {}) = viewModelScope.launch {
-        onResult(addonRepository.checkForAddonUpdates())
+    fun checkForAddonUpdates(onResult: (Result<Int>) -> Unit = {}) {
+        if (_isBulkUpdatingAddons.value) return
+        viewModelScope.launch {
+            _isBulkUpdatingAddons.value = true
+            try {
+                onResult(addonRepository.checkForAddonUpdates())
+            } finally {
+                _isBulkUpdatingAddons.value = false
+            }
+        }
     }
 
-    fun updateAllPendingAddons(onResult: (Result<Int>) -> Unit = {}) = viewModelScope.launch {
-        onResult(addonRepository.updateAllPendingAddons())
+    fun updateAllPendingAddons(onResult: (Result<Int>) -> Unit = {}) {
+        if (_isBulkUpdatingAddons.value) return
+        viewModelScope.launch {
+            _isBulkUpdatingAddons.value = true
+            val pendingIds = installedAddons.value
+                .filter { it.availableUpdateVersion.isNotBlank() }
+                .map { it.manifest.id }
+                .toSet()
+            if (pendingIds.isNotEmpty()) {
+                _updatingAddonIds.value = _updatingAddonIds.value + pendingIds
+            }
+            try {
+                val res = addonRepository.updateAllPendingAddons()
+                if (res.isSuccess && (res.getOrNull() ?: 0) > 0) {
+                    mediaRepository.clearApiCache()
+                }
+                onResult(res)
+            } finally {
+                if (pendingIds.isNotEmpty()) {
+                    _updatingAddonIds.value = _updatingAddonIds.value - pendingIds
+                }
+                _isBulkUpdatingAddons.value = false
+            }
+        }
     }
 
     fun testAddon(

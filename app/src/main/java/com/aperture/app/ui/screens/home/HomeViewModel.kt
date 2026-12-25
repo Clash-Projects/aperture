@@ -273,16 +273,23 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             combine(addonRepository.addons, addonRepository.activeCatalogAddonId) { list, activeId ->
                 val enabledDirect = list.filter { it.isEnabled && it.manifest.isDirectRestCatalog }
-                val direct = (enabledDirect.firstOrNull { it.manifest.id == activeId } ?: enabledDirect.firstOrNull())?.manifest
+                val activeAddon = enabledDirect.firstOrNull { it.manifest.id == activeId } ?: enabledDirect.firstOrNull()
+                val direct = activeAddon?.manifest
                 if (direct == null) {
                     ""
                 } else {
                     buildString {
                         append(direct.id).append('|')
+                        append(direct.version).append('|')
+                        append(activeAddon.lastRefreshedAtMs).append('|')
                         append(direct.baseUrl).append('|')
                         append(direct.endpoints.searchPath).append('|')
                         append(direct.endpoints.detailPath).append('|')
                         append(direct.endpoints.homePath).append('|')
+                        append(direct.endpoints.trendingPath).append('|')
+                        append(direct.endpoints.popularPath).append('|')
+                        append(direct.endpoints.latestPath).append('|')
+                        append(direct.endpoints.streamPath).append('|')
                         append(direct.endpoints.embedPageTemplate).append('|')
                         append(direct.allowedEmbedHosts.joinToString(","))
                     }

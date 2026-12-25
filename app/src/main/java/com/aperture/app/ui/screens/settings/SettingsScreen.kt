@@ -136,6 +136,8 @@ fun SettingsScreen(
     val addonRepositories by viewModel.addonRepositories.collectAsStateWithLifecycle()
     val addonTestResults by viewModel.addonTestResults.collectAsStateWithLifecycle()
     val testingAddonIds by viewModel.testingAddonIds.collectAsStateWithLifecycle()
+    val updatingAddonIds by viewModel.updatingAddonIds.collectAsStateWithLifecycle()
+    val isBulkUpdatingAddons by viewModel.isBulkUpdatingAddons.collectAsStateWithLifecycle()
     val tvTransferState by viewModel.tvTransferState.collectAsStateWithLifecycle()
     val hiddenCategories by viewModel.hiddenCategories.collectAsStateWithLifecycle()
     val accountSession by viewModel.accountSession.collectAsStateWithLifecycle()
@@ -471,6 +473,8 @@ fun SettingsScreen(
                         repositories = addonRepositories,
                         testResults = addonTestResults,
                         testingAddonIds = testingAddonIds,
+                        updatingAddonIds = updatingAddonIds,
+                        isBulkUpdatingAddons = isBulkUpdatingAddons,
                         showRepoCreatorBadge = prefs.showRepoCreatorBadge,
                         statusMessage = statusBanner,
                         showBackButton = showBackButtonInBody,

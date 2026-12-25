@@ -155,6 +155,8 @@ fun AddonsSection(
     repositories: List<SavedAddonRepository> = emptyList(),
     testResults: Map<String, AddonTestResult> = emptyMap(),
     testingAddonIds: Set<String> = emptySet(),
+    updatingAddonIds: Set<String> = emptySet(),
+    isBulkUpdatingAddons: Boolean = false,
     showRepoCreatorBadge: Boolean = true,
     statusMessage: String? = null,
     onNavigateBack: () -> Unit = {},
@@ -257,6 +259,8 @@ fun AddonsSection(
                             }
                         },
                         onInstallSelectedProviders = onInstallSelectedProviders,
+                        updatingAddonIds = updatingAddonIds,
+                        isBulkUpdatingAddons = isBulkUpdatingAddons,
                         onRefresh = onRefresh,
                         onCheckUpdates = onCheckUpdates,
                         onUpdateAll = onUpdateAll,
@@ -325,16 +329,19 @@ fun AddonsSection(
         val idx = addons.indexOfFirst { it.manifest.id == settingsAddon.manifest.id }
         AddonSettingsAndDetailsDialog(
             addon = settingsAddon,
+            isUpdating = settingsAddon.manifest.id in updatingAddonIds,
             canMoveUp = idx > 0,
             canMoveDown = idx in 0 until addons.lastIndex,
             onDismiss = { settingsTargetAddonId = null },
             onToggleEnabled = { enabled -> onToggle(settingsAddon.manifest.id, enabled) },
             onRefresh = {
+                val name = AddonHubConfig.displayNameFor(settingsAddon.manifest)
+                onStatusMessage("Updating $name…")
                 onRefresh(settingsAddon.manifest.id) { res ->
                     res.onSuccess {
                         onStatusMessage("Updated ${AddonHubConfig.displayNameFor(it.manifest)} v${it.manifest.version}")
                     }.onFailure { err ->
-                        onStatusMessage(err.message ?: "Refresh failed.")
+                        onStatusMessage(err.message ?: "Update failed.")
                     }
                 }
             },
@@ -596,6 +603,8 @@ private fun ExtensionsWorkspaceContent(
     onOpenAddAddon: () -> Unit,
     onInstallUri: (Uri) -> Unit,
     onInstallSelectedProviders: (String, Set<String>, String, (Result<InstalledAddon>) -> Unit) -> Unit,
+    updatingAddonIds: Set<String> = emptySet(),
+    isBulkUpdatingAddons: Boolean = false,
     onRefresh: (String, (Result<InstalledAddon>) -> Unit) -> Unit,
     onCheckUpdates: ((Result<Int>) -> Unit) -> Unit,
     onUpdateAll: ((Result<Int>) -> Unit) -> Unit,
@@ -969,7 +978,9 @@ private fun ExtensionsWorkspaceContent(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconButton(
+                            enabled = !isBulkUpdatingAddons,
                             onClick = {
+                                onStatusMessage("Checking for addon updates…")
                                 onCheckUpdates { res ->
                                     res.onSuccess { count ->
                                         onStatusMessage(
@@ -984,46 +995,66 @@ private fun ExtensionsWorkspaceContent(
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 .testTag("addons_check_updates_button"),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Check updates",
-                                tint = ApertureColors.TextSecondary,
-                                modifier = Modifier.size(18.dp),
-                            )
+                            if (isBulkUpdatingAddons) {
+                                ApertureLoadingIndicator(
+                                    size = 18.dp,
+                                    strokeWidth = 2.dp,
+                                    color = ApertureColors.AccentWhite,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Check updates",
+                                    tint = ApertureColors.TextSecondary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                         Surface(
+                            enabled = !isBulkUpdatingAddons,
                             onClick = {
-                                if (pendingUpdates.isNotEmpty()) {
-                                    onUpdateAll { res ->
-                                        res.onSuccess { count ->
-                                            onStatusMessage("Updated $count addon(s)")
-                                        }.onFailure {
-                                            onStatusMessage(it.message ?: "Update failed.")
-                                        }
-                                    }
-                                } else {
-                                    onCheckUpdates { res ->
-                                        res.onSuccess { count ->
-                                            onStatusMessage(
-                                                if (count > 0) "$count update(s) found" else "All addons are up to date",
-                                            )
-                                        }
+                                onStatusMessage(
+                                    if (pendingUpdates.isNotEmpty()) "Updating addons…" else "Checking and applying updates…",
+                                )
+                                onUpdateAll { res ->
+                                    res.onSuccess { count ->
+                                        onStatusMessage(
+                                            if (count > 0) "Updated $count addon(s)" else "All addons are up to date",
+                                        )
+                                    }.onFailure {
+                                        onStatusMessage(it.message ?: "Update failed.")
                                     }
                                 }
                             },
                             shape = RoundedCornerShape(50),
-                            color = ApertureColors.AccentWhite,
+                            color = if (isBulkUpdatingAddons) {
+                                ApertureColors.AccentWhite.copy(alpha = 0.72f)
+                            } else {
+                                ApertureColors.AccentWhite
+                            },
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 40.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .testTag("addons_update_all_button"),
                         ) {
-                            Text(
-                                text = "Update All",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = ApertureColors.OnAccent,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (isBulkUpdatingAddons) {
+                                    ApertureLoadingIndicator(
+                                        size = 15.dp,
+                                        strokeWidth = 2.dp,
+                                        color = ApertureColors.OnAccent,
+                                    )
+                                }
+                                Text(
+                                    text = if (isBulkUpdatingAddons) "Updating…" else "Update All",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ApertureColors.OnAccent,
+                                )
+                            }
                         }
                     }
                 }
@@ -1041,6 +1072,7 @@ private fun ExtensionsWorkspaceContent(
                 } else {
                     DraggableInstalledAddonsList(
                         addons = filteredInstalled,
+                        updatingAddonIds = updatingAddonIds,
                         showRepoCreatorBadge = showRepoCreatorBadge,
                         onReorder = { reorderedIds ->
                             val fullIds = allAddons.map { it.manifest.id }.toMutableList()
@@ -1052,6 +1084,8 @@ private fun ExtensionsWorkspaceContent(
                         },
                         onToggle = onToggle,
                         onUpdate = { addon ->
+                            val name = AddonHubConfig.displayNameFor(addon.manifest)
+                            onStatusMessage("Updating $name…")
                             onRefresh(addon.manifest.id) { res ->
                                 res.onSuccess {
                                     onStatusMessage("Updated ${AddonHubConfig.displayNameFor(it.manifest)} v${it.manifest.version}")
@@ -1487,6 +1521,7 @@ private fun ExtensionTestingWorkspaceContent(
 @Composable
 private fun DraggableInstalledAddonsList(
     addons: List<InstalledAddon>,
+    updatingAddonIds: Set<String>,
     showRepoCreatorBadge: Boolean,
     onReorder: (List<String>) -> Unit,
     onToggle: (String, Boolean) -> Unit,
@@ -1513,6 +1548,7 @@ private fun DraggableInstalledAddonsList(
             ) {
                 InstalledAddonRowCard(
                     addon = addon,
+                    isUpdating = id in updatingAddonIds,
                     showRepoCreatorBadge = showRepoCreatorBadge,
                     onToggle = { onToggle(id, it) },
                     onUpdate = { onUpdate(addon) },
@@ -1572,6 +1608,7 @@ private fun DraggableInstalledAddonsList(
 @Composable
 private fun InstalledAddonRowCard(
     addon: InstalledAddon,
+    isUpdating: Boolean,
     showRepoCreatorBadge: Boolean,
     onToggle: (Boolean) -> Unit,
     onUpdate: () -> Unit,
@@ -1589,6 +1626,7 @@ private fun InstalledAddonRowCard(
         }
     }
     val hasPendingUpdate = addon.availableUpdateVersion.isNotBlank()
+    val canUpdateRemotely = addon.sourceUrl.isNotBlank() || addon.repositoryId.isNotBlank()
     val repoUrlToCopy = addon.sourceUrl.ifBlank { manifest.websiteUrl.ifBlank { manifest.baseUrl } }
 
     GlassPanel(
@@ -1645,6 +1683,17 @@ private fun InstalledAddonRowCard(
                         MetadataBadgePill(
                             text = "V${manifest.version}",
                         )
+                        if (hasPendingUpdate) {
+                            MetadataBadgePill(
+                                text = if (isUpdating) "UPDATING…" else "UPDATE → V${addon.availableUpdateVersion}",
+                                highlighted = true,
+                            )
+                        } else if (isUpdating) {
+                            MetadataBadgePill(
+                                text = "UPDATING…",
+                                highlighted = true,
+                            )
+                        }
                         if (showRepoCreatorBadge && manifest.maintainer.isNotBlank()) {
                             MetadataBadgePill(
                                 text = "@${manifest.maintainer.removePrefix("@")}",
@@ -1703,12 +1752,14 @@ private fun InstalledAddonRowCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (addon.sourceUrl.isNotBlank()) {
+                    if (canUpdateRemotely) {
                         CompactSquareActionIcon(
                             icon = if (hasPendingUpdate) Icons.Rounded.SystemUpdateAlt else Icons.Rounded.Refresh,
                             contentDescription = "Update $displayName",
                             tint = if (hasPendingUpdate) ApertureColors.AccentWhite else ApertureColors.TextSecondary,
-                            containerColor = Color.White.copy(alpha = 0.08f),
+                            containerColor = if (hasPendingUpdate) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f),
+                            enabled = !isUpdating,
+                            isLoading = isUpdating,
                             onClick = onUpdate,
                             testTag = "addon_refresh_${manifest.id}",
                         )
@@ -1857,10 +1908,13 @@ private fun CompactSquareActionIcon(
     contentDescription: String,
     tint: Color,
     containerColor: Color,
+    enabled: Boolean = true,
+    isLoading: Boolean = false,
     onClick: () -> Unit,
     testTag: String,
 ) {
     IconButton(
+        enabled = enabled,
         onClick = onClick,
         modifier = Modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -1875,12 +1929,20 @@ private fun CompactSquareActionIcon(
                 .border(0.5.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = tint,
-                modifier = Modifier.size(17.dp),
-            )
+            if (isLoading) {
+                ApertureLoadingIndicator(
+                    size = 16.dp,
+                    strokeWidth = 2.dp,
+                    color = ApertureColors.AccentWhite,
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = tint,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
         }
     }
 }

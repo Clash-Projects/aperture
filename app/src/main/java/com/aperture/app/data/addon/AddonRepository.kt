@@ -18,6 +18,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.CacheControl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -50,6 +51,7 @@ class AddonRepository @Inject constructor(
     private val json: Json,
     private val appLogger: AppLogger,
     private val scriptStore: AddonScriptStore,
+    private val sourceHealthStore: SourceHealthStore = SourceHealthStore(),
 ) {
     private object Keys {
         val INSTALLED_ADDONS_JSON = stringPreferencesKey("installed_addons_json")
@@ -110,54 +112,89 @@ class AddonRepository @Inject constructor(
     suspend fun installFromUrl(
         rawUrl: String,
         ecosystemHint: String = "",
+        forceNetwork: Boolean = false,
     ): Result<InstalledAddon> = withContext(Dispatchers.IO) {
+        val (parsedManifest, resolvedUrl) = fetchAndParseManifestFromUrl(
+            rawUrl = rawUrl,
+            ecosystemHint = ecosystemHint,
+            forceNetwork = forceNetwork,
+        ).getOrElse { return@withContext Result.failure(it) }
+
+        saveInstalledManifest(
+            validated = parsedManifest,
+            sourceUrl = resolvedUrl,
+            overwriteCachedScripts = forceNetwork,
+            forceNetwork = forceNetwork,
+        )
+    }
+
+    private suspend fun fetchAndParseManifestFromUrl(
+        rawUrl: String,
+        ecosystemHint: String = "",
+        forceNetwork: Boolean = false,
+    ): Result<Pair<AddonManifest, String>> {
         val validUrl = AddonValidator.validateAddonEndpointUrl(rawUrl)
-            ?: return@withContext Result.failure(
+            ?: return Result.failure(
                 IllegalArgumentException("Enter a valid HTTP, HTTPS, or stremio:// addon URL."),
             )
 
-        val candidateUrls = buildList {
-            add(validUrl)
-            val withoutQuery = validUrl.substringBefore('?').trimEnd('/')
-            val hasFileExt = withoutQuery.endsWith(".json", ignoreCase = true) ||
-                withoutQuery.endsWith(".js", ignoreCase = true) ||
-                withoutQuery.endsWith(".cs3", ignoreCase = true) ||
-                withoutQuery.endsWith(".apk", ignoreCase = true)
-            if (!hasFileExt) {
-                add("$withoutQuery/manifest.json")
-            }
-        }
+        val candidateUrls = buildCandidateUrls(validUrl)
 
         var lastError: Throwable? = null
         for (targetUrl in candidateUrls) {
-            val fetchRes = fetchAddonPayload(targetUrl)
+            val fetchRes = fetchAddonPayload(targetUrl, forceNetwork = forceNetwork)
             val bytes = fetchRes.getOrNull()
             if (bytes == null) {
                 lastError = fetchRes.exceptionOrNull()
             } else {
-                val parsed = installFromPayloadBytes(
+                val parsed = parseManifestFromPayloadBytes(
                     bytes = bytes,
                     sourceUrl = targetUrl,
                     ecosystemHint = ecosystemHint,
+                    forceNetwork = forceNetwork,
                 )
-                if (parsed.isSuccess || targetUrl == candidateUrls.last()) {
-                    return@withContext parsed
+                if (parsed.isSuccess) {
+                    return Result.success(parsed.getOrThrow() to targetUrl)
                 }
                 lastError = parsed.exceptionOrNull()
             }
         }
 
-        Result.failure(
+        return Result.failure(
             lastError ?: IllegalStateException("Could not fetch addon from URL."),
         )
     }
 
-    private fun fetchAddonPayload(targetUrl: String, maxBytes: Int = MAX_CS3_ARCHIVE_BYTES): Result<ByteArray> {
-        val request = Request.Builder()
+    private fun buildCandidateUrls(validUrl: String): List<String> = buildList {
+        add(validUrl)
+        val withoutQuery = validUrl.substringBefore('?').trimEnd('/')
+        val hasFileExt = withoutQuery.endsWith(".json", ignoreCase = true) ||
+            withoutQuery.endsWith(".js", ignoreCase = true) ||
+            withoutQuery.endsWith(".cs3", ignoreCase = true) ||
+            withoutQuery.endsWith(".apk", ignoreCase = true)
+        if (!hasFileExt) {
+            val queryPart = validUrl.substringAfter('?', "")
+            val suffix = if (queryPart.isNotEmpty()) "/manifest.json?$queryPart" else "/manifest.json"
+            add("$withoutQuery$suffix")
+        }
+    }
+
+    private fun fetchAddonPayload(
+        targetUrl: String,
+        maxBytes: Int = MAX_CS3_ARCHIVE_BYTES,
+        forceNetwork: Boolean = false,
+    ): Result<ByteArray> {
+        val requestBuilder = Request.Builder()
             .url(targetUrl)
             .header("Accept", "application/json, text/javascript, application/javascript, application/zip, */*")
             .get()
-            .build()
+        if (forceNetwork) {
+            requestBuilder
+                .cacheControl(CacheControl.FORCE_NETWORK)
+                .header("Cache-Control", "no-cache")
+                .header("Pragma", "no-cache")
+        }
+        val request = requestBuilder.build()
 
         return try {
             httpClient.newCall(request).execute().use { resp ->
@@ -253,12 +290,13 @@ class AddonRepository @Inject constructor(
         )
     }
 
-    private suspend fun installFromPayloadBytes(
+    private fun parseManifestFromPayloadBytes(
         bytes: ByteArray,
         sourceUrl: String,
         ecosystemHint: String,
         clearPseudoSource: Boolean = false,
-    ): Result<InstalledAddon> {
+        forceNetwork: Boolean = false,
+    ): Result<AddonManifest> {
         val effectiveSourceUrl = if (clearPseudoSource) "" else sourceUrl
         if (isZipArchive(bytes)) {
             val cleanName = sourceUrl.substringAfterLast('/').substringBefore('?')
@@ -284,11 +322,12 @@ class AddonRepository @Inject constructor(
                     sourceUrl = p.sourceUrl.ifBlank { effectiveSourceUrl },
                 )
             }
-            val finalManifest = parsedArchive.copy(
-                ecosystem = defaultEco,
-                providers = markedProviders,
+            return Result.success(
+                parsedArchive.copy(
+                    ecosystem = defaultEco,
+                    providers = markedProviders,
+                ),
             )
-            return saveInstalledManifest(finalManifest, effectiveSourceUrl)
         }
 
         if (bytes.size > AddonValidator.MAX_MANIFEST_BYTES) {
@@ -298,27 +337,27 @@ class AddonRepository @Inject constructor(
         }
 
         val rawText = bytes.toString(Charsets.UTF_8)
-        return installFromJson(
+        return parseManifestFromJson(
             rawJson = rawText,
             sourceUrl = sourceUrl,
             ecosystemHint = ecosystemHint,
-            clearSourceUrl = clearPseudoSource,
+            forceNetwork = forceNetwork,
         )
     }
 
-    suspend fun installFromJson(
+    private fun parseManifestFromJson(
         rawJson: String,
         sourceUrl: String = "",
         ecosystemHint: String = "",
-        clearSourceUrl: Boolean = false,
-    ): Result<InstalledAddon> = withContext(Dispatchers.IO) {
+        forceNetwork: Boolean = false,
+    ): Result<AddonManifest> {
         var validated = AddonManifestParser.parse(
             rawJson = rawJson,
             sourceUrl = sourceUrl,
             json = json,
             ecosystemHint = ecosystemHint,
         ).getOrElse { err ->
-            return@withContext Result.failure(err)
+            return Result.failure(err)
         }
 
         // If this is a CloudStream / multi-list repository with pluginLists, resolve those provider lists now
@@ -326,8 +365,11 @@ class AddonRepository @Inject constructor(
             val aggregatedProviders = mutableListOf<AddonProviderEntry>()
             aggregatedProviders.addAll(validated.providers)
             validated.pluginLists.take(MAX_PLUGIN_LISTS).forEach { listUrl ->
-                val listBytes = fetchAddonPayload(listUrl, maxBytes = AddonValidator.MAX_MANIFEST_BYTES).getOrNull()
-                    ?: return@forEach
+                val listBytes = fetchAddonPayload(
+                    targetUrl = listUrl,
+                    maxBytes = AddonValidator.MAX_MANIFEST_BYTES,
+                    forceNetwork = forceNetwork,
+                ).getOrNull() ?: return@forEach
                 val listText = listBytes.toString(Charsets.UTF_8)
                 AddonManifestParser.parse(
                     rawJson = listText,
@@ -347,6 +389,36 @@ class AddonRepository @Inject constructor(
             }
         }
 
+        return Result.success(validated)
+    }
+
+    private suspend fun installFromPayloadBytes(
+        bytes: ByteArray,
+        sourceUrl: String,
+        ecosystemHint: String,
+        clearPseudoSource: Boolean = false,
+    ): Result<InstalledAddon> {
+        val validated = parseManifestFromPayloadBytes(
+            bytes = bytes,
+            sourceUrl = sourceUrl,
+            ecosystemHint = ecosystemHint,
+            clearPseudoSource = clearPseudoSource,
+        ).getOrElse { return Result.failure(it) }
+        val savedUrl = if (clearPseudoSource) "" else sourceUrl
+        return saveInstalledManifest(validated, savedUrl)
+    }
+
+    suspend fun installFromJson(
+        rawJson: String,
+        sourceUrl: String = "",
+        ecosystemHint: String = "",
+        clearSourceUrl: Boolean = false,
+    ): Result<InstalledAddon> = withContext(Dispatchers.IO) {
+        val validated = parseManifestFromJson(
+            rawJson = rawJson,
+            sourceUrl = sourceUrl,
+            ecosystemHint = ecosystemHint,
+        ).getOrElse { return@withContext Result.failure(it) }
         val savedUrl = if (clearSourceUrl) "" else sourceUrl
         saveInstalledManifest(validated, savedUrl)
     }
@@ -355,20 +427,27 @@ class AddonRepository @Inject constructor(
         validated: AddonManifest,
         sourceUrl: String,
         overwriteCachedScripts: Boolean = false,
+        forceNetwork: Boolean = false,
+        replaceTargetAddonId: String? = null,
+        preserveExisting: InstalledAddon? = null,
     ): Result<InstalledAddon> {
         val now = System.currentTimeMillis()
         var prefetchedCount = 0
+        val prefetchLimit = if (overwriteCachedScripts) MAX_UPDATE_PREFETCH_SCRIPTS else MAX_PREFETCH_SCRIPTS
         val compactedProviders = validated.providers.map { prov ->
-            val savedInline = if (prov.inlineScript.isNotBlank()) {
+            val savedFromInline = prov.inlineScript.isNotBlank()
+            val savedInline = if (savedFromInline) {
                 runCatching {
                     scriptStore.saveScript(validated.id, prov.id, prov.inlineScript)
+                    scriptStore.putCachedRemoteScript(prov.sourceUrl, prov.inlineScript)
                     prov.copy(inlineScript = "")
                 }.getOrDefault(prov)
             } else {
                 prov
             }
-            val shouldPrefetch = prefetchedCount < MAX_PREFETCH_SCRIPTS &&
-                savedInline.isEnabled &&
+            val shouldPrefetch = !savedFromInline &&
+                prefetchedCount < prefetchLimit &&
+                (overwriteCachedScripts || savedInline.isEnabled) &&
                 (savedInline.format.equals("js", ignoreCase = true) ||
                     savedInline.scriptFormat in setOf("zangetsu", "nuvio", "sora", "seanime", "lnreader")) &&
                 savedInline.sourceUrl.isNotBlank() &&
@@ -377,35 +456,52 @@ class AddonRepository @Inject constructor(
                 prefetchedCount++
                 val safeUrl = AddonValidator.validateAddonEndpointUrl(savedInline.sourceUrl)
                 if (safeUrl != null) {
-                    val bytes = fetchAddonPayload(safeUrl, maxBytes = AddonValidator.MAX_INLINE_SCRIPT_CHARS).getOrNull()
+                    val bytes = fetchAddonPayload(
+                        targetUrl = safeUrl,
+                        maxBytes = AddonValidator.MAX_INLINE_SCRIPT_CHARS,
+                        forceNetwork = forceNetwork,
+                    ).getOrNull()
                     val code = bytes?.toString(Charsets.UTF_8)
                     if (!code.isNullOrBlank() && code.length <= AddonValidator.MAX_INLINE_SCRIPT_CHARS) {
-                        runCatching { scriptStore.saveScript(validated.id, savedInline.id, code) }
+                        runCatching {
+                            scriptStore.saveScript(validated.id, savedInline.id, code)
+                            scriptStore.putCachedRemoteScript(safeUrl, code)
+                        }
                     }
                 }
             }
             savedInline
         }
         val compactedExtractors = validated.extractors.map { ext ->
-            val savedInline = if (ext.inlineScript.isNotBlank()) {
+            val savedFromInline = ext.inlineScript.isNotBlank()
+            val savedInline = if (savedFromInline) {
                 runCatching {
                     scriptStore.saveExtractorScript(validated.id, ext.id, ext.inlineScript)
+                    scriptStore.putCachedRemoteScript(ext.sourceUrl, ext.inlineScript)
                     ext.copy(inlineScript = "")
                 }.getOrDefault(ext)
             } else {
                 ext
             }
-            val shouldPrefetch = prefetchedCount < MAX_PREFETCH_SCRIPTS &&
+            val shouldPrefetch = !savedFromInline &&
+                prefetchedCount < prefetchLimit &&
                 savedInline.sourceUrl.isNotBlank() &&
                 (overwriteCachedScripts || scriptStore.readExtractorScript(validated.id, savedInline.id).isNullOrBlank())
             if (shouldPrefetch) {
                 prefetchedCount++
                 val safeUrl = AddonValidator.validateAddonEndpointUrl(savedInline.sourceUrl)
                 if (safeUrl != null) {
-                    val bytes = fetchAddonPayload(safeUrl, maxBytes = AddonValidator.MAX_INLINE_SCRIPT_CHARS).getOrNull()
+                    val bytes = fetchAddonPayload(
+                        targetUrl = safeUrl,
+                        maxBytes = AddonValidator.MAX_INLINE_SCRIPT_CHARS,
+                        forceNetwork = forceNetwork,
+                    ).getOrNull()
                     val code = bytes?.toString(Charsets.UTF_8)
                     if (!code.isNullOrBlank() && code.length <= AddonValidator.MAX_INLINE_SCRIPT_CHARS) {
-                        runCatching { scriptStore.saveExtractorScript(validated.id, savedInline.id, code) }
+                        runCatching {
+                            scriptStore.saveExtractorScript(validated.id, savedInline.id, code)
+                            scriptStore.putCachedRemoteScript(safeUrl, code)
+                        }
                     }
                 }
             }
@@ -418,46 +514,135 @@ class AddonRepository @Inject constructor(
         val entry = InstalledAddon(
             manifest = compactedManifest,
             sourceUrl = sourceUrl,
-            isEnabled = true,
-            installedAtMs = now,
+            isEnabled = preserveExisting?.isEnabled ?: true,
+            installedAtMs = preserveExisting?.installedAtMs?.takeIf { it > 0L } ?: now,
             lastRefreshedAtMs = now,
+            repositoryId = preserveExisting?.repositoryId.orEmpty(),
+            preferredLanguage = preserveExisting?.preferredLanguage.orEmpty(),
+            availableUpdateVersion = "",
         )
 
-        upsertAddon(entry)
+        upsertAddon(entry, replaceTargetAddonId = replaceTargetAddonId)
         appLogger.i(
             TAG,
-            "Installed addon '${validated.id}' v${validated.version} (${validated.resolvedEcosystem.displayName} / ${validated.type}, ${validated.resolvedProviders.size} providers, prefetched $prefetchedCount scripts)",
+            "Saved addon '${validated.id}' v${validated.version} (${validated.resolvedEcosystem.displayName} / ${validated.type}, ${validated.resolvedProviders.size} providers, prefetched $prefetchedCount scripts)",
         )
         return Result.success(entry)
     }
 
-    suspend fun refreshAddon(addonId: String): Result<InstalledAddon> {
+    suspend fun refreshAddon(addonId: String): Result<InstalledAddon> = withContext(Dispatchers.IO) {
         val existing = getAddonById(addonId)
-            ?: return Result.failure(IllegalArgumentException("Addon not found."))
-        if (existing.sourceUrl.isBlank()) {
-            return Result.failure(IllegalArgumentException("This addon was imported locally and has no remote URL to refresh."))
+            ?: return@withContext Result.failure(IllegalArgumentException("Addon not found."))
+        val linkedRepo = if (existing.repositoryId.isNotBlank()) {
+            repositories.first().firstOrNull { it.id == existing.repositoryId }
+        } else {
+            null
         }
-        val previousDisabledIds = existing.manifest.resolvedProviders
+        val effectiveSourceUrl = existing.sourceUrl.ifBlank { linkedRepo?.url.orEmpty() }
+        if (effectiveSourceUrl.isBlank()) {
+            return@withContext Result.failure(
+                IllegalArgumentException("This addon was imported locally and has no remote URL to refresh."),
+            )
+        }
+
+        val (remoteManifest, resolvedSourceUrl) = fetchAndParseManifestFromUrl(
+            rawUrl = effectiveSourceUrl,
+            ecosystemHint = existing.manifest.ecosystem,
+            forceNetwork = true,
+        ).getOrElse { return@withContext Result.failure(it) }
+
+        val isRepoSubset = existing.repositoryId.isNotBlank() &&
+            linkedRepo != null &&
+            effectiveSourceUrl == linkedRepo.url &&
+            remoteManifest.isProviderRepo &&
+            existing.manifest.providers.isNotEmpty() &&
+            remoteManifest.providers.size > existing.manifest.providers.size
+
+        if (linkedRepo != null && effectiveSourceUrl == linkedRepo.url && remoteManifest.isProviderRepo) {
+            val now = System.currentTimeMillis()
+            val refreshedRepo = linkedRepo.copy(
+                name = AddonHubConfig.displayNameFor(remoteManifest),
+                description = remoteManifest.description,
+                logoUrl = remoteManifest.logoUrl,
+                providers = remoteManifest.resolvedProviders,
+                manifest = remoteManifest,
+                lastFetchedAtMs = now,
+            )
+            saveRepositoryEntry(refreshedRepo)
+        }
+
+        val previousDisabledIds = existing.manifest.providers
             .filter { !it.isEnabled }
             .map { it.id }
             .toSet()
-        return installFromUrl(
-            rawUrl = existing.sourceUrl,
-            ecosystemHint = existing.manifest.ecosystem,
-        ).map { updated ->
-            val preservedProviders = updated.manifest.resolvedProviders.map { prov ->
-                if (prov.id in previousDisabledIds) prov.copy(isEnabled = false) else prov
+        val existingProviderIds = existing.manifest.providers.map { it.id }.toSet()
+
+        val nextProviders = when {
+            isRepoSubset -> {
+                val matched = remoteManifest.providers.filter { it.id in existingProviderIds }
+                val baseList = matched.ifEmpty { remoteManifest.providers }
+                baseList.map { prov ->
+                    val prevProv = existing.manifest.providers.firstOrNull { it.id == prov.id }
+                    val cleanLang = existing.preferredLanguage.trim().lowercase(Locale.ROOT)
+                    val mergedLangs = if (cleanLang.isNotEmpty() && prov.languages.none { it.equals(cleanLang, true) }) {
+                        (listOf(cleanLang) + prov.languages).distinct()
+                    } else {
+                        prov.languages
+                    }
+                    prov.copy(
+                        isEnabled = prevProv?.isEnabled ?: prov.isEnabled,
+                        languages = mergedLangs,
+                    )
+                }
             }
-            val merged = updated.copy(
-                manifest = updated.manifest.copy(providers = preservedProviders),
-                isEnabled = existing.isEnabled,
-                installedAtMs = existing.installedAtMs,
-            )
-            // Force overwrite cached remote JS scripts so updates on GitHub take effect immediately.
-            saveInstalledManifest(merged.manifest, merged.sourceUrl, overwriteCachedScripts = true)
-            upsertAddon(merged)
-            merged
+            remoteManifest.providers.isNotEmpty() -> {
+                remoteManifest.providers.map { prov ->
+                    if (prov.id in previousDisabledIds) prov.copy(isEnabled = false) else prov
+                }
+            }
+            else -> emptyList()
         }
+
+        val mergedManifest = remoteManifest.copy(providers = nextProviders)
+
+        // Purge all stale disk + memory script caches and health cooldowns before writing the new version.
+        val scriptUrlsToInvalidate = buildSet {
+            add(effectiveSourceUrl)
+            add(resolvedSourceUrl)
+            existing.manifest.providers.forEach { if (it.sourceUrl.isNotBlank()) add(it.sourceUrl) }
+            existing.manifest.extractors.forEach { if (it.sourceUrl.isNotBlank()) add(it.sourceUrl) }
+            mergedManifest.providers.forEach { if (it.sourceUrl.isNotBlank()) add(it.sourceUrl) }
+            mergedManifest.extractors.forEach { if (it.sourceUrl.isNotBlank()) add(it.sourceUrl) }
+        }
+        scriptStore.invalidateRemoteScripts(scriptUrlsToInvalidate)
+        scriptStore.clearRemoteScriptCache()
+        scriptStore.deleteScriptsForAddon(addonId)
+        if (mergedManifest.id != addonId) {
+            scriptStore.deleteScriptsForAddon(mergedManifest.id)
+        }
+
+        val healthKeysToClear = buildSet {
+            add(addonId)
+            add(mergedManifest.id)
+            existing.manifest.resolvedProviders.forEach { p ->
+                add(p.id)
+                add("$addonId:${p.id}")
+            }
+            mergedManifest.resolvedProviders.forEach { p ->
+                add(p.id)
+                add("${mergedManifest.id}:${p.id}")
+            }
+        }
+        sourceHealthStore.clearKeys(healthKeysToClear)
+
+        saveInstalledManifest(
+            validated = mergedManifest,
+            sourceUrl = resolvedSourceUrl,
+            overwriteCachedScripts = true,
+            forceNetwork = true,
+            replaceTargetAddonId = addonId,
+            preserveExisting = existing,
+        )
     }
 
     suspend fun setAddonEnabled(addonId: String, enabled: Boolean) {
@@ -530,6 +715,23 @@ class AddonRepository @Inject constructor(
     }
 
     suspend fun removeAddon(addonId: String) {
+        val existing = getAddonById(addonId)
+        if (existing != null) {
+            val urls = buildList {
+                existing.manifest.providers.forEach { if (it.sourceUrl.isNotBlank()) add(it.sourceUrl) }
+                existing.manifest.extractors.forEach { if (it.sourceUrl.isNotBlank()) add(it.sourceUrl) }
+            }
+            scriptStore.invalidateRemoteScripts(urls)
+            sourceHealthStore.clearKeys(
+                buildSet {
+                    add(addonId)
+                    existing.manifest.resolvedProviders.forEach { p ->
+                        add(p.id)
+                        add("$addonId:${p.id}")
+                    }
+                },
+            )
+        }
         scriptStore.deleteScriptsForAddon(addonId)
         context.addonsDataStore.edit { prefs ->
             val current = decodeAddons(prefs[Keys.INSTALLED_ADDONS_JSON].orEmpty())
@@ -550,30 +752,54 @@ class AddonRepository @Inject constructor(
         appLogger.i(TAG, "Removed addon '$addonId'")
     }
 
-    private suspend fun upsertAddon(entry: InstalledAddon) {
+    private suspend fun upsertAddon(
+        entry: InstalledAddon,
+        replaceTargetAddonId: String? = null,
+    ) {
         context.addonsDataStore.edit { prefs ->
             val current = decodeAddons(prefs[Keys.INSTALLED_ADDONS_JSON].orEmpty())
-            val existingIdx = current.indexOfFirst { it.manifest.id == entry.manifest.id }
+            val targetId = replaceTargetAddonId ?: entry.manifest.id
+            val existingIdx = current.indexOfFirst { it.manifest.id == targetId }
+                .takeIf { it >= 0 }
+                ?: current.indexOfFirst { it.manifest.id == entry.manifest.id }
             val updated = if (existingIdx >= 0) {
                 val previous = current[existingIdx]
+                val nextEntry = entry.copy(
+                    installedAtMs = previous.installedAtMs.takeIf { it > 0L } ?: entry.installedAtMs,
+                    repositoryId = entry.repositoryId.ifBlank { previous.repositoryId },
+                    preferredLanguage = entry.preferredLanguage.ifBlank { previous.preferredLanguage },
+                    availableUpdateVersion = "",
+                )
                 current.toMutableList().apply {
-                    this[existingIdx] = entry.copy(
-                        installedAtMs = previous.installedAtMs.takeIf { it > 0L } ?: entry.installedAtMs,
-                        repositoryId = entry.repositoryId.ifBlank { previous.repositoryId },
-                        preferredLanguage = entry.preferredLanguage.ifBlank { previous.preferredLanguage },
-                        availableUpdateVersion = "",
-                    )
+                    this[existingIdx] = nextEntry
+                    // Remove any duplicate if manifest ID changed during refresh
+                    if (replaceTargetAddonId != null && entry.manifest.id != replaceTargetAddonId) {
+                        for (i in indices.reversed()) {
+                            if (i != existingIdx && this[i].manifest.id == entry.manifest.id) {
+                                removeAt(i)
+                            }
+                        }
+                    }
                 }
             } else {
                 current + entry
             }
             prefs[Keys.INSTALLED_ADDONS_JSON] = encodeAddons(updated)
+            if (replaceTargetAddonId != null && entry.manifest.id != replaceTargetAddonId) {
+                if (prefs[Keys.ACTIVE_CATALOG_ADDON_ID] == replaceTargetAddonId) {
+                    prefs[Keys.ACTIVE_CATALOG_ADDON_ID] = entry.manifest.id
+                }
+                if (prefs[Keys.ACTIVE_HOME_ADDON_ID] == replaceTargetAddonId) {
+                    prefs[Keys.ACTIVE_HOME_ADDON_ID] = entry.manifest.id
+                }
+            }
         }
     }
 
     suspend fun fetchRepositoryFromUrl(
         rawUrl: String,
         ecosystemHint: String = "",
+        forceNetwork: Boolean = false,
     ): Result<SavedAddonRepository> = withContext(Dispatchers.IO) {
         val validUrl = AddonValidator.validateAddonEndpointUrl(rawUrl)
             ?: return@withContext Result.failure(
@@ -597,7 +823,7 @@ class AddonRepository @Inject constructor(
 
         var lastError: Throwable? = null
         for (targetUrl in candidateUrls) {
-            val bytes = fetchAddonPayload(targetUrl).getOrElse {
+            val bytes = fetchAddonPayload(targetUrl, forceNetwork = forceNetwork).getOrElse {
                 lastError = it
                 null
             } ?: continue
@@ -617,6 +843,7 @@ class AddonRepository @Inject constructor(
                 rawJson = rawText,
                 sourceUrl = targetUrl,
                 ecosystemHint = ecosystemHint,
+                forceNetwork = forceNetwork,
             )
             if (parsed.isSuccess || targetUrl == candidateUrls.last()) {
                 return@withContext parsed
@@ -674,6 +901,7 @@ class AddonRepository @Inject constructor(
         rawJson: String,
         sourceUrl: String,
         ecosystemHint: String,
+        forceNetwork: Boolean = false,
     ): Result<SavedAddonRepository> {
         var validated = AddonManifestParser.parse(
             rawJson = rawJson,
@@ -686,8 +914,11 @@ class AddonRepository @Inject constructor(
             val aggregated = mutableListOf<AddonProviderEntry>()
             aggregated.addAll(validated.providers)
             validated.pluginLists.take(MAX_PLUGIN_LISTS).forEach { listUrl ->
-                val listBytes = fetchAddonPayload(listUrl, maxBytes = AddonValidator.MAX_MANIFEST_BYTES).getOrNull()
-                    ?: return@forEach
+                val listBytes = fetchAddonPayload(
+                    targetUrl = listUrl,
+                    maxBytes = AddonValidator.MAX_MANIFEST_BYTES,
+                    forceNetwork = forceNetwork,
+                ).getOrNull() ?: return@forEach
                 AddonManifestParser.parse(
                     rawJson = listBytes.toString(Charsets.UTF_8),
                     sourceUrl = listUrl,
@@ -719,21 +950,25 @@ class AddonRepository @Inject constructor(
             lastFetchedAtMs = now,
         )
 
+        saveRepositoryEntry(repo)
+        appLogger.i(TAG, "Fetched repository '${repo.name}' (${resolvedProviders.size} providers)")
+        return Result.success(repo)
+    }
+
+    private suspend fun saveRepositoryEntry(repo: SavedAddonRepository) {
         context.addonsDataStore.edit { prefs ->
             val current = decodeRepositories(prefs[Keys.SAVED_REPOSITORIES_JSON].orEmpty())
             val idx = current.indexOfFirst { it.id == repo.id || (repo.url.isNotBlank() && it.url == repo.url) }
             val updated = if (idx >= 0) {
                 val prev = current[idx]
                 current.toMutableList().apply {
-                    this[idx] = repo.copy(addedAtMs = prev.addedAtMs.takeIf { it > 0L } ?: now)
+                    this[idx] = repo.copy(addedAtMs = prev.addedAtMs.takeIf { it > 0L } ?: repo.addedAtMs)
                 }
             } else {
                 current + repo
             }
             prefs[Keys.SAVED_REPOSITORIES_JSON] = encodeRepositories(updated)
         }
-        appLogger.i(TAG, "Fetched repository '${repo.name}' (${resolvedProviders.size} providers)")
-        return Result.success(repo)
     }
 
     suspend fun refreshRepository(repoId: String): Result<SavedAddonRepository> {
@@ -742,7 +977,7 @@ class AddonRepository @Inject constructor(
         if (existing.url.isBlank()) {
             return Result.failure(IllegalArgumentException("Locally imported repository has no remote URL."))
         }
-        return fetchRepositoryFromUrl(existing.url, existing.ecosystem)
+        return fetchRepositoryFromUrl(existing.url, existing.ecosystem, forceNetwork = true)
     }
 
     suspend fun removeRepository(repoId: String) {
@@ -783,6 +1018,7 @@ class AddonRepository @Inject constructor(
             val installRes = installFromUrl(
                 rawUrl = entry.sourceUrl,
                 ecosystemHint = repo.ecosystem,
+                forceNetwork = true,
             )
             installRes.onSuccess { addon ->
                 val enriched = addon.copy(
@@ -815,18 +1051,24 @@ class AddonRepository @Inject constructor(
             }
 
             val finalManifest = baseManifest.copy(providers = mergedProviders)
-            val now = System.currentTimeMillis()
-            val entry = InstalledAddon(
-                manifest = finalManifest,
+            val savedRes = saveInstalledManifest(
+                validated = finalManifest,
                 sourceUrl = repo.url,
-                isEnabled = existingAddon?.isEnabled ?: true,
-                installedAtMs = existingAddon?.installedAtMs?.takeIf { it > 0L } ?: now,
-                lastRefreshedAtMs = now,
-                repositoryId = repo.id,
-                preferredLanguage = cleanLang.ifBlank { existingAddon?.preferredLanguage.orEmpty() },
+                overwriteCachedScripts = true,
+                forceNetwork = true,
+                replaceTargetAddonId = existingAddon?.manifest?.id,
+                preserveExisting = existingAddon?.copy(
+                    repositoryId = repo.id,
+                    preferredLanguage = cleanLang.ifBlank { existingAddon.preferredLanguage },
+                ) ?: InstalledAddon(
+                    manifest = finalManifest,
+                    sourceUrl = repo.url,
+                    isEnabled = true,
+                    repositoryId = repo.id,
+                    preferredLanguage = cleanLang,
+                ),
             )
-            upsertAddon(entry)
-            lastInstalled = entry
+            savedRes.onSuccess { lastInstalled = it }.onFailure { lastError = it }
         }
 
         val finalEntry = lastInstalled
@@ -877,13 +1119,31 @@ class AddonRepository @Inject constructor(
 
     suspend fun checkForAddonUpdates(): Result<Int> = withContext(Dispatchers.IO) {
         val current = addons.first()
+        val repoMap = repositories.first().associateBy { it.id }
         var updatesFound = 0
+        var remoteCount = 0
+        var successCount = 0
+        var lastError: Throwable? = null
+
         val updatedList = current.map { addon ->
-            if (addon.sourceUrl.isBlank()) return@map addon
-            val remoteManifest = fetchRemoteManifestOnly(addon.sourceUrl, addon.manifest.ecosystem)
-                ?: return@map addon
-            val hasUpdate = remoteManifest.version.isNotBlank() &&
-                remoteManifest.version != addon.manifest.version
+            val effectiveUrl = addon.sourceUrl.ifBlank { repoMap[addon.repositoryId]?.url.orEmpty() }
+            if (effectiveUrl.isBlank()) return@map addon
+            remoteCount++
+            val remoteRes = fetchAndParseManifestFromUrl(
+                rawUrl = effectiveUrl,
+                ecosystemHint = addon.manifest.ecosystem,
+                forceNetwork = true,
+            )
+            val remoteManifest = remoteRes.getOrNull()?.first
+            if (remoteManifest == null) {
+                lastError = remoteRes.exceptionOrNull()
+                return@map addon
+            }
+            successCount++
+            val hasUpdate = isRemoteVersionUpdate(
+                localVersion = addon.manifest.version,
+                remoteVersion = remoteManifest.version,
+            )
             if (hasUpdate) {
                 updatesFound++
                 addon.copy(availableUpdateVersion = remoteManifest.version)
@@ -894,33 +1154,47 @@ class AddonRepository @Inject constructor(
         context.addonsDataStore.edit { prefs ->
             prefs[Keys.INSTALLED_ADDONS_JSON] = encodeAddons(updatedList)
         }
-        Result.success(updatesFound)
+        if (remoteCount > 0 && successCount == 0 && lastError != null) {
+            Result.failure(lastError!!)
+        } else {
+            Result.success(updatesFound)
+        }
     }
 
     suspend fun updateAllPendingAddons(): Result<Int> = withContext(Dispatchers.IO) {
-        val targets = addons.first().filter {
-            it.sourceUrl.isNotBlank() && it.availableUpdateVersion.isNotBlank()
+        val repoMap = repositories.first().associateBy { it.id }
+        var targets = addons.first().filter {
+            (it.sourceUrl.isNotBlank() || !repoMap[it.repositoryId]?.url.isNullOrBlank()) &&
+                it.availableUpdateVersion.isNotBlank()
         }
-        var updatedCount = 0
-        targets.forEach { addon ->
-            if (refreshAddon(addon.manifest.id).isSuccess) {
-                updatedCount++
+        if (targets.isEmpty()) {
+            val checkRes = checkForAddonUpdates()
+            if (checkRes.isFailure) {
+                return@withContext Result.failure(
+                    checkRes.exceptionOrNull() ?: IllegalStateException("Could not check addon updates."),
+                )
+            }
+            targets = addons.first().filter {
+                (it.sourceUrl.isNotBlank() || !repoMap[it.repositoryId]?.url.isNullOrBlank()) &&
+                    it.availableUpdateVersion.isNotBlank()
             }
         }
-        Result.success(updatedCount)
-    }
+        if (targets.isEmpty()) {
+            return@withContext Result.success(0)
+        }
 
-    private fun fetchRemoteManifestOnly(sourceUrl: String, ecosystemHint: String): AddonManifest? {
-        val bytes = fetchAddonPayload(sourceUrl, maxBytes = AddonValidator.MAX_MANIFEST_BYTES).getOrNull()
-            ?: return null
-        val text = if (isZipArchive(bytes)) extractCs3MetadataJson(bytes) else bytes.toString(Charsets.UTF_8)
-        if (text.isNullOrBlank()) return null
-        return AddonManifestParser.parse(
-            rawJson = text,
-            sourceUrl = sourceUrl,
-            json = json,
-            ecosystemHint = ecosystemHint,
-        ).getOrNull()
+        var updatedCount = 0
+        var lastError: Throwable? = null
+        targets.forEach { addon ->
+            refreshAddon(addon.manifest.id)
+                .onSuccess { updatedCount++ }
+                .onFailure { lastError = it }
+        }
+        if (updatedCount == 0 && lastError != null) {
+            Result.failure(lastError!!)
+        } else {
+            Result.success(updatedCount)
+        }
     }
 
     suspend fun testAddon(
@@ -1467,6 +1741,33 @@ class AddonRepository @Inject constructor(
         private const val MAX_CS3_ARCHIVE_BYTES = 16 * 1024 * 1024 // 16 MB
         private const val MAX_PLUGIN_LISTS = 6
         private const val MAX_PREFETCH_SCRIPTS = 24
+        private const val MAX_UPDATE_PREFETCH_SCRIPTS = 64
+
+        internal fun normalizeVersionToken(raw: String): String =
+            raw.trim().removePrefix("v").removePrefix("V").trim()
+
+        internal fun isRemoteVersionUpdate(localVersion: String, remoteVersion: String): Boolean {
+            val remoteNorm = normalizeVersionToken(remoteVersion)
+            if (remoteNorm.isEmpty()) return false
+            val localNorm = normalizeVersionToken(localVersion)
+            if (localNorm.isEmpty()) return true
+            if (remoteNorm.equals(localNorm, ignoreCase = true)) return false
+
+            val localCore = localNorm.substringBefore('-').substringBefore('+')
+            val remoteCore = remoteNorm.substringBefore('-').substringBefore('+')
+            val localParts = localCore.split('.').map { it.toIntOrNull() }
+            val remoteParts = remoteCore.split('.').map { it.toIntOrNull() }
+            if (localParts.all { it != null } && remoteParts.all { it != null }) {
+                val maxLen = maxOf(localParts.size, remoteParts.size)
+                for (i in 0 until maxLen) {
+                    val l = localParts.getOrNull(i) ?: 0
+                    val r = remoteParts.getOrNull(i) ?: 0
+                    if (r != l) return r > l
+                }
+                return remoteNorm != localNorm
+            }
+            return true
+        }
 
         internal fun isZipArchive(bytes: ByteArray): Boolean =
             bytes.size >= 4 &&

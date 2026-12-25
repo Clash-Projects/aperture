@@ -133,7 +133,6 @@ class NuvioJsRunner @Inject constructor(
         .callTimeout(12, TimeUnit.SECONDS)
         .build()
 
-    private val scriptCache = ConcurrentHashMap<String, String>()
     private val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pluginPrefs: SharedPreferences by lazy {
         context.getSharedPreferences("aperture_js_plugin_storage", Context.MODE_PRIVATE)
@@ -543,11 +542,13 @@ class NuvioJsRunner @Inject constructor(
         }
 
     private fun downloadScriptWithCache(url: String, label: String): Result<String> {
-        scriptCache[url]?.let { cached -> return Result.success(cached) }
+        scriptStore.getCachedRemoteScript(url)?.let { cached -> return Result.success(cached) }
         return runCatching {
             val req = Request.Builder()
                 .url(url)
+                .cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
                 .header("Accept", "application/javascript, text/javascript, text/plain, */*")
+                .header("Cache-Control", "no-cache")
                 .get()
                 .build()
             httpClient.newCall(req).execute().use { resp ->
@@ -562,10 +563,7 @@ class NuvioJsRunner @Inject constructor(
                         IllegalArgumentException("Empty or oversized script from $label"),
                     )
                 }
-                if (scriptCache.size >= MAX_SCRIPT_CACHE_ENTRIES) {
-                    scriptCache.clear()
-                }
-                scriptCache[url] = text
+                scriptStore.putCachedRemoteScript(url, text)
                 Result.success(text)
             }
         }.getOrElse { err ->

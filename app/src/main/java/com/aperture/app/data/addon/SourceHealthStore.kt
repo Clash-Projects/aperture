@@ -91,6 +91,14 @@ class SourceHealthStore @Inject constructor() {
 
     fun snapshot(providerKey: String): ProviderHealthSnapshot? = entries[providerKey]
 
+    fun clearKeys(keys: Collection<String>) {
+        keys.forEach { key ->
+            if (key.isNotBlank()) {
+                entries.remove(key)
+            }
+        }
+    }
+
     fun clear() {
         entries.clear()
     }

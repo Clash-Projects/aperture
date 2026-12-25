@@ -699,6 +699,7 @@ internal fun AddonTestingDialog(
 @Composable
 internal fun AddonSettingsAndDetailsDialog(
     addon: InstalledAddon,
+    isUpdating: Boolean = false,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onDismiss: () -> Unit,
@@ -779,31 +780,42 @@ internal fun AddonSettingsAndDetailsDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (addon.sourceUrl.isNotBlank()) {
+                    if (addon.sourceUrl.isNotBlank() || addon.repositoryId.isNotBlank()) {
                         OutlinedButton(
+                            enabled = !isUpdating,
                             onClick = onRefresh,
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(0.75.dp, ApertureColors.AccentWhite.copy(alpha = 0.5f)),
                         ) {
-                            Icon(
-                                imageVector = if (addon.availableUpdateVersion.isNotBlank()) {
-                                    Icons.Rounded.SystemUpdateAlt
-                                } else {
-                                    Icons.Rounded.Refresh
-                                },
-                                contentDescription = null,
-                                tint = ApertureColors.AccentWhite,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (addon.availableUpdateVersion.isNotBlank()) {
-                                    "Update to v${addon.availableUpdateVersion}"
-                                } else {
-                                    "Refresh"
-                                },
-                                color = ApertureColors.AccentWhite,
-                            )
+                            if (isUpdating) {
+                                ApertureLoadingIndicator(
+                                    size = 16.dp,
+                                    strokeWidth = 2.dp,
+                                    color = ApertureColors.AccentWhite,
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Updating…", color = ApertureColors.AccentWhite)
+                            } else {
+                                Icon(
+                                    imageVector = if (addon.availableUpdateVersion.isNotBlank()) {
+                                        Icons.Rounded.SystemUpdateAlt
+                                    } else {
+                                        Icons.Rounded.Refresh
+                                    },
+                                    contentDescription = null,
+                                    tint = ApertureColors.AccentWhite,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (addon.availableUpdateVersion.isNotBlank()) {
+                                        "Update to v${addon.availableUpdateVersion}"
+                                    } else {
+                                        "Refresh"
+                                    },
+                                    color = ApertureColors.AccentWhite,
+                                )
+                            }
                         }
                     }
                     OutlinedButton(

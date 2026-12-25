@@ -174,11 +174,18 @@ class MediaHttpClient @Inject constructor(
 
         val signature = buildString {
             append(manifest.id).append('|')
+            append(manifest.version).append('|')
             append(apiBase).append('|')
             append(searchPath).append('|')
             append(detailPath).append('|')
             append(homePath).append('|')
+            append(manifest.endpoints.trendingPath).append('|')
+            append(manifest.endpoints.popularPath).append('|')
+            append(manifest.endpoints.latestPath).append('|')
+            append(manifest.endpoints.streamPath).append('|')
+            append(manifest.endpoints.embedSdkUrl).append('|')
             append(embedTemplate).append('|')
+            append(manifest.isNsfw).append('|')
             append(hostPool.joinToString(","))
         }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -11,16 +12,44 @@ import javax.inject.Singleton
  * Persists user-installed JavaScript plugin and extractor scripts on disk under
  * `filesDir/addon_scripts/` so `aperture_addons` DataStore stays small and fast.
  *
- * No bundled scripts are shipped; only user-installed addons write here.
+ * Also coordinates an in-memory remote script cache shared with `NuvioJsRunner`
+ * so updating or removing an addon immediately invalidates stale scripts.
  */
 @Singleton
 class AddonScriptStore @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
+    private val remoteScriptCache = ConcurrentHashMap<String, String>()
+
     private val scriptsDir: File
         get() = File(context.filesDir, DIR_NAME).apply {
             if (!exists()) mkdirs()
         }
+
+    fun getCachedRemoteScript(url: String): String? =
+        remoteScriptCache[url.trim()]
+
+    fun putCachedRemoteScript(url: String, script: String) {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isBlank() || script.isBlank()) return
+        if (remoteScriptCache.size >= MAX_REMOTE_SCRIPT_CACHE_ENTRIES) {
+            remoteScriptCache.clear()
+        }
+        remoteScriptCache[cleanUrl] = script
+    }
+
+    fun invalidateRemoteScripts(urls: Collection<String>) {
+        urls.forEach { raw ->
+            val clean = raw.trim()
+            if (clean.isNotEmpty()) {
+                remoteScriptCache.remove(clean)
+            }
+        }
+    }
+
+    fun clearRemoteScriptCache() {
+        remoteScriptCache.clear()
+    }
 
     fun saveScript(addonId: String, providerId: String, script: String): String {
         val clean = script
@@ -68,6 +97,7 @@ class AddonScriptStore @Inject constructor(
 
     companion object {
         private const val DIR_NAME = "addon_scripts"
+        private const val MAX_REMOTE_SCRIPT_CACHE_ENTRIES = 64
 
         internal fun sanitizeSegment(raw: String): String =
             raw.trim().replace(Regex("[^a-zA-Z0-9._-]"), "_").take(48).ifBlank { "addon" }
