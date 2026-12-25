@@ -64,7 +64,7 @@ class SearchTargetResolutionTest {
     }
 
     @Test
-    fun `returns NONE when no addons are enabled`() {
+    fun `falls back to built-in anime catalog when no addons are enabled`() {
         val disabled = addon(id = "a", name = "A", type = AddonManifest.TYPE_STREMIO_HTTP, enabled = false)
         val target = resolveActiveSearchTarget(
             addons = listOf(disabled),
@@ -72,7 +72,7 @@ class SearchTargetResolutionTest {
             activeHomeAddonId = "a",
             homeCatalogMode = "",
         )
-        assertEquals(SearchTargetKind.NONE, target.kind)
+        assertEquals(SearchTargetKind.ANILIST_ANIME, target.kind)
         assertEquals("", target.addonId)
     }
 

@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aperture.app.data.addon.AddonRepository
+import com.aperture.app.data.addon.AddonHubConfig
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.local.LibraryItemEntity
 import com.aperture.app.data.local.WatchProgressEntity
@@ -95,8 +96,11 @@ class HomeViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val homeCatalogMode: StateFlow<String> = preferencesRepository.preferences
-        .map { it.homeCatalogMode }
+    val homeCatalogMode: StateFlow<String> = combine(
+        preferencesRepository.preferences.map { it.homeCatalogMode },
+        addonRepository.addons,
+        AddonHubConfig::effectiveCatalogMode,
+    )
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 

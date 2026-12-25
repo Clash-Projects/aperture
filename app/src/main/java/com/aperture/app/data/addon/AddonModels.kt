@@ -498,6 +498,10 @@ object AddonHubConfig {
     fun isBuiltInAniListCatalog(id: String?): Boolean =
         id == ANILIST_ANIME_CATALOG_ID || id == ANILIST_MANGA_CATALOG_ID
 
+    /** With nothing chosen and no enabled addon, the built-in anime catalog keeps Home and Search usable. */
+    fun effectiveCatalogMode(savedMode: String, addons: List<InstalledAddon>): String =
+        if (savedMode.isBlank() && addons.none { it.isEnabled }) ANILIST_ANIME_CATALOG_ID else savedMode
+
     fun isAniPmAddon(id: String, name: String): Boolean =
         id == ANIPM_ADDON_ID ||
             id.contains("anipm", ignoreCase = true) ||

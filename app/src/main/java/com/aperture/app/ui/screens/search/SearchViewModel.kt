@@ -77,7 +77,8 @@ internal fun resolveActiveSearchTarget(
     activeHomeAddonId: String,
     homeCatalogMode: String,
 ): ActiveSearchTarget {
-    if (homeCatalogMode == AddonHubConfig.ANILIST_ANIME_CATALOG_ID) {
+    val catalogMode = AddonHubConfig.effectiveCatalogMode(homeCatalogMode, addons)
+    if (catalogMode == AddonHubConfig.ANILIST_ANIME_CATALOG_ID) {
         return ActiveSearchTarget(
             kind = SearchTargetKind.ANILIST_ANIME,
             addonId = AddonHubConfig.ANILIST_ANIME_CATALOG_ID,
@@ -85,7 +86,7 @@ internal fun resolveActiveSearchTarget(
             isManga = false,
         )
     }
-    if (homeCatalogMode == AddonHubConfig.ANILIST_MANGA_CATALOG_ID) {
+    if (catalogMode == AddonHubConfig.ANILIST_MANGA_CATALOG_ID) {
         return ActiveSearchTarget(
             kind = SearchTargetKind.ANILIST_MANGA,
             addonId = AddonHubConfig.ANILIST_MANGA_CATALOG_ID,
