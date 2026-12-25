@@ -99,8 +99,7 @@ class HomeViewModel @Inject constructor(
     val homeCatalogMode: StateFlow<String> = combine(
         preferencesRepository.preferences.map { it.homeCatalogMode },
         addonRepository.addons,
-        AddonHubConfig::effectiveCatalogMode,
-    )
+    ) { mode, addons -> AddonHubConfig.effectiveCatalogMode(mode, addons) }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
