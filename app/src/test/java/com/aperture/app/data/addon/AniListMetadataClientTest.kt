@@ -130,4 +130,17 @@ class AniListMetadataClientTest {
         assertEquals(1_700_000_000L, meta.nextAiringAtSec)
         assertEquals(listOf("2" to "Sequel", "6" to ""), meta.related.map { it.id to it.cornerBadge })
     }
+
+    @Test
+    fun parseDetailResponse_ignoresSeriesEpisodesAttachedToAFilm() {
+        fun raw(episodes: Int) = """
+            { "data": { "Media": { "id": 1, "type": "ANIME", "title": { "english": "Main" }, "isAdult": false,
+              "episodes": $episodes, "streamingEpisodes": [{ "title": "Episode 1 - A" }, { "title": "Episode 2 - B" }] } } }
+        """.trimIndent()
+        fun parsed(episodes: Int) =
+            AniListMetadataClient.parseDetailResponse(raw(episodes), allowNsfwContent = false, json = json)!!.streamingEpisodes.size
+
+        assertEquals(0, parsed(episodes = 1))
+        assertEquals(2, parsed(episodes = 2))
+    }
 }

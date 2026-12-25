@@ -995,6 +995,8 @@ class AniListMetadataClient @Inject constructor(
                         site = epObj.string("site").orEmpty().trim(),
                     )
                 }
+                // AniList attaches the whole series' episode list to some films and specials.
+                ?.takeUnless { it.size > 1 && obj.int("episodes") == 1 }
                 ?: emptyList()
 
             return AniListMediaMeta(
