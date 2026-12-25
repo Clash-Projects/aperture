@@ -181,4 +181,73 @@ class PlayerSeriesNavigationTest {
         assertNull(PlayerSeriesNavigation.decodeJsDetailPath("tt1234567"))
         assertNull(PlayerSeriesNavigation.decodeJsDetailPath("js::addon_1::moviebox::"))
     }
+
+    @Test
+    fun `resolveEpisodePosterUrl prefers episode thumbnail then falls back to series poster and backdrop`() {
+        val epWithThumb = EpisodeMetadata(
+            seasonNumber = 1,
+            episodeNumber = 1,
+            title = "Pilot",
+            thumbnailUrl = "https://img.example/ep1.jpg",
+        )
+        assertEquals(
+            "https://img.example/ep1.jpg",
+            PlayerSeriesNavigation.resolveEpisodePosterUrl(
+                metadata = epWithThumb,
+                seriesPosterUrl = "https://img.example/poster.jpg",
+                seriesBackdropUrl = "https://img.example/backdrop.jpg",
+            ),
+        )
+
+        val epWithoutThumb = EpisodeMetadata(
+            seasonNumber = 1,
+            episodeNumber = 2,
+            title = "Second",
+            thumbnailUrl = "",
+        )
+        assertEquals(
+            "https://img.example/poster.jpg",
+            PlayerSeriesNavigation.resolveEpisodePosterUrl(
+                metadata = epWithoutThumb,
+                seriesPosterUrl = "https://img.example/poster.jpg",
+                seriesBackdropUrl = "https://img.example/backdrop.jpg",
+            ),
+        )
+
+        assertEquals(
+            "https://img.example/backdrop.jpg",
+            PlayerSeriesNavigation.resolveEpisodePosterUrl(
+                metadata = null,
+                seriesPosterUrl = "",
+                seriesBackdropUrl = "https://img.example/backdrop.jpg",
+            ),
+        )
+
+        assertEquals(
+            "",
+            PlayerSeriesNavigation.resolveEpisodePosterUrl(
+                metadata = null,
+                seriesPosterUrl = "",
+                seriesBackdropUrl = "",
+            ),
+        )
+    }
+
+    @Test
+    fun `filterEpisodes matches episode number shorthand title and overview`() {
+        val episodes = (1..15).toList()
+        val meta = mapOf(
+            1 to EpisodeMetadata(1, 1, "Winter Is Coming", overview = "Lord Stark is summoned"),
+            2 to EpisodeMetadata(1, 2, "The Kingsroad", overview = "Heading south"),
+            12 to EpisodeMetadata(1, 12, "Baelor", overview = "A shocking turn"),
+        )
+
+        assertEquals(episodes, PlayerSeriesNavigation.filterEpisodes(episodes, meta, "   ", seasonNumber = 1))
+        assertEquals(listOf(2, 12), PlayerSeriesNavigation.filterEpisodes(episodes, meta, "2", seasonNumber = 1))
+        assertEquals(listOf(12), PlayerSeriesNavigation.filterEpisodes(episodes, meta, "E12", seasonNumber = 1))
+        assertEquals(listOf(12), PlayerSeriesNavigation.filterEpisodes(episodes, meta, "S1E12", seasonNumber = 1))
+        assertEquals(listOf(2), PlayerSeriesNavigation.filterEpisodes(episodes, meta, "kingsroad", seasonNumber = 1))
+        assertEquals(listOf(1), PlayerSeriesNavigation.filterEpisodes(episodes, meta, "stark", seasonNumber = 1))
+        assertEquals(emptyList<Int>(), PlayerSeriesNavigation.filterEpisodes(episodes, meta, "nonexistent", seasonNumber = 1))
+    }
 }

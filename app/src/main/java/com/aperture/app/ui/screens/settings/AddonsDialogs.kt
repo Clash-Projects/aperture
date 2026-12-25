@@ -470,7 +470,8 @@ internal fun RepositoryManagementDialog(
                                             if (provider.languages.isNotEmpty()) {
                                                 add(provider.languages.joinToString(", ") { it.uppercase() })
                                             }
-                                            if (provider.format.isNotBlank()) add(provider.format.uppercase())
+                                            val badgeLabel = provider.displayFormatBadge(activeRepo.resolvedEcosystem)
+                                            if (badgeLabel.isNotBlank()) add(badgeLabel)
                                         }.joinToString(" • ")
                                         Text(
                                             text = meta,
@@ -951,7 +952,8 @@ internal fun AddonSettingsAndDetailsDialog(
                                     val sub = buildList {
                                         if (prov.types.isNotEmpty()) add(prov.types.joinToString("/").uppercase())
                                         if (prov.languages.isNotEmpty()) add(prov.languages.joinToString(", ").uppercase())
-                                        if (prov.format.isNotBlank()) add(prov.format.uppercase())
+                                        val badgeLabel = prov.displayFormatBadge(ecosystem)
+                                        if (badgeLabel.isNotBlank()) add(badgeLabel)
                                     }.joinToString(" • ")
                                     if (sub.isNotBlank()) {
                                         Text(

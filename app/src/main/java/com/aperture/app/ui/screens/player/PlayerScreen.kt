@@ -1836,6 +1836,8 @@ fun PlayerScreen(
             PlayerEpisodesSidePanel(
                 visible = showEpisodesPanel,
                 seriesTitle = activePayload.title,
+                seriesPosterUrl = activePayload.posterUrl,
+                seriesBackdropUrl = activePayload.backdropUrl,
                 currentSeason = activePayload.season,
                 currentEpisode = activePayload.episode,
                 totalEpisodesInCurrentSeason = activePayload.totalEpisodesInSeason,

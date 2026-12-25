@@ -1846,10 +1846,11 @@ private fun AvailableProviderRowCard(
                         text = languageChipText(primaryLang),
                         highlighted = true,
                     )
+                    val formatBadge = provider.displayFormatBadge(ecosystem)
                     if (versionMatch.isNotBlank()) {
                         MetadataBadgePill(text = versionMatch.uppercase())
-                    } else if (provider.format.isNotBlank()) {
-                        MetadataBadgePill(text = provider.format.uppercase())
+                    } else if (formatBadge.isNotBlank()) {
+                        MetadataBadgePill(text = formatBadge)
                     }
                     if (showRepoCreatorBadge && maintainer.isNotBlank()) {
                         MetadataBadgePill(

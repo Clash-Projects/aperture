@@ -1450,9 +1450,10 @@ internal fun AddonProvidersBar(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.widthIn(max = 150.dp),
                         )
-                        if (provider.format.isNotBlank()) {
+                        val badgeLabel = provider.displayFormatBadge(addon.manifest.resolvedEcosystem)
+                        if (badgeLabel.isNotBlank()) {
                             Text(
-                                text = provider.format.uppercase(),
+                                text = badgeLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (provider.isEnabled) accent else ApertureColors.TextTertiary,
                             )
@@ -1913,9 +1914,10 @@ private fun ActiveAddonSwitcherDialog(
                                                             overflow = TextOverflow.Ellipsis,
                                                             modifier = Modifier.weight(1f, fill = false),
                                                         )
-                                                        if (provider.format.isNotBlank()) {
+                                                        val badgeLabel = provider.displayFormatBadge(manifest.resolvedEcosystem)
+                                                        if (badgeLabel.isNotBlank()) {
                                                             Text(
-                                                                text = provider.format.uppercase(),
+                                                                text = badgeLabel,
                                                                 style = MaterialTheme.typography.labelSmall,
                                                                 color = ecoColor,
                                                             )

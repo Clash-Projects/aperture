@@ -230,7 +230,12 @@ class PlayerViewModel @Inject constructor(
                         eps.associate { ep ->
                             discoveredHints[s to ep.number] = (discoveredHints[s to ep.number] ?: EpisodePlaybackHint())
                                 .copy(episodeUrl = ep.url)
-                            ep.number to EpisodeMetadata(s, ep.number, ep.title)
+                            ep.number to EpisodeMetadata(
+                                seasonNumber = s,
+                                episodeNumber = ep.number,
+                                title = ep.title,
+                                thumbnailUrl = ep.thumbnailUrl,
+                            )
                         }
                     }
                     _seasons.value = PlayerSeriesNavigation.mergeSeasons(_seasons.value, jsSeasons)
@@ -322,9 +327,13 @@ class PlayerViewModel @Inject constructor(
         if (seasonNumber <= 0) return
         val existingForSeason = _episodeMetadataBySeason.value[seasonNumber].orEmpty()
         val expectedCount = _seasons.value.firstOrNull { it.seasonNumber == seasonNumber }?.totalEpisodes ?: 0
-        val hasGoodTitles = existingForSeason.isNotEmpty() &&
-            (expectedCount <= 0 || existingForSeason.count { it.value.title.isNotBlank() } >= minOf(expectedCount, 3))
-        if (hasGoodTitles) return
+        val minNeeded = if (expectedCount > 0) minOf(expectedCount, 3) else 1
+        val hasRealTitles = existingForSeason.isNotEmpty() &&
+            existingForSeason.count { (epNum, meta) ->
+                meta.title.isNotBlank() && !meta.title.equals("Episode $epNum", ignoreCase = true)
+            } >= minNeeded
+        val hasThumbnails = existingForSeason.values.any { it.thumbnailUrl.isNotBlank() }
+        if (hasRealTitles && hasThumbnails) return
 
         val key = "${payload.subjectId}|${payload.title}|$seasonNumber"
         if (!attemptedSeasonLookups.add(key)) return

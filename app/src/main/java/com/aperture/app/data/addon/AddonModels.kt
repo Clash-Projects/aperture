@@ -211,7 +211,32 @@ data class AddonProviderEntry(
     val inlineScript: String = "",
     val maintainer: String = "",
     val isNsfw: Boolean = false,
-)
+) {
+    fun displayFormatBadge(parentEcosystem: AddonEcosystem = AddonEcosystem.OTHERS): String {
+        val clean = format.trim().lowercase(Locale.ROOT)
+        if (clean.isEmpty()) return ""
+        if (clean == "stremio") {
+            val explicitlyStremio = id.contains("stremio", ignoreCase = true) ||
+                name.contains("stremio", ignoreCase = true) ||
+                sourceUrl.contains("stremio", ignoreCase = true)
+            if (!explicitlyStremio) {
+                if (streamPath.isNotBlank() ||
+                    AddonHubConfig.isAniPmAddon(id, name) ||
+                    AddonHubConfig.isMovieBoxAddon(id, name)
+                ) {
+                    return "REST"
+                }
+                if (AddonValidator.isStaticGitManifestHost(sourceUrl)) {
+                    return "JSON"
+                }
+                if (parentEcosystem == AddonEcosystem.APERTURE) {
+                    return "APERTURE"
+                }
+            }
+        }
+        return clean.uppercase(Locale.ROOT)
+    }
+}
 
 @Serializable
 data class AddonExtractorEntry(
@@ -563,6 +588,20 @@ object AddonValidator {
     )
     private val SAFE_QUERY_KEY_REGEX = Regex("^[a-zA-Z0-9_-]{1,32}\$")
     private val SAFE_QUERY_VALUE_REGEX = Regex("^[a-zA-Z0-9._-]{1,32}\$")
+    private val STATIC_GIT_MANIFEST_HOSTS = setOf(
+        "raw.githubusercontent.com",
+        "github.com",
+        "gist.githubusercontent.com",
+        "codeberg.org",
+        "gitlab.com",
+        "bitbucket.org",
+    )
+
+    fun isStaticGitManifestHost(rawUrl: String): Boolean {
+        val parsed = rawUrl.trim().toHttpUrlOrNull() ?: return false
+        val host = parsed.host.lowercase(Locale.ROOT).trimEnd('.')
+        return host in STATIC_GIT_MANIFEST_HOSTS
+    }
 
     fun normalizeManifestInputUrl(rawUrl: String): String {
         val trimmed = rawUrl.trim()

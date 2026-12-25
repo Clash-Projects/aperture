@@ -2,8 +2,10 @@ package com.aperture.app.ui.screens.player
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,24 +38,31 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,8 +73,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,6 +97,8 @@ import com.aperture.app.ui.theme.ApertureColors
 fun PlayerEpisodesSidePanel(
     visible: Boolean,
     seriesTitle: String,
+    seriesPosterUrl: String = "",
+    seriesBackdropUrl: String = "",
     currentSeason: Int,
     currentEpisode: Int,
     totalEpisodesInCurrentSeason: Int,
@@ -101,7 +116,12 @@ fun PlayerEpisodesSidePanel(
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val uiScale = LocalPlayerUiScale.current.factor
     val allowNsfw = LocalAllowNsfw.current
+    val focusManager = LocalFocusManager.current
     val closeFocusRequester = remember { FocusRequester() }
+    val searchFocusRequester = remember { FocusRequester() }
+
+    var isSearchVisible by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
 
     val effectiveSeasons = remember(seasons, currentSeason, currentEpisode, totalEpisodesInCurrentSeason) {
         if (seasons.isNotEmpty()) {
@@ -152,11 +172,20 @@ fun PlayerEpisodesSidePanel(
         (1..maxKnown).toList()
     }
 
+    val filteredEpisodeNumbers = remember(episodeNumbers, seasonMeta, searchQuery, browsedSeason) {
+        PlayerSeriesNavigation.filterEpisodes(
+            episodeNumbers = episodeNumbers,
+            seasonMeta = seasonMeta,
+            query = searchQuery,
+            seasonNumber = browsedSeason,
+        )
+    }
+
     val episodeListState = rememberLazyListState()
 
     LaunchedEffect(visible) {
         if (visible) {
-            val targetIdx = if (browsedSeason == currentSeason) {
+            val targetIdx = if (browsedSeason == currentSeason && searchQuery.isBlank()) {
                 (currentEpisode - 2).coerceAtLeast(0)
             } else {
                 0
@@ -165,18 +194,33 @@ fun PlayerEpisodesSidePanel(
             if (isTv) {
                 runCatching { closeFocusRequester.requestFocus() }
             }
+        } else {
+            isSearchVisible = false
+            searchQuery = ""
+        }
+    }
+
+    LaunchedEffect(isSearchVisible) {
+        if (isSearchVisible && visible) {
+            runCatching { searchFocusRequester.requestFocus() }
         }
     }
 
     LaunchedEffect(browsedSeason) {
         if (visible) {
             onSelectSeason(browsedSeason)
-            val targetIdx = if (browsedSeason == currentSeason) {
+            val targetIdx = if (browsedSeason == currentSeason && searchQuery.isBlank()) {
                 (currentEpisode - 2).coerceAtLeast(0)
             } else {
                 0
             }
             runCatching { episodeListState.scrollToItem(targetIdx) }
+        }
+    }
+
+    LaunchedEffect(searchQuery) {
+        if (visible && searchQuery.isNotBlank()) {
+            runCatching { episodeListState.scrollToItem(0) }
         }
     }
 
@@ -294,25 +338,121 @@ fun PlayerEpisodesSidePanel(
                             }
                         }
 
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .focusRequester(closeFocusRequester)
-                                .apertureFocusRing(shape = CircleShape, borderWidth = 2.5.dp)
-                                .testTag("player_episodes_close_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close episodes panel",
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp),
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = {
+                                    if (isSearchVisible) {
+                                        isSearchVisible = false
+                                        searchQuery = ""
+                                        focusManager.clearFocus()
+                                    } else {
+                                        isSearchVisible = true
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isSearchVisible) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+                                    )
+                                    .apertureFocusRing(shape = CircleShape, borderWidth = 2.5.dp)
+                                    .testTag("player_episodes_search_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = if (isSearchVisible) "Close episode search" else "Search episodes",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .focusRequester(closeFocusRequester)
+                                    .apertureFocusRing(shape = CircleShape, borderWidth = 2.5.dp)
+                                    .testTag("player_episodes_close_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close episodes panel",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
                         }
                     }
 
+                    // Expandable Episode Search Field
+                    AnimatedVisibility(
+                        visible = isSearchVisible,
+                        enter = expandVertically(animationSpec = tween(180)) + fadeIn(animationSpec = tween(160)),
+                        exit = shrinkVertically(animationSpec = tween(160)) + fadeOut(animationSpec = tween(120)),
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            placeholder = {
+                                Text(
+                                    text = "Search episode # or title…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ApertureColors.TextTertiary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = ApertureColors.TextSecondary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            trailingIcon = if (searchQuery.isNotEmpty()) {
+                                {
+                                    IconButton(
+                                        onClick = { searchQuery = "" },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("player_episodes_search_clear"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Clear episode search",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
+                            shape = RoundedCornerShape(14.dp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Color.White.copy(alpha = 0.72f),
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
+                                focusedContainerColor = Color.White.copy(alpha = 0.08f),
+                                unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
+                                cursorColor = Color.White,
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                .focusRequester(searchFocusRequester)
+                                .testTag("player_episodes_search_input"),
+                        )
+                    }
+
                     // Next Episode Quick Action Card
-                    if (nextTarget != null) {
+                    if (nextTarget != null && searchQuery.isBlank()) {
                         val (nextSeason, nextEp) = nextTarget
                         val nextMetaTitle = episodeMetadataBySeason[nextSeason]?.get(nextEp)?.title
                         val isSwitchingNext = switchingTarget == (nextSeason to nextEp)
@@ -467,40 +607,82 @@ fun PlayerEpisodesSidePanel(
                     }
 
                     // Episodes List
-                    LazyColumn(
-                        state = episodeListState,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                    ) {
-                        itemsIndexed(
-                            items = episodeNumbers,
-                            key = { _, epNum -> "drawer_s${browsedSeason}_ep${epNum}" },
-                        ) { _, epNum ->
-                            val epMeta = seasonMeta[epNum]
-                            val epProgress = progressByEpisode[browsedSeason to epNum]
-                            val isPlayingThis = browsedSeason == currentSeason && epNum == currentEpisode
-                            val isNextUp = nextTarget == (browsedSeason to epNum)
-                            val isSwitchingThis = switchingTarget == (browsedSeason to epNum)
+                    if (filteredEpisodeNumbers.isEmpty() && searchQuery.isNotBlank()) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .padding(horizontal = 24.dp),
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = ApertureColors.TextTertiary,
+                                    modifier = Modifier.size(28.dp),
+                                )
+                                Text(
+                                    text = "No matching episodes in ${PlayerSeriesNavigation.formatSeasonLabel(browsedSeason)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ApertureColors.TextSecondary,
+                                    textAlign = TextAlign.Center,
+                                )
+                                TextButton(
+                                    onClick = { searchQuery = "" },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("player_episodes_search_reset"),
+                                ) {
+                                    Text(
+                                        text = "Clear search",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            state = episodeListState,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        ) {
+                            itemsIndexed(
+                                items = filteredEpisodeNumbers,
+                                key = { _, epNum -> "drawer_s${browsedSeason}_ep${epNum}" },
+                            ) { _, epNum ->
+                                val epMeta = seasonMeta[epNum]
+                                val epProgress = progressByEpisode[browsedSeason to epNum]
+                                val isPlayingThis = browsedSeason == currentSeason && epNum == currentEpisode
+                                val isNextUp = nextTarget == (browsedSeason to epNum)
+                                val isSwitchingThis = switchingTarget == (browsedSeason to epNum)
 
-                            PlayerEpisodeDrawerRow(
-                                episodeNumber = epNum,
-                                metadata = epMeta,
-                                progress = epProgress,
-                                isPlaying = isPlayingThis,
-                                isNextUp = isNextUp,
-                                isSwitching = isSwitchingThis,
-                                enabled = switchingTarget == null,
-                                allowNsfwImages = allowNsfw,
-                                onClick = {
-                                    if (!isPlayingThis) {
-                                        onSelectEpisode(browsedSeason, epNum)
-                                    }
-                                },
-                                modifier = Modifier.testTag("player_drawer_episode_${browsedSeason}_${epNum}"),
-                            )
+                                PlayerEpisodeDrawerRow(
+                                    episodeNumber = epNum,
+                                    metadata = epMeta,
+                                    seriesPosterUrl = seriesPosterUrl,
+                                    seriesBackdropUrl = seriesBackdropUrl,
+                                    progress = epProgress,
+                                    isPlaying = isPlayingThis,
+                                    isNextUp = isNextUp,
+                                    isSwitching = isSwitchingThis,
+                                    enabled = switchingTarget == null,
+                                    allowNsfwImages = allowNsfw,
+                                    onClick = {
+                                        if (!isPlayingThis) {
+                                            onSelectEpisode(browsedSeason, epNum)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("player_drawer_episode_${browsedSeason}_${epNum}"),
+                                )
+                            }
                         }
                     }
                 }
@@ -513,6 +695,8 @@ fun PlayerEpisodesSidePanel(
 private fun PlayerEpisodeDrawerRow(
     episodeNumber: Int,
     metadata: EpisodeMetadata?,
+    seriesPosterUrl: String,
+    seriesBackdropUrl: String,
     progress: WatchProgressEntity?,
     isPlaying: Boolean,
     isNextUp: Boolean,
@@ -529,7 +713,14 @@ private fun PlayerEpisodeDrawerRow(
         0f
     }
     val episodeTitle = metadata?.title?.takeIf { it.isNotBlank() } ?: "Episode $episodeNumber"
-    val showThumb = allowNsfwImages && !metadata?.thumbnailUrl.isNullOrBlank()
+    val resolvedPosterUrl = remember(metadata?.thumbnailUrl, seriesPosterUrl, seriesBackdropUrl) {
+        PlayerSeriesNavigation.resolveEpisodePosterUrl(
+            metadata = metadata,
+            seriesPosterUrl = seriesPosterUrl,
+            seriesBackdropUrl = seriesBackdropUrl,
+        )
+    }
+    val showPoster = allowNsfwImages && resolvedPosterUrl.isNotBlank()
 
     Surface(
         shape = rowShape,
@@ -548,7 +739,7 @@ private fun PlayerEpisodeDrawerRow(
         ),
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
+            .heightIn(min = 68.dp)
             .apertureFocusRing(shape = rowShape, borderWidth = 2.dp)
             .clip(rowShape)
             .clickable(enabled = enabled, onClick = onClick),
@@ -561,26 +752,43 @@ private fun PlayerEpisodeDrawerRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (showThumb) {
+                if (showPoster) {
                     Box(
                         modifier = Modifier
-                            .width(88.dp)
-                            .height(50.dp)
+                            .width(92.dp)
+                            .height(54.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(ApertureColors.CharcoalElevated),
                     ) {
+                        Text(
+                            text = episodeNumber.toString(),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White.copy(alpha = 0.45f),
+                            modifier = Modifier.align(Alignment.Center),
+                        )
                         AsyncImage(
-                            model = metadata?.thumbnailUrl,
-                            contentDescription = "Episode $episodeNumber thumbnail",
+                            model = resolvedPosterUrl,
+                            contentDescription = "Episode $episodeNumber poster",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        0.35f to Color.Transparent,
+                                        1f to Color.Black.copy(alpha = 0.65f),
+                                    ),
+                                ),
                         )
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .padding(4.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(Color.Black.copy(alpha = 0.78f))
+                                .background(Color.Black.copy(alpha = 0.82f))
                                 .padding(horizontal = 5.dp, vertical = 2.dp),
                         ) {
                             Text(

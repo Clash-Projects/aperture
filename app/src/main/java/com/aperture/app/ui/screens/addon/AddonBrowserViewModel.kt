@@ -1706,6 +1706,7 @@ class AddonBrowserViewModel @Inject constructor(
                                     seasonNumber = s,
                                     episodeNumber = ep.number,
                                     title = ep.title,
+                                    thumbnailUrl = ep.thumbnailUrl,
                                 )
                             }
                         }.toMutableMap()

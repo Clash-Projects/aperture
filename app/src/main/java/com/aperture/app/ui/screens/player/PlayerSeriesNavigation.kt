@@ -153,4 +153,51 @@ internal object PlayerSeriesNavigation {
         if (rawUrl.isBlank()) return null
         return Triple(addonId, providerId, rawUrl)
     }
+
+    /**
+     * Resolves the best poster/thumbnail URL for an episode row, preferring the episode's own
+     * thumbnail and falling back to the series poster or backdrop so episodes always display artwork.
+     */
+    fun resolveEpisodePosterUrl(
+        metadata: EpisodeMetadata?,
+        seriesPosterUrl: String,
+        seriesBackdropUrl: String,
+    ): String {
+        val epThumb = metadata?.thumbnailUrl?.trim().orEmpty()
+        if (epThumb.isNotBlank()) return epThumb
+        val poster = seriesPosterUrl.trim()
+        if (poster.isNotBlank()) return poster
+        return seriesBackdropUrl.trim()
+    }
+
+    /**
+     * Filters episode numbers against a search query matching episode number, shorthand tags
+     * (e.g. "E12", "S2E12", "Episode 12"), title, or overview.
+     */
+    fun filterEpisodes(
+        episodeNumbers: List<Int>,
+        seasonMeta: Map<Int, EpisodeMetadata>,
+        query: String,
+        seasonNumber: Int = 1,
+    ): List<Int> {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return episodeNumbers
+        val lower = trimmed.lowercase()
+        val compact = lower.replace(Regex("""\s+"""), "")
+        return episodeNumbers.filter { epNum ->
+            val epStr = epNum.toString()
+            val meta = seasonMeta[epNum]
+            val numberMatch = epStr.contains(lower) ||
+                "e$epStr" == compact ||
+                "ep$epStr" == compact ||
+                "episode$epStr" == compact ||
+                "s${seasonNumber}e$epStr" == compact ||
+                "e$epStr".contains(compact) ||
+                "s${seasonNumber}e$epStr".contains(compact)
+            if (numberMatch) return@filter true
+            val titleMatch = meta?.title?.contains(trimmed, ignoreCase = true) == true
+            val overviewMatch = meta?.overview?.contains(trimmed, ignoreCase = true) == true
+            titleMatch || overviewMatch
+        }
+    }
 }

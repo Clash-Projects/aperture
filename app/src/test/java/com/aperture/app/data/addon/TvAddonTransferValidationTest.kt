@@ -106,6 +106,69 @@ class TvAddonTransferValidationTest {
             "https://raw.githubusercontent.com/Ayush9942/Aperture-addons-/main/addons/moviebox/logo.png",
             parsed.providers[0].logoUrl,
         )
+        assertEquals("rest", parsed.providers[0].format)
+        assertEquals("REST", parsed.providers[0].displayFormatBadge(parsed.resolvedEcosystem))
+        assertEquals("rest", parsed.providers[1].format)
+        assertEquals("REST", parsed.providers[1].displayFormatBadge(parsed.resolvedEcosystem))
+        assertTrue("rest_embed" !in parsed.providers[1].types)
         assertEquals(setOf(AddonContentCategory.ANIME), parsed.providers[1].supportedCategories(parsed))
+    }
+
+    @Test
+    fun detectProviderFormat_andDisplayBadge_doNotLabelApertureOrGitHubManifestsAsStremio() {
+        val repoJson = """
+            {
+              "id": "com.aperture.addons.official",
+              "name": "Aperture Official Addons Repo",
+              "ecosystem": "aperture",
+              "addons": [
+                {
+                  "id": "hdhub4u",
+                  "name": "HDHub4u",
+                  "manifestUrl": "https://raw.githubusercontent.com/Ayush9942/Aperture-addons-/main/addons/hdhub4u/manifest.json"
+                },
+                {
+                  "id": "anipm_js",
+                  "name": "Anipm Redesign",
+                  "manifestUrl": "https://raw.githubusercontent.com/Ayush9942/Aperture-addons-/main/addons/anipm/plugin.js"
+                },
+                {
+                  "id": "stremio_live",
+                  "name": "Cinemeta",
+                  "manifestUrl": "https://v3-cinemeta.strem.io/manifest.json"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = AddonManifestParser.parse(
+            rawJson = repoJson,
+            sourceUrl = "https://raw.githubusercontent.com/Ayush9942/Aperture-addons-/main/repo.json",
+            json = Json { ignoreUnknownKeys = true },
+        ).getOrThrow()
+
+        assertEquals(AddonEcosystem.APERTURE, parsed.resolvedEcosystem)
+        assertEquals("json", parsed.providers[0].format)
+        assertEquals("JSON", parsed.providers[0].displayFormatBadge(parsed.resolvedEcosystem))
+        assertEquals("js", parsed.providers[1].format)
+        assertEquals("JS", parsed.providers[1].displayFormatBadge(parsed.resolvedEcosystem))
+        assertEquals("stremio", parsed.providers[2].format)
+        assertEquals("STREMIO", parsed.providers[2].displayFormatBadge(AddonEcosystem.STREMIO))
+
+        // Legacy persisted "stremio" format on already-installed entries is normalized for display
+        val legacyStaticGit = AddonProviderEntry(
+            id = "multimovies",
+            name = "MultiMovies",
+            sourceUrl = "https://raw.githubusercontent.com/Ayush9942/Aperture-addons-/main/addons/multimovies/manifest.json",
+            format = "stremio",
+        )
+        assertEquals("JSON", legacyStaticGit.displayFormatBadge(AddonEcosystem.APERTURE))
+
+        val legacyApertureCustomDomain = AddonProviderEntry(
+            id = "vegamovies",
+            name = "VegaMovies",
+            sourceUrl = "https://vegamovies.example.com/manifest.json",
+            format = "stremio",
+        )
+        assertEquals("APERTURE", legacyApertureCustomDomain.displayFormatBadge(AddonEcosystem.APERTURE))
     }
 }

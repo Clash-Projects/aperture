@@ -1232,7 +1232,8 @@ private fun ProviderPackOverview(
                             overflow = TextOverflow.Ellipsis,
                         )
                         val metaLine = buildList {
-                            if (prov.format.isNotBlank()) add(prov.format.uppercase())
+                            val badgeLabel = prov.displayFormatBadge(addon.manifest.resolvedEcosystem)
+                            if (badgeLabel.isNotBlank()) add(badgeLabel)
                             if (prov.types.isNotEmpty()) add(prov.types.joinToString(" • ") { it.replaceFirstChar { c -> c.uppercase() } })
                             if (prov.languages.isNotEmpty()) add(prov.languages.joinToString(", ").uppercase())
                         }.joinToString(" · ")

@@ -69,9 +69,31 @@ object AddonManifestParser {
         }
 
         val inferredBaseUrl = resolveBaseUrlOrFallback(obj, sourceUrl)
+        val preMaintainer = extractMaintainer(obj, sourceUrl)
+        val preName = ((obj["name"] as? JsonPrimitive)?.contentOrNull
+            ?: (obj["title"] as? JsonPrimitive)?.contentOrNull
+            ?: (obj["internalName"] as? JsonPrimitive)?.contentOrNull)
+            ?.trim()
+            .orEmpty()
+        val preId = ((obj["id"] as? JsonPrimitive)?.contentOrNull
+            ?: (obj["internalName"] as? JsonPrimitive)?.contentOrNull)
+            ?.trim()
+            .orEmpty()
+        val preEcosystem = AddonEcosystem.detect(
+            explicitEcosystem = explicitEcosystem,
+            type = rawType,
+            id = preId,
+            name = preName,
+            description = (obj["description"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty(),
+            baseUrl = inferredBaseUrl,
+            sourceUrl = sourceUrl,
+            maintainer = preMaintainer,
+        ).takeIf { it != AddonEcosystem.OTHERS }?.key.orEmpty()
         val combinedProviders = parseProviderEntries(
             elem = obj["providers"] ?: obj["scrapers"] ?: obj["plugins"] ?: obj["sources"] ?: obj["addons"],
             fallbackBaseUrl = inferredBaseUrl,
+            defaultMaintainer = preMaintainer,
+            defaultEcosystem = preEcosystem,
         )
         val pluginListUrls = parseStringArray(obj["pluginLists"])
             .mapNotNull { resolveRelativeOrAbsoluteUrl(it, inferredBaseUrl) }
@@ -289,7 +311,7 @@ object AddonManifestParser {
             looksLikeLegado -> parseLegadoBookSourceEntries(array, repoMaintainer)
             looksLikeKeiyoushiOrAniyomi -> parseKeiyoushiAniyomiEntries(array, baseFromSource.orEmpty(), sourceUrl, repoMaintainer)
             looksLikeMangayomi -> parseMangayomiEntries(array, baseFromSource.orEmpty(), repoMaintainer)
-            else -> parseProviderEntries(array, baseFromSource.orEmpty(), repoMaintainer)
+            else -> parseProviderEntries(array, baseFromSource.orEmpty(), repoMaintainer, ecosystemHint)
         }
         if (parsedProviders.isEmpty()) {
             return Result.failure(IllegalArgumentException("Provider list is empty or contains no valid providers."))
@@ -419,7 +441,16 @@ object AddonManifestParser {
                 .map { it.lowercase(Locale.ROOT) }
                 .distinct()
             val singleLang = listOfNotNull((obj["language"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() })
-            val format = detectProviderFormat(singleScriptUrl, inferredBaseUrl)
+            val rawObjType = (obj["type"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val format = detectProviderFormat(
+                urlOrPath = singleScriptUrl.ifBlank { sourceUrl },
+                streamPath = "",
+                entryType = rawObjType,
+                entryEcosystem = explicitEcosystem,
+                parentEcosystem = explicitEcosystem,
+                hasEndpoints = obj.containsKey("endpoints"),
+                hasStremioKeys = obj.containsKey("resources") || obj.containsKey("catalogs"),
+            )
             listOf(
                 AddonProviderEntry(
                     id = rawId,
@@ -836,8 +867,16 @@ object AddonManifestParser {
         elem: JsonElement?,
         fallbackBaseUrl: String = "",
         defaultMaintainer: String = "",
+        defaultEcosystem: String = "",
     ): List<AddonProviderEntry> {
         val arr = elem as? JsonArray ?: return emptyList()
+        val protocolTypes = setOf(
+            "rest_direct",
+            "rest_embed",
+            "stremio_http",
+            "provider_repo",
+            "js_plugin",
+        )
         return arr.mapNotNull { entry ->
             when (entry) {
                 is JsonPrimitive -> {
@@ -859,11 +898,20 @@ object AddonManifestParser {
                         ?: (entry["internalName"] as? JsonPrimitive)?.contentOrNull)
                         ?.trim()
                         .orEmpty()
+                    val entryProtocolType = (entry["type"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                    val entryEcosystem = ((entry["ecosystem"] as? JsonPrimitive)?.contentOrNull
+                        ?: (entry["platform"] as? JsonPrimitive)?.contentOrNull
+                        ?: (entry["sourceType"] as? JsonPrimitive)?.contentOrNull
+                        ?: (entry["client"] as? JsonPrimitive)?.contentOrNull)
+                        ?.trim()
+                        .orEmpty()
                     val pTypes = (parseStringArray(entry["types"]) +
                         parseStringArray(entry["tvTypes"]) +
                         parseStringArray(entry["supportedTypes"]) +
                         listOfNotNull(
-                            (entry["type"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
+                            entryProtocolType.takeIf {
+                                it.isNotEmpty() && it.lowercase(Locale.ROOT) !in protocolTypes
+                            },
                         ))
                         .map { it.lowercase(Locale.ROOT) }
                         .distinct()
@@ -903,8 +951,20 @@ object AddonManifestParser {
                     val enabledFlag = (entry["enabled"] as? JsonPrimitive)?.booleanOrNull
                         ?: (((entry["status"] as? JsonPrimitive)?.intOrNull ?: 1) != 0)
                     val explicitFormat = (entry["format"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                    val hasEndpoints = entry.containsKey("endpoints")
+                    val hasStremioKeys = entry.containsKey("resources") ||
+                        entry.containsKey("catalogs") ||
+                        entry.containsKey("idPrefixes")
                     val detectedFormat = explicitFormat.ifBlank {
-                        detectProviderFormat(resolvedEntryUrl.ifBlank { rawEntryUrl }, streamPath)
+                        detectProviderFormat(
+                            urlOrPath = resolvedEntryUrl.ifBlank { rawEntryUrl },
+                            streamPath = streamPath,
+                            entryType = entryProtocolType,
+                            entryEcosystem = entryEcosystem,
+                            parentEcosystem = defaultEcosystem,
+                            hasEndpoints = hasEndpoints,
+                            hasStremioKeys = hasStremioKeys,
+                        )
                     }
                     val explicitScriptFormat = (entry["scriptFormat"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
                     val detectedScriptFormat = explicitScriptFormat.ifBlank {
@@ -942,13 +1002,35 @@ object AddonManifestParser {
         }.distinctBy { it.id.ifBlank { it.name.lowercase(Locale.ROOT) } }
     }
 
-    private fun detectProviderFormat(urlOrPath: String, streamPath: String = ""): String {
-        val clean = urlOrPath.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+    internal fun detectProviderFormat(
+        urlOrPath: String,
+        streamPath: String = "",
+        entryType: String = "",
+        entryEcosystem: String = "",
+        parentEcosystem: String = "",
+        hasEndpoints: Boolean = false,
+        hasStremioKeys: Boolean = false,
+    ): String {
+        val trimmedUrl = urlOrPath.trim()
+        val clean = trimmedUrl.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+        val cleanType = entryType.trim().uppercase(Locale.ROOT)
+        val eco = AddonEcosystem.fromKey(entryEcosystem)
+            ?: AddonEcosystem.fromKey(parentEcosystem)
         return when {
-            clean.endsWith(".js") -> "js"
+            clean.endsWith(".js") || cleanType == "JS_PLUGIN" -> "js"
             clean.endsWith(".cs3") || clean.endsWith(".apk") -> "cs3"
-            streamPath.isNotBlank() -> "rest"
-            clean.endsWith("/manifest.json") -> "stremio"
+            cleanType == AddonManifest.TYPE_REST_DIRECT ||
+                cleanType == AddonManifest.TYPE_REST_EMBED ||
+                streamPath.isNotBlank() ||
+                hasEndpoints -> "rest"
+            cleanType == AddonManifest.TYPE_STREMIO_HTTP ||
+                hasStremioKeys ||
+                trimmedUrl.startsWith("stremio://", ignoreCase = true) -> "stremio"
+            clean.endsWith("/manifest.json") -> when {
+                AddonValidator.isStaticGitManifestHost(trimmedUrl) -> "json"
+                eco == AddonEcosystem.STREMIO -> "stremio"
+                else -> "stremio"
+            }
             clean.isNotBlank() -> "json"
             else -> "http"
         }

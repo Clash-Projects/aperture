@@ -86,6 +86,7 @@ data class JsEpisodeItem(
     val number: Int,
     val url: String,
     val season: Int = 1,
+    val thumbnailUrl: String = "",
 )
 
 data class JsMediaDetail(
@@ -2303,12 +2304,20 @@ class NuvioJsRunner @Inject constructor(
                         ?: (idx + 1)
                     val epTitle = epTitleRaw.ifBlank { "Episode $rawNum" }
                     val epId = epObj.str("id", "url", "href", "path").ifBlank { epUrl }
+                    val rawThumb = epObj.str("thumbnail", "still", "image", "imageURL", "poster", "cover", "img")
+                    val epThumb = when {
+                        rawThumb.startsWith("https://", ignoreCase = true) ||
+                            rawThumb.startsWith("http://", ignoreCase = true) -> rawThumb
+                        rawThumb.startsWith("//") -> "https:$rawThumb"
+                        else -> ""
+                    }
                     JsEpisodeItem(
                         id = epId,
                         title = epTitle,
                         number = rawNum.coerceAtLeast(1),
                         url = epUrl,
                         season = inferredSeason.coerceAtLeast(1),
+                        thumbnailUrl = epThumb,
                     )
                 }
             }

@@ -1716,10 +1716,38 @@ class AddonRepository @Inject constructor(
         return """{"id":"$safeId","name":"$baseTitle","version":"1.0.0","ecosystem":"$ecosystem","type":"PROVIDER_REPO","baseUrl":"https://addons.aperture.local","providers":[{"id":"$safeId","name":"$baseTitle","format":"$formatTag","types":["${if (isApk) "manga" else "movie"}"]}]}"""
     }
 
+    private fun normalizeProviderEntryFormat(provider: AddonProviderEntry): AddonProviderEntry {
+        if (!provider.format.equals("stremio", ignoreCase = true)) return provider
+        val explicitlyStremio = provider.id.contains("stremio", ignoreCase = true) ||
+            provider.name.contains("stremio", ignoreCase = true) ||
+            provider.sourceUrl.contains("stremio", ignoreCase = true)
+        if (explicitlyStremio) return provider
+        return when {
+            provider.streamPath.isNotBlank() ||
+                AddonHubConfig.isAniPmAddon(provider.id, provider.name) ||
+                AddonHubConfig.isMovieBoxAddon(provider.id, provider.name) ->
+                provider.copy(format = "rest")
+            AddonValidator.isStaticGitManifestHost(provider.sourceUrl) ->
+                provider.copy(format = "json")
+            else -> provider
+        }
+    }
+
     private fun decodeAddons(raw: String): List<InstalledAddon> {
         if (raw.isBlank()) return emptyList()
         return runCatching {
-            json.decodeFromString<List<InstalledAddon>>(raw)
+            json.decodeFromString<List<InstalledAddon>>(raw).map { addon ->
+                val providers = addon.manifest.providers
+                if (providers.any { it.format.equals("stremio", ignoreCase = true) }) {
+                    addon.copy(
+                        manifest = addon.manifest.copy(
+                            providers = providers.map(::normalizeProviderEntryFormat),
+                        ),
+                    )
+                } else {
+                    addon
+                }
+            }
         }.getOrDefault(emptyList())
     }
 
@@ -1729,7 +1757,17 @@ class AddonRepository @Inject constructor(
     private fun decodeRepositories(raw: String): List<SavedAddonRepository> {
         if (raw.isBlank()) return emptyList()
         return runCatching {
-            json.decodeFromString<List<SavedAddonRepository>>(raw)
+            json.decodeFromString<List<SavedAddonRepository>>(raw).map { repo ->
+                val nextProviders = repo.providers.map(::normalizeProviderEntryFormat)
+                val nextManifest = repo.manifest?.let { m ->
+                    if (m.providers.any { it.format.equals("stremio", ignoreCase = true) }) {
+                        m.copy(providers = m.providers.map(::normalizeProviderEntryFormat))
+                    } else {
+                        m
+                    }
+                }
+                repo.copy(providers = nextProviders, manifest = nextManifest)
+            }
         }.getOrDefault(emptyList())
     }
 
