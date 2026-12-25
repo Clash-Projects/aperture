@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -65,7 +66,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,6 +99,7 @@ import com.aperture.app.domain.model.PlayerTarget
 import com.aperture.app.ui.components.ApertureBrandMark
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalSubtleBlur
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.ProfileAvatar
@@ -119,9 +120,16 @@ import com.aperture.app.ui.screens.search.SearchScreen
 import com.aperture.app.ui.screens.settings.SettingsScreen
 import com.aperture.app.ui.theme.ApertureColors
 import com.aperture.app.ui.theme.ApertureMotion
-import kotlinx.coroutines.launch
+import dev.chrisbanes.haze.HazeDefaults
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 private const val ROUTE_MAIN_TABS = "main_tabs"
 
@@ -513,6 +521,7 @@ fun ApertureNavHost(
                 }
             }
 
+            val hazeState = rememberHazeState(blurEnabled = LocalSubtleBlur.current && HazeDefaults.blurEnabled())
             if (useSideRail) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     if (showBottomBar) {
@@ -534,6 +543,7 @@ fun ApertureNavHost(
                     bottomBar = {
                         if (showBottomBar) {
                             ApertureGlassNavigationBar(
+                                hazeState = hazeState,
                                 pagerState = pagerState,
                                 accountSession = accountSession,
                                 onSelect = ::navigateToTopDestination,
@@ -541,7 +551,7 @@ fun ApertureNavHost(
                         }
                     },
                 ) { _ ->
-                    navHostContent(Modifier.fillMaxSize())
+                    navHostContent(Modifier.fillMaxSize().hazeSource(hazeState))
                 }
             }
 
@@ -758,8 +768,18 @@ private fun ApertureGlassNavigationRail(
     }
 }
 
+// Blurs on Android 12+; older versions get the nearly solid fallback tint.
+private val DockHaze = HazeStyle(
+    backgroundColor = Color(0xFF0D0E12),
+    tints = listOf(HazeTint(Color(0x7A0D0E12))),
+    blurRadius = 28.dp,
+    noiseFactor = 0f,
+    fallbackTint = HazeTint(Color(0xE60D0E12)),
+)
+
 @Composable
 private fun ApertureGlassNavigationBar(
+    hazeState: HazeState,
     pagerState: PagerState,
     accountSession: AccountSessionState,
     onSelect: (TopDestination) -> Unit,
@@ -785,8 +805,8 @@ private fun ApertureGlassNavigationBar(
         Brush.verticalGradient(
             colors = listOf(
                 Color.Transparent,
-                pureBlackColor.copy(alpha = if (useGlassUi) 0.56f else 0.72f),
-                pureBlackColor.copy(alpha = if (useGlassUi) 0.84f else 0.90f),
+                pureBlackColor.copy(alpha = if (useGlassUi) 0.34f else 0.72f),
+                pureBlackColor.copy(alpha = if (useGlassUi) 0.72f else 0.90f),
             ),
         )
     }
@@ -858,7 +878,7 @@ private fun ApertureGlassNavigationBar(
                         spotColor = Color.Black.copy(alpha = 0.72f),
                     )
                     .clip(CircleShape)
-                    .background(Color(0x940D0E12), CircleShape)
+                    .hazeEffect(hazeState, DockHaze)
                     .background(dockGlassFill, shape = CircleShape)
                     .border(width = 1.dp, brush = dockGlassBorder, shape = CircleShape)
             } else {
@@ -914,9 +934,8 @@ private fun ApertureGlassNavigationBar(
                     .aperturePressScale(interactionSource = searchInteraction, pressedScale = 0.90f)
                     .apertureFocusRing(shape = searchShape, focusedScale = 1.04f)
                     .clip(searchShape)
-                    .background(
-                        color = if (useGlassUi) Color(0x940D0E12) else Color(0xEB0E0E12),
-                        shape = searchShape,
+                    .then(
+                        if (useGlassUi) Modifier.hazeEffect(hazeState, DockHaze) else Modifier.background(Color(0xEB0E0E12)),
                     )
                     .then(
                         if (useGlassUi) {
