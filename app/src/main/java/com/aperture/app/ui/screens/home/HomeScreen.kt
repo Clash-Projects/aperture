@@ -247,19 +247,6 @@ fun HomeScreen(
             baseName
         }
     }.orEmpty()
-    val loadedAddonBarProviders = remember(activeHomeAddon, installedAddons) {
-        buildList {
-            val active = activeHomeAddon
-            if (active != null && active.manifest.resolvedProviders.isNotEmpty()) {
-                active.manifest.resolvedProviders.forEach { add(active to it) }
-            }
-            installedAddons.forEach { addon ->
-                if (addon.isEnabled && addon.manifest.id != active?.manifest?.id && addon.manifest.resolvedProviders.isNotEmpty()) {
-                    addon.manifest.resolvedProviders.forEach { add(addon to it) }
-                }
-            }
-        }
-    }
     val activeAddonLogoRes = activeHomeAddon?.manifest?.let { manifest ->
         when {
             AddonHubConfig.isMovieBoxAddon(manifest.id, manifest.name) -> R.drawable.ic_aperture_logo
@@ -444,19 +431,6 @@ fun HomeScreen(
                                         )
                                     }
                                 }
-                            }
-                        }
-
-                        // Loaded Providers Strip within active multi-provider addons (Nuvio / CloudStream / Stremio)
-                        if (loadedAddonBarProviders.isNotEmpty()) {
-                            item(key = "addon_providers_bar") {
-                                AddonProvidersBar(
-                                    entries = loadedAddonBarProviders,
-                                    onToggleProvider = { addonId, provider ->
-                                        viewModel.setProviderEnabled(addonId, provider.id, !provider.isEnabled)
-                                    },
-                                    onOpenAddonBar = { showAddonSwitcher = true },
-                                )
                             }
                         }
 
