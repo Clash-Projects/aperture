@@ -404,6 +404,7 @@ class AniListMetadataClient @Inject constructor(
             includeStatus = !statusIn.isNullOrEmpty(),
             includeFormatNot = !formatNot.isNullOrBlank(),
             includeAdultFilter = !allowNsfwContent,
+            minPopularity = if (sort == SORT_NEW_RELEASES) NEW_RELEASE_MIN_POPULARITY else null,
         )
 
         val variables = buildJsonObject {
@@ -488,6 +489,9 @@ class AniListMetadataClient @Inject constructor(
         const val SORT_POPULAR = "POPULARITY_DESC"
         const val SORT_NEW_RELEASES = "START_DATE_DESC"
         const val SORT_SCORE = "SCORE_DESC"
+
+        // Sorting by date alone starts with obscure entries whose dates AniList does not know.
+        private const val NEW_RELEASE_MIN_POPULARITY = 1000
         const val SORT_SEARCH_MATCH = "SEARCH_MATCH"
 
         val ANIME_SORT_OPTIONS: List<Pair<String, String>> = listOf(
@@ -742,6 +746,7 @@ class AniListMetadataClient @Inject constructor(
             includeStatus: Boolean,
             includeFormatNot: Boolean,
             includeAdultFilter: Boolean,
+            minPopularity: Int? = null,
         ): String {
             val varDefs = mutableListOf(
                 "\$page: Int",
@@ -752,6 +757,7 @@ class AniListMetadataClient @Inject constructor(
                 "type: ${mediaType.name}",
                 "sort: \$sort",
             )
+            if (minPopularity != null) mediaArgs.add("popularity_greater: $minPopularity")
             if (includeAdultFilter) {
                 varDefs.add("\$isAdult: Boolean")
                 mediaArgs.add("isAdult: \$isAdult")
