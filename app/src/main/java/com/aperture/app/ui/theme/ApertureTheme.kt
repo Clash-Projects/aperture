@@ -19,10 +19,15 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aperture.app.R
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ExpressiveColorTheme
 
@@ -443,124 +448,41 @@ private fun colorSchemeFromPalette(
     onError = palette.textPrimary,
 )
 
-private val ApertureTypography = Typography(
-    displaySmall = TextStyle(
-        fontWeight = FontWeight.Bold,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
-        letterSpacing = (-0.5).sp,
-    ),
-    headlineMedium = TextStyle(
-        fontWeight = FontWeight.Bold,
-        fontSize = 25.sp,
-        lineHeight = 31.sp,
-        letterSpacing = (-0.35).sp,
-    ),
-    headlineSmall = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 21.sp,
-        lineHeight = 27.sp,
-        letterSpacing = (-0.2).sp,
-    ),
-    titleLarge = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
-        lineHeight = 24.sp,
-    ),
-    titleMedium = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
-        lineHeight = 21.sp,
-    ),
-    bodyLarge = TextStyle(
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
-    ),
-    bodyMedium = TextStyle(
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-    ),
-    labelLarge = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-    ),
-    labelMedium = TextStyle(
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-    ),
-    labelSmall = TextStyle(
-        fontWeight = FontWeight.Medium,
-        fontSize = 10.sp,
-        lineHeight = 14.sp,
-    ),
+@OptIn(ExperimentalTextApi::class)
+private val Figtree = FontFamily(
+    listOf(400, 500, 600, 700, 800).map { weight ->
+        Font(
+            resId = R.font.figtree,
+            weight = FontWeight(weight),
+            variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
+        )
+    },
 )
 
-/**
- * Material 3 Expressive emphasized typography scale: heavier display and headline weights,
- * tighter display tracking, and crisp editorial hierarchy across cards, sheets, and player.
- */
-private val ApertureExpressiveTypography = Typography(
-    displaySmall = TextStyle(
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 33.sp,
-        lineHeight = 39.sp,
-        letterSpacing = (-0.7).sp,
-    ),
-    headlineMedium = TextStyle(
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 27.sp,
-        lineHeight = 33.sp,
-        letterSpacing = (-0.45).sp,
-    ),
-    headlineSmall = TextStyle(
-        fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = (-0.3).sp,
-    ),
-    titleLarge = TextStyle(
-        fontWeight = FontWeight.Bold,
-        fontSize = 19.sp,
-        lineHeight = 25.sp,
-        letterSpacing = (-0.2).sp,
-    ),
-    titleMedium = TextStyle(
-        fontWeight = FontWeight.Bold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-        letterSpacing = (-0.1).sp,
-    ),
-    bodyLarge = TextStyle(
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
-    ),
-    bodyMedium = TextStyle(
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 19.sp,
-    ),
-    labelLarge = TextStyle(
-        fontWeight = FontWeight.Bold,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.1.sp,
-    ),
-    labelMedium = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-    ),
-    labelSmall = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 10.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.2.sp,
-    ),
+private fun figtree(weight: FontWeight, size: Double, line: Int, tracking: Double = 0.0) = TextStyle(
+    fontFamily = Figtree,
+    fontWeight = weight,
+    fontSize = size.sp,
+    lineHeight = line.sp,
+    letterSpacing = tracking.sp,
+)
+
+private val ApertureTypography = Typography(
+    displayLarge = figtree(FontWeight.ExtraBold, 52.0, 56, -1.6),
+    displayMedium = figtree(FontWeight.ExtraBold, 42.0, 46, -1.2),
+    displaySmall = figtree(FontWeight.ExtraBold, 34.0, 38, -0.9),
+    headlineLarge = figtree(FontWeight.ExtraBold, 30.0, 35, -0.7),
+    headlineMedium = figtree(FontWeight.ExtraBold, 27.0, 32, -0.6),
+    headlineSmall = figtree(FontWeight.Bold, 22.0, 27, -0.4),
+    titleLarge = figtree(FontWeight.Bold, 19.0, 24, -0.25),
+    titleMedium = figtree(FontWeight.Bold, 16.0, 21, -0.1),
+    titleSmall = figtree(FontWeight.SemiBold, 14.0, 19, -0.05),
+    bodyLarge = figtree(FontWeight.Normal, 15.0, 23),
+    bodyMedium = figtree(FontWeight.Normal, 14.0, 20),
+    bodySmall = figtree(FontWeight.Normal, 12.5, 17),
+    labelLarge = figtree(FontWeight.SemiBold, 14.0, 18),
+    labelMedium = figtree(FontWeight.SemiBold, 12.0, 16),
+    labelSmall = figtree(FontWeight.SemiBold, 11.0, 14, 0.1),
 )
 
 private val ApertureClassicShapes = Shapes(
@@ -601,7 +523,7 @@ fun ApertureTheme(
     CompositionLocalProvider(LocalAperturePalette provides palette) {
         MaterialTheme(
             colorScheme = scheme,
-            typography = if (isExpressive) ApertureExpressiveTypography else ApertureTypography,
+            typography = ApertureTypography,
             shapes = if (isExpressive) ApertureExpressiveShapes else ApertureClassicShapes,
             content = content,
         )

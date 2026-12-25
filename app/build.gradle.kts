@@ -137,6 +137,7 @@ dependencies {
     implementation(libs.googleid)
 
     implementation(libs.zxing.core)
+    implementation(libs.haze)
 
     testImplementation(libs.junit)
     debugImplementation(libs.androidx.ui.tooling)
