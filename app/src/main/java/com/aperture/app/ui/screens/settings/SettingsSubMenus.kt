@@ -99,6 +99,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aperture.app.BuildConfig
 import com.aperture.app.R
+import com.aperture.app.data.logging.DiagnosticsLogSummary
 import com.aperture.app.data.update.AppUpdateChecker
 import com.aperture.app.data.update.UpdateCheckState
 import com.aperture.app.domain.model.ApertureUiStyle
@@ -1505,24 +1506,112 @@ internal fun AboutDeveloperSubMenu(
 }
 
 @Composable
-internal fun SettingsSection(
-    title: String,
-    content: @Composable () -> Unit,
+internal fun DebugDiagnosticsSubMenu(
+    logSize: String,
+    logSummary: DiagnosticsLogSummary,
+    onOpenLogs: () -> Unit,
+    onRefreshLogs: () -> Unit,
+    onClearLogs: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = ApertureColors.TextSecondary,
-            modifier = Modifier.padding(start = 16.dp),
-        )
-        SettingsPanel(content)
+    val hasIssues = logSummary.crashes > 0 || logSummary.errors > 0
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        SettingsSection(title = "Logs & Diagnostics") {
+            SettingsValueRow(
+                icon = Icons.Rounded.BugReport,
+                title = "App and crash logs",
+                subtitle = "Inspect, filter, copy or share full diagnostic logs",
+                value = logSize,
+                onClick = onOpenLogs,
+                modifier = Modifier.testTag("settings_debug_view_logs"),
+            )
+            SettingsDivider()
+            SettingsValueRow(
+                icon = Icons.Rounded.Info,
+                title = "Event summary",
+                subtitle = "Crashes ${logSummary.crashes} • Errors ${logSummary.errors} • Warnings ${logSummary.warnings} • JS ${logSummary.jsEvents}",
+                value = if (hasIssues) "${logSummary.crashes + logSummary.errors} issues" else "Healthy",
+                valueColor = if (hasIssues) ApertureColors.ErrorRed else ApertureColors.AccentWhite,
+                onClick = onRefreshLogs,
+                modifier = Modifier.testTag("settings_debug_log_summary"),
+            )
+            SettingsDivider()
+            SettingsValueRow(
+                icon = Icons.Rounded.CleaningServices,
+                title = "Clear diagnostic logs",
+                subtitle = "Remove saved crash and runtime log entries",
+                value = "Clear",
+                valueColor = ApertureColors.ErrorRed,
+                onClick = onClearLogs,
+                modifier = Modifier.testTag("settings_debug_clear_logs"),
+            )
+        }
+
+        SettingsSection(title = "Build & Runtime") {
+            SettingsValueRow(
+                icon = Icons.Rounded.Info,
+                title = "Version",
+                subtitle = "Installed Aperture release",
+                value = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                onClick = {},
+            )
+            SettingsDivider()
+            SettingsValueRow(
+                icon = Icons.Rounded.Layers,
+                title = "Build type",
+                subtitle = "Current compilation variant",
+                value = BuildConfig.BUILD_TYPE,
+                onClick = {},
+            )
+            SettingsDivider()
+            SettingsValueRow(
+                icon = Icons.Rounded.Shield,
+                title = "Safe-only mode",
+                subtitle = "Restricts 18+ content toggles in this build",
+                value = if (BuildConfig.SAFE_ONLY) "Enabled" else "Disabled",
+                onClick = {},
+            )
+            SettingsDivider()
+            SettingsValueRow(
+                icon = Icons.Rounded.Storage,
+                title = "Application ID",
+                subtitle = "Android package identifier",
+                value = BuildConfig.APPLICATION_ID,
+                onClick = {},
+            )
+        }
     }
 }
 
 @Composable
-internal fun SettingsPanel(content: @Composable () -> Unit) {
-    GlassPanel(shape = RoundedCornerShape(26.dp)) {
+internal fun SettingsSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = ApertureColors.TextSecondary,
+            modifier = Modifier.padding(start = 16.dp),
+        )
+        SettingsPanel(content = content)
+    }
+}
+
+@Composable
+internal fun SettingsPanel(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    GlassPanel(
+        shape = RoundedCornerShape(26.dp),
+        modifier = modifier.fillMaxWidth(),
+    ) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) { content() }
     }
 }

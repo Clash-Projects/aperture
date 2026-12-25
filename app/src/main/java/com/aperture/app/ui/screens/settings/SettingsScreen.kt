@@ -44,6 +44,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Info
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -77,6 +79,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -118,10 +121,11 @@ private enum class SettingsSubMenu(
     APPEARANCE("Appearance", "Style and colors"),
     PLAYBACK("Playback and subtitles", "Quality, audio, speed and captions"),
     GESTURES("Gestures", "Swipes, hold for 2x and seek step"),
-    ADDONS("Addons", "Movies & TV, Anime, Repositories & more"),
+    ADDONS("Addons", "Movies & TV, Anime, Manga, Novels, Sports & Repos"),
     SAFETY("Content safety", "Filtering of 18+ content"),
     STORAGE("Storage and backup", "Cache, history, backups and logs"),
-    ABOUT("About", "Version, updates and links"),
+    DEBUG("Debug and logs", "Crash logs, diagnostics and build info"),
+    ABOUT("About and developer", "Version, updates and links"),
 }
 
 @Composable
@@ -222,7 +226,7 @@ fun SettingsScreen(
             .statusBarsPadding(),
     ) {
         val isTablet = maxWidth >= 600.dp
-        val horizontalPadding = if (isTablet) 20.dp else 16.dp
+        val horizontalPadding = if (isTablet) 24.dp else 16.dp
         val currentUiStyle = ApertureUiStyle.fromKey(prefs.uiStyle)
 
         LaunchedEffect(activeMenu) {
@@ -234,12 +238,20 @@ fun SettingsScreen(
         }
 
         data class HubBoxSpec(
-            val menu: SettingsSubMenu,
             val title: String,
             val summary: String,
             val icon: ImageVector,
             val testTag: String,
+            val trailingValue: String? = null,
+            val trailingValueColor: Color = Color.Unspecified,
             val leadingSlot: (@Composable () -> Unit)? = null,
+            val onClick: () -> Unit,
+        )
+
+        data class HubGroupSpec(
+            val key: String,
+            val tagTitle: String,
+            val items: List<HubBoxSpec>,
         )
 
         val activeColorTheme = ExpressiveColorTheme.fromKey(prefs.expressiveColorTheme)
@@ -255,109 +267,227 @@ fun SettingsScreen(
         ).count { it }
         val enabledAddonsCount = installedAddons.count { it.isEnabled }
 
-        val hubBoxes = buildList {
+        val hubIssueCount = logSummary.crashes + logSummary.errors
+        val traktHubSummary = when {
+            traktSession.errorMessage != null -> traktSession.errorMessage!!
+            traktSession.isSigningIn -> "Waiting for browser authorization…"
+            traktSession.isConnected && traktSession.username.isNotBlank() -> "@${traktSession.username}"
+            traktSession.isConnected -> "Connected"
+            !traktSession.isConfigured -> "Not available in this build"
+            else -> "Sync finished films and episodes"
+        }
+        val traktHubValue = when {
+            traktSession.isSigningIn -> "Signing in…"
+            traktSession.isConnected -> "Connected"
+            traktSession.isConfigured -> "Connect"
+            else -> "Unavailable"
+        }
+
+        val hubGroups = buildList {
             add(
-                HubBoxSpec(
-                    menu = SettingsSubMenu.ACCOUNT,
-                    title = "Account and profiles",
-                    summary = if (accountSession.signedIn) {
-                        "${accountSession.effectiveDisplayName}"
-                    } else {
-                        "Sign in to sync across devices"
-                    },
-                    icon = Icons.Rounded.AccountCircle,
-                    testTag = "settings_box_account",
-                    leadingSlot = if (accountSession.signedIn) {
-                        {
-                            ProfileAvatar(
-                                avatarData = accountSession.effectiveAvatar,
-                                name = accountSession.effectiveDisplayName,
-                                accentColorHex = accountSession.effectiveAccentHex,
-                                size = 44.dp,
-                                showBorder = true,
-                                contentDescriptionText = "Active profile avatar",
+                HubGroupSpec(
+                    key = "group_account",
+                    tagTitle = "Account",
+                    items = listOf(
+                        HubBoxSpec(
+                            title = "Account and profiles",
+                            summary = if (accountSession.signedIn) {
+                                accountSession.effectiveDisplayName
+                            } else {
+                                "Sign in to sync across devices"
+                            },
+                            icon = Icons.Rounded.AccountCircle,
+                            testTag = "settings_box_account",
+                            trailingValue = if (accountSession.signedIn) "Signed in" else null,
+                            leadingSlot = if (accountSession.signedIn) {
+                                {
+                                    ProfileAvatar(
+                                        avatarData = accountSession.effectiveAvatar,
+                                        name = accountSession.effectiveDisplayName,
+                                        accentColorHex = accountSession.effectiveAccentHex,
+                                        size = 44.dp,
+                                        showBorder = true,
+                                        contentDescriptionText = "Active profile avatar",
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            onClick = { activeMenu = SettingsSubMenu.ACCOUNT },
+                        ),
+                        HubBoxSpec(
+                            title = "Trakt.tv",
+                            summary = traktHubSummary,
+                            icon = Icons.Rounded.Sync,
+                            testTag = "settings_hub_trakt",
+                            trailingValue = traktHubValue,
+                            trailingValueColor = if (traktSession.isConnected) {
+                                ApertureColors.AccentWhite
+                            } else {
+                                ApertureColors.TextSecondary
+                            },
+                            onClick = {
+                                when {
+                                    traktSession.isConnected -> activeMenu = SettingsSubMenu.ACCOUNT
+                                    traktSession.isConfigured && !traktSession.isSigningIn -> {
+                                        viewModel.connectTrakt(context)
+                                    }
+                                    else -> statusBanner = "Trakt is not available in this build"
+                                }
+                            },
+                        ),
+                    ),
+                ),
+            )
+            add(
+                HubGroupSpec(
+                    key = "group_appearance",
+                    tagTitle = "Appearance",
+                    items = listOf(
+                        HubBoxSpec(
+                            title = "Theme and layout",
+                            summary = "${currentUiStyle.label}, $surfaceSummary",
+                            icon = if (currentUiStyle == ApertureUiStyle.CLASSIC) {
+                                Icons.Rounded.Layers
+                            } else {
+                                Icons.Rounded.AutoAwesome
+                            },
+                            testTag = "settings_box_appearance",
+                            trailingValue = currentUiStyle.label,
+                            onClick = { activeMenu = SettingsSubMenu.APPEARANCE },
+                        ),
+                    ),
+                ),
+            )
+            add(
+                HubGroupSpec(
+                    key = "group_playback",
+                    tagTitle = "Playback",
+                    items = listOf(
+                        HubBoxSpec(
+                            title = "Playback and subtitles",
+                            summary = "${prefs.playerTargetName}, ${prefs.preferredQuality} quality",
+                            icon = Icons.Rounded.PlayCircleOutline,
+                            testTag = "settings_box_playback",
+                            trailingValue = prefs.preferredQuality,
+                            onClick = { activeMenu = SettingsSubMenu.PLAYBACK },
+                        ),
+                        HubBoxSpec(
+                            title = "Gestures and timing",
+                            summary = "$activeGestureCount on, ${prefs.seekStepSeconds}s seek step",
+                            icon = Icons.Rounded.TouchApp,
+                            testTag = "settings_box_gestures",
+                            trailingValue = "${prefs.seekStepSeconds}s",
+                            onClick = { activeMenu = SettingsSubMenu.GESTURES },
+                        ),
+                    ),
+                ),
+            )
+            add(
+                HubGroupSpec(
+                    key = "group_addons",
+                    tagTitle = "Addons",
+                    items = buildList {
+                        add(
+                            HubBoxSpec(
+                                title = "Addons and repositories",
+                                summary = if (installedAddons.isEmpty()) {
+                                    "Add sources for films, series, anime, manga, novels and sports"
+                                } else {
+                                    "$enabledAddonsCount of ${installedAddons.size} enabled"
+                                },
+                                icon = Icons.Rounded.Extension,
+                                testTag = "settings_box_addons",
+                                trailingValue = if (installedAddons.isNotEmpty()) {
+                                    "$enabledAddonsCount/${installedAddons.size}"
+                                } else {
+                                    null
+                                },
+                                onClick = { activeMenu = SettingsSubMenu.ADDONS },
+                            ),
+                        )
+                        if (!BuildConfig.SAFE_ONLY) {
+                            add(
+                                HubBoxSpec(
+                                    title = "Content safety",
+                                    summary = if (prefs.allowNsfwContent) {
+                                        "18+ content is shown"
+                                    } else {
+                                        "18+ content is hidden"
+                                    },
+                                    icon = Icons.Rounded.Shield,
+                                    testTag = "settings_box_safety",
+                                    trailingValue = if (prefs.allowNsfwContent) "18+ on" else "Filtered",
+                                    onClick = { activeMenu = SettingsSubMenu.SAFETY },
+                                ),
                             )
                         }
-                    } else {
-                        null
                     },
                 ),
             )
             add(
-                HubBoxSpec(
-                    menu = SettingsSubMenu.APPEARANCE,
-                    title = "Appearance",
-                    summary = "${currentUiStyle.label}, $surfaceSummary",
-                    icon = if (currentUiStyle == ApertureUiStyle.CLASSIC) Icons.Rounded.Layers else Icons.Rounded.AutoAwesome,
-                    testTag = "settings_box_appearance",
-                ),
-            )
-            add(
-                HubBoxSpec(
-                    menu = SettingsSubMenu.PLAYBACK,
-                    title = "Playback and subtitles",
-                    summary = "${prefs.playerTargetName}, ${prefs.preferredQuality} quality",
-                    icon = Icons.Rounded.PlayCircleOutline,
-                    testTag = "settings_box_playback",
-                ),
-            )
-            add(
-                HubBoxSpec(
-                    menu = SettingsSubMenu.GESTURES,
-                    title = "Gestures",
-                    summary = "$activeGestureCount on, ${prefs.seekStepSeconds}s seek step",
-                    icon = Icons.Rounded.TouchApp,
-                    testTag = "settings_box_gestures",
-                ),
-            )
-            add(
-                HubBoxSpec(
-                    menu = SettingsSubMenu.ADDONS,
-                    title = "Addons",
-                    summary = if (installedAddons.isEmpty()) {
-                        "Add sources for films, series and anime"
-                    } else {
-                        "$enabledAddonsCount of ${installedAddons.size} on"
-                    },
-                    icon = Icons.Rounded.Extension,
-                    testTag = "settings_box_addons",
-                ),
-            )
-            if (!BuildConfig.SAFE_ONLY) {
-                add(
-                    HubBoxSpec(
-                        menu = SettingsSubMenu.SAFETY,
-                        title = "Content safety",
-                        summary = if (prefs.allowNsfwContent) {
-                            "18+ content is shown"
-                        } else {
-                            "18+ content is hidden"
-                        },
-                        icon = Icons.Rounded.Shield,
-                        testTag = "settings_box_safety",
+                HubGroupSpec(
+                    key = "group_storage",
+                    tagTitle = "Storage & Backup",
+                    items = listOf(
+                        HubBoxSpec(
+                            title = "Storage and backup",
+                            summary = "Cache, watch history, hidden rows and JSON backups",
+                            icon = Icons.Rounded.Storage,
+                            testTag = "settings_box_storage",
+                            trailingValue = cacheSize,
+                            onClick = { activeMenu = SettingsSubMenu.STORAGE },
+                        ),
                     ),
-                )
-            }
-            add(
-                HubBoxSpec(
-                    menu = SettingsSubMenu.STORAGE,
-                    title = "Storage and backup",
-                    summary = "$cacheSize cached",
-                    icon = Icons.Rounded.Storage,
-                    testTag = "settings_box_storage",
                 ),
             )
             add(
-                HubBoxSpec(
-                    menu = SettingsSubMenu.ABOUT,
-                    title = "About",
-                    summary = if (updateState is UpdateCheckState.UpdateAvailable) {
-                        "Update v${(updateState as UpdateCheckState.UpdateAvailable).info.latestVersion} is available"
-                    } else {
-                        "Version ${BuildConfig.VERSION_NAME}"
-                    },
-                    icon = Icons.Rounded.Info,
-                    testTag = "settings_box_about",
+                HubGroupSpec(
+                    key = "group_debug_dev",
+                    tagTitle = "Debug & Developer",
+                    items = listOf(
+                        HubBoxSpec(
+                            title = "Debug and logs",
+                            summary = if (hubIssueCount > 0) {
+                                "${logSummary.crashes} crashes • ${logSummary.errors} errors • ${logSummary.warnings} warnings"
+                            } else {
+                                "Crash logs, diagnostics and build info"
+                            },
+                            icon = Icons.Rounded.BugReport,
+                            testTag = "settings_box_debug",
+                            trailingValue = if (hubIssueCount > 0) "$hubIssueCount issues" else logSize,
+                            trailingValueColor = if (hubIssueCount > 0) {
+                                ApertureColors.ErrorRed
+                            } else {
+                                ApertureColors.TextSecondary
+                            },
+                            onClick = {
+                                viewModel.refreshLogs()
+                                activeMenu = SettingsSubMenu.DEBUG
+                            },
+                        ),
+                        HubBoxSpec(
+                            title = "About and developer",
+                            summary = if (updateState is UpdateCheckState.UpdateAvailable) {
+                                "Update v${(updateState as UpdateCheckState.UpdateAvailable).info.latestVersion} is available"
+                            } else {
+                                "Updates, GitHub and creator links"
+                            },
+                            icon = Icons.Rounded.Info,
+                            testTag = "settings_box_about",
+                            trailingValue = if (updateState is UpdateCheckState.UpdateAvailable) {
+                                "Update"
+                            } else {
+                                "v${BuildConfig.VERSION_NAME}"
+                            },
+                            trailingValueColor = if (updateState is UpdateCheckState.UpdateAvailable) {
+                                ApertureColors.AccentWhite
+                            } else {
+                                ApertureColors.TextSecondary
+                            },
+                            onClick = { activeMenu = SettingsSubMenu.ABOUT },
+                        ),
+                    ),
                 ),
             )
         }
@@ -569,6 +699,25 @@ fun SettingsScreen(
                     )
                 }
 
+                SettingsSubMenu.DEBUG -> {
+                    DebugDiagnosticsSubMenu(
+                        logSize = logSize,
+                        logSummary = logSummary,
+                        onOpenLogs = {
+                            viewModel.refreshLogs()
+                            showLogsDialog = true
+                        },
+                        onRefreshLogs = {
+                            viewModel.refreshLogs()
+                            statusBanner = "Logs refreshed"
+                        },
+                        onClearLogs = {
+                            viewModel.clearLogs()
+                            statusBanner = "Diagnostic logs cleared"
+                        },
+                    )
+                }
+
                 SettingsSubMenu.ABOUT -> {
                     AboutDeveloperSubMenu(
                         autoCheckUpdates = prefs.autoCheckUpdates,
@@ -644,30 +793,25 @@ fun SettingsScreen(
                         )
                     }
 
-                    val columns = if (isTablet) hubBoxes.chunked((hubBoxes.size + 1) / 2) else listOf(hubBoxes.take(1), hubBoxes.drop(1))
-                    val panels = @Composable { boxes: List<HubBoxSpec> ->
-                        SettingsPanel {
-                            boxes.forEachIndexed { index, box ->
+                    items(hubGroups, key = { it.key }) { group ->
+                        SettingsSection(
+                            title = group.tagTitle,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            group.items.forEachIndexed { index, box ->
                                 if (index > 0) SettingsDivider()
                                 SettingsHubRow(
                                     title = box.title,
                                     summary = box.summary,
                                     icon = box.icon,
-                                    onClick = { activeMenu = box.menu },
+                                    trailingValue = box.trailingValue,
+                                    trailingValueColor = box.trailingValueColor,
+                                    onClick = box.onClick,
                                     leadingSlot = box.leadingSlot,
                                     modifier = Modifier.testTag(box.testTag),
                                 )
                             }
                         }
-                    }
-                    if (isTablet) {
-                        item(key = "settings_panels") {
-                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                columns.forEach { boxes -> Box(Modifier.weight(1f)) { panels(boxes) } }
-                            }
-                        }
-                    } else {
-                        columns.forEachIndexed { index, boxes -> item(key = "settings_panel_$index") { panels(boxes) } }
                     }
                 }
                 } else {
@@ -1041,8 +1185,11 @@ private fun SettingsHubRow(
     icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    trailingValue: String? = null,
+    trailingValueColor: Color = Color.Unspecified,
     leadingSlot: (@Composable () -> Unit)? = null,
 ) {
+    val resolvedTrailingColor = trailingValueColor.takeOrElse { ApertureColors.TextSecondary }
     val shape = RoundedCornerShape(22.dp)
     Row(
         modifier = modifier
@@ -1074,6 +1221,15 @@ private fun SettingsHubRow(
                 text = summary,
                 style = MaterialTheme.typography.bodySmall,
                 color = ApertureColors.TextTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (!trailingValue.isNullOrBlank()) {
+            Text(
+                text = trailingValue,
+                style = MaterialTheme.typography.labelLarge,
+                color = resolvedTrailingColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
