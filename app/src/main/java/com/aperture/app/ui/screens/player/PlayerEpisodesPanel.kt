@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.EpisodeMetadata
 import com.aperture.app.domain.model.SeasonInfo
 import com.aperture.app.ui.components.ApertureLoadingIndicator
@@ -702,6 +703,7 @@ fun PlayerEpisodesSidePanel(
 
                                 PlayerEpisodeDrawerRow(
                                     episodeNumber = epNum,
+                                    seriesTitle = seriesTitle,
                                     metadata = epMeta,
                                     seriesPosterUrl = seriesPosterUrl,
                                     seriesBackdropUrl = seriesBackdropUrl,
@@ -730,6 +732,7 @@ fun PlayerEpisodesSidePanel(
 @Composable
 private fun PlayerEpisodeDrawerRow(
     episodeNumber: Int,
+    seriesTitle: String,
     metadata: EpisodeMetadata?,
     seriesPosterUrl: String,
     seriesBackdropUrl: String,
@@ -749,14 +752,17 @@ private fun PlayerEpisodeDrawerRow(
         0f
     }
     val episodeTitle = metadata?.title?.takeIf { it.isNotBlank() } ?: "Episode $episodeNumber"
-    val resolvedPosterUrl = remember(metadata?.thumbnailUrl, seriesPosterUrl, seriesBackdropUrl) {
-        PlayerSeriesNavigation.resolveEpisodePosterUrl(
-            metadata = metadata,
-            seriesPosterUrl = seriesPosterUrl,
-            seriesBackdropUrl = seriesBackdropUrl,
-        )
+    val resolvedPosterUrl = remember(metadata?.thumbnailUrl, seriesBackdropUrl, seriesPosterUrl) {
+        metadata?.thumbnailUrl?.trim().takeIf { !it.isNullOrBlank() }
+            ?: seriesBackdropUrl.trim().takeIf { it.isNotBlank() }
+            ?: seriesPosterUrl.trim()
     }
-    val showPoster = allowNsfwImages && resolvedPosterUrl.isNotBlank()
+    val isSafeArtwork = allowNsfwImages ||
+        ContentSafetyFilter.isSafeMetadata(
+            title = listOf(seriesTitle, episodeTitle).filter { it.isNotBlank() }.joinToString(" "),
+            detailPath = metadata?.overview.orEmpty(),
+        )
+    val showPoster = isSafeArtwork && resolvedPosterUrl.isNotBlank()
 
     Surface(
         shape = rowShape,
@@ -791,8 +797,8 @@ private fun PlayerEpisodeDrawerRow(
                 if (showPoster) {
                     Box(
                         modifier = Modifier
-                            .width(92.dp)
-                            .height(54.dp)
+                            .width(100.dp)
+                            .height(56.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(ApertureColors.CharcoalElevated),
                     ) {
