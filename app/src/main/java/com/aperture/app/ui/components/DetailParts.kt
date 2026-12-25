@@ -51,16 +51,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
@@ -251,22 +256,32 @@ fun DetailPlayButton(
     busyLabel: String? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val focusRequester = remember { FocusRequester() }
+    val isTv = LocalIsTv.current
+    // Saved, so scrolling back up to the button does not pull focus to it again.
+    var hasTakenFocus by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (isTv && !hasTakenFocus) {
+            hasTakenFocus = true
+            withFrameNanos { }
+            focusRequester.requestFocus()
+        }
+    }
     Button(
-        onClick = onClick,
-        enabled = busyLabel == null,
+        // Stays enabled while busy: a disabled button would drop the TV focus.
+        onClick = { if (busyLabel == null) onClick() },
         interactionSource = interaction,
         shape = CircleShape,
         colors = ButtonDefaults.buttonColors(
-            containerColor = Color.White,
+            containerColor = if (busyLabel == null) Color.White else Color.White.copy(alpha = 0.75f),
             contentColor = Color.Black,
-            disabledContainerColor = Color.White.copy(alpha = 0.75f),
-            disabledContentColor = Color.Black,
         ),
         modifier = modifier
             .fillMaxWidth()
             .height(54.dp)
             .aperturePressScale(interaction)
-            .apertureFocusRing(shape = CircleShape),
+            .apertureFocusRing(shape = CircleShape)
+            .focusRequester(focusRequester),
     ) {
         if (busyLabel != null) {
             ApertureLoadingIndicator(size = 20.dp, color = Color.Black, strokeWidth = 2.dp)
