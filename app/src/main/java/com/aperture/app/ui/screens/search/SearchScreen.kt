@@ -1,10 +1,11 @@
 package com.aperture.app.ui.screens.search
 
-import androidx.compose.animation.core.animateDpAsState
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -25,58 +27,53 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.data.addon.AniListMediaMeta
 import com.aperture.app.data.remote.MediaApiConfig
-import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.MediaItem
+import com.aperture.app.ui.components.ApertureChip
 import com.aperture.app.ui.components.ApertureLoadingIndicator
-import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ApertureSearchResultCard
 import com.aperture.app.ui.components.ErrorStateView
-import com.aperture.app.ui.components.LocalUiStyle
-import com.aperture.app.ui.components.LocalUseGlassUi
-import com.aperture.app.ui.components.aperturePressScale
+import com.aperture.app.ui.components.LocalCatalogId
+import com.aperture.app.ui.components.MediaHorizontalRow
+import com.aperture.app.ui.components.SectionHeader
+import com.aperture.app.ui.components.SortMenuButton
+import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
-import com.aperture.app.ui.theme.ApertureMotion
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -91,9 +88,6 @@ fun SearchScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
-    var sortMenuExpanded by remember { mutableStateOf(false) }
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    val useGlassUi = LocalUseGlassUi.current
 
     LaunchedEffect(externalQuery) {
         val q = externalQuery?.trim()
@@ -116,6 +110,18 @@ fun SearchScreen(
         }
     }
 
+    val context = LocalContext.current
+    val voiceIntent = remember(context) {
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a title")
+            .takeIf { it.resolveActivity(context.packageManager) != null }
+    }
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+        if (!spoken.isNullOrEmpty()) viewModel.searchWithQuery(spoken)
+    }
+
     val showCategoryChips = state.activeTargetKind != SearchTargetKind.ANILIST_ANIME &&
         state.activeTargetKind != SearchTargetKind.ANILIST_MANGA &&
         state.activeTargetKind != SearchTargetKind.NONE
@@ -130,6 +136,7 @@ fun SearchScreen(
         viewModel.popularSuggestionsFor(state.activeTargetKind)
     }
 
+    CompositionLocalProvider(LocalCatalogId provides if (state.isDirectRestTarget) "" else state.activeAddonId) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -140,7 +147,7 @@ fun SearchScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -166,6 +173,18 @@ fun SearchScreen(
                     )
                 },
                 trailingIcon = {
+                    if (state.query.isEmpty() && voiceIntent != null) {
+                        IconButton(
+                            onClick = { runCatching { voiceLauncher.launch(voiceIntent) } },
+                            modifier = Modifier.testTag("search_voice_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mic,
+                                contentDescription = "Search by voice",
+                                tint = ApertureColors.TextSecondary,
+                            )
+                        }
+                    }
                     if (state.query.isNotEmpty()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (state.activeTargetKind == SearchTargetKind.JS_REPO) {
@@ -199,12 +218,12 @@ fun SearchScreen(
                     keyboard?.hide()
                     viewModel.submitSearch()
                 }),
-                shape = if (isExpressive) CircleShape else RoundedCornerShape(16.dp),
+                shape = CircleShape,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = if (isExpressive) ApertureColors.ExpressiveContainer else if (useGlassUi) ApertureColors.GlassSurface else ApertureColors.Charcoal,
-                    unfocusedContainerColor = if (isExpressive) ApertureColors.ExpressiveSurface else if (useGlassUi) ApertureColors.GlassSurface else ApertureColors.Charcoal,
-                    focusedBorderColor = if (isExpressive) ApertureColors.AccentWhite else ApertureColors.GlassBorder,
-                    unfocusedBorderColor = ApertureColors.GlassBorderSubtle,
+                    focusedContainerColor = ApertureColors.CharcoalElevated,
+                    unfocusedContainerColor = ApertureColors.Charcoal,
+                    focusedBorderColor = ApertureColors.GlassBorder,
+                    unfocusedBorderColor = Color.Transparent,
                     focusedTextColor = ApertureColors.TextPrimary,
                     unfocusedTextColor = ApertureColors.TextPrimary,
                 ),
@@ -213,62 +232,24 @@ fun SearchScreen(
                     .testTag("search_input"),
             )
 
-            Box {
-                val sortShape = RoundedCornerShape(if (isExpressive) 16.dp else 14.dp)
-                IconButton(
-                    onClick = { sortMenuExpanded = true },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(sortShape)
-                        .background(if (isExpressive) ApertureColors.SecondaryContainer else ApertureColors.Charcoal)
-                        .border(0.75.dp, ApertureColors.GlassBorderSubtle, sortShape),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Sort,
-                        contentDescription = "Sort",
-                        tint = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
-                    )
-                }
-                DropdownMenu(
-                    expanded = sortMenuExpanded,
-                    onDismissRequest = { sortMenuExpanded = false },
-                    shape = RoundedCornerShape(if (isExpressive) 22.dp else 12.dp),
-                    containerColor = if (isExpressive) ApertureColors.ModalSurface else ApertureColors.CharcoalElevated,
-                ) {
-                    SearchSortOption.entries.forEach { option ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = option.label,
-                                    color = if (state.sortOption == option) {
-                                        ApertureColors.AccentWhite
-                                    } else {
-                                        ApertureColors.TextSecondary
-                                    },
-                                )
-                            },
-                            onClick = {
-                                sortMenuExpanded = false
-                                viewModel.selectSort(option)
-                            },
-                        )
-                    }
-                }
+            if (state.rawResults.isNotEmpty()) {
+                SortMenuButton(
+                    selected = state.sortOption,
+                    options = SearchSortOption.entries,
+                    label = { it.label },
+                    onSelect = viewModel::selectSort,
+                )
             }
         }
 
         // Active addon label
-        if (state.activeAddonName.isNotBlank()) {
+        if (state.activeTargetKind == SearchTargetKind.JS_REPO) {
             Text(
-                text = if (state.activeTargetKind == SearchTargetKind.JS_REPO) {
-                    "Searching ${state.activeAddonName} • Press search to query"
-                } else {
-                    "Searching ${state.activeAddonName}"
-                },
+                text = "Press search to look in ${state.activeAddonName}",
                 style = MaterialTheme.typography.labelMedium,
                 color = ApertureColors.TextTertiary,
                 modifier = Modifier
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 24.dp)
                     .padding(bottom = 6.dp)
                     .testTag("search_active_addon_label"),
             )
@@ -277,46 +258,12 @@ fun SearchScreen(
         // Category Filter Chips
         if (showCategoryChips) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(categories) { cat ->
                     val selected = state.selectedCategory == cat
-                    val chipCorner by animateDpAsState(
-                        targetValue = if (isExpressive && selected) 14.dp else 24.dp,
-                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
-                        label = "search_cat_corner",
-                    )
-                    FilterChip(
-                        selected = selected,
-                        onClick = { viewModel.selectCategory(cat) },
-                        label = { Text(cat.label) },
-                        leadingIcon = if (isExpressive && selected) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                        shape = if (isExpressive) RoundedCornerShape(chipCorner) else FilterChipDefaults.shape,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = if (isExpressive) ApertureColors.AccentContainer else ApertureColors.AccentWhite,
-                            selectedLabelColor = if (isExpressive) ApertureColors.OnAccentContainer else ApertureColors.OnAccent,
-                            selectedLeadingIconColor = if (isExpressive) ApertureColors.OnAccentContainer else ApertureColors.OnAccent,
-                            containerColor = if (isExpressive) ApertureColors.ExpressiveSurface else ApertureColors.Charcoal,
-                            labelColor = ApertureColors.TextSecondary,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selected,
-                            borderColor = ApertureColors.GlassBorderSubtle,
-                            selectedBorderColor = if (isExpressive) ApertureColors.AccentWhite.copy(alpha = 0.5f) else Color.Transparent,
-                        ),
-                    )
+                    ApertureChip(cat.label, selected, onClick = { viewModel.selectCategory(cat) })
                 }
             }
         }
@@ -324,14 +271,18 @@ fun SearchScreen(
         // Live Typeahead Suggestions
         if (state.typeaheadSuggestions.isNotEmpty() && state.query.isNotBlank()) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(state.typeaheadSuggestions) { suggestion ->
-                    SuggestionChip(text = suggestion) {
-                        viewModel.onQueryChange(suggestion)
-                        viewModel.submitSearch()
-                    }
+                    ApertureChip(
+                        label = suggestion,
+                        selected = false,
+                        onClick = {
+                            viewModel.onQueryChange(suggestion)
+                            viewModel.submitSearch()
+                        },
+                    )
                 }
             }
         }
@@ -339,28 +290,12 @@ fun SearchScreen(
         // Genre Filter Chips when results exist
         if (state.rawResults.isNotEmpty()) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(viewModel.availableGenres) { genre ->
                     val selected = state.selectedGenre == genre
-                    val genreCorner by animateDpAsState(
-                        targetValue = if (isExpressive && selected) 12.dp else 24.dp,
-                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
-                        label = "search_genre_corner",
-                    )
-                    FilterChip(
-                        selected = selected,
-                        onClick = { viewModel.selectGenre(genre) },
-                        label = { Text(genre, style = MaterialTheme.typography.labelMedium) },
-                        shape = if (isExpressive) RoundedCornerShape(genreCorner) else FilterChipDefaults.shape,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = if (isExpressive) ApertureColors.SecondaryContainer else ApertureColors.CharcoalElevated,
-                            selectedLabelColor = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
-                            containerColor = Color.Transparent,
-                            labelColor = ApertureColors.TextTertiary,
-                        ),
-                    )
+                    ApertureChip(genre, selected, onClick = { viewModel.selectGenre(genre) })
                 }
             }
         }
@@ -398,76 +333,70 @@ fun SearchScreen(
                 }
             }
             !state.hasSearched && state.query.isBlank() -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                val search: (String) -> Unit = { term ->
+                    viewModel.onQueryChange(term)
+                    viewModel.submitSearch()
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 120.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     if (recentSearches.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Recent Searches",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = ApertureColors.TextPrimary,
-                                )
-                                TextButton(onClick = viewModel::clearRecentSearches) {
-                                    Text("Clear", color = ApertureColors.TextSecondary)
+                        item(key = "recent") {
+                            Column {
+                                SectionHeader("Recent") {
+                                    TextButton(onClick = viewModel::clearRecentSearches) {
+                                        Text("Clear", color = ApertureColors.TextSecondary)
+                                    }
                                 }
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                recentSearches.forEach { term ->
-                                    SuggestionChip(text = term) {
-                                        viewModel.onQueryChange(term)
-                                        viewModel.submitSearch()
+                                recentSearches.take(6).forEach { term ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .apertureFocusRing()
+                                            .clickable { search(term) }
+                                            .heightIn(min = 48.dp)
+                                            .padding(horizontal = 20.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.History,
+                                            contentDescription = null,
+                                            tint = ApertureColors.TextTertiary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Text(
+                                            text = term,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = ApertureColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
                             }
                         }
                     }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = "Trending Searches",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = ApertureColors.TextPrimary,
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            popularSuggestions.forEach { term ->
-                                SuggestionChip(text = term) {
-                                    viewModel.onQueryChange(term)
-                                    viewModel.submitSearch()
-                                }
-                            }
+                    if (state.trendingTitles.isNotEmpty()) {
+                        item(key = "popular_titles") {
+                            MediaHorizontalRow(
+                                title = "New & Popular",
+                                items = state.trendingTitles,
+                                onItemClick = openItem,
+                            )
                         }
                     }
-
-                    if (state.trendingTitles.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = "New & Popular",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = ApertureColors.TextPrimary,
-                            )
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    item(key = "popular_searches") {
+                        Column {
+                            SectionHeader("Try searching for")
+                            FlowRow(
+                                modifier = Modifier.padding(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                itemsIndexed(state.trendingTitles, key = { idx, item -> "${idx}_${item.id}" }) { _, item ->
-                                    AperturePosterCard(
-                                        item = item,
-                                        onClick = { openItem(item) },
-                                    )
+                                popularSuggestions.forEach { term ->
+                                    ApertureChip(term, selected = false, onClick = { search(term) })
                                 }
                             }
                         }
@@ -518,8 +447,8 @@ fun SearchScreen(
                 LazyColumn(
                     state = listState,
                     contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
+                        start = 12.dp,
+                        end = 12.dp,
                         top = 8.dp,
                         bottom = 110.dp,
                     ),
@@ -553,27 +482,6 @@ fun SearchScreen(
             }
         }
     }
-}
-
-@Composable
-private fun SuggestionChip(text: String, onClick: () -> Unit) {
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    val interactionSource = remember { MutableInteractionSource() }
-    val chipShape = if (isExpressive) RoundedCornerShape(16.dp) else RoundedCornerShape(50)
-    Surface(
-        shape = chipShape,
-        color = if (isExpressive) ApertureColors.ExpressiveContainer else ApertureColors.Charcoal,
-        modifier = Modifier
-            .aperturePressScale(interactionSource)
-            .border(0.75.dp, if (isExpressive) ApertureColors.GlassBorder else ApertureColors.GlassBorderSubtle, chipShape)
-            .clip(chipShape)
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = ApertureColors.TextPrimary,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-        )
     }
 }
+
