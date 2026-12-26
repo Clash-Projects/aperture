@@ -933,23 +933,28 @@ object AddonManifestParser {
                 ?.trim()
                 ?.lowercase(Locale.ROOT)
                 .orEmpty()
+            val isMangaBool = (obj["isManga"] as? JsonPrimitive)?.booleanOrNull
+            val sourceCodeLang = (obj["sourceCodeLanguage"] as? JsonPrimitive)?.intOrNull
+            val sourceCodeLangStr = (obj["sourceCodeLanguage"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val isJsCode = sourceCodeLang == 1 ||
+                sourceCodeLangStr == "javascript" ||
+                sourceCodeLangStr == "js" ||
+                resolvedCodeUrl.substringBefore('?').substringBefore('#').endsWith(".js", ignoreCase = true)
 
             val inferredTypes = when {
                 typeCodeInt == 0 || typeCodeStr == "manga" || typeCodeStr == "manhwa" ||
                     typeCodeStr == "manhua" || typeCodeStr == "comic" -> listOf("manga")
                 typeCodeInt == 2 || typeCodeStr == "novel" || typeCodeStr == "lightnovel" ||
                     typeCodeStr == "webnovel" -> listOf("novel")
-                typeCodeStr.contains("movie") || typeCodeStr.contains("series") || typeCodeStr == "tv" ->
+                typeCodeInt == 3 || typeCodeStr.contains("movie") || typeCodeStr.contains("series") ||
+                    typeCodeStr == "tv" || typeCodeStr == "video" ->
                     listOf("movie", "series")
                 typeCodeInt == 1 || typeCodeStr == "anime" -> listOf("anime")
+                isMangaBool == false -> listOf("anime")
                 else -> listOf("manga")
             }
 
-            val entryFormat = if (resolvedCodeUrl.substringBefore('?').endsWith(".js", ignoreCase = true)) {
-                "js"
-            } else {
-                "mangayomi"
-            }
+            val entryFormat = if (isJsCode) "js" else "mangayomi"
             val descText = buildString {
                 if (version.isNotBlank()) append("v$version")
                 if (resolvedSiteUrl.isNotBlank()) {
