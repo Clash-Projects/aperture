@@ -26,6 +26,8 @@ android {
 
         val traktClientId = System.getenv("TRAKT_CLIENT_ID")?.trim().orEmpty()
         buildConfigField("String", "TRAKT_CLIENT_ID", "\"${traktClientId.replace("\"", "\\\"")}\"")
+        val simklClientId = System.getenv("SIMKL_CLIENT_ID")?.trim().orEmpty()
+        buildConfigField("String", "SIMKL_CLIENT_ID", "\"${simklClientId.replace("\"", "\\\"")}\"")
         buildConfigField("boolean", "IS_TV_BUILD", "false")
     }
 
