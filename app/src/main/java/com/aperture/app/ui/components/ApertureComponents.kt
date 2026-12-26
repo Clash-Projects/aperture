@@ -217,8 +217,8 @@ fun TvCornerNavMenuButton(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             shape = RoundedCornerShape(18.dp),
-            containerColor = Color(0xF0121318),
-            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f)),
+            containerColor = Color(0xFC0E0F14),
+            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.24f)),
             modifier = Modifier
                 .widthIn(min = 168.dp)
                 .testTag("tv_corner_nav_menu"),

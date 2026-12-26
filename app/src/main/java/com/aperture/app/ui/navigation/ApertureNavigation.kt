@@ -62,6 +62,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -172,9 +173,9 @@ fun ApertureNavHost(
     val context = LocalContext.current
     val isTv = remember(context) { isTelevisionDevice(context) }
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    var tvActiveTabOrdinal by rememberSaveable { mutableIntStateOf(TopDestination.HOME.ordinal) }
 
-    LaunchedEffect(pagerState.currentPage) {
-        // On TV the system would hand cleared focus to another item, which could scroll the pager to the wrong tab.
+    LaunchedEffect(pagerState.currentPage, isTv) {
         if (!isTv && pagerState.currentPage != TopDestination.SEARCH.ordinal) {
             focusManager.clearFocus(force = true)
         }
@@ -185,22 +186,23 @@ fun ApertureNavHost(
         if (navController.currentDestination?.route != ROUTE_MAIN_TABS) {
             navController.popBackStack(ROUTE_MAIN_TABS, inclusive = false)
         }
+        if (isTv) {
+            focusManager.clearFocus(force = true)
+            tvActiveTabOrdinal = targetIndex
+            return
+        }
         coroutineScope.launch {
-            if (isTv) {
-                pagerState.scrollToPage(targetIndex)
-            } else {
-                pagerState.animateScrollToPage(
-                    page = targetIndex,
-                    animationSpec = if (isExpressive) {
-                        ApertureMotion.spatialDefault()
-                    } else {
-                        spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
-                        )
-                    },
-                )
-            }
+            pagerState.animateScrollToPage(
+                page = targetIndex,
+                animationSpec = if (isExpressive) {
+                    ApertureMotion.spatialDefault()
+                } else {
+                    spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    )
+                },
+            )
         }
     }
 
@@ -237,15 +239,16 @@ fun ApertureNavHost(
         }
     }
 
+    val activeTopOrdinal = if (isTv) tvActiveTabOrdinal else pagerState.currentPage
     BackHandler(
         enabled = showBottomBar &&
-            pagerState.currentPage != TopDestination.HOME.ordinal &&
-            !(pagerState.currentPage == TopDestination.SETTINGS.ordinal && isSettingsSubMenuOpen),
+            activeTopOrdinal != TopDestination.HOME.ordinal &&
+            !(activeTopOrdinal == TopDestination.SETTINGS.ordinal && isSettingsSubMenuOpen),
     ) {
         navigateToTopDestination(TopDestination.HOME)
     }
 
-    val currentTopDest = TopDestination.entries.getOrNull(pagerState.currentPage) ?: TopDestination.HOME
+    val currentTopDest = TopDestination.entries.getOrNull(activeTopOrdinal) ?: TopDestination.HOME
     val showTvCornerNav = isTv && showBottomBar && !(currentTopDest == TopDestination.HOME && isHomeDetailOpen)
     val tvNavMenuState = remember(currentTopDest, showTvCornerNav) {
         if (!showTvCornerNav) {
@@ -360,15 +363,7 @@ fun ApertureNavHost(
                     modifier = hostModifier.background(ApertureColors.PureBlack),
                 ) {
                     composable(ROUTE_MAIN_TABS) {
-                        val pagerScrollEnabled = !isTv &&
-                            !(pagerState.currentPage == TopDestination.SETTINGS.ordinal && isSettingsSubMenuOpen)
-
-                        HorizontalPager(
-                            state = pagerState,
-                            userScrollEnabled = pagerScrollEnabled,
-                            beyondViewportPageCount = if (isTv) 0 else 1, // no focus on hidden tabs
-                            modifier = Modifier.fillMaxSize(),
-                        ) { page ->
+                        val renderTopPage: @Composable (Int) -> Unit = { page ->
                             when (TopDestination.entries[page]) {
                                 TopDestination.HOME -> {
                                     HomeScreen(
@@ -449,6 +444,22 @@ fun ApertureNavHost(
                                         onSubMenuOpenChanged = { open -> isSettingsSubMenuOpen = open },
                                     )
                                 }
+                            }
+                        }
+
+                        if (isTv) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                renderTopPage(tvActiveTabOrdinal.coerceIn(0, TopDestination.entries.lastIndex))
+                            }
+                        } else {
+                            val pagerScrollEnabled = !(pagerState.currentPage == TopDestination.SETTINGS.ordinal && isSettingsSubMenuOpen)
+                            HorizontalPager(
+                                state = pagerState,
+                                userScrollEnabled = pagerScrollEnabled,
+                                beyondViewportPageCount = 1,
+                                modifier = Modifier.fillMaxSize(),
+                            ) { page ->
+                                renderTopPage(page)
                             }
                         }
                     }
