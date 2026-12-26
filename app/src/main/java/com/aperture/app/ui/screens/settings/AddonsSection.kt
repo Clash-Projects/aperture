@@ -119,6 +119,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
+import kotlinx.coroutines.yield
 import com.aperture.app.R
 import com.aperture.app.data.addon.AddonCapabilityValidator
 import com.aperture.app.data.addon.AddonContentCategory
@@ -1397,8 +1398,47 @@ private fun ExtensionTestingWorkspaceContent(
 
         // Query Field
         val testKeyboard = LocalSoftwareKeyboardController.current
+        val isTvTest = LocalIsTv.current
+        var isTestQueryEditing by remember { mutableStateOf(false) }
+        val testQueryFocusRequester = remember { FocusRequester() }
         val testFocusManager = LocalFocusManager.current
-        OutlinedTextField(
+        LaunchedEffect(isTestQueryEditing) {
+            if (isTvTest && isTestQueryEditing) {
+                yield()
+                runCatching { testQueryFocusRequester.requestFocus() }
+                testKeyboard?.show()
+            }
+        }
+        if (isTvTest && !isTestQueryEditing) {
+            Surface(
+                onClick = { isTestQueryEditing = true },
+                shape = RoundedCornerShape(24.dp),
+                color = ApertureColors.Charcoal,
+                border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 56.dp)
+                    .apertureFocusRing(shape = RoundedCornerShape(24.dp), borderWidth = 2.dp)
+                    .testTag("test_query_input"),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = ApertureColors.TextTertiary)
+                    Text(
+                        text = testQuery.ifBlank { "Enter test search title... (Press OK)" },
+                        color = if (testQuery.isBlank()) ApertureColors.TextTertiary else ApertureColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        } else OutlinedTextField(
             value = testQuery,
             onValueChange = { testQuery = it },
             placeholder = { Text("Enter test search title...", color = ApertureColors.TextTertiary) },
@@ -1420,6 +1460,7 @@ private fun ExtensionTestingWorkspaceContent(
             keyboardActions = KeyboardActions(
                 onSearch = {
                     testKeyboard?.hide()
+                    if (isTvTest) isTestQueryEditing = false
                     testFocusManager.moveFocus(FocusDirection.Down)
                 },
             ),
@@ -1434,6 +1475,12 @@ private fun ExtensionTestingWorkspaceContent(
             ),
             modifier = Modifier
                 .fillMaxWidth()
+                .focusRequester(testQueryFocusRequester)
+                .onFocusChanged { focusState ->
+                    if (isTvTest && isTestQueryEditing && !focusState.isFocused && !focusState.hasFocus) {
+                        isTestQueryEditing = false
+                    }
+                }
                 .tvDpadVerticalFocusExit()
                 .apertureFocusRing(shape = RoundedCornerShape(24.dp), borderWidth = 2.dp)
                 .testTag("test_query_input"),
