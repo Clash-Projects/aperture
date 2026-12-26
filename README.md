@@ -1,175 +1,151 @@
 <div align="center">
-  <img src="app/src/main/res/drawable/ic_aperture_logo.png" alt="Aperture Logo" width="120" height="120" />
-  <h1>Aperture</h1>
-  <p>
-    <strong>A Material 3 Expressive media hub for movies, series, anime, manga, novels, and live sports — built for Android phones, tablets, and Android TV.</strong>
-  </p>
-
-  <p>
-    <a href="https://github.com/Clash-Projects/aperture/releases/latest">
-      <img src="https://img.shields.io/badge/Version-2.1.2-111111?style=for-the-badge" alt="Version 2.1.2" />
-    </a>
-    <img src="https://img.shields.io/badge/Kotlin-2.1.20-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin 2.1.20" />
-    <img src="https://img.shields.io/badge/Compose-M3_Expressive-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose Material 3 Expressive" />
-    <img src="https://img.shields.io/badge/Android-8.0%2B_%7C_Tablet_%7C_TV-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android 8.0+, Tablet, and Android TV" />
-    <a href="LICENSE">
-      <img src="https://img.shields.io/badge/License-GPL--3.0-222222?style=for-the-badge" alt="GPL-3.0 License" />
-    </a>
-  </p>
-
-  <p>
-    <a href="https://github.com/Clash-Projects/aperture/releases/latest">
-      <img src="https://img.shields.io/badge/Download_APK-Latest_Release-FFFFFF?style=flat-square&logo=github&logoColor=111111" alt="Download Latest APK" />
-    </a>
-    &nbsp;
-    <a href="#features">
-      <img src="https://img.shields.io/badge/Explore-Features-1E1F26?style=flat-square" alt="Features" />
-    </a>
-    &nbsp;
-    <a href="#building-from-source">
-      <img src="https://img.shields.io/badge/Build-From_Source-1E1F26?style=flat-square" alt="Build from Source" />
-    </a>
-    &nbsp;
-    <a href="https://github.com/Clash-Projects/aperture/issues">
-      <img src="https://img.shields.io/badge/Report-Issue-1E1F26?style=flat-square" alt="Report Issue" />
-    </a>
-  </p>
-</div>
-
----
-
-## Overview
-
-**Aperture** brings discovery, library tracking, video playback, live sports streaming, manga and novel reading, offline downloads, and optional cloud sync into one fast, distraction-free Jetpack Compose app. It adapts cleanly from single-handed phones to widescreen tablets and 10-foot Android TV / Google TV screens.
-
-By default, Aperture ships with **no bundled media, streams, or addon manifests** — connect your own compatible sources or browse the built-in AniList catalog for anime and manga discovery.
-
----
-
-## Screenshots
-
-> Add your clean exported screenshots to `docs/screenshots/` (or run the manual **[App screenshots](.github/workflows/screenshots.yml)** GitHub Action to capture phone, tablet, and TV screens) and uncomment the gallery below.
-
-<!--
-<div align="center">
-  <table>
-    <tr>
-      <td align="center" width="33%">
-        <img src="docs/screenshots/phone-home.png" alt="Phone Home" width="220" /><br />
-        <sub><b>Phone · Home</b></sub>
-      </td>
-      <td align="center" width="33%">
-        <img src="docs/screenshots/phone-details.png" alt="Details" width="220" /><br />
-        <sub><b>Details &amp; Episodes</b></sub>
-      </td>
-      <td align="center" width="33%">
-        <img src="docs/screenshots/phone-settings.png" alt="Settings" width="220" /><br />
-        <sub><b>Grouped Settings</b></sub>
-      </td>
-    </tr>
-  </table>
+  <img src="assets/readme/hero_banner.png" width="100%" alt="Aperture: Movies, Anime, Manga, Novels & Live Sports for Android and Android TV" />
   <br />
-  <table>
-    <tr>
-      <td align="center" width="50%">
-        <img src="docs/screenshots/tablet-home.png" alt="Tablet Home" width="420" /><br />
-        <sub><b>Tablet · Home</b></sub>
-      </td>
-      <td align="center" width="50%">
-        <img src="docs/screenshots/player-live.png" alt="Player" width="420" /><br />
-        <sub><b>Player &amp; Episode Drawer</b></sub>
-      </td>
-    </tr>
-  </table>
+  <sub>An open-source media hub for Android phones, tablets, and Android TV. Powered by your addons.</sub>
+  <p>
+    <a href="https://github.com/Clash-Projects/aperture/releases/latest">
+      <img src="https://shieldcn.dev/github/release/Clash-Projects/aperture.svg?mode=dark&radius=8&font=geist&split=true&height=28&fontSize=13&labelColor=0d1117&labelTextColor=9ca3af&color=1c2128&valueColor=22d3ee&logoColor=22d3ee" alt="Latest Release" />
+    </a>
+    <a href="https://github.com/Clash-Projects/aperture/releases">
+      <img src="https://shieldcn.dev/github/downloads/Clash-Projects/aperture.svg?mode=dark&radius=8&font=geist&split=true&height=28&fontSize=13&labelColor=0d1117&labelTextColor=9ca3af&color=1c2128&valueColor=34d399&logoColor=34d399" alt="Total Downloads" />
+    </a>
+    <a href="https://github.com/Clash-Projects/aperture/stargazers">
+      <img src="https://shieldcn.dev/github/stars/Clash-Projects/aperture.svg?mode=dark&radius=8&font=geist&split=true&height=28&fontSize=13&labelColor=0d1117&labelTextColor=9ca3af&color=1c2128&valueColor=fbbf24&logoColor=fbbf24" alt="Stars" />
+    </a>
+    <a href="#download">
+      <img src="https://shieldcn.dev/badge/Android-8.0%2B%20%7C%20TV-1c2128.svg?mode=dark&radius=8&font=geist&split=true&height=28&fontSize=13&labelColor=0d1117&labelTextColor=9ca3af&color=1c2128&valueColor=e5e7eb&logo=android&logoColor=34d399" alt="Android 8.0+ and TV" />
+    </a>
+  </p>
+  <p>
+    <a href="https://github.com/Clash-Projects/aperture/releases/latest">
+      <img src="https://shieldcn.dev/badge/Download%20APK-Latest%20Release-059669.svg?mode=dark&radius=8&font=geist&split=true&height=30&fontSize=13&labelColor=0d1117&labelTextColor=f3f4f6&color=059669&valueColor=0d1117&logo=android&logoColor=10b981" alt="Download Latest APK" />
+    </a>
+    &nbsp;
+    <a href="https://t.me/Ayuuu_Release">
+      <img src="https://shieldcn.dev/badge/Telegram-Updates%20Channel-1c2128.svg?mode=dark&radius=8&font=geist&split=true&height=30&fontSize=13&labelColor=0d1117&labelTextColor=f3f4f6&color=1c2128&valueColor=7dd3fc&logo=telegram&logoColor=38bdf8" alt="Telegram Updates" />
+    </a>
+  </p>
 </div>
--->
 
----
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/divider-dark.svg" />
+    <img src="assets/readme/divider-light.svg" alt="" width="100%" />
+  </picture>
+</p>
 
-## Features
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/flow-dark.svg" />
+    <img src="assets/readme/flow-light.svg" alt="Connect Addons, Discover & Pick, Stream or Read" width="100%" />
+  </picture>
+</p>
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>Discovery &amp; Media Hubs</h3>
-      <ul>
-        <li><b>Five Content Categories</b> — Movies &amp; TV, Anime, Manga, Novels, and Live Sports.</li>
-        <li><b>Built-in AniList Discovery</b> — Browse trending anime &amp; manga, genres, airing countdowns, and episode details.</li>
-        <li><b>Rich Detail Views</b> — Cast rows, trailers, related titles, season/episode breakdowns, thumbnails, runtimes, air dates, and filler tags.</li>
-        <li><b>Smart Source Switcher</b> — Modern bottom-sheet switcher with animated category pills, counts, and inline provider toggles.</li>
-        <li><b>Search &amp; Shortcuts</b> — Voice search, library sorting/filtering, and launcher shortcuts straight to Search or Library.</li>
-      </ul>
-    </td>
-    <td width="50%" valign="top">
-      <h3>Playback &amp; Live Sports</h3>
-      <ul>
-        <li><b>Media3 / ExoPlayer Engine</b> — HLS, ClearKey-encrypted DASH, MP4, MKV, RTSP, and local file playback with exact custom request headers.</li>
-        <li><b>Live DVR &amp; Behind-Live Indicator</b> — Shows how far back you are (e.g., <code>-00:25 • LIVE</code>) with one-tap jump to live and DVR scrubbing.</li>
-        <li><b>Full Player Controls</b> — Audio &amp; subtitle pickers, speed presets, aspect ratio modes, intro/outro skips, sleep timer, and Picture-in-Picture.</li>
-        <li><b>In-Player Episode Drawer</b> — Right-side drawer with episode banners, season switcher, search, progress bars, and Next Up card.</li>
-        <li><b>Gestures, External Players &amp; TV</b> — Vertical volume/brightness swipes, hold for 2×, external player handoff, and Android TV remote keys.</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>Readers, Library &amp; Offline</h3>
-      <ul>
-        <li><b>Manga &amp; Novel Readers</b> — Built-in image chapter reader for manga and customizable text reader for novels with saved progress.</li>
-        <li><b>Personal Library</b> — Watchlist, Favorites, Continue Watching, Watch History, and one-tap watched marks (single or up to current episode).</li>
-        <li><b>Offline Downloads</b> — Save videos and subtitles to <code>Downloads/Aperture/&lt;Title&gt;/</code> and watch offline anytime.</li>
-        <li><b>Backup &amp; Restore</b> — Export and restore your watchlist, favorites, history, and addon list as one JSON file.</li>
-        <li><b>Long-Press Actions</b> — Save, favorite, share, or hide unwanted Home categories right from any poster or chip.</li>
-      </ul>
-    </td>
-    <td width="50%" valign="top">
-      <h3>Adaptive Design, Sync &amp; Safety</h3>
-      <ul>
-        <li><b>M3 Expressive, Glass &amp; Classic</b> — Switch styles anytime, with Dynamic (Material You), Google Default, Gray, and Black palettes plus AMOLED mode.</li>
-        <li><b>Phone, Tablet &amp; TV UI</b> — Cohesive rounded hero cards with ambient artwork tinting on phone &amp; tablet, full-width grouped tablet Settings, and a TV side rail with D-pad focus rings.</li>
-        <li><b>Zero-Login or Google Sync</b> — Works fully offline/local, or sign in with Google for cloud sync and up to <b>6 watch profiles</b> (with Kids Profile support &amp; one-tap account deletion).</li>
-        <li><b>Trakt.tv Integration</b> — Optional OAuth 2.0 PKCE scrobbling to keep finished films and episodes synced.</li>
-        <li><b>Safety &amp; Diagnostics</b> — Built-in 18+ content filter (plus <code>-PsafeOnly=true</code> builds), tracker blocking, and a dedicated Debug &amp; Logs screen.</li>
-      </ul>
-    </td>
-  </tr>
-</table>
+### Features
 
----
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/features-dark.svg" />
+    <img src="assets/readme/features-light.svg" alt="Aperture features: Modular Addons, Video & Live Sports, Manga & Novels, Phone Tablet & TV, Library & Offline, M3 Expressive UI" width="100%" />
+  </picture>
+</p>
 
-## Modular Extensions
+<details>
+<summary>Full specs &amp; addon details</summary>
 
-Connect compatible external catalogs and providers inside **Home → Source Switcher** or **Settings → Addons**, supporting Stremio, Nuvio, CloudStream, Zangetsu, Aperture, and M3U/M3U8 playlists across **Movies & TV**, **Anime**, **Manga**, **Novels**, and **Sports**.
+- **Categories:** Movies &amp; TV, Anime, Manga, Novels, and Live Sports — with built-in AniList discovery for anime &amp; manga.
+- **Addon ecosystems:** Connect compatible Stremio, Nuvio, CloudStream, Zangetsu, Aperture, and M3U/M3U8 sources via URL, pasted JSON, file import, or Android TV QR code pairing.
+- **Strict category isolation:** Fallback stays strictly within the matching content category and provider type so anime, movie, and sports addons never bleed into each other.
+- **Video playback:** Media3 / ExoPlayer supporting HLS, ClearKey-encrypted DASH, MP4, MKV, RTSP, custom request headers, live DVR behind-live indicator, audio/subtitle pickers, intro/outro skips, sleep timer, Picture-in-Picture, and external player handoff.
+- **Manga &amp; novel readers:** Manifest-driven chapters, page prefetch and retry tiles, saved reading progress, and customizable novel text view.
+- **Library &amp; offline:** Watchlist, Favorites, Continue Watching, History, offline downloads in `Downloads/Aperture/<Title>/`, and one-file JSON backup &amp; restore.
+- **Adaptive design:** Single-handed phone UI, widescreen tablet layout, and 10-foot Android TV / Google TV experience with side `NavigationRail`, crisp focus rings, and a Home QR shortcut.
+- **Customization &amp; sync:** Material 3 Expressive, Liquid Glass, or Classic styles; Dynamic, Google Default, Gray, and Black/AMOLED themes; optional Google Sign-In with up to **6 watch profiles** (including Kids Profile) and Trakt.tv OAuth 2.0 PKCE scrobbling.
+- **Safety &amp; diagnostics:** Built-in 18+ content filter (plus `-PsafeOnly=true` safe-only builds), tracker blocking, in-app update checker, and rotating diagnostic logs in `Settings → Diagnostics`.
 
-- **Strict Category Isolation** — Fallback resolution stays strictly within the matching content category (e.g., Sports never falls back to Movie or Anime providers).
-- **Per-Provider Controls** — Enable/disable addons or sub-providers, run health checks, reorder priority, and transfer setups to TV via QR code.
+</details>
 
----
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/divider-dark.svg" />
+    <img src="assets/readme/divider-light.svg" alt="" width="100%" />
+  </picture>
+</p>
 
-## Tech Stack
+### Screenshots
 
-| Layer | Technologies |
-| --- | --- |
-| **Language** | Kotlin `2.1.20` (JVM 17) |
-| **UI & Styling** | Jetpack Compose (`BOM 2025.05.00`), Material 3 Expressive, Figtree typography, Haze `1.6.10` |
-| **Navigation & DI** | Navigation Compose `2.8.9`, Clean MVVM (`StateFlow` / Coroutines), Hilt `2.56.1` + KSP |
-| **Media & Playback** | AndroidX Media3 `1.6.1` (ExoPlayer, HLS, DASH ClearKey, RTSP, OkHttp DataSource, Session / PiP) |
-| **Storage & Networking** | Room `2.7.1`, DataStore `1.1.4`, Coil `2.7.0`, OkHttp `4.12.0`, Jsoup `1.18.3`, ZXing `3.5.3` |
-| **Cloud & Auth (Optional)** | Firebase BoM `34.0.0` (Auth + Cloud Firestore), Credential Manager `1.5.0` |
-| **Build & Security** | Gradle Kotlin DSL (`AGP 8.9.1`), R8 Full Mode, Firebase Security Rules |
+<p align="center">
+  <img src="assets/readme/screenshots_main.png" width="100%" alt="Home & Hero Carousel, Trending & New Releases, and Catalog & Anime Rows" />
+</p>
 
----
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/divider-dark.svg" />
+    <img src="assets/readme/divider-light.svg" alt="" width="100%" />
+  </picture>
+</p>
 
-## Building from Source
+### Download
 
-### Prerequisites
-- **JDK 17** and **Android SDK 35** (`minSdk 26`, `targetSdk 35`)
-- Place `google-services.json` in `app/` matching `com.aperture.app` (for optional Google Sign-In & Firestore sync)
+1. Grab the latest APK from [GitHub Releases](https://github.com/Clash-Projects/aperture/releases/latest) (Android 8.0+, Tablet, and Android TV builds).
+2. Open **Home → Source Switcher** or **Settings → Addons** to connect your preferred addons — or scan the **Connect QR** shortcut directly from the Android TV Home screen.
+3. Optional: enable **Safe-Only** (`-PsafeOnly=true`) if building a family-friendly APK with 18+ filtering permanently locked on.
 
-### Commands
+> [!NOTE]
+> Aperture ships with **no bundled media, streams, or third-party addon manifests**. You control every external source you connect.
+
+### Privacy
+
+Works locally with no login required. No ads, no trackers.
+
+- **Local-first storage:** Library, watch progress, downloads, and addon settings live on your device in Room and DataStore.
+- **Google Sync (Optional):** Sign in only if you want multi-device sync and up to 6 profiles backed by owner-only Firestore security rules.
+- **Trakt.tv (Optional):** OAuth 2.0 PKCE scrobbling with no embedded client secret.
+- **Tracker blocking:** Built-in host blocker filters known ad and tracker domains from addon requests and embedded streams.
+- **No media permissions spam:** Uses Android's zero-permission Photo Picker for profile avatars and Storage Access Framework for backups and addon imports.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/divider-dark.svg" />
+    <img src="assets/readme/divider-light.svg" alt="" width="100%" />
+  </picture>
+</p>
+
+### FAQ
+
+<details>
+<summary><strong>Does Aperture include movies, anime, or manga out of the box?</strong></summary>
+No. Aperture is a standalone player and reader client. Built-in AniList browsing provides discovery metadata for anime and manga, while playback and chapter sources come strictly from addons you choose to connect.
+</details>
+
+<details>
+<summary><strong>How do I add addons on Android TV without typing long URLs?</strong></summary>
+Use the <strong>Connect QR</strong> button right on the Android TV Home screen (or inside <strong>Settings → Addons</strong>). Scan the QR code with your phone on the same Wi-Fi network, paste your repository or addon URL, pick your providers, and send them straight to your TV.
+</details>
+
+<details>
+<summary><strong>Why won't my anime addon fall back to a movie addon?</strong></summary>
+By design, Aperture enforces strict category isolation. Providers only resolve within their own matching category and content type so separate anime, movie, manga, novel, and sports addons never mix unexpectedly.
+</details>
+
+<details>
+<summary><strong>Do I need an account to use Aperture?</strong></summary>
+No. Home, Search, Library, Downloads, Readers, and Playback work completely without signing in. Google Sign-In and Trakt.tv are strictly optional.
+</details>
+
+<details>
+<summary><strong>Does turning off Liquid Glass help performance?</strong></summary>
+Yes. Switching to Matte / Classic disables live blur shaders on floating bars and menus, reducing GPU overhead on older phones and Android TV boxes.
+</details>
+
+### Build from Source
+
+<details>
+<summary>Build commands &amp; requirements</summary>
+
+Requires **Android Studio / JDK 17** and **Android SDK 35** (`minSdk 26`, `targetSdk 35`). Place `google-services.json` in `app/` matching `com.aperture.app` if enabling optional Google Sign-In &amp; Firestore sync.
 
 ```bash
-# Clone the repository
 git clone https://github.com/Clash-Projects/aperture.git
 cd aperture
 
@@ -186,48 +162,41 @@ cd aperture
 ./gradlew assembleRelease
 ```
 
----
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENT.md](AGENT.md) for architecture rules and contributor guidelines.
 
-## Project Structure
+</details>
 
-```text
-app/src/main/java/com/aperture/app/
-├── data/        # Addons, Room DB, DataStore, cloud sync, Trakt, logging, updates
-├── di/          # Hilt dependency modules
-├── domain/      # Models, playback preference resolution, content safety filters
-└── ui/          # Theme, shared components, navigation, and feature screens
-firestore.rules  # Owner-only Firestore security rules
-AGENT.md         # Architecture & contributor conventions
-```
-
----
-
-## Disclaimer
-
-Aperture is a standalone client player and reader application. It does not bundle, host, or distribute any copyrighted media, streams, or third-party addon code. Users are solely responsible for the external sources they choose to connect and for complying with applicable laws.
-
----
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/divider-dark.svg" />
+    <img src="assets/readme/divider-light.svg" alt="" width="100%" />
+  </picture>
+</p>
 
 <div align="center">
   <img src="app/src/main/res/drawable/ic_aperture_logo.png" alt="Aperture" width="56" height="56" />
   <br />
   <br />
   <a href="https://github.com/Ayush9942">
-    <img src="https://img.shields.io/badge/GitHub-Profile-181717?style=for-the-badge&logo=github&logoColor=white" alt="GitHub Profile" />
+    <img src="https://shieldcn.dev/badge/GitHub-Profile-1c2128.svg?mode=dark&radius=8&font=geist&split=true&height=28&fontSize=12&labelColor=0d1117&labelTextColor=9ca3af&color=1c2128&valueColor=f3f4f6&logo=github&logoColor=f3f4f6" alt="GitHub Profile" />
   </a>
   &nbsp;
   <a href="https://t.me/ayush9942">
-    <img src="https://img.shields.io/badge/Telegram-Contact-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" alt="Contact on Telegram" />
+    <img src="https://shieldcn.dev/badge/Telegram-Contact-1c2128.svg?mode=dark&radius=8&font=geist&split=true&height=28&fontSize=12&labelColor=0d1117&labelTextColor=9ca3af&color=1c2128&valueColor=7dd3fc&logo=telegram&logoColor=38bdf8" alt="Contact" />
   </a>
   &nbsp;
   <a href="https://t.me/Ayuuu_Release">
-    <img src="https://img.shields.io/badge/Telegram-Updates-1C2331?style=for-the-badge&logo=telegram&logoColor=26A5E4" alt="Updates Channel" />
+    <img src="https://shieldcn.dev/badge/Updates-Channel-1c2128.svg?mode=dark&radius=8&font=geist&split=true&height=28&fontSize=12&labelColor=0d1117&labelTextColor=9ca3af&color=1c2128&valueColor=34d399&logo=telegram&logoColor=34d399" alt="Updates" />
   </a>
   &nbsp;
-  <a href="https://github.com/Clash-Projects/aperture/releases">
-    <img src="https://img.shields.io/badge/Releases-Download-24292F?style=for-the-badge&logo=android&logoColor=3DDC84" alt="Download Releases" />
+  <a href="https://github.com/Clash-Projects/aperture/issues">
+    <img src="https://shieldcn.dev/badge/Issues-Report-1c2128.svg?mode=dark&radius=8&font=geist&split=true&height=28&fontSize=12&labelColor=0d1117&labelTextColor=9ca3af&color=1c2128&valueColor=fbbf24&logo=github&logoColor=fbbf24" alt="Issues" />
   </a>
   <br />
   <br />
-  <sub>Released under the <a href="LICENSE">GNU General Public License v3.0</a></sub>
+  <sub>
+    <a href="CONTRIBUTING.md">Contributing</a> ·
+    <a href="CODE_OF_CONDUCT.md">Code of Conduct</a> ·
+    <a href="LICENSE">GPL-3.0</a>
+  </sub>
 </div>

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 288" width="960" height="288" fill="none">
+  <g font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <!-- Row 1, Card 1 -->
+    <rect x="12" y="12" width="300" height="124" rx="16" fill="#0d1117" stroke="#21262d" stroke-width="1.2" />
+    <rect x="30" y="30" width="34" height="34" rx="9" fill="#0e2a30" stroke="#155e75" />
+    <path d="M41 47 L47 41 L53 47 L47 53 Z" stroke="#22d3ee" stroke-width="1.8" stroke-linejoin="round" />
+    <text x="76" y="53" fill="#f0f6fc" font-size="15.5" font-weight="700">Modular Addons</text>
+    <text x="30" y="86" fill="#8b949e" font-size="12.5">Stremio, Nuvio, CloudStream, Zangetsu,</text>
+    <text x="30" y="106" fill="#8b949e" font-size="12.5">Aperture &amp; M3U with strict isolation.</text>
+
+    <!-- Row 1, Card 2 -->
+    <rect x="330" y="12" width="300" height="124" rx="16" fill="#0d1117" stroke="#21262d" stroke-width="1.2" />
+    <rect x="348" y="30" width="34" height="34" rx="9" fill="#0f2922" stroke="#065f46" />
+    <path d="M361 40 L372 47 L361 54 Z" fill="#34d399" />
+    <text x="394" y="53" fill="#f0f6fc" font-size="15.5" font-weight="700">Video &amp; Live Sports</text>
+    <text x="348" y="86" fill="#8b949e" font-size="12.5">Media3 / ExoPlayer for HLS, DASH</text>
+    <text x="348" y="106" fill="#8b949e" font-size="12.5">ClearKey, RTSP, live DVR &amp; PiP.</text>
+
+    <!-- Row 1, Card 3 -->
+    <rect x="648" y="12" width="300" height="124" rx="16" fill="#0d1117" stroke="#21262d" stroke-width="1.2" />
+    <rect x="666" y="30" width="34" height="34" rx="9" fill="#2b2110" stroke="#92400e" />
+    <path d="M676 41 H684 C685.5 41 687 42 687 43.5 V53 C687 52 685.5 51 684 51 H676 Z M690 41 H687 V51 H690 Z" stroke="#fbbf24" stroke-width="1.5" stroke-linejoin="round" />
+    <text x="712" y="53" fill="#f0f6fc" font-size="15.5" font-weight="700">Manga &amp; Novels</text>
+    <text x="666" y="86" fill="#8b949e" font-size="12.5">Built-in image &amp; text readers with</text>
+    <text x="666" y="106" fill="#8b949e" font-size="12.5">prefetch, retries &amp; saved progress.</text>
+
+    <!-- Row 2, Card 1 -->
+    <rect x="12" y="152" width="300" height="124" rx="16" fill="#0d1117" stroke="#21262d" stroke-width="1.2" />
+    <rect x="30" y="170" width="34" height="34" rx="9" fill="#1e1b33" stroke="#4338ca" />
+    <rect x="38" y="180" width="18" height="12" rx="2" stroke="#a5b4fc" stroke-width="1.7" />
+    <path d="M43 196 H51" stroke="#a5b4fc" stroke-width="1.7" stroke-linecap="round" />
+    <text x="76" y="193" fill="#f0f6fc" font-size="15.5" font-weight="700">Phone, Tablet &amp; TV</text>
+    <text x="30" y="226" fill="#8b949e" font-size="12.5">Adaptive layouts, D-pad focus rings,</text>
+    <text x="30" y="246" fill="#8b949e" font-size="12.5">side rail &amp; instant TV QR pairing.</text>
+
+    <!-- Row 2, Card 2 -->
+    <rect x="330" y="152" width="300" height="124" rx="16" fill="#0d1117" stroke="#21262d" stroke-width="1.2" />
+    <rect x="348" y="170" width="34" height="34" rx="9" fill="#2a1929" stroke="#9d174d" />
+    <path d="M360 180 H370 V194 L365 190.5 L360 194 Z" stroke="#f472b6" stroke-width="1.7" stroke-linejoin="round" />
+    <text x="394" y="193" fill="#f0f6fc" font-size="15.5" font-weight="700">Library &amp; Offline</text>
+    <text x="348" y="226" fill="#8b949e" font-size="12.5">Watchlist, favorites, downloads &amp;</text>
+    <text x="348" y="246" fill="#8b949e" font-size="12.5">one-file JSON backup and restore.</text>
+
+    <!-- Row 2, Card 3 -->
+    <rect x="648" y="152" width="300" height="124" rx="16" fill="#0d1117" stroke="#21262d" stroke-width="1.2" />
+    <rect x="666" y="170" width="34" height="34" rx="9" fill="#172334" stroke="#1d4ed8" />
+    <circle cx="683" cy="187" r="6.5" stroke="#60a5fa" stroke-width="1.7" />
+    <circle cx="683" cy="187" r="2" fill="#60a5fa" />
+    <text x="712" y="193" fill="#f0f6fc" font-size="15.5" font-weight="700">M3 Expressive UI</text>
+    <text x="666" y="226" fill="#8b949e" font-size="12.5">Liquid Glass or Matte mode, optional</text>
+    <text x="666" y="246" fill="#8b949e" font-size="12.5">Google sync, profiles &amp; Trakt PKCE.</text>
+  </g>
+</svg>
