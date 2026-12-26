@@ -1360,9 +1360,17 @@ object AddonManifestParser {
     private fun extractMaintainerFromUrl(rawUrl: String): String {
         val parsed = rawUrl.trim().toHttpUrlOrNull() ?: return ""
         val host = parsed.host.lowercase(Locale.ROOT)
-        val firstSeg = parsed.pathSegments.firstOrNull { it.isNotBlank() } ?: return ""
+        val segments = parsed.pathSegments.filter { it.isNotBlank() }
+        val firstSeg = segments.firstOrNull() ?: return ""
         return when {
-            host == "raw.githubusercontent.com" || host == "github.com" || host == "codeberg.org" ->
+            host == "cdn.jsdelivr.net" && firstSeg.equals("gh", ignoreCase = true) ->
+                segments.getOrNull(1)?.removePrefix("@")?.take(48).orEmpty()
+            host == "raw.githubusercontent.com" ||
+                host == "github.com" ||
+                host == "codeberg.org" ||
+                host == "gitlab.com" ||
+                host == "gitea.com" ||
+                host == "git.disroot.org" ->
                 firstSeg.removePrefix("@").take(48)
             else -> ""
         }
