@@ -94,17 +94,17 @@ import com.aperture.app.ui.components.ApertureExpressivePullToRefreshIndicator
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ApertureSearchResultCard
-import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.HeroCarousel
 import com.aperture.app.ui.components.InlineErrorRetryCard
 import com.aperture.app.ui.components.LocalCatalogId
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalUiStyle
-import com.aperture.app.ui.components.MediaHorizontalRow
-import com.aperture.app.ui.components.SectionHeader
 import com.aperture.app.ui.components.SkeletonStructuredRow
 import com.aperture.app.ui.components.StatusBarScrim
+import com.aperture.app.ui.components.adaptiveContinueWatchingColumns
+import com.aperture.app.ui.components.adaptiveContinueWatchingSection
+import com.aperture.app.ui.components.adaptiveMediaSection
 import com.aperture.app.ui.components.adaptivePosterColumns
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.isTrendingSection
@@ -618,10 +618,12 @@ private fun NativeAddonHomeContent(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val isTv = LocalIsTv.current
     val pullRefreshState = rememberPullToRefreshState()
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val gridColumns = adaptivePosterColumns(maxWidth)
+        val cwColumns = adaptiveContinueWatchingColumns(maxWidth)
         PullToRefreshBox(
             isRefreshing = state.isRefreshing,
             onRefresh = onRefresh,
@@ -907,36 +909,38 @@ private fun NativeAddonHomeContent(
                         }
                     }
                 } else {
+                    if (isTv && state.featuredBanners.size > 1) {
+                        adaptiveMediaSection(
+                            keyPrefix = "addon_featured",
+                            title = "Featured",
+                            items = state.featuredBanners.drop(1),
+                            columns = gridColumns,
+                            onItemClick = onOpenItem,
+                            isTv = true,
+                        )
+                    }
+
                     if (continueWatching.isNotEmpty()) {
-                        item(key = "addon_continue_watching") {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                SectionHeader("Continue Watching")
-                                LazyRow(
-                                    modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
-                                    contentPadding = PaddingValues(horizontal = 20.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    items(continueWatching, key = { "addon_cw_${it.key}" }) { entry ->
-                                        ContinueWatchingCard(
-                                            entry = entry,
-                                            onClick = { onResumeItem(entry) },
-                                            onRemove = { onRemoveContinueWatching(entry) },
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        adaptiveContinueWatchingSection(
+                            keyPrefix = "addon_cw",
+                            entries = continueWatching,
+                            columns = cwColumns,
+                            onResumeClick = onResumeItem,
+                            onRemove = onRemoveContinueWatching,
+                            isTv = isTv,
+                        )
                     }
 
                     if (recentlyWatched.isNotEmpty()) {
-                        item(key = "addon_recently_watched") {
-                            MediaHorizontalRow(
-                                title = "Recently Watched",
-                                items = recentlyWatched,
-                                onItemClick = onOpenItem,
-                                onRemoveItem = onRemoveRecentlyWatched,
-                            )
-                        }
+                        adaptiveMediaSection(
+                            keyPrefix = "addon_recently_watched",
+                            title = "Recently Watched",
+                            items = recentlyWatched,
+                            columns = gridColumns,
+                            onItemClick = onOpenItem,
+                            onRemoveItem = onRemoveRecentlyWatched,
+                            isTv = isTv,
+                        )
                     }
 
                     when {
@@ -949,20 +953,23 @@ private fun NativeAddonHomeContent(
                                 },
                                 key = { "addon_skeleton_$it" },
                             ) { title ->
-                                SkeletonStructuredRow(title = title)
+                                SkeletonStructuredRow(
+                                    title = title,
+                                    columns = gridColumns,
+                                )
                             }
                         }
 
                         state.sections.isNotEmpty() -> {
-                            itemsIndexed(
-                                items = state.sections,
-                                key = { idx, sec -> "addon_sec_${idx}_${sec.title}" },
-                            ) { _, section ->
-                                MediaHorizontalRow(
+                            state.sections.forEachIndexed { idx, section ->
+                                adaptiveMediaSection(
+                                    keyPrefix = "addon_sec_${idx}_${section.title}",
                                     title = section.title,
-                                    ranked = isTrendingSection(section.title),
                                     items = section.items,
+                                    columns = gridColumns,
                                     onItemClick = onOpenItem,
+                                    ranked = isTrendingSection(section.title),
+                                    isTv = isTv,
                                 )
                             }
                         }

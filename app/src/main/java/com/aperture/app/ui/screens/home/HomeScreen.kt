@@ -121,7 +121,6 @@ import com.aperture.app.ui.components.ApertureChip
 import com.aperture.app.ui.components.ApertureExpressivePullToRefreshIndicator
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.AperturePosterCard
-import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.HeroCarousel
@@ -130,11 +129,12 @@ import com.aperture.app.ui.components.InlineErrorRetryCard
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalTvNavMenu
 import com.aperture.app.ui.components.LocalUiStyle
-import com.aperture.app.ui.components.MediaHorizontalRow
-import com.aperture.app.ui.components.SectionHeader
 import com.aperture.app.ui.components.SkeletonStructuredRow
 import com.aperture.app.ui.components.StatusBarScrim
 import com.aperture.app.ui.components.TvCornerNavMenuButton
+import com.aperture.app.ui.components.adaptiveContinueWatchingColumns
+import com.aperture.app.ui.components.adaptiveContinueWatchingSection
+import com.aperture.app.ui.components.adaptiveMediaSection
 import com.aperture.app.ui.components.adaptivePosterColumns
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.aperturePressScale
@@ -423,6 +423,7 @@ fun HomeScreen(
                 val pullRefreshState = rememberPullToRefreshState()
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val gridColumns = adaptivePosterColumns(maxWidth)
+                    val cwColumns = adaptiveContinueWatchingColumns(maxWidth)
                     PullToRefreshBox(
                         isRefreshing = uiState.isRefreshing,
                         onRefresh = { viewModel.loadTab(tabId, forceRefresh = true) },
@@ -577,87 +578,90 @@ fun HomeScreen(
                                 }
                             }
                         } else {
+                            if (isTv && feed != null && feed.featuredBanners.size > 1) {
+                                adaptiveMediaSection(
+                                    keyPrefix = "${tabId.value}_featured",
+                                    title = "Featured",
+                                    items = feed.featuredBanners.drop(1),
+                                    columns = gridColumns,
+                                    onItemClick = handleMediaClick,
+                                    isTv = true,
+                                )
+                            }
+
                             if (tabId == MediaApiConfig.TabId.ALL && continueWatching.isNotEmpty()) {
-                                item(key = "continue_watching") {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
-                                        SectionHeader("Continue Watching")
-                                        LazyRow(
-                                            modifier = if (isTv) Modifier.focusGroup() else Modifier,
-                                            contentPadding = PaddingValues(horizontal = 20.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        ) {
-                                            items(continueWatching, key = { it.key }) { entry ->
-                                                ContinueWatchingCard(
-                                                    entry = entry,
-                                                    onClick = { handleResumeClick(entry) },
-                                                    onRemove = {
-                                                        viewModel.removeContinueWatchingItem(entry) { removed ->
-                                                            scope.launch {
-                                                                snackbarHostState.currentSnackbarData?.dismiss()
-                                                                val res = snackbarHostState.showSnackbar(
-                                                                    message = "Removed ${removed.title}",
-                                                                    actionLabel = "Undo",
-                                                                    duration = SnackbarDuration.Short,
-                                                                )
-                                                                if (res == SnackbarResult.ActionPerformed) {
-                                                                    viewModel.restoreProgressEntries(listOf(removed))
-                                                                }
-                                                            }
-                                                        }
-                                                    },
+                                adaptiveContinueWatchingSection(
+                                    keyPrefix = "${tabId.value}_continue_watching",
+                                    entries = continueWatching,
+                                    columns = cwColumns,
+                                    onResumeClick = handleResumeClick,
+                                    onRemove = { entry ->
+                                        viewModel.removeContinueWatchingItem(entry) { removed ->
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                val res = snackbarHostState.showSnackbar(
+                                                    message = "Removed ${removed.title}",
+                                                    actionLabel = "Undo",
+                                                    duration = SnackbarDuration.Short,
                                                 )
+                                                if (res == SnackbarResult.ActionPerformed) {
+                                                    viewModel.restoreProgressEntries(listOf(removed))
+                                                }
                                             }
                                         }
-                                    }
-                                }
+                                    },
+                                    isTv = isTv,
+                                )
                             }
 
                             if (tabId == MediaApiConfig.TabId.ALL && recentlyWatched.isNotEmpty()) {
-                                item(key = "recently_watched") {
-                                    MediaHorizontalRow(
-                                        title = "Recently Watched",
-                                        items = recentlyWatched,
-                                        onItemClick = handleMediaClick,
-                                        onRemoveItem = { item ->
-                                            viewModel.removeRecentlyWatchedItem(item) { removedEntries ->
-                                                scope.launch {
-                                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                                    val res = snackbarHostState.showSnackbar(
-                                                        message = "Removed ${item.title}",
-                                                        actionLabel = if (removedEntries.isNotEmpty()) "Undo" else null,
-                                                        duration = SnackbarDuration.Short,
-                                                    )
-                                                    if (res == SnackbarResult.ActionPerformed && removedEntries.isNotEmpty()) {
-                                                        viewModel.restoreProgressEntries(removedEntries)
-                                                    }
+                                adaptiveMediaSection(
+                                    keyPrefix = "${tabId.value}_recently_watched",
+                                    title = "Recently Watched",
+                                    items = recentlyWatched,
+                                    columns = gridColumns,
+                                    onItemClick = handleMediaClick,
+                                    onRemoveItem = { item ->
+                                        viewModel.removeRecentlyWatchedItem(item) { removedEntries ->
+                                            scope.launch {
+                                                snackbarHostState.currentSnackbarData?.dismiss()
+                                                val res = snackbarHostState.showSnackbar(
+                                                    message = "Removed ${item.title}",
+                                                    actionLabel = if (removedEntries.isNotEmpty()) "Undo" else null,
+                                                    duration = SnackbarDuration.Short,
+                                                )
+                                                if (res == SnackbarResult.ActionPerformed && removedEntries.isNotEmpty()) {
+                                                    viewModel.restoreProgressEntries(removedEntries)
                                                 }
                                             }
-                                        },
-                                    )
-                                }
+                                        }
+                                    },
+                                    isTv = isTv,
+                                )
                             }
 
                             if (tabId == MediaApiConfig.TabId.ALL && watchlist.isNotEmpty()) {
-                                item(key = "watchlist_row") {
-                                    MediaHorizontalRow(
-                                        title = "From Your Watchlist",
-                                        items = watchlist,
-                                        onItemClick = handleMediaClick,
-                                    )
-                                }
+                                adaptiveMediaSection(
+                                    keyPrefix = "${tabId.value}_watchlist",
+                                    title = "From Your Watchlist",
+                                    items = watchlist,
+                                    columns = gridColumns,
+                                    onItemClick = handleMediaClick,
+                                    isTv = isTv,
+                                )
                             }
 
                             if (feed != null) {
-                                itemsIndexed(
-                                    items = feed.sections,
-                                    key = { idx, sec -> "${tabId.value}_${idx}_${sec.title}" },
-                                ) { _, section ->
-                                    MediaHorizontalRow(
+                                feed.sections.forEachIndexed { idx, section ->
+                                    adaptiveMediaSection(
+                                        keyPrefix = "${tabId.value}_sec_${idx}_${section.title}",
                                         title = section.title,
-                                        ranked = isTrendingSection(section.title),
                                         items = section.items,
+                                        columns = gridColumns,
                                         onItemClick = handleMediaClick,
+                                        ranked = isTrendingSection(section.title),
                                         onHideSection = { pendingHideCategory = section.title },
+                                        isTv = isTv,
                                     )
                                 }
                             }
@@ -667,7 +671,10 @@ fun HomeScreen(
                                     items = remainingStructureTitles,
                                     key = { title -> "${tabId.value}_structure_$title" },
                                 ) { structureTitle ->
-                                    SkeletonStructuredRow(title = structureTitle)
+                                    SkeletonStructuredRow(
+                                        title = structureTitle,
+                                        columns = gridColumns,
+                                    )
                                 }
                             } else if (feed == null && uiState.error != null) {
                                 item(key = "inline_catalog_error") {

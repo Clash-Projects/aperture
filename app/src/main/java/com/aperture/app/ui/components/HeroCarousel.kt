@@ -89,20 +89,20 @@ fun HeroCarousel(
         header()
         return
     }
+    val isTv = LocalIsTv.current
     key(titles.map { it.id }) {
         val pagerState = rememberPagerState(
-            initialPage = if (titles.size > 1) titles.size * LOOP_LAPS / 2 else 0,
-            pageCount = { if (titles.size > 1) titles.size * LOOP_LAPS else 1 },
+            initialPage = if (!isTv && titles.size > 1) titles.size * LOOP_LAPS / 2 else 0,
+            pageCount = { if (!isTv && titles.size > 1) titles.size * LOOP_LAPS else 1 },
         )
         var hasFocus by remember { mutableStateOf(false) }
-        AutoAdvance(pagerState, enabled = titles.size > 1 && !hasFocus)
+        AutoAdvance(pagerState, enabled = !isTv && titles.size > 1 && !hasFocus)
 
         BoxWithConstraints(modifier.fillMaxWidth().onFocusChanged { hasFocus = it.hasFocus }.testTag("home_hero")) {
             val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-            val isTv = LocalIsTv.current
             when {
                 isTv -> {
-                    WideHero(titles, pagerState, (screenHeight * 0.74f).coerceIn(320.dp, 620.dp), playLabel, onOpen, onPlay, header)
+                    StaticTvSpotlightHero(titles.first(), (screenHeight * 0.74f).coerceIn(320.dp, 620.dp), playLabel, onOpen, onPlay, header)
                 }
                 maxWidth >= 700.dp -> {
                     val cardHeight = (screenHeight * 0.50f).coerceIn(280.dp, 460.dp)
@@ -359,9 +359,8 @@ private fun TabletCardHero(
 }
 
 @Composable
-private fun WideHero(
-    titles: List<MediaItem>,
-    pagerState: PagerState,
+private fun StaticTvSpotlightHero(
+    item: MediaItem,
     height: androidx.compose.ui.unit.Dp,
     playLabel: String,
     onOpen: (MediaItem) -> Unit,
@@ -370,74 +369,59 @@ private fun WideHero(
 ) {
     val background = ApertureColors.PureBlack
     Box(Modifier.fillMaxWidth().height(height)) {
-        // Disable pager scroll on TV so D-pad Left from Play exits cleanly to the side rail instead of flipping slides.
-        HorizontalPager(
-            state = pagerState,
-            userScrollEnabled = false,
+        AsyncImage(
+            model = item.backdropUrl.ifBlank { item.posterUrl },
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
-        ) { page ->
-            val item = titles[page % titles.size]
-            Box(Modifier.fillMaxSize()) {
-                AsyncImage(
-                    model = item.backdropUrl.ifBlank { item.posterUrl },
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { translationX = pagerState.offsetOf(page).coerceIn(-1f, 1f) * size.width * 0.25f },
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        0f to background.copy(alpha = 0.96f),
+                        0.42f to background.copy(alpha = 0.78f),
+                        0.72f to background.copy(alpha = 0.24f),
+                        1f to Color.Transparent,
+                    ),
                 )
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                0f to background.copy(alpha = 0.96f),
-                                0.42f to background.copy(alpha = 0.78f),
-                                0.72f to background.copy(alpha = 0.24f),
-                                1f to Color.Transparent,
-                            ),
-                        )
-                        .background(
-                            Brush.verticalGradient(
-                                0f to background.copy(alpha = 0.72f),
-                                0.22f to background.copy(alpha = 0.18f),
-                                0.58f to Color.Transparent,
-                                1f to background,
-                            ),
-                        ),
+                .background(
+                    Brush.verticalGradient(
+                        0f to background.copy(alpha = 0.72f),
+                        0.22f to background.copy(alpha = 0.18f),
+                        0.58f to Color.Transparent,
+                        1f to background,
+                    ),
+                ),
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .widthIn(max = 580.dp)
+                .padding(start = 28.dp, end = 28.dp, bottom = 34.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.displayMedium,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            TitleMetaLine(item, color = Color.White.copy(alpha = 0.88f))
+            if (item.description.isNotBlank()) {
+                Text(
+                    text = item.description,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.White.copy(alpha = 0.82f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .widthIn(max = 580.dp)
-                        .padding(start = 28.dp, end = 28.dp, bottom = 34.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.displayMedium,
-                        color = Color.White,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    TitleMetaLine(item, color = Color.White.copy(alpha = 0.88f))
-                    if (item.description.isNotBlank()) {
-                        Text(
-                            text = item.description,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = Color.White.copy(alpha = 0.82f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    HeroButtons(item, playLabel, onPlay, Modifier.padding(top = 6.dp), onOpen = onOpen)
-                }
             }
+            HeroButtons(item, playLabel, onPlay, Modifier.padding(top = 6.dp), onOpen = onOpen)
         }
         header()
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = 28.dp, bottom = 46.dp)) {
-            HeroIndicator(titles.size, pagerState.currentPage % titles.size)
-        }
     }
 }
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -72,10 +73,11 @@ import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.LocalCatalogId
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalTvNavMenu
-import com.aperture.app.ui.components.MediaHorizontalRow
 import com.aperture.app.ui.components.SectionHeader
 import com.aperture.app.ui.components.SortMenuButton
 import com.aperture.app.ui.components.TvCornerNavMenuButton
+import com.aperture.app.ui.components.adaptiveMediaSection
+import com.aperture.app.ui.components.adaptivePosterColumns
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.tvDpadVerticalFocusExit
 import com.aperture.app.ui.theme.ApertureColors
@@ -361,69 +363,73 @@ fun SearchScreen(
                     viewModel.onQueryChange(term)
                     viewModel.submitSearch()
                 }
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 120.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    if (recentSearches.isNotEmpty()) {
-                        item(key = "recent") {
-                            Column {
-                                SectionHeader("Recent") {
-                                    TextButton(
-                                        onClick = viewModel::clearRecentSearches,
-                                        modifier = Modifier.apertureFocusRing(shape = CircleShape, borderWidth = 2.dp),
-                                    ) {
-                                        Text("Clear", color = ApertureColors.TextSecondary)
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val gridColumns = adaptivePosterColumns(maxWidth)
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 120.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        if (recentSearches.isNotEmpty()) {
+                            item(key = "recent") {
+                                Column {
+                                    SectionHeader("Recent") {
+                                        TextButton(
+                                            onClick = viewModel::clearRecentSearches,
+                                            modifier = Modifier.apertureFocusRing(shape = CircleShape, borderWidth = 2.dp),
+                                        ) {
+                                            Text("Clear", color = ApertureColors.TextSecondary)
+                                        }
                                     }
-                                }
-                                recentSearches.take(6).forEach { term ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .apertureFocusRing()
-                                            .clickable { search(term) }
-                                            .heightIn(min = 48.dp)
-                                            .padding(horizontal = 20.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.History,
-                                            contentDescription = null,
-                                            tint = ApertureColors.TextTertiary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                        Text(
-                                            text = term,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = ApertureColors.TextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                    recentSearches.take(6).forEach { term ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .apertureFocusRing()
+                                                .clickable { search(term) }
+                                                .heightIn(min = 48.dp)
+                                                .padding(horizontal = 20.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.History,
+                                                contentDescription = null,
+                                                tint = ApertureColors.TextTertiary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                            Text(
+                                                text = term,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = ApertureColors.TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                    if (state.trendingTitles.isNotEmpty()) {
-                        item(key = "popular_titles") {
-                            MediaHorizontalRow(
+                        if (state.trendingTitles.isNotEmpty()) {
+                            adaptiveMediaSection(
+                                keyPrefix = "search_popular",
                                 title = "New & Popular",
                                 items = state.trendingTitles,
+                                columns = gridColumns,
                                 onItemClick = openItem,
+                                isTv = isTv,
                             )
                         }
-                    }
-                    item(key = "popular_searches") {
-                        Column {
-                            SectionHeader("Try searching for")
-                            FlowRow(
-                                modifier = Modifier.padding(horizontal = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                popularSuggestions.forEach { term ->
-                                    ApertureChip(term, selected = false, onClick = { search(term) })
+                        item(key = "popular_searches") {
+                            Column {
+                                SectionHeader("Try searching for")
+                                FlowRow(
+                                    modifier = Modifier.padding(horizontal = 20.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    popularSuggestions.forEach { term ->
+                                        ApertureChip(term, selected = false, onClick = { search(term) })
+                                    }
                                 }
                             }
                         }

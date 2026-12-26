@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -353,6 +354,9 @@ val LocalSubtleBlur = compositionLocalOf { true }
 
 fun adaptivePosterColumns(availableWidth: Dp): Int =
     ((availableWidth - 22.dp) / 122.dp).toInt().coerceIn(3, 9)
+
+fun adaptiveContinueWatchingColumns(availableWidth: Dp): Int =
+    ((availableWidth - 40.dp) / 260.dp).toInt().coerceIn(2, 4)
 
 /**
  * Draws a crisp, high-contrast outline ON TOP of child content when focused via
@@ -898,6 +902,28 @@ private const val RANKED_COUNT = 10
 
 fun isTrendingSection(title: String): Boolean = title.trim().startsWith("trending", ignoreCase = true)
 
+private fun sectionHideAction(
+    title: String,
+    onHideSection: (() -> Unit)?,
+): (@Composable () -> Unit)? = onHideSection?.let { hide ->
+    {
+        IconButton(
+            onClick = hide,
+            modifier = Modifier
+                .size(48.dp)
+                .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                .testTag("hide_section_${title.lowercase().replace(Regex("[^a-z0-9]+"), "_")}"),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.VisibilityOff,
+                contentDescription = "Hide category $title",
+                tint = ApertureColors.TextTertiary.copy(alpha = 0.7f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
 /** @param ranked draws large 1-10 numbers beside the first ten posters. */
 @Composable
 fun MediaHorizontalRow(
@@ -912,24 +938,7 @@ fun MediaHorizontalRow(
     Column(modifier = modifier.fillMaxWidth()) {
         SectionHeader(
             title = title,
-            action = onHideSection?.let { hide ->
-                {
-                    IconButton(
-                        onClick = hide,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
-                            .testTag("hide_section_${title.lowercase().replace(Regex("[^a-z0-9]+"), "_")}"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.VisibilityOff,
-                            contentDescription = "Hide category $title",
-                            tint = ApertureColors.TextTertiary.copy(alpha = 0.7f),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            },
+            action = sectionHideAction(title, onHideSection),
         )
         LazyRow(
             modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
@@ -946,6 +955,138 @@ fun MediaHorizontalRow(
                     )
                 }
                 if (ranked && index < RANKED_COUNT) RankedPoster(index + 1, card) else card(Modifier)
+            }
+        }
+    }
+}
+
+/**
+ * Emits a media section as a horizontal [MediaHorizontalRow] on phone/tablet,
+ * or as a vertical multi-column poster grid directly inside a [LazyColumn] on TV.
+ */
+fun LazyListScope.adaptiveMediaSection(
+    keyPrefix: String,
+    title: String,
+    items: List<MediaItem>,
+    columns: Int,
+    onItemClick: (MediaItem) -> Unit,
+    ranked: Boolean = false,
+    onRemoveItem: ((MediaItem) -> Unit)? = null,
+    onHideSection: (() -> Unit)? = null,
+    isTv: Boolean = false,
+) {
+    if (!isTv) {
+        item(key = "${keyPrefix}_row") {
+            MediaHorizontalRow(
+                title = title,
+                items = items,
+                onItemClick = onItemClick,
+                ranked = ranked,
+                onRemoveItem = onRemoveItem,
+                onHideSection = onHideSection,
+            )
+        }
+        return
+    }
+    if (items.isEmpty()) return
+    val safeColumns = columns.coerceAtLeast(1)
+    item(key = "${keyPrefix}_header") {
+        SectionHeader(
+            title = title,
+            action = sectionHideAction(title, onHideSection),
+        )
+    }
+    val indexedRows = items
+        .mapIndexed { idx, item -> idx to item }
+        .chunked(safeColumns)
+    itemsIndexed(
+        items = indexedRows,
+        key = { rowIdx, row -> "${keyPrefix}_r${rowIdx}_${row.firstOrNull()?.second?.id.orEmpty()}" },
+    ) { _, rowItems ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            rowItems.forEach { (itemIndex, originalItem) ->
+                val displayItem = if (ranked && itemIndex < RANKED_COUNT && originalItem.cornerBadge.isBlank()) {
+                    originalItem.copy(cornerBadge = "#${itemIndex + 1}")
+                } else {
+                    originalItem
+                }
+                AperturePosterCard(
+                    item = displayItem,
+                    onClick = { onItemClick(originalItem) },
+                    onRemove = onRemoveItem?.let { handler -> { handler(originalItem) } },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            repeat((safeColumns - rowItems.size).coerceAtLeast(0)) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/**
+ * Emits the Continue Watching section as a horizontal [LazyRow] on phone/tablet,
+ * or as a vertical multi-column grid directly inside a [LazyColumn] on TV.
+ */
+fun LazyListScope.adaptiveContinueWatchingSection(
+    keyPrefix: String,
+    entries: List<WatchProgressEntity>,
+    columns: Int,
+    onResumeClick: (WatchProgressEntity) -> Unit,
+    onRemove: (WatchProgressEntity) -> Unit,
+    isTv: Boolean = false,
+) {
+    if (entries.isEmpty()) return
+    if (!isTv) {
+        item(key = "${keyPrefix}_row") {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SectionHeader("Continue Watching")
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(entries, key = { "${keyPrefix}_${it.key}" }) { entry ->
+                        ContinueWatchingCard(
+                            entry = entry,
+                            onClick = { onResumeClick(entry) },
+                            onRemove = { onRemove(entry) },
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+    val safeColumns = columns.coerceAtLeast(1)
+    item(key = "${keyPrefix}_header") {
+        SectionHeader("Continue Watching")
+    }
+    val rows = entries.chunked(safeColumns)
+    itemsIndexed(
+        items = rows,
+        key = { rowIdx, row -> "${keyPrefix}_r${rowIdx}_${row.firstOrNull()?.key.orEmpty()}" },
+    ) { _, rowEntries ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            rowEntries.forEach { entry ->
+                ContinueWatchingCard(
+                    entry = entry,
+                    onClick = { onResumeClick(entry) },
+                    onRemove = { onRemove(entry) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            repeat((safeColumns - rowEntries.size).coerceAtLeast(0)) {
+                Spacer(modifier = Modifier.weight(1f))
             }
         }
     }
@@ -1210,7 +1351,9 @@ fun SkeletonStructuredRow(
     title: String,
     modifier: Modifier = Modifier,
     posterCount: Int = 5,
+    columns: Int = 5,
 ) {
+    val isTv = LocalIsTv.current
     val useGlass = LocalUseGlassUi.current
     val transition = rememberInfiniteTransition(label = "structured_skeleton")
     val alpha by transition.animateFloat(
@@ -1237,44 +1380,69 @@ fun SkeletonStructuredRow(
         )
     }
 
+    val skeletonCard: @Composable (Modifier) -> Unit = { cardModifier ->
+        Column(modifier = cardModifier) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.67f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(shimmerColor)
+                    .border(0.75.dp, glassRim, RoundedCornerShape(16.dp)),
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.84f)
+                    .height(14.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(shimmerColor),
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.55f)
+                    .height(11.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(shimmerColor.copy(alpha = alpha * 0.72f)),
+            )
+        }
+    }
+
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
             color = ApertureColors.TextPrimary,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = if (isTv) 20.dp else 16.dp, vertical = 8.dp),
         )
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            userScrollEnabled = false,
-        ) {
-            items(posterCount) {
-                Column(modifier = Modifier.width(114.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(0.67f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(shimmerColor)
-                            .border(0.75.dp, glassRim, RoundedCornerShape(16.dp)),
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.84f)
-                            .height(14.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(shimmerColor),
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.55f)
-                            .height(11.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(shimmerColor.copy(alpha = alpha * 0.72f)),
-                    )
+        if (isTv) {
+            val safeColumns = columns.coerceAtLeast(1)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                repeat(2) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        repeat(safeColumns) {
+                            skeletonCard(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                userScrollEnabled = false,
+            ) {
+                items(posterCount) {
+                    skeletonCard(Modifier.width(114.dp))
                 }
             }
         }
