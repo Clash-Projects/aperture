@@ -644,6 +644,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun refreshMdblistContent() = viewModelScope.launch {
+        trackerFullSyncManager.syncMdblistNow()
         _mdblistLoading.value = true
         _mdblistError.value = null
         val wl = mdblistClient.fetchWatchlist()
