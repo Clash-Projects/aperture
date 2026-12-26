@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -585,7 +587,7 @@ fun AddonBrowserScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun NativeAddonHomeContent(
     addonName: String,
@@ -789,39 +791,79 @@ private fun NativeAddonHomeContent(
             } else {
                 // Genre Filter Chip Bar (identical to HomeScreen)
                 item(key = "addon_filter_bar") {
-                    LazyRow(
-                        modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(filterChips, key = { "addon_chip_$it" }) { chip ->
-                            val selected = state.selectedFilter == chip
-                            ApertureChip(
-                                label = chip,
-                                selected = selected,
-                                onClick = { onSelectFilter(chip) },
-                                modifier = Modifier.testTag("addon_filter_chip_${chip.lowercase()}"),
-                            )
+                    if (isTv) {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .focusGroup(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            filterChips.forEach { chip ->
+                                val selected = state.selectedFilter == chip
+                                ApertureChip(
+                                    label = chip,
+                                    selected = selected,
+                                    onClick = { onSelectFilter(chip) },
+                                    modifier = Modifier.testTag("addon_filter_chip_${chip.lowercase()}"),
+                                )
+                            }
+                        }
+                    } else {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(filterChips, key = { "addon_chip_$it" }) { chip ->
+                                val selected = state.selectedFilter == chip
+                                ApertureChip(
+                                    label = chip,
+                                    selected = selected,
+                                    onClick = { onSelectFilter(chip) },
+                                    modifier = Modifier.testTag("addon_filter_chip_${chip.lowercase()}"),
+                                )
+                            }
                         }
                     }
                 }
 
                 if (state.isStremioAddon && state.selectedFilter != "All" && state.stremioCatalogGenres.isNotEmpty()) {
                     item(key = "addon_stremio_genre_bar") {
-                        LazyRow(
-                            modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
-                            contentPadding = PaddingValues(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            items(state.stremioCatalogGenres, key = { "stremio_genre_$it" }) { genre ->
-                                val selected = state.stremioSelectedGenre.equals(genre, ignoreCase = true)
-                                ApertureChip(
-                                    label = genre,
-                                    selected = selected,
-                                    onClick = { onSelectStremioGenre(genre) },
-                                    modifier = Modifier.testTag("addon_stremio_genre_${genre.lowercase()}"),
-                                )
+                        if (isTv) {
+                            FlowRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp)
+                                    .focusGroup(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                state.stremioCatalogGenres.forEach { genre ->
+                                    val selected = state.stremioSelectedGenre.equals(genre, ignoreCase = true)
+                                    ApertureChip(
+                                        label = genre,
+                                        selected = selected,
+                                        onClick = { onSelectStremioGenre(genre) },
+                                        modifier = Modifier.testTag("addon_stremio_genre_${genre.lowercase()}"),
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                items(state.stremioCatalogGenres, key = { "stremio_genre_$it" }) { genre ->
+                                    val selected = state.stremioSelectedGenre.equals(genre, ignoreCase = true)
+                                    ApertureChip(
+                                        label = genre,
+                                        selected = selected,
+                                        onClick = { onSelectStremioGenre(genre) },
+                                        modifier = Modifier.testTag("addon_stremio_genre_${genre.lowercase()}"),
+                                    )
+                                }
                             }
                         }
                     }
@@ -829,20 +871,40 @@ private fun NativeAddonHomeContent(
 
                 if (state.useAniListCatalog && state.selectedFilter != "All") {
                     item(key = "addon_sort_bar") {
-                        LazyRow(
-                            modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
-                            contentPadding = PaddingValues(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            items(sortOptions, key = { "sort_${it.first}" }) { (sortKey, label) ->
-                                val selected = state.selectedSort == sortKey
-                                ApertureChip(
-                                    label = label,
-                                    selected = selected,
-                                    onClick = { onSelectSort(sortKey) },
-                                    modifier = Modifier.testTag("addon_sort_chip_${sortKey.lowercase()}"),
-                                )
+                        if (isTv) {
+                            FlowRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp)
+                                    .focusGroup(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                sortOptions.forEach { (sortKey, label) ->
+                                    val selected = state.selectedSort == sortKey
+                                    ApertureChip(
+                                        label = label,
+                                        selected = selected,
+                                        onClick = { onSelectSort(sortKey) },
+                                        modifier = Modifier.testTag("addon_sort_chip_${sortKey.lowercase()}"),
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                items(sortOptions, key = { "sort_${it.first}" }) { (sortKey, label) ->
+                                    val selected = state.selectedSort == sortKey
+                                    ApertureChip(
+                                        label = label,
+                                        selected = selected,
+                                        onClick = { onSelectSort(sortKey) },
+                                        modifier = Modifier.testTag("addon_sort_chip_${sortKey.lowercase()}"),
+                                    )
+                                }
                             }
                         }
                     }

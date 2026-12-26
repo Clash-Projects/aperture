@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -149,7 +151,7 @@ import com.aperture.app.ui.screens.settings.ecosystemAccentColor
 import com.aperture.app.ui.theme.ApertureColors
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     tabId: MediaApiConfig.TabId,
@@ -478,29 +480,31 @@ fun HomeScreen(
 
                         // Specific Content / Genre Filter Strip (long-press any chip except All to hide)
                         item(key = "category_filter_bar") {
-                            LazyRow(
-                                modifier = if (isTv) Modifier.focusGroup() else Modifier,
-                                contentPadding = PaddingValues(horizontal = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                items(visibleFilterChips, key = { "${tabId.value}_chip_$it" }) { chip ->
-                                    val selected = uiState.selectedFilter == chip
-                                    val hide = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        pendingHideCategory = chip
+                            if (isTv) {
+                                FlowRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp)
+                                        .focusGroup(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    visibleFilterChips.forEach { chip ->
+                                        val selected = uiState.selectedFilter == chip
+                                        val hide = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            pendingHideCategory = chip
+                                        }
+                                        ApertureChip(
+                                            label = chip,
+                                            selected = selected,
+                                            onClick = { viewModel.selectFilter(tabId, chip) },
+                                            onLongClick = hide.takeIf { chip != "All" },
+                                            onLongClickLabel = "Hide $chip",
+                                            modifier = Modifier.testTag("home_filter_chip_${chip.lowercase()}"),
+                                        )
                                     }
-                                    ApertureChip(
-                                        label = chip,
-                                        selected = selected,
-                                        onClick = { viewModel.selectFilter(tabId, chip) },
-                                        onLongClick = hide.takeIf { chip != "All" },
-                                        onLongClickLabel = "Hide $chip",
-                                        modifier = Modifier.testTag("home_filter_chip_${chip.lowercase()}"),
-                                    )
-                                }
-                                if (hiddenCategories.isNotEmpty()) {
-                                    item(key = "${tabId.value}_chip_manage_hidden") {
+                                    if (hiddenCategories.isNotEmpty()) {
                                         ApertureChip(
                                             label = "Hidden (${hiddenCategories.size})",
                                             selected = false,
@@ -508,6 +512,39 @@ fun HomeScreen(
                                             icon = Icons.Rounded.VisibilityOff,
                                             modifier = Modifier.testTag("home_filter_manage_hidden_chip"),
                                         )
+                                    }
+                                }
+                            } else {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 20.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    items(visibleFilterChips, key = { "${tabId.value}_chip_$it" }) { chip ->
+                                        val selected = uiState.selectedFilter == chip
+                                        val hide = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            pendingHideCategory = chip
+                                        }
+                                        ApertureChip(
+                                            label = chip,
+                                            selected = selected,
+                                            onClick = { viewModel.selectFilter(tabId, chip) },
+                                            onLongClick = hide.takeIf { chip != "All" },
+                                            onLongClickLabel = "Hide $chip",
+                                            modifier = Modifier.testTag("home_filter_chip_${chip.lowercase()}"),
+                                        )
+                                    }
+                                    if (hiddenCategories.isNotEmpty()) {
+                                        item(key = "${tabId.value}_chip_manage_hidden") {
+                                            ApertureChip(
+                                                label = "Hidden (${hiddenCategories.size})",
+                                                selected = false,
+                                                onClick = { showHiddenCategoriesDialog = true },
+                                                icon = Icons.Rounded.VisibilityOff,
+                                                modifier = Modifier.testTag("home_filter_manage_hidden_chip"),
+                                            )
+                                        }
                                     }
                                 }
                             }
