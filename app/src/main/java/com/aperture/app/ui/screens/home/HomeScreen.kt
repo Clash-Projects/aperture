@@ -440,13 +440,16 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         val listState = rememberLazyListState()
+                        val filteredRows = remember(uiState.filteredItems, gridColumns) {
+                            uiState.filteredItems.chunked(gridColumns)
+                        }
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 114.dp),
                             verticalArrangement = Arrangement.spacedBy(if (isTv) 10.dp else 22.dp),
                         ) {
-                        item(key = "hero") {
+                        item(key = "hero", contentType = "hero") {
                             val topBar = @Composable {
                                 HomeTopBar(
                                     addonName = activeAddonName,
@@ -556,10 +559,10 @@ fun HomeScreen(
                                     }
                                 }
                             } else {
-                                val rows = uiState.filteredItems.chunked(gridColumns)
                                 itemsIndexed(
-                                    items = rows,
+                                    items = filteredRows,
                                     key = { rowIdx, row -> "${tabId.value}_${uiState.selectedFilter}_row_${rowIdx}_${row.firstOrNull()?.id.orEmpty()}" },
+                                    contentType = { _, _ -> "media_poster_row" },
                                 ) { _, rowItems ->
                                     Row(
                                         modifier = Modifier
