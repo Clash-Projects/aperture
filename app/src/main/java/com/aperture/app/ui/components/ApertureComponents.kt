@@ -824,9 +824,12 @@ fun ContinueWatchingCard(
     } else 0f
     val shape = RoundedCornerShape(20.dp)
     val interactionSource = remember { MutableInteractionSource() }
+    val isTv = LocalIsTv.current
+    val isFocused by interactionSource.collectIsFocusedAsState()
     Column(
         modifier = modifier
             .width(260.dp)
+            .zIndex(if (isTv && isFocused) 1f else 0f)
             .aperturePressScale(interactionSource = interactionSource)
             .clickable(
                 interactionSource = interactionSource,
@@ -839,7 +842,17 @@ fun ContinueWatchingCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .apertureFocusRing(shape = shape, interactionSource = interactionSource)
+                .then(
+                    if (isTv) {
+                        Modifier.aperturePosterFocusScale(
+                            interactionSource = interactionSource,
+                            shape = shape,
+                            focusedScale = 1.07f,
+                        )
+                    } else {
+                        Modifier.apertureFocusRing(shape = shape, interactionSource = interactionSource)
+                    },
+                )
                 .clip(shape)
                 .background(ApertureColors.CharcoalElevated),
         ) {
