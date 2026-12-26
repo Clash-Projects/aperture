@@ -57,77 +57,26 @@ class LibraryViewModel @Inject constructor(
     private val simklClient: SimklClient,
     private val mdblistClient: MdblistClient,
     private val aniListMetadataClient: AniListMetadataClient,
+    private val trackerFullSyncManager: com.aperture.app.data.tracker.TrackerFullSyncManager,
 ) : ViewModel() {
 
     private val _selectedSource = MutableStateFlow(SavedSource.APERTURE)
     val selectedSource: StateFlow<SavedSource> = _selectedSource.asStateFlow()
 
-    private val _remoteSections = MutableStateFlow<List<HomeSection>>(emptyList())
-    val remoteSections: StateFlow<List<HomeSection>> = _remoteSections.asStateFlow()
-
-    private val _isLoadingRemote = MutableStateFlow(false)
-    val isLoadingRemote: StateFlow<Boolean> = _isLoadingRemote.asStateFlow()
-
-    private val _remoteError = MutableStateFlow<String?>(null)
-    val remoteError: StateFlow<String?> = _remoteError.asStateFlow()
+    val trackerSyncStatus: StateFlow<Map<String, String>> = trackerFullSyncManager.statusByTracker
 
     fun selectSource(source: SavedSource) {
         _selectedSource.value = source
-        if (source == SavedSource.APERTURE) {
-            _remoteSections.value = emptyList()
-            _remoteError.value = null
-            _isLoadingRemote.value = false
-            return
+        when (source) {
+            SavedSource.TRAKT -> trackerFullSyncManager.syncTraktNow()
+            SavedSource.SIMKL -> trackerFullSyncManager.syncSimklNow()
+            SavedSource.MDBLIST -> trackerFullSyncManager.syncMdblistNow()
+            SavedSource.APERTURE, SavedSource.ANILIST -> Unit
         }
-        loadRemoteSource(source)
     }
 
     fun refreshSelectedSource() {
-        val current = _selectedSource.value
-        if (current != SavedSource.APERTURE) loadRemoteSource(current)
-    }
-
-    private fun loadRemoteSource(source: SavedSource) {
-        viewModelScope.launch {
-            _isLoadingRemote.value = true
-            _remoteError.value = null
-            _remoteSections.value = emptyList()
-            val result: Result<List<HomeSection>> = when (source) {
-                SavedSource.APERTURE -> Result.success(emptyList())
-                SavedSource.TRAKT -> traktClient.fetchHomeFeed().map { it.second }
-                SavedSource.SIMKL -> simklClient.fetchHomeFeed().map { it.second }
-                SavedSource.MDBLIST -> mdblistClient.fetchHomeFeed().map { it.second }
-                SavedSource.ANILIST -> runCatching {
-                    val trending = aniListMetadataClient.fetchAllPage(
-                        mediaType = AniListMediaType.ANIME,
-                        page = 1,
-                        perPage = 20,
-                        sort = AniListMetadataClient.SORT_TRENDING,
-                        allowNsfwContent = false,
-                    ).items
-                    val popular = aniListMetadataClient.fetchAllPage(
-                        mediaType = AniListMediaType.ANIME,
-                        page = 1,
-                        perPage = 20,
-                        sort = AniListMetadataClient.SORT_POPULAR,
-                        allowNsfwContent = false,
-                    ).items
-                    buildList {
-                        if (trending.isNotEmpty()) add(HomeSection(title = "Trending Anime", items = trending))
-                        if (popular.isNotEmpty()) add(HomeSection(title = "Popular Anime", items = popular))
-                    }
-                }
-            }
-            if (_selectedSource.value == source) {
-                result.onSuccess { sections ->
-                    _remoteSections.value = sections
-                    _remoteError.value = if (sections.isEmpty()) "No items found on ${source.label}. Sign in under Settings → ${source.label}." else null
-                }.onFailure { err ->
-                    _remoteError.value = err.message ?: "Unable to load ${source.label}."
-                }
-                _isLoadingRemote.value = false
-            }
-        }
+        selectSource(_selectedSource.value)
     }
 
     private val addonAttributions: StateFlow<Map<String, AddonWatchAttribution>> =
