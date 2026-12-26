@@ -44,6 +44,9 @@ import com.aperture.app.ui.theme.ApertureColors
 @Composable
 fun SimklDialog(
     session: SimklSessionState,
+    syncStatus: String? = null,
+    isSyncing: Boolean = false,
+    onSyncNow: () -> Unit = {},
     onSaveClientId: (String) -> Unit,
     onConnectPkce: () -> Unit,
     onConnectPin: () -> Unit,
@@ -94,10 +97,25 @@ fun SimklDialog(
 
                 if (session.isConnected) {
                     Text(
-                        text = "Your Watchlist (Plan to Watch), Watching, and Completed watch history sync automatically with SIMKL. Choose SIMKL · Movies, TV & Anime under Browse source on Home.",
+                        text = "Your Watchlist (Plan to Watch), Watching, On Hold, Dropped, and Completed watch history sync automatically with SIMKL. Choose SIMKL · Movies, TV & Anime under Browse source on Home.",
                         color = ApertureColors.TextSecondary,
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    if (!syncStatus.isNullOrBlank()) {
+                        Text(
+                            text = syncStatus,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                    Button(
+                        onClick = onSyncNow,
+                        enabled = !isSyncing,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                        modifier = Modifier.fillMaxWidth().apertureFocusRing(shape = RoundedCornerShape(12.dp)),
+                    ) {
+                        Text(if (isSyncing) "Syncing…" else "Sync Now")
+                    }
                 } else {
                     OutlinedTextField(
                         value = clientIdInput,
