@@ -109,7 +109,7 @@ fun HeroCarousel(
             val screenHeight = LocalConfiguration.current.screenHeightDp.dp
             when {
                 isTv -> {
-                    StaticTvSpotlightHero(titles.first(), (screenHeight * 0.64f).coerceIn(290.dp, 520.dp), playLabel, onOpen, onPlay, header)
+                    StaticTvSpotlightHero(titles.first(), (screenHeight * 0.78f).coerceIn(360.dp, 640.dp), playLabel, onOpen, onPlay, header)
                 }
                 maxWidth >= 700.dp -> {
                     val cardHeight = (screenHeight * 0.50f).coerceIn(280.dp, 460.dp)
@@ -395,9 +395,9 @@ private fun StaticTvSpotlightHero(
     }
     val verticalScrim = remember(background) {
         Brush.verticalGradient(
-            0f to background.copy(alpha = 0.72f),
-            0.22f to background.copy(alpha = 0.18f),
-            0.58f to background.copy(alpha = 0f),
+            0f to background.copy(alpha = 0.58f),
+            0.18f to background.copy(alpha = 0.10f),
+            0.55f to background.copy(alpha = 0f),
             0.94f to background,
             1f to background,
         )
@@ -428,7 +428,7 @@ private fun StaticTvSpotlightHero(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .widthIn(max = 580.dp)
-                .padding(start = 28.dp, end = 28.dp, bottom = 14.dp),
+                .padding(start = 28.dp, end = 28.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
