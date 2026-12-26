@@ -518,9 +518,16 @@ object AddonHubConfig {
     const val MOVIEBOX_DISPLAY_NAME = "MovieBox Aperture"
     const val ANILIST_ANIME_CATALOG_ID = "anilist_anime"
     const val ANILIST_MANGA_CATALOG_ID = "anilist_manga"
+    const val MDBLIST_MOVIES_TV_CATALOG_ID = "mdblist_movies_tv"
 
     fun isBuiltInAniListCatalog(id: String?): Boolean =
         id == ANILIST_ANIME_CATALOG_ID || id == ANILIST_MANGA_CATALOG_ID
+
+    fun isBuiltInMdblistCatalog(id: String?): Boolean =
+        id == MDBLIST_MOVIES_TV_CATALOG_ID
+
+    fun isBuiltInCatalog(id: String?): Boolean =
+        isBuiltInAniListCatalog(id) || isBuiltInMdblistCatalog(id)
 
     /** With nothing chosen and no enabled addon, the built-in anime catalog keeps Home and Search usable. */
     fun effectiveCatalogMode(savedMode: String, addons: List<InstalledAddon>): String =
