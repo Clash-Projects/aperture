@@ -1288,19 +1288,24 @@ internal fun HomeTopBar(
                 }
             }
 
-            ActiveAddonPill(
-                addonName = addonName.ifBlank { "Choose source" },
-                logoRes = logoRes,
-                logoUrl = logoUrl,
-                onClick = onSourceClick,
-            )
-
             Box(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                if (onQrConnectClick != null) {
-                    HomeQrConnectIconPill(onClick = onQrConnectClick)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.focusGroup(),
+                ) {
+                    ActiveAddonPill(
+                        addonName = addonName.ifBlank { "Choose source" },
+                        logoRes = logoRes,
+                        logoUrl = logoUrl,
+                        onClick = onSourceClick,
+                    )
+                    if (onQrConnectClick != null) {
+                        HomeQrConnectIconPill(onClick = onQrConnectClick)
+                    }
                 }
             }
         }
