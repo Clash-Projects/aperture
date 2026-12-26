@@ -73,7 +73,9 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -421,13 +423,15 @@ fun adaptiveContinueWatchingColumns(availableWidth: Dp): Int =
     ((availableWidth - 40.dp) / 260.dp).toInt().coerceIn(2, 4)
 
 /**
- * Draws a crisp, high-contrast outline ON TOP of child content when focused via
- * Android TV / Google TV D-pad or hardware keyboard. Avoids scale/layer animations
- * so scrolling across large poster grids stays fast and responsive on TV hardware.
+ * Focus indicator for Android TV / Google TV D-pad or hardware keyboard.
+ * - On TV: removes the hard white border outline and instead smoothly scales the
+ *   focused element up slightly and brightens it with a soft highlight + elevation
+ *   (keeping wide rows gentler so they never clip against TV overscan edges).
+ * - On phone/tablet: keeps the crisp keyboard focus outline.
  */
 fun Modifier.apertureFocusRing(
     shape: Shape = RoundedCornerShape(14.dp),
-    @Suppress("UNUSED_PARAMETER") focusedScale: Float = 1.04f,
+    focusedScale: Float = 1.07f,
     focusedBorderColor: Color = Color.Unspecified,
     borderWidth: Dp = 2.5.dp,
     // Needed when the ring is drawn inside the focusable element, which reports no focus to its children.
@@ -436,7 +440,49 @@ fun Modifier.apertureFocusRing(
     var hasOwnFocus by remember { mutableStateOf(false) }
     val isFocused = hasOwnFocus || interactionSource?.collectIsFocusedAsState()?.value == true
     val isTv = LocalIsTv.current
-    val resolvedWidth = if (isTv) 3.dp else borderWidth
+    if (isTv) {
+        var widthPx by remember { mutableStateOf(0) }
+        val wideThresholdPx = with(LocalDensity.current) { 300.dp.toPx() }
+        val targetScale = when {
+            !isFocused -> 1f
+            widthPx > wideThresholdPx -> 1.022f
+            else -> focusedScale.coerceAtLeast(1.06f)
+        }
+        val scale by animateFloatAsState(
+            targetValue = targetScale,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium,
+            ),
+            label = "tv_focus_scale",
+        )
+        return@composed this
+            .onSizeChanged { size -> if (widthPx != size.width) widthPx = size.width }
+            .zIndex(if (isFocused) 1f else 0f)
+            .onFocusChanged { focusState ->
+                val next = focusState.isFocused || focusState.hasFocus
+                if (hasOwnFocus != next) hasOwnFocus = next
+            }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                if (isFocused) {
+                    shadowElevation = if (widthPx > wideThresholdPx) 8.dp.toPx() else 12.dp.toPx()
+                    this.shape = shape
+                    clip = false
+                }
+            }
+            .drawWithContent {
+                drawContent()
+                if (isFocused) {
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    drawOutline(
+                        outline = outline,
+                        color = Color.White.copy(alpha = 0.16f),
+                    )
+                }
+            }
+    }
     val resolvedFocusedColor = if (focusedBorderColor == Color.Unspecified) {
         ApertureColors.AccentWhite
     } else {
@@ -451,7 +497,7 @@ fun Modifier.apertureFocusRing(
             drawContent()
             if (isFocused) {
                 val outline = shape.createOutline(size, layoutDirection, this)
-                val strokePx = resolvedWidth.toPx()
+                val strokePx = borderWidth.toPx()
                 // Subtle dark halo behind the bright ring keeps it unmistakable over bright posters too
                 drawOutline(
                     outline = outline,
