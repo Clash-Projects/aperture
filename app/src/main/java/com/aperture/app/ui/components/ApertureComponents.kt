@@ -442,7 +442,7 @@ fun Modifier.aperturePosterFocusScale(
  * scaling so row focus changes never trigger layout re-measures.
  */
 fun Modifier.tvFocusRowScale(
-    focusedScale: Float = 1.035f,
+    focusedScale: Float = 1.03f,
 ): Modifier = composed {
     var rowHasFocus by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
@@ -1128,8 +1128,8 @@ fun LazyListScope.adaptiveMediaSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .tvFocusRowScale()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 24.dp)
+                .tvFocusRowScale(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             rowItems.forEach { (itemIndex, originalItem) ->
@@ -1198,8 +1198,8 @@ fun LazyListScope.adaptiveContinueWatchingSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .tvFocusRowScale()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 24.dp)
+                .tvFocusRowScale(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             rowEntries.forEach { entry ->
