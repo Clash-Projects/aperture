@@ -27,8 +27,13 @@ import com.aperture.app.data.repository.ExportSummary
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
 import com.aperture.app.data.repository.UserDataExportRepository
+import com.aperture.app.data.tracker.MdblistAuthRepository
+import com.aperture.app.data.tracker.MdblistClient
+import com.aperture.app.data.tracker.MdblistListSummary
+import com.aperture.app.data.tracker.MdblistSessionState
 import com.aperture.app.data.tracker.TraktAuthRepository
 import com.aperture.app.data.tracker.TraktSessionState
+import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.data.update.AppUpdateChecker
 import com.aperture.app.data.update.UpdateCheckState
 import com.aperture.app.domain.model.UserPreferences
@@ -58,12 +63,37 @@ class SettingsViewModel @Inject constructor(
     private val appLogger: AppLogger,
     private val userDataExportRepository: UserDataExportRepository,
     private val traktAuthRepository: TraktAuthRepository,
+    private val mdblistAuthRepository: MdblistAuthRepository,
+    private val mdblistClient: MdblistClient,
     private val tvAddonTransferServer: TvAddonTransferServer,
 ) : ViewModel() {
 
     val accountSession: StateFlow<AccountSessionState> = accountRepository.sessionState
 
     val traktSession: StateFlow<TraktSessionState> = traktAuthRepository.sessionState
+
+    val mdblistSession: StateFlow<MdblistSessionState> = mdblistAuthRepository.sessionState
+
+    private val _mdblistWatchlist = MutableStateFlow<List<MediaItem>>(emptyList())
+    val mdblistWatchlist: StateFlow<List<MediaItem>> = _mdblistWatchlist.asStateFlow()
+
+    private val _mdblistUserLists = MutableStateFlow<List<MdblistListSummary>>(emptyList())
+    val mdblistUserLists: StateFlow<List<MdblistListSummary>> = _mdblistUserLists.asStateFlow()
+
+    private val _mdblistTopLists = MutableStateFlow<List<MdblistListSummary>>(emptyList())
+    val mdblistTopLists: StateFlow<List<MdblistListSummary>> = _mdblistTopLists.asStateFlow()
+
+    private val _mdblistListItems = MutableStateFlow<List<MediaItem>>(emptyList())
+    val mdblistListItems: StateFlow<List<MediaItem>> = _mdblistListItems.asStateFlow()
+
+    private val _mdblistSelectedListName = MutableStateFlow("")
+    val mdblistSelectedListName: StateFlow<String> = _mdblistSelectedListName.asStateFlow()
+
+    private val _mdblistLoading = MutableStateFlow(false)
+    val mdblistLoading: StateFlow<Boolean> = _mdblistLoading.asStateFlow()
+
+    private val _mdblistError = MutableStateFlow<String?>(null)
+    val mdblistError: StateFlow<String?> = _mdblistError.asStateFlow()
 
     val updateState: StateFlow<UpdateCheckState> = appUpdateChecker.state
 
@@ -539,6 +569,73 @@ class SettingsViewModel @Inject constructor(
 
     fun disconnectTrakt() {
         traktAuthRepository.disconnect()
+    }
+
+    fun connectMdblistPkce(activityContext: Context) {
+        mdblistAuthRepository.startPkceSignIn(activityContext)
+    }
+
+    fun connectMdblistDevice() {
+        mdblistAuthRepository.startDeviceCodeSignIn()
+    }
+
+    fun connectMdblistApiKey(apiKey: String) {
+        mdblistAuthRepository.signInWithApiKey(apiKey)
+    }
+
+    fun cancelMdblistSignIn() {
+        mdblistAuthRepository.cancelPendingSignIn()
+    }
+
+    fun disconnectMdblist() {
+        mdblistAuthRepository.disconnect()
+        _mdblistWatchlist.value = emptyList()
+        _mdblistUserLists.value = emptyList()
+        _mdblistTopLists.value = emptyList()
+        _mdblistListItems.value = emptyList()
+        _mdblistSelectedListName.value = ""
+        _mdblistError.value = null
+    }
+
+    fun refreshMdblistContent() = viewModelScope.launch {
+        _mdblistLoading.value = true
+        _mdblistError.value = null
+        val wl = mdblistClient.fetchWatchlist()
+        val ul = mdblistClient.fetchUserLists()
+        val tl = mdblistClient.fetchTopLists()
+        wl.onSuccess { _mdblistWatchlist.value = it }
+        ul.onSuccess { _mdblistUserLists.value = it }
+        tl.onSuccess { _mdblistTopLists.value = it }
+        _mdblistError.value = wl.exceptionOrNull()?.message
+            ?: ul.exceptionOrNull()?.message
+            ?: tl.exceptionOrNull()?.message
+        _mdblistLoading.value = false
+    }
+
+    fun openMdblistList(list: MdblistListSummary) = viewModelScope.launch {
+        _mdblistLoading.value = true
+        _mdblistSelectedListName.value = list.name
+        _mdblistError.value = null
+        mdblistClient.fetchListItems(list.id)
+            .onSuccess { _mdblistListItems.value = it }
+            .onFailure { _mdblistError.value = it.message }
+        _mdblistLoading.value = false
+    }
+
+    fun clearMdblistSelectedList() {
+        _mdblistSelectedListName.value = ""
+        _mdblistListItems.value = emptyList()
+    }
+
+    fun searchMdblist(query: String) = viewModelScope.launch {
+        if (query.isBlank()) return@launch
+        _mdblistLoading.value = true
+        _mdblistSelectedListName.value = "Search: $query"
+        _mdblistError.value = null
+        mdblistClient.search(query)
+            .onSuccess { _mdblistListItems.value = it }
+            .onFailure { _mdblistError.value = it.message }
+        _mdblistLoading.value = false
     }
 
     fun signOut(activityContext: Context) = viewModelScope.launch {
