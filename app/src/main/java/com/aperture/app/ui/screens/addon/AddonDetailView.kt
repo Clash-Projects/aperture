@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -112,8 +113,9 @@ import com.aperture.app.ui.components.ExpandableText
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalUiStyle
-import com.aperture.app.ui.components.MediaHorizontalRow
 import com.aperture.app.ui.components.StatusBarScrim
+import com.aperture.app.ui.components.adaptiveMediaSection
+import com.aperture.app.ui.components.adaptivePosterColumns
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.nextEpisodeLabel
 import com.aperture.app.ui.components.shareTitle
@@ -451,7 +453,10 @@ fun AddonDetailView(
     }
     val unitSingular = if (isMangaItem) "chapter" else "episode"
     val unitPlural = if (isMangaItem) "chapters" else "episodes"
+    val isTv = LocalIsTv.current
 
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val gridColumns = adaptivePosterColumns(maxWidth)
     LazyColumn(
         state = listState,
         modifier = Modifier
@@ -1134,15 +1139,16 @@ fun AddonDetailView(
 
         val related = aniListMeta?.related.orEmpty()
         if (related.isNotEmpty()) {
-            item(key = "addon_detail_related") {
-                MediaHorizontalRow(
-                    title = "More like this",
-                    items = related,
-                    onItemClick = onOpenRelated,
-                    modifier = Modifier.padding(top = 18.dp),
-                )
-            }
+            adaptiveMediaSection(
+                keyPrefix = "addon_detail_related",
+                title = "More like this",
+                items = related,
+                columns = gridColumns,
+                onItemClick = onOpenRelated,
+                isTv = isTv,
+            )
         }
+    }
     }
     StatusBarScrim(listState)
 
