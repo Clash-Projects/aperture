@@ -788,23 +788,31 @@ fun SettingsScreen(
                 }
 
                 SettingsSubMenu.ABOUT -> {
-                    AboutDeveloperSubMenu(
-                        autoCheckUpdates = prefs.autoCheckUpdates,
-                        updateState = updateState,
-                        onCheckUpdates = {
-                            viewModel.checkForUpdates(isTv = isTv) { res ->
-                                statusBanner = when (res) {
-                                    is UpdateCheckState.UpdateAvailable ->
-                                        "Update v${res.info.latestVersion} available"
-                                    is UpdateCheckState.UpToDate ->
-                                        "You are on the latest version (v${res.currentVersion})"
-                                    is UpdateCheckState.Error -> res.message
-                                    else -> null
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        AboutDeveloperSubMenu(
+                            autoCheckUpdates = prefs.autoCheckUpdates,
+                            updateState = updateState,
+                            onCheckUpdates = {
+                                viewModel.checkForUpdates(isTv = isTv) { res ->
+                                    statusBanner = when (res) {
+                                        is UpdateCheckState.UpdateAvailable ->
+                                            "Update v${res.info.latestVersion} available"
+                                        is UpdateCheckState.UpToDate ->
+                                            "You are on the latest version (v${res.currentVersion})"
+                                        is UpdateCheckState.Error -> res.message
+                                        else -> null
+                                    }
                                 }
-                            }
-                        },
-                        onToggleAutoCheckUpdates = viewModel::setAutoCheckUpdates,
-                    )
+                            },
+                            onToggleAutoCheckUpdates = viewModel::setAutoCheckUpdates,
+                        )
+                        Text(
+                            text = "Aperture uses Trakt but is not endorsed or certified by Trakt.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ApertureColors.TextTertiary,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
                 }
 
                 SettingsSubMenu.HUB -> Unit
