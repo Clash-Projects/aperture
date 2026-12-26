@@ -47,6 +47,7 @@ import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.provider.JsReadingBridge
 import com.aperture.app.data.provider.PlaybackProviderManager
 import com.aperture.app.data.tracker.MdblistClient
+import com.aperture.app.data.tracker.TraktClient
 import com.aperture.app.ui.navigation.MangaReaderPayload
 import com.aperture.app.ui.navigation.NovelReaderPayload
 import com.aperture.app.data.remote.MediaApiConfig
@@ -119,6 +120,7 @@ data class AddonBrowserUiState(
     val isStremioAddon: Boolean = false,
     val isVirtualAniListCatalog: Boolean = false,
     val isVirtualMdblistCatalog: Boolean = false,
+    val isVirtualTraktCatalog: Boolean = false,
     val isMangaCatalog: Boolean = false,
     val isInstalling: Boolean = false,
     val installError: String? = null,
@@ -249,6 +251,7 @@ class AddonBrowserViewModel @Inject constructor(
     private val stremioHttpClient: StremioHttpClient,
     private val aniListMetadataClient: AniListMetadataClient,
     private val mdblistClient: MdblistClient,
+    private val traktClient: TraktClient,
     private val mediaRepository: MediaRepository,
     private val episodeMetadataRepository: EpisodeMetadataRepository,
     private val libraryRepository: LibraryRepository,
@@ -566,6 +569,8 @@ class AddonBrowserViewModel @Inject constructor(
                         loadVirtualAniListFeed(mediaType = mediaType, forceRefresh = true)
                     } else if (nsfwChanged && currentState.isVirtualMdblistCatalog) {
                         loadVirtualMdblistFeed(forceRefresh = true)
+                    } else if (nsfwChanged && currentState.isVirtualTraktCatalog) {
+                        loadVirtualTraktFeed(forceRefresh = true)
                     } else if (nsfwChanged && currentAddon != null && currentAddon.isEnabled) {
                         aniListMetaCache.clear()
                         loadFeed(currentAddon.manifest, forceRefresh = true)
@@ -576,6 +581,28 @@ class AddonBrowserViewModel @Inject constructor(
             combine(targetAddonId, addonRepository.addons) { currentId, list ->
                 currentId to list
             }.collect { (currentId, list) ->
+                val isVirtualTrakt = AddonHubConfig.isBuiltInTraktCatalog(currentId)
+                if (isVirtualTrakt) {
+                    _uiState.update {
+                        it.copy(
+                            addonId = currentId,
+                            hasLoadedAddons = true,
+                            addon = null,
+                            useAniListCatalog = false,
+                            isStremioAddon = false,
+                            isVirtualAniListCatalog = false,
+                            isVirtualMdblistCatalog = false,
+                            isVirtualTraktCatalog = true,
+                            isMangaCatalog = false,
+                        )
+                    }
+                    if (loadedFeedForAddonId != currentId) {
+                        loadedFeedForAddonId = currentId
+                        loadVirtualTraktFeed(forceRefresh = false)
+                    }
+                    return@collect
+                }
+
                 val isVirtualMdblist = AddonHubConfig.isBuiltInMdblistCatalog(currentId)
                 if (isVirtualMdblist) {
                     _uiState.update {
@@ -749,6 +776,10 @@ class AddonBrowserViewModel @Inject constructor(
             loadVirtualMdblistFeed(forceRefresh = true)
             return
         }
+        if (state.isVirtualTraktCatalog) {
+            loadVirtualTraktFeed(forceRefresh = true)
+            return
+        }
         if (state.isVirtualAniListCatalog) {
             val mediaType = if (state.isMangaCatalog) AniListMediaType.MANGA else AniListMediaType.ANIME
             loadVirtualAniListFeed(mediaType = mediaType, forceRefresh = true)
@@ -756,6 +787,45 @@ class AddonBrowserViewModel @Inject constructor(
         }
         val manifest = state.addon?.manifest ?: return
         loadFeed(manifest, forceRefresh = true)
+    }
+
+    private fun loadVirtualTraktFeed(forceRefresh: Boolean) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    useAniListCatalog = false,
+                    isStremioAddon = false,
+                    isVirtualAniListCatalog = false,
+                    isVirtualMdblistCatalog = false,
+                    isVirtualTraktCatalog = true,
+                    isMangaCatalog = false,
+                    isLoadingFeed = !forceRefresh && it.sections.isEmpty(),
+                    isRefreshing = forceRefresh,
+                    feedError = null,
+                )
+            }
+            traktClient.fetchHomeFeed()
+                .onSuccess { (banners, sections) ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingFeed = false,
+                            isRefreshing = false,
+                            featuredBanners = banners,
+                            sections = sections,
+                            feedError = null,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingFeed = false,
+                            isRefreshing = false,
+                            feedError = err.message ?: "Unable to load Trakt feed.",
+                        )
+                    }
+                }
+        }
     }
 
     private fun loadVirtualMdblistFeed(forceRefresh: Boolean) {
@@ -1554,6 +1624,38 @@ class AddonBrowserViewModel @Inject constructor(
 
     private fun runSearchPage(query: String, page: Int, append: Boolean) {
         val stateSnap = _uiState.value
+        if (stateSnap.isVirtualTraktCatalog) {
+            viewModelScope.launch {
+                _uiState.update {
+                    it.copy(
+                        isSearching = true,
+                        hasSearched = true,
+                        searchError = null,
+                    )
+                }
+                traktClient.search(query)
+                    .onSuccess { items ->
+                        _uiState.update {
+                            it.copy(
+                                isSearching = false,
+                                searchResults = items,
+                                searchHasNextPage = false,
+                                searchError = if (items.isEmpty()) "No titles found on Trakt." else null,
+                            )
+                        }
+                    }
+                    .onFailure { err ->
+                        _uiState.update {
+                            it.copy(
+                                isSearching = false,
+                                searchResults = emptyList(),
+                                searchError = err.message ?: "Trakt search failed.",
+                            )
+                        }
+                    }
+            }
+            return
+        }
         if (stateSnap.isVirtualMdblistCatalog) {
             viewModelScope.launch {
                 _uiState.update {
@@ -2063,7 +2165,8 @@ class AddonBrowserViewModel @Inject constructor(
         val stateSnap = _uiState.value
         val manifest = stateSnap.addon?.manifest
         val isVirtualMdblist = stateSnap.isVirtualMdblistCatalog
-        val isVirtual = stateSnap.isVirtualAniListCatalog || isVirtualMdblist
+        val isVirtualTrakt = stateSnap.isVirtualTraktCatalog
+        val isVirtual = stateSnap.isVirtualAniListCatalog || isVirtualMdblist || isVirtualTrakt
         if (manifest == null && !isVirtual) return
         if (seedMeta != null) {
             aniListMetaCache[item.id] = seedMeta
@@ -2118,6 +2221,20 @@ class AddonBrowserViewModel @Inject constructor(
         observeDownloadsForSubject(item.id)
 
         viewModelScope.launch {
+            if (isVirtualTrakt) {
+                // Keep Trakt detail view strictly on Trakt metadata only.
+                val enriched = traktClient.fetchMediaDetail(item).getOrDefault(item)
+                if (_uiState.value.selectedItem?.id == item.id) {
+                    _uiState.update {
+                        it.copy(
+                            selectedItem = enriched,
+                            isLoadingDetail = false,
+                            matchStatus = AddonMatchStatus.MATCHED,
+                        )
+                    }
+                }
+                return@launch
+            }
             if (isVirtualMdblist) {
                 // Keep MDBList detail view strictly on MDBList metadata only (poster, backdrop, overview, genres, rating, runtime).
                 val enriched = mdblistClient.fetchMediaDetail(item).getOrDefault(item)
