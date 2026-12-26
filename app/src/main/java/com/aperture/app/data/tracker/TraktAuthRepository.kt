@@ -346,7 +346,7 @@ class TraktAuthRepository @Inject constructor(
         private const val RENEW_BEFORE_MS = 5 * 60_000L
         const val REDIRECT_SCHEME = "aperture"
         const val REDIRECT_HOST = "trakt"
-        const val REDIRECT_URI = "$REDIRECT_SCHEME://$REDIRECT_HOST/callback"
+        const val REDIRECT_URI = "https://ayush9942.github.io/aperture-auth/trakt/callback.html"
 
         private val KEY_ACCESS_TOKEN = stringPreferencesKey("access_token")
         private val KEY_REFRESH_TOKEN = stringPreferencesKey("refresh_token")
