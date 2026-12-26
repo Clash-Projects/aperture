@@ -12,6 +12,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -93,6 +94,7 @@ import com.aperture.app.data.addon.AddonProviderEntry
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.ui.components.ApertureChip
+import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.PillButton
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.aperturePressScale
@@ -213,7 +215,9 @@ internal fun CatalogSwitcherSheet(
                 contentPadding = PaddingValues(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(bottom = 14.dp),
+                modifier = Modifier
+                    .then(if (LocalIsTv.current) Modifier.focusGroup() else Modifier)
+                    .padding(bottom = 14.dp),
             ) {
                 items(AddonContentCategory.entries, key = { "loader_cat_${it.key}" }) { category ->
                     val isSelected = selectedCategory == category
@@ -310,7 +314,9 @@ internal fun CatalogSwitcherSheet(
                                 unfocusedTextColor = ApertureColors.TextPrimary,
                                 cursorColor = ApertureColors.AccentWhite,
                             ),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .apertureFocusRing(shape = RoundedCornerShape(16.dp), borderWidth = 2.dp),
                         )
                     }
 
@@ -768,13 +774,17 @@ private fun AddonSwitcherCard(
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             TextButton(
                                 onClick = { onToggleAllProviders(true) },
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
                             ) {
                                 Text("All on", style = MaterialTheme.typography.labelMedium, color = ApertureColors.AccentWhite)
                             }
                             TextButton(
                                 onClick = { onToggleAllProviders(false) },
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
                             ) {
                                 Text("All off", style = MaterialTheme.typography.labelMedium, color = ApertureColors.TextTertiary)
                             }
@@ -874,6 +884,7 @@ private fun ProviderToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .apertureFocusRing(shape = rowShape, borderWidth = 2.dp)
             .clip(rowShape)
             .background(ApertureColors.CharcoalElevated.copy(alpha = 0.65f))
             .clickable { onToggle(!provider.isEnabled) }
@@ -931,7 +942,7 @@ private fun ProviderToggleRow(
         }
         Switch(
             checked = provider.isEnabled,
-            onCheckedChange = onToggle,
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = ApertureColors.OnAccent,
                 checkedTrackColor = ApertureColors.AccentWhite,
@@ -994,7 +1005,10 @@ internal fun HomeQuickAddAddonSheet(
                 )
             }
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(
+                modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 item(key = "home_add_eco_auto") {
                     ApertureChip(
                         label = "Auto",
@@ -1039,7 +1053,9 @@ internal fun HomeQuickAddAddonSheet(
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .apertureFocusRing(shape = RoundedCornerShape(16.dp), borderWidth = 2.dp),
                 )
             } else {
                 OutlinedTextField(
@@ -1054,7 +1070,8 @@ internal fun HomeQuickAddAddonSheet(
                     colors = fieldColors,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 120.dp, max = 200.dp),
+                        .heightIn(min = 120.dp, max = 200.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(16.dp), borderWidth = 2.dp),
                 )
             }
 

@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -369,7 +370,12 @@ private fun WideHero(
 ) {
     val background = ApertureColors.PureBlack
     Box(Modifier.fillMaxWidth().height(height)) {
-        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+        // Disable pager scroll on TV so D-pad Left from Play exits cleanly to the side rail instead of flipping slides.
+        HorizontalPager(
+            state = pagerState,
+            userScrollEnabled = false,
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
             val item = titles[page % titles.size]
             Box(Modifier.fillMaxSize()) {
                 AsyncImage(
@@ -383,12 +389,19 @@ private fun WideHero(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Brush.horizontalGradient(0f to background.copy(alpha = 0.92f), 0.65f to Color.Transparent))
+                        .background(
+                            Brush.horizontalGradient(
+                                0f to background.copy(alpha = 0.96f),
+                                0.42f to background.copy(alpha = 0.78f),
+                                0.72f to background.copy(alpha = 0.24f),
+                                1f to Color.Transparent,
+                            ),
+                        )
                         .background(
                             Brush.verticalGradient(
-                                0f to background.copy(alpha = 0.55f),
-                                0.3f to Color.Transparent,
-                                0.6f to Color.Transparent,
+                                0f to background.copy(alpha = 0.72f),
+                                0.22f to background.copy(alpha = 0.18f),
+                                0.58f to Color.Transparent,
                                 1f to background,
                             ),
                         ),
@@ -396,7 +409,7 @@ private fun WideHero(
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .widthIn(max = 560.dp)
+                        .widthIn(max = 580.dp)
                         .padding(start = 28.dp, end = 28.dp, bottom = 34.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -407,12 +420,12 @@ private fun WideHero(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    TitleMetaLine(item, color = Color.White.copy(alpha = 0.8f))
+                    TitleMetaLine(item, color = Color.White.copy(alpha = 0.88f))
                     if (item.description.isNotBlank()) {
                         Text(
                             text = item.description,
                             style = MaterialTheme.typography.bodyLarge,
-                            color = Color.White.copy(alpha = 0.72f),
+                            color = Color.White.copy(alpha = 0.82f),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -440,7 +453,10 @@ private fun HeroButtons(
     val actions = LocalTitleActions.current
     val catalogId = LocalCatalogId.current
     val saved = item.id in actions.watchlistIds
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(
+        modifier = modifier.then(if (LocalIsTv.current) Modifier.focusGroup() else Modifier),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
         val share = if (fill) Modifier.weight(1f) else Modifier
         PillButton(playLabel, Icons.Rounded.PlayArrow, onClick = { onPlay(item) }, modifier = share, prominent = true)
         PillButton(

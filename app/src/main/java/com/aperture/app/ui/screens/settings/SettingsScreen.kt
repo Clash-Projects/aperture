@@ -894,20 +894,26 @@ fun SettingsScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    pendingBackup = null
-                    viewModel.restoreBackup(backup) { result ->
-                        statusBanner = result.fold(
-                            onSuccess = { failed ->
-                                if (failed.isEmpty()) "Backup restored" else "Restored, but these addons failed: ${failed.joinToString()}"
-                            },
-                            onFailure = { it.message ?: "Could not restore this backup" },
-                        )
-                    }
-                }) { Text("Restore", color = ApertureColors.AccentWhite) }
+                TextButton(
+                    onClick = {
+                        pendingBackup = null
+                        viewModel.restoreBackup(backup) { result ->
+                            statusBanner = result.fold(
+                                onSuccess = { failed ->
+                                    if (failed.isEmpty()) "Backup restored" else "Restored, but these addons failed: ${failed.joinToString()}"
+                                },
+                                onFailure = { it.message ?: "Could not restore this backup" },
+                            )
+                        }
+                    },
+                    modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+                ) { Text("Restore", color = ApertureColors.AccentWhite) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingBackup = null }) { Text("Cancel", color = ApertureColors.TextSecondary) }
+                TextButton(
+                    onClick = { pendingBackup = null },
+                    modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+                ) { Text("Cancel", color = ApertureColors.TextSecondary) }
             },
         )
     }
@@ -924,16 +930,22 @@ fun SettingsScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    showClearHistoryDialog = false
-                    viewModel.clearWatchHistory()
-                    statusBanner = "Watch history cleared"
-                }) {
+                TextButton(
+                    onClick = {
+                        showClearHistoryDialog = false
+                        viewModel.clearWatchHistory()
+                        statusBanner = "Watch history cleared"
+                    },
+                    modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+                ) {
                     Text("Clear", color = ApertureColors.ErrorRed)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearHistoryDialog = false }) {
+                TextButton(
+                    onClick = { showClearHistoryDialog = false },
+                    modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+                ) {
                     Text("Cancel", color = ApertureColors.TextSecondary)
                 }
             },
@@ -952,16 +964,22 @@ fun SettingsScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    showClearSearchesDialog = false
-                    viewModel.clearSearchHistory()
-                    statusBanner = "Recent searches cleared"
-                }) {
+                TextButton(
+                    onClick = {
+                        showClearSearchesDialog = false
+                        viewModel.clearSearchHistory()
+                        statusBanner = "Recent searches cleared"
+                    },
+                    modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+                ) {
                     Text("Clear", color = ApertureColors.ErrorRed)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearSearchesDialog = false }) {
+                TextButton(
+                    onClick = { showClearSearchesDialog = false },
+                    modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+                ) {
                     Text("Cancel", color = ApertureColors.TextSecondary)
                 }
             },
@@ -1009,6 +1027,7 @@ fun SettingsScreen(
                                         },
                                         modifier = Modifier
                                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .apertureFocusRing(shape = RoundedCornerShape(24.dp), borderWidth = 2.dp)
                                             .testTag("settings_restore_hidden_${cat.lowercase().replace(Regex("[^a-z0-9]+"), "_")}"),
                                     ) {
                                         Icon(
@@ -1034,6 +1053,7 @@ fun SettingsScreen(
                         },
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
+                            .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp)
                             .testTag("settings_restore_all_hidden_button"),
                     ) {
                         Text("Restore all", color = ApertureColors.AccentWhite, fontWeight = FontWeight.SemiBold)
@@ -1043,7 +1063,9 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(
                     onClick = { showHiddenCategoriesDialog = false },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
                 ) {
                     Text("Close", color = ApertureColors.TextSecondary)
                 }
@@ -1076,6 +1098,7 @@ fun SettingsScreen(
                                 selected = selected,
                                 onClick = { viewModel.setLogFilter(f) },
                                 label = { Text(f.label, style = MaterialTheme.typography.labelSmall) },
+                                modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp),
                             )
                         }
                     }
@@ -1091,7 +1114,9 @@ fun SettingsScreen(
                         )
                         TextButton(
                             onClick = { viewModel.refreshLogs() },
-                            modifier = Modifier.defaultMinSize(minHeight = 36.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 36.dp)
+                                .apertureFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp),
                         ) {
                             Text("Refresh", color = ApertureColors.AccentWhite, style = MaterialTheme.typography.labelSmall)
                         }
@@ -1124,6 +1149,7 @@ fun SettingsScreen(
                         },
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
+                            .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp)
                             .testTag("settings_copy_logs_button"),
                     ) {
                         Text("Copy", color = ApertureColors.TextSecondary)
@@ -1145,6 +1171,7 @@ fun SettingsScreen(
                         },
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
+                            .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp)
                             .testTag("settings_share_logs_button"),
                     ) {
                         Icon(
@@ -1162,13 +1189,17 @@ fun SettingsScreen(
                 Row {
                     TextButton(
                         onClick = { viewModel.clearLogs() },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
                     ) {
                         Text("Clear", color = ApertureColors.ErrorRed)
                     }
                     TextButton(
                         onClick = { showLogsDialog = false },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
                     ) {
                         Text("Close", color = ApertureColors.TextSecondary)
                     }

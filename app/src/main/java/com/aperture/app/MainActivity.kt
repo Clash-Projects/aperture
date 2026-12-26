@@ -1,10 +1,6 @@
 package com.aperture.app
 
-import android.app.UiModeManager
-import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Bundle
@@ -46,11 +42,13 @@ import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.AppOpenRefreshHintPopup
 import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.components.LocalExpressiveColorTheme
+import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalSubtleBlur
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.TitleActionsHost
 import com.aperture.app.ui.components.UpdateAvailableDialog
+import com.aperture.app.ui.components.isTelevisionDevice
 import com.aperture.app.ui.navigation.ApertureNavHost
 import com.aperture.app.ui.navigation.AppLifecycleCoordinator
 import com.aperture.app.ui.navigation.PlaybackSessionHolder
@@ -142,7 +140,9 @@ class MainActivity : ComponentActivity() {
         // A recreated activity still holds the old link, and its sign-in code only works once.
         if (savedInstanceState == null) {
             handleLink(intent)
-            publishShortcuts()
+            if (!isTelevisionDevice(this)) {
+                publishShortcuts()
+            }
         }
 
         setContent {
@@ -151,11 +151,7 @@ class MainActivity : ComponentActivity() {
             val accountSession by accountRepository.sessionState.collectAsStateWithLifecycle()
             val pendingUpdate by startupViewModel.updatePopupInfo.collectAsStateWithLifecycle()
             val context = LocalContext.current
-            val isTv = remember(context) {
-                val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
-                uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
-                    context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
-            }
+            val isTv = remember(context) { isTelevisionDevice(context) }
 
             LaunchedEffect(startupState.isInitialized) {
                 if (startupState.isInitialized) {
@@ -171,6 +167,7 @@ class MainActivity : ComponentActivity() {
                 expressiveColorTheme = expressiveColorTheme,
             ) {
                 CompositionLocalProvider(
+                    LocalIsTv provides isTv,
                     LocalAllowNsfw provides prefs.allowNsfwContent,
                     LocalUiStyle provides uiStyle,
                     LocalExpressiveColorTheme provides expressiveColorTheme,

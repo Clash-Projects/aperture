@@ -1435,7 +1435,7 @@ internal fun AboutDeveloperSubMenu(
                 title = "Aperture",
                 subtitle = "Android & Android TV Media Platform",
                 value = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                onClick = {},
+                onClick = null,
             )
         }
 
@@ -1552,15 +1552,15 @@ internal fun DebugDiagnosticsSubMenu(
                 title = "Version",
                 subtitle = "Installed Aperture release",
                 value = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                onClick = {},
+                onClick = null,
             )
             SettingsDivider()
             SettingsValueRow(
                 icon = Icons.Rounded.Layers,
                 title = "Build type",
                 subtitle = "Current compilation variant",
-                value = BuildConfig.BUILD_TYPE,
-                onClick = {},
+                value = "${BuildConfig.FLAVOR} / ${BuildConfig.BUILD_TYPE}",
+                onClick = null,
             )
             SettingsDivider()
             SettingsValueRow(
@@ -1568,7 +1568,7 @@ internal fun DebugDiagnosticsSubMenu(
                 title = "Safe-only mode",
                 subtitle = "Restricts 18+ content toggles in this build",
                 value = if (BuildConfig.SAFE_ONLY) "Enabled" else "Disabled",
-                onClick = {},
+                onClick = null,
             )
             SettingsDivider()
             SettingsValueRow(
@@ -1576,7 +1576,7 @@ internal fun DebugDiagnosticsSubMenu(
                 title = "Application ID",
                 subtitle = "Android package identifier",
                 value = BuildConfig.APPLICATION_ID,
-                onClick = {},
+                onClick = null,
             )
         }
     }
@@ -1661,7 +1661,7 @@ internal fun SettingsToggleRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
             thumbContent = if (isExpressive && checked) {
                 {
                     Icon(
@@ -1687,7 +1687,7 @@ internal fun SettingsValueRow(
     icon: ImageVector,
     title: String,
     value: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     valueColor: Color = Color.Unspecified,
@@ -1697,8 +1697,15 @@ internal fun SettingsValueRow(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 66.dp)
-            .apertureFocusRing(shape = RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .apertureFocusRing(shape = RoundedCornerShape(20.dp))
+                        .clickable(onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1758,6 +1765,7 @@ internal fun SettingsDropdownRow(
                         )
                     },
                     onClick = { onSelect(option) },
+                    modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
                 )
             }
         }

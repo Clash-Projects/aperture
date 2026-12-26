@@ -162,6 +162,7 @@ fun HomeScreen(
     onLaunchEmbedPlayer: (EmbedPlaybackPayload) -> Unit = {},
     onLaunchMangaReader: (MangaReaderPayload) -> Unit = {},
     onLaunchNovelReader: (NovelReaderPayload) -> Unit = {},
+    onDetailOpenChanged: (Boolean) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val handleMediaClick: (MediaItem) -> Unit = { item ->
@@ -312,10 +313,12 @@ fun HomeScreen(
                     onLaunchEmbedPlayer = onLaunchEmbedPlayer,
                     onLaunchMangaReader = onLaunchMangaReader,
                     onLaunchNovelReader = onLaunchNovelReader,
+                    onDetailOpenChanged = onDetailOpenChanged,
                 )
             }
 
             activeHomeAddon == null -> {
+                androidx.compose.runtime.LaunchedEffect(Unit) { onDetailOpenChanged(false) }
                 NoAddonHomeEmptyState(
                     installedAddons = installedAddons,
                     installError = installAddonError,
@@ -342,6 +345,7 @@ fun HomeScreen(
                     onLaunchEmbedPlayer = onLaunchEmbedPlayer,
                     onLaunchMangaReader = onLaunchMangaReader,
                     onLaunchNovelReader = onLaunchNovelReader,
+                    onDetailOpenChanged = onDetailOpenChanged,
                 )
             }
 
@@ -707,6 +711,7 @@ fun HomeScreen(
                     },
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp)
                         .testTag("confirm_hide_category_button"),
                 ) {
                     Text("Hide", color = ApertureColors.AccentWhite, fontWeight = FontWeight.SemiBold)
@@ -715,7 +720,9 @@ fun HomeScreen(
             dismissButton = {
                 TextButton(
                     onClick = { pendingHideCategory = null },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
                 ) {
                     Text("Cancel", color = ApertureColors.TextSecondary)
                 }
@@ -765,6 +772,7 @@ fun HomeScreen(
                                         onClick = { viewModel.restoreCategory(cat) },
                                         modifier = Modifier
                                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
                                             .testTag("restore_hidden_category_${cat.lowercase().replace(Regex("[^a-z0-9]+"), "_")}"),
                                     ) {
                                         Icon(
@@ -789,6 +797,7 @@ fun HomeScreen(
                         },
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
+                            .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp)
                             .testTag("restore_all_hidden_categories_button"),
                     ) {
                         Text("Restore all", color = ApertureColors.AccentWhite, fontWeight = FontWeight.SemiBold)
@@ -798,7 +807,9 @@ fun HomeScreen(
             dismissButton = {
                 TextButton(
                     onClick = { showHiddenCategoriesDialog = false },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
                 ) {
                     Text("Close", color = ApertureColors.TextSecondary)
                 }
@@ -1125,7 +1136,8 @@ internal fun ActiveAddonPill(
             modifier = Modifier
                 .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp, interactionSource = interaction)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.14f))
+                .background(Color.Black.copy(alpha = 0.62f))
+                .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                 .heightIn(min = 40.dp)
                 .padding(start = 12.dp, end = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1224,7 +1236,8 @@ private fun HomeQrConnectPill(
             modifier = Modifier
                 .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp, interactionSource = interaction)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.14f))
+                .background(Color.Black.copy(alpha = 0.62f))
+                .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                 .heightIn(min = 40.dp)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1259,6 +1272,7 @@ internal fun AddonProvidersBar(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         LazyRow(
+            modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,

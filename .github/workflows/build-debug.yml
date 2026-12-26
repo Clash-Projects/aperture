@@ -70,14 +70,16 @@ jobs:
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest assembleDebug --console=plain
+          ./gradlew :app:testMobileDebugUnitTest assembleMobileDebug --console=plain
+          mkdir -p "${{ runner.temp }}/mobile-debug"
+          cp app/build/outputs/apk/mobile/debug/*.apk "${{ runner.temp }}/mobile-debug/aperture-debug.apk"
 
       - name: Upload Standard Debug APK
         if: ${{ success() }}
         uses: actions/upload-artifact@v4
         with:
           name: aperture-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ runner.temp }}/mobile-debug/*.apk
 
   debug-tv:
     name: Debug APK (Android TV / Google TV)
@@ -139,9 +141,10 @@ jobs:
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest assembleDebug --console=plain
+          ./gradlew :app:testTvDebugUnitTest assembleTvDebug --console=plain
+          grep -q 'IS_TV_BUILD = true;' app/build/generated/source/buildConfig/tv/debug/com/aperture/app/BuildConfig.java || { echo "::error::IS_TV_BUILD was not true in tv debug BuildConfig"; exit 1; }
           mkdir -p "${{ runner.temp }}/tv-debug"
-          cp app/build/outputs/apk/debug/*.apk "${{ runner.temp }}/tv-debug/"
+          cp app/build/outputs/apk/tv/debug/*.apk "${{ runner.temp }}/tv-debug/aperture-tv-debug.apk"
 
       - name: Upload TV Debug APK
         if: ${{ success() }}
@@ -213,10 +216,10 @@ jobs:
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest assembleDebug -PsafeOnly=true --console=plain
-          grep -q 'SAFE_ONLY = true;' app/build/generated/source/buildConfig/debug/com/aperture/app/BuildConfig.java || { echo "::error::SAFE_ONLY was not true in debug BuildConfig"; exit 1; }
+          ./gradlew :app:testMobileDebugUnitTest assembleMobileDebug -PsafeOnly=true --console=plain
+          grep -q 'SAFE_ONLY = true;' app/build/generated/source/buildConfig/mobile/debug/com/aperture/app/BuildConfig.java || { echo "::error::SAFE_ONLY was not true in debug BuildConfig"; exit 1; }
           mkdir -p "${{ runner.temp }}/safe-debug"
-          cp app/build/outputs/apk/debug/*.apk "${{ runner.temp }}/safe-debug/"
+          cp app/build/outputs/apk/mobile/debug/*.apk "${{ runner.temp }}/safe-debug/aperture-safe-debug.apk"
 
       - name: Upload Safe Debug APK
         if: ${{ success() }}

@@ -86,6 +86,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import android.app.UiModeManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import com.aperture.app.BuildConfig
 import com.aperture.app.R
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.domain.model.ApertureUiStyle
@@ -98,6 +103,18 @@ import com.aperture.app.ui.theme.ApertureMotion
 val LocalAllowNsfw = compositionLocalOf { false }
 
 val LocalIsTv = compositionLocalOf { false }
+
+/**
+ * True when running the dedicated TV flavor APK, OR on a device reporting
+ * television UI mode / Leanback feature.
+ */
+fun isTelevisionDevice(context: Context): Boolean {
+    if (BuildConfig.IS_TV_BUILD) return true
+    val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+    val isUiTv = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+    val hasLeanback = context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    return isUiTv || hasLeanback
+}
 
 /**
  * TV-only [BringIntoViewSpec] that replaces Compose Foundation's automatic Leanback
@@ -327,7 +344,7 @@ fun ApertureBrandMark(
         )
         if (showText) {
             Text(
-                text = "Aperture",
+                text = if (BuildConfig.IS_TV_BUILD) "Aperture TV" else "Aperture",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = ApertureColors.TextPrimary,

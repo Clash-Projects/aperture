@@ -26,6 +26,24 @@ android {
 
         val traktClientId = System.getenv("TRAKT_CLIENT_ID")?.trim().orEmpty()
         buildConfigField("String", "TRAKT_CLIENT_ID", "\"${traktClientId.replace("\"", "\\\"")}\"")
+        buildConfigField("boolean", "IS_TV_BUILD", "false")
+    }
+
+    flavorDimensions += "device"
+    productFlavors {
+        create("mobile") {
+            dimension = "device"
+            buildConfigField("boolean", "IS_TV_BUILD", "false")
+        }
+        create("tv") {
+            dimension = "device"
+            buildConfigField("boolean", "IS_TV_BUILD", "true")
+            // Keep com.aperture.app by default so Firebase Google Sign-In & google-services.json work without re-registration.
+            // Pass -PtvSeparateAppId=true once com.aperture.app.tv is registered in Firebase Console.
+            if ((project.findProperty("tvSeparateAppId") as String?)?.toBoolean() == true) {
+                applicationIdSuffix = ".tv"
+            }
+        }
     }
 
     signingConfigs {

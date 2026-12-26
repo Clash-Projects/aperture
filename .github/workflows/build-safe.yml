@@ -81,10 +81,10 @@ jobs:
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease -PsafeOnly=true --console=plain
-          grep -q 'SAFE_ONLY = true;' app/build/generated/source/buildConfig/release/com/aperture/app/BuildConfig.java || { echo "::error::SAFE_ONLY was not true in release BuildConfig"; exit 1; }
+          ./gradlew assembleMobileRelease -PsafeOnly=true --console=plain
+          grep -q 'SAFE_ONLY = true;' app/build/generated/source/buildConfig/mobile/release/com/aperture/app/BuildConfig.java || { echo "::error::SAFE_ONLY was not true in release BuildConfig"; exit 1; }
           mkdir -p "${{ runner.temp }}/safe-release"
-          cp app/build/outputs/apk/release/*.apk "${{ runner.temp }}/safe-release/"
+          cp app/build/outputs/apk/mobile/release/*.apk "${{ runner.temp }}/safe-release/aperture-safe-release.apk"
 
       - name: Upload Safe Release APK
         if: ${{ success() }}

@@ -1,9 +1,5 @@
 package com.aperture.app.ui.navigation
 
-import android.app.UiModeManager
-import android.content.Context
-import android.content.pm.PackageManager
-import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -108,6 +104,7 @@ import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.ProfileAvatar
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.aperturePressScale
+import com.aperture.app.ui.components.isTelevisionDevice
 import com.aperture.app.ui.screens.addon.AddonBrowserScreen
 import com.aperture.app.ui.screens.details.DetailsScreen
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
@@ -170,6 +167,7 @@ fun ApertureNavHost(
 
     var pendingSearchQuery by remember { mutableStateOf<String?>(null) }
     var isSettingsSubMenuOpen by remember { mutableStateOf(false) }
+    var isHomeDetailOpen by remember { mutableStateOf(false) }
     var pendingExternalPayload by remember { mutableStateOf<PlaybackLaunchPayload?>(null) }
 
     val context = LocalContext.current
@@ -383,6 +381,7 @@ fun ApertureNavHost(
                                             playbackSessionHolder.currentNovelPayload = payload
                                             navController.navigate("novel_reader")
                                         },
+                                        onDetailOpenChanged = { open -> isHomeDetailOpen = open },
                                     )
                                 }
 
@@ -548,9 +547,10 @@ fun ApertureNavHost(
             }
 
             val hazeState = rememberHazeState(blurEnabled = LocalSubtleBlur.current && HazeDefaults.blurEnabled())
+            val showTvRail = showBottomBar && !(pagerState.currentPage == TopDestination.HOME.ordinal && isHomeDetailOpen)
             if (useSideRail) {
                 Row(modifier = Modifier.fillMaxSize()) {
-                    if (showBottomBar) {
+                    if (showTvRail) {
                         ApertureGlassNavigationRail(
                             selectedIndex = pagerState.currentPage,
                             accountSession = accountSession,
@@ -621,13 +621,6 @@ fun ApertureNavHost(
             }
         }
     }
-}
-
-private fun isTelevisionDevice(context: Context): Boolean {
-    val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
-    val isUiTv = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
-    val hasLeanback = context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
-    return isUiTv || hasLeanback
 }
 
 @Composable

@@ -38,11 +38,14 @@ jobs:
       - name: Verify Android TV / Google TV manifest & banner
         run: |
           test -f app/src/main/res/drawable-xhdpi/tv_banner.png || { echo "::error::Missing TV banner app/src/main/res/drawable-xhdpi/tv_banner.png"; exit 1; }
+          test -f app/src/tv/AndroidManifest.xml || { echo "::error::Missing app/src/tv/AndroidManifest.xml"; exit 1; }
+          test -f app/src/tv/res/values/strings.xml || { echo "::error::Missing app/src/tv/res/values/strings.xml"; exit 1; }
           grep -q 'LEANBACK_LAUNCHER' app/src/main/AndroidManifest.xml || { echo "::error::Missing LEANBACK_LAUNCHER category in AndroidManifest.xml"; exit 1; }
-          grep -q 'android.software.leanback' app/src/main/AndroidManifest.xml || { echo "::error::Missing android.software.leanback feature in AndroidManifest.xml"; exit 1; }
-          grep -q 'android.hardware.touchscreen' app/src/main/AndroidManifest.xml || { echo "::error::Missing android.hardware.touchscreen feature in AndroidManifest.xml"; exit 1; }
-          grep -q 'android:banner="@drawable/tv_banner"' app/src/main/AndroidManifest.xml || { echo "::error::Missing android:banner attribute in AndroidManifest.xml"; exit 1; }
-          echo "Android TV / Google TV manifest and banner verified."
+          grep -q 'android.software.leanback' app/src/tv/AndroidManifest.xml || { echo "::error::Missing android.software.leanback feature in app/src/tv/AndroidManifest.xml"; exit 1; }
+          grep -q 'android:required="true"' app/src/tv/AndroidManifest.xml || { echo "::error::TV flavor must mark leanback required=true"; exit 1; }
+          grep -q 'android.hardware.touchscreen' app/src/tv/AndroidManifest.xml || { echo "::error::Missing android.hardware.touchscreen feature in app/src/tv/AndroidManifest.xml"; exit 1; }
+          grep -q 'android:banner="@drawable/tv_banner"' app/src/tv/AndroidManifest.xml || { echo "::error::Missing android:banner attribute in app/src/tv/AndroidManifest.xml"; exit 1; }
+          echo "Dedicated Android TV / Google TV flavor manifest and banner verified."
 
       - name: Verify release keystore secret
         if: ${{ env.KEYSTORE_BASE64 == '' }}
@@ -78,9 +81,10 @@ jobs:
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --console=plain
+          ./gradlew :app:testTvDebugUnitTest assembleTvRelease --console=plain
+          grep -q 'IS_TV_BUILD = true;' app/build/generated/source/buildConfig/tv/release/com/aperture/app/BuildConfig.java || { echo "::error::IS_TV_BUILD was not true in tv release BuildConfig"; exit 1; }
           mkdir -p "${{ runner.temp }}/tv-release"
-          cp app/build/outputs/apk/release/*.apk "${{ runner.temp }}/tv-release/"
+          cp app/build/outputs/apk/tv/release/*.apk "${{ runner.temp }}/tv-release/aperture-tv-release.apk"
 
       - name: Upload TV Release APK
         if: ${{ success() }}

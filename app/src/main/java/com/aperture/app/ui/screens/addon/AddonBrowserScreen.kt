@@ -134,6 +134,7 @@ fun AddonBrowserScreen(
     initialAniListMeta: AniListMediaMeta? = null,
     onInitialItemConsumed: () -> Unit = {},
     exitOnDetailBack: Boolean = false,
+    onDetailOpenChanged: (Boolean) -> Unit = {},
     viewModel: AddonBrowserViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(addonIdOverride) {
@@ -151,6 +152,10 @@ fun AddonBrowserScreen(
     val selectedEpisodeProgress by viewModel.selectedEpisodeProgress.collectAsStateWithLifecycle()
     var shouldExitOnDetailBack by rememberSaveable(addonIdOverride) { mutableStateOf(exitOnDetailBack) }
     var consumedInitialItemKey by rememberSaveable(addonIdOverride) { mutableStateOf("") }
+
+    LaunchedEffect(state.selectedItem != null) {
+        onDetailOpenChanged(state.selectedItem != null)
+    }
 
     LaunchedEffect(
         initialItem?.id,
@@ -713,6 +718,10 @@ private fun NativeAddonHomeContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
+                            .apertureFocusRing(
+                                shape = if (isExpressive) CircleShape else RoundedCornerShape(16.dp),
+                                borderWidth = 2.dp,
+                            )
                             .testTag("addon_catalog_search_input"),
                     )
                 }
@@ -1132,6 +1141,7 @@ private fun LoadMoreButton(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp)
+                .apertureFocusRing(shape = btnShape, borderWidth = 2.dp)
                 .testTag(testTag),
         ) {
             if (isLoading) {
@@ -1246,6 +1256,7 @@ private fun AddonGateScreen(
                 onClick = onBack,
                 modifier = Modifier
                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
                     .testTag("addon_gate_back_button"),
             ) {
                 Icon(

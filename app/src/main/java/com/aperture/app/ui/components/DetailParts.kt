@@ -240,7 +240,7 @@ fun RoundIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modif
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.38f)),
+                .background(Color.Black.copy(alpha = 0.62f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(22.dp))

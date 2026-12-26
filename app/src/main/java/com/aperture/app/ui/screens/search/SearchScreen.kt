@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,6 +70,7 @@ import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.ApertureSearchResultCard
 import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.LocalCatalogId
+import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.MediaHorizontalRow
 import com.aperture.app.ui.components.SectionHeader
 import com.aperture.app.ui.components.SortMenuButton
@@ -88,6 +90,7 @@ fun SearchScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
+    val isTv = LocalIsTv.current
 
     LaunchedEffect(externalQuery) {
         val q = externalQuery?.trim()
@@ -176,7 +179,9 @@ fun SearchScreen(
                     if (state.query.isEmpty() && voiceIntent != null) {
                         IconButton(
                             onClick = { runCatching { voiceLauncher.launch(voiceIntent) } },
-                            modifier = Modifier.testTag("search_voice_button"),
+                            modifier = Modifier
+                                .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                                .testTag("search_voice_button"),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Mic,
@@ -193,7 +198,9 @@ fun SearchScreen(
                                         keyboard?.hide()
                                         viewModel.submitSearch()
                                     },
-                                    modifier = Modifier.testTag("search_submit_button"),
+                                    modifier = Modifier
+                                        .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                                        .testTag("search_submit_button"),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Search,
@@ -202,7 +209,10 @@ fun SearchScreen(
                                     )
                                 }
                             }
-                            IconButton(onClick = { viewModel.onQueryChange("") }) {
+                            IconButton(
+                                onClick = { viewModel.onQueryChange("") },
+                                modifier = Modifier.apertureFocusRing(shape = CircleShape, borderWidth = 2.dp),
+                            ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Clear,
                                     contentDescription = "Clear",
@@ -229,6 +239,7 @@ fun SearchScreen(
                 ),
                 modifier = Modifier
                     .weight(1f)
+                    .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
                     .testTag("search_input"),
             )
 
@@ -258,6 +269,7 @@ fun SearchScreen(
         // Category Filter Chips
         if (showCategoryChips) {
             LazyRow(
+                modifier = if (isTv) Modifier.focusGroup() else Modifier,
                 contentPadding = PaddingValues(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -271,6 +283,7 @@ fun SearchScreen(
         // Live Typeahead Suggestions
         if (state.typeaheadSuggestions.isNotEmpty() && state.query.isNotBlank()) {
             LazyRow(
+                modifier = if (isTv) Modifier.focusGroup() else Modifier,
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -290,6 +303,7 @@ fun SearchScreen(
         // Genre Filter Chips when results exist
         if (state.rawResults.isNotEmpty()) {
             LazyRow(
+                modifier = if (isTv) Modifier.focusGroup() else Modifier,
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -326,7 +340,9 @@ fun SearchScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(
                         onClick = onOpenSettings,
-                        modifier = Modifier.testTag("search_open_settings_button"),
+                        modifier = Modifier
+                            .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                            .testTag("search_open_settings_button"),
                     ) {
                         Text("Open Settings")
                     }
@@ -346,7 +362,10 @@ fun SearchScreen(
                         item(key = "recent") {
                             Column {
                                 SectionHeader("Recent") {
-                                    TextButton(onClick = viewModel::clearRecentSearches) {
+                                    TextButton(
+                                        onClick = viewModel::clearRecentSearches,
+                                        modifier = Modifier.apertureFocusRing(shape = CircleShape, borderWidth = 2.dp),
+                                    ) {
                                         Text("Clear", color = ApertureColors.TextSecondary)
                                     }
                                 }

@@ -1,18 +1,23 @@
 name: App screenshots
 
-# Manual only: installs the debug app on an emulator and walks through it.
+# Installs the matching debug APK (tv flavor for TV, mobile flavor for phone/tablet) on an emulator,
+# drives it with D-pad or touch, captures PNG screenshots, UI focus XML dumps, logcat, and optional MP4 video.
 on:
   workflow_dispatch:
     inputs:
       steps:
         description: Steps for capture_screens.py, separated by "|"
         required: false
-        default: wait:12|shot:home-1|swipe:up|wait:2|shot:home-2|swipe:up|wait:2|shot:home-3|tap:Search|wait:3|shot:search|tap:Library|wait:2|shot:saved|tap:Settings|wait:2|shot:settings
+        default: ""
       device:
         description: Which device to use
         type: choice
         options: [phone, tablet, tv]
-        default: phone
+        default: tv
+      record_video:
+        description: Record walkthrough.mp4 via adb screenrecord
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -39,6 +44,9 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Test capture_screens.py
+        run: python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
+
       - name: Restore google-services.json
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
@@ -62,10 +70,18 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Build debug APK
+      - name: Build debug APK (${{ inputs.device }})
         env:
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
-        run: chmod +x gradlew && bash ./gradlew assembleDebug --console=plain
+        run: |
+          chmod +x gradlew
+          if [ "${{ inputs.device }}" = "tv" ]; then
+            bash ./gradlew assembleTvDebug --console=plain
+            mkdir -p apk-out && cp app/build/outputs/apk/tv/debug/*.apk apk-out/app-debug.apk
+          else
+            bash ./gradlew assembleMobileDebug --console=plain
+            mkdir -p apk-out && cp app/build/outputs/apk/mobile/debug/*.apk apk-out/app-debug.apk
+          fi
 
       - name: Enable KVM
         run: |
@@ -76,7 +92,9 @@ jobs:
       - name: Capture screens
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          STEPS: ${{ inputs.steps }}
+          USER_STEPS: ${{ inputs.steps }}
+          DEVICE: ${{ inputs.device }}
+          RECORD_VIDEO: ${{ inputs.record_video && '1' || '0' }}
         with:
           api-level: 34
           target: ${{ inputs.device == 'tv' && 'android-tv' || 'google_apis' }}
@@ -85,7 +103,15 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio
           script: |
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb install -r apk-out/app-debug.apk
+            if [ "$DEVICE" = "tv" ]; then
+              export TV_MODE=1
+              DEFAULT_STEPS="wait:10|shot:01-home-start|dpad:right|shot:02-home-focus1|dpad:down|shot:03-home-down1|dpad:down|shot:04-home-down2|dpad:left|shot:05-rail-home|dpad:down|dpad:center|wait:2|shot:06-search|dpad:right|shot:07-search-input|dpad:left|dpad:down|dpad:center|wait:2|shot:08-library|dpad:right|shot:09-library-tab|dpad:left|dpad:down|dpad:center|wait:2|shot:10-settings|dpad:right|shot:11-settings-row1|dpad:down|shot:12-settings-row2|dpad:center|wait:1|shot:13-settings-sub|dpad:back|wait:1|dpad:left|repeat:3:dpad:up|dpad:center|wait:1|shot:14-home-return"
+            else
+              export TV_MODE=0
+              DEFAULT_STEPS="wait:12|shot:home-1|swipe:up|wait:2|shot:home-2|swipe:up|wait:2|shot:home-3|tap:Search|wait:3|shot:search|tap:Library|wait:2|shot:saved|tap:Settings|wait:2|shot:settings"
+            fi
+            STEPS="${USER_STEPS:-$DEFAULT_STEPS}"
             python3 .github/scripts/capture_screens.py screenshots "$STEPS"
 
       - name: Upload screenshots

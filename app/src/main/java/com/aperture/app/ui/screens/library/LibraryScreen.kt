@@ -2,6 +2,7 @@ package com.aperture.app.ui.screens.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,6 +90,7 @@ import com.aperture.app.ui.components.ApertureWavyProgressBar
 import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalAllowNsfw
+import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.PillButton
 import com.aperture.app.ui.components.SortMenuButton
@@ -190,6 +192,7 @@ fun LibraryScreen(
                     onClick = { confirmClearHistory = true },
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
                         .testTag("saved_clear_history_button"),
                 ) {
                     Text("Clear all", color = ApertureColors.TextSecondary)
@@ -198,6 +201,7 @@ fun LibraryScreen(
         }
 
         LazyRow(
+            modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -221,7 +225,10 @@ fun LibraryScreen(
                     null
                 } else {
                     {
-                        IconButton(onClick = { filter = "" }) {
+                        IconButton(
+                            onClick = { filter = "" },
+                            modifier = Modifier.apertureFocusRing(shape = CircleShape, borderWidth = 2.dp),
+                        ) {
                             Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = ApertureColors.TextSecondary)
                         }
                     }
@@ -237,6 +244,7 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 6.dp)
+                    .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
                     .testTag("library_filter_input"),
             )
         }
@@ -442,10 +450,14 @@ fun LibraryScreen(
                             confirmClearHistory = false
                             viewModel.clearHistory()
                         },
+                        modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
                     ) { Text("Clear", color = ApertureColors.ErrorRed) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { confirmClearHistory = false }) { Text("Cancel", color = ApertureColors.TextPrimary) }
+                    TextButton(
+                        onClick = { confirmClearHistory = false },
+                        modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+                    ) { Text("Cancel", color = ApertureColors.TextPrimary) }
                 },
             )
         }
@@ -514,7 +526,9 @@ private fun DownloadCompactCard(
             .clip(cardShape)
             .then(
                 if (item.status == DownloadStatus.SUCCESSFUL) {
-                    Modifier.clickable(onClick = onPlayInApp)
+                    Modifier
+                        .apertureFocusRing(shape = cardShape, borderWidth = 2.dp)
+                        .clickable(onClick = onPlayInApp)
                 } else {
                     Modifier
                 },
@@ -792,6 +806,7 @@ private fun HistoryCompactBox(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 76.dp)
+            .apertureFocusRing(shape = boxShape, borderWidth = 2.dp)
             .clip(boxShape)
             .clickable(onClick = onClick)
             .testTag("saved_history_card_${entry.subjectId}"),
@@ -844,6 +859,7 @@ private fun HistoryCompactBox(
                 onClick = onRemove,
                 modifier = Modifier
                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
                     .testTag("saved_history_remove_${entry.subjectId}"),
             ) {
                 Icon(

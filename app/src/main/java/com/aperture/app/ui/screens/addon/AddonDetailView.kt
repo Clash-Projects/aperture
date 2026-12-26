@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -108,6 +110,7 @@ import com.aperture.app.ui.components.EpisodeRow
 import com.aperture.app.ui.components.EpisodeRowState
 import com.aperture.app.ui.components.ExpandableText
 import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.MediaHorizontalRow
 import com.aperture.app.ui.components.StatusBarScrim
@@ -484,10 +487,12 @@ fun AddonDetailView(
         }
 
         item(key = "addon_detail_actions") {
+            val isTvDetail = LocalIsTv.current
             Column(
                 modifier = Modifier
+                    .then(if (isTvDetail) Modifier.widthIn(max = 580.dp).focusGroup() else Modifier)
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .padding(horizontal = if (isTvDetail) 28.dp else 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 val resumeEntry = latestProgress?.takeIf { !it.completed && it.positionMs > 5000L }
