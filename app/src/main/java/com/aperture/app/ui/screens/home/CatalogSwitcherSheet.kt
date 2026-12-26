@@ -136,6 +136,7 @@ internal fun CatalogSwitcherSheet(
             AddonHubConfig.ANILIST_ANIME_CATALOG_ID -> AddonContentCategory.ANIME
             AddonHubConfig.ANILIST_MANGA_CATALOG_ID -> AddonContentCategory.MANGA
             AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID -> AddonContentCategory.MOVIES_TV
+            AddonHubConfig.TRAKT_MOVIES_TV_CATALOG_ID -> AddonContentCategory.MOVIES_TV
             else -> installedAddons.firstOrNull { it.manifest.id == activeHomeAddonId }
                 ?.manifest
                 ?.supportedCategories()
@@ -157,6 +158,7 @@ internal fun CatalogSwitcherSheet(
             AddonHubConfig.ANILIST_ANIME_CATALOG_ID -> "Active · AniList Anime"
             AddonHubConfig.ANILIST_MANGA_CATALOG_ID -> "Active · AniList Manga"
             AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID -> "Active · MDBList Movies & TV"
+            AddonHubConfig.TRAKT_MOVIES_TV_CATALOG_ID -> "Active · Trakt Movies & TV"
             else -> installedAddons.firstOrNull { it.manifest.id == activeHomeAddonId }
                 ?.let { "Active · ${AddonHubConfig.displayNameFor(it.manifest)}" }
                 ?: "Pick a catalog or connected addon"
@@ -280,8 +282,21 @@ internal fun CatalogSwitcherSheet(
                         .padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    // Built-in MDBList Catalog for Movies & TV
+                    // Built-in Trakt & MDBList Catalogs for Movies & TV
                     if (currentCategory == AddonContentCategory.MOVIES_TV) {
+                        val isTraktActive = homeCatalogMode == AddonHubConfig.TRAKT_MOVIES_TV_CATALOG_ID
+                        BuiltInCatalogRow(
+                            title = "Trakt · Movies & TV",
+                            subtitle = if (isTraktActive) {
+                                "Active on Home · Watchlist, history, favorites & trending"
+                            } else {
+                                "Sign in via Settings → Trakt.tv · Streams with your addons"
+                            },
+                            icon = Icons.Rounded.LiveTv,
+                            isActive = isTraktActive,
+                            onClick = { onSelectCatalogMode(AddonHubConfig.TRAKT_MOVIES_TV_CATALOG_ID) },
+                            modifier = Modifier.testTag("catalog_loader_trakt_movies_tv"),
+                        )
                         val isActiveCatalog = homeCatalogMode == AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID
                         BuiltInCatalogRow(
                             title = "MDBList · Movies & TV",
