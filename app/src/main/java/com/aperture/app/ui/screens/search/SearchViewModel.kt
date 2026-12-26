@@ -22,6 +22,7 @@ import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.data.tracker.MdblistClient
+import com.aperture.app.data.tracker.TraktClient
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
 import com.aperture.app.domain.model.ContentSafetyFilter
@@ -58,6 +59,7 @@ enum class SearchTargetKind {
     ANILIST_ANIME,
     ANILIST_MANGA,
     MDBLIST,
+    TRAKT,
     JS_REPO,
     REST_EMBED,
 }
@@ -96,6 +98,14 @@ internal fun resolveActiveSearchTarget(
             kind = SearchTargetKind.MDBLIST,
             addonId = AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID,
             addonName = "MDBList • Movies & TV",
+            isManga = false,
+        )
+    }
+    if (catalogMode == AddonHubConfig.TRAKT_MOVIES_TV_CATALOG_ID) {
+        return ActiveSearchTarget(
+            kind = SearchTargetKind.TRAKT,
+            addonId = AddonHubConfig.TRAKT_MOVIES_TV_CATALOG_ID,
+            addonName = "Trakt • Movies & TV",
             isManga = false,
         )
     }
@@ -191,6 +201,7 @@ class SearchViewModel @Inject constructor(
     private val stremioHttpClient: StremioHttpClient,
     private val aniListMetadataClient: AniListMetadataClient,
     private val mdblistClient: MdblistClient,
+    private val traktClient: TraktClient,
     private val restEmbedAddonClient: RestEmbedAddonClient,
     private val nuvioJsRunner: NuvioJsRunner,
     preferencesRepository: UserPreferencesRepository,
@@ -342,6 +353,12 @@ class SearchViewModel @Inject constructor(
                             ?: feed?.second?.flatMap { it.items }?.distinctBy { it.id }?.take(20)
                             ?: emptyList()
                     }
+                    SearchTargetKind.TRAKT -> {
+                        val feed = traktClient.fetchHomeFeed().getOrNull()
+                        feed?.first?.take(20)
+                            ?: feed?.second?.flatMap { it.items }?.distinctBy { it.id }?.take(20)
+                            ?: emptyList()
+                    }
                     SearchTargetKind.ANILIST_ANIME,
                     SearchTargetKind.ANILIST_MANGA,
                     -> {
@@ -423,6 +440,7 @@ class SearchViewModel @Inject constructor(
             }
             SearchTargetKind.STREMIO,
             SearchTargetKind.MDBLIST,
+            SearchTargetKind.TRAKT,
             SearchTargetKind.ANILIST_ANIME,
             SearchTargetKind.ANILIST_MANGA,
             SearchTargetKind.REST_EMBED,
@@ -650,6 +668,21 @@ class SearchViewModel @Inject constructor(
 
                 SearchTargetKind.MDBLIST -> {
                     val res = mdblistClient.search(q)
+                    val items = res.getOrDefault(emptyList())
+                    val nextState = _uiState.value.copy(
+                        isLoading = false,
+                        isLoadingMore = false,
+                        rawResults = items,
+                        hasMore = false,
+                        currentPage = 1,
+                        error = res.exceptionOrNull()?.message,
+                        hasSearched = true,
+                    )
+                    _uiState.value = nextState.copy(displayedResults = applyFiltersAndSort(nextState))
+                }
+
+                SearchTargetKind.TRAKT -> {
+                    val res = traktClient.search(q)
                     val items = res.getOrDefault(emptyList())
                     val nextState = _uiState.value.copy(
                         isLoading = false,
