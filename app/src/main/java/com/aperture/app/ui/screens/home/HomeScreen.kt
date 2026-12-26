@@ -1269,7 +1269,6 @@ internal fun HomeTopBar(
     val isTv = LocalIsTv.current
     val tvNavMenu = LocalTvNavMenu.current
     if (isTv) {
-        val resolvedSearchClick = onSearchClick ?: tvNavMenu?.onSelectSearch
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1300,17 +1299,8 @@ internal fun HomeTopBar(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.focusGroup(),
-                ) {
-                    if (resolvedSearchClick != null) {
-                        HomeTvSearchPill(onClick = resolvedSearchClick)
-                    }
-                    if (onQrConnectClick != null) {
-                        HomeQrConnectIconPill(onClick = onQrConnectClick)
-                    }
+                if (onQrConnectClick != null) {
+                    HomeQrConnectIconPill(onClick = onQrConnectClick)
                 }
             }
         }
