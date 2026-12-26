@@ -125,9 +125,7 @@ fun LibraryScreen(
     val downloadNotice by viewModel.downloadNotice.collectAsStateWithLifecycle()
     val activeProfileLabel by viewModel.activeProfileLabel.collectAsStateWithLifecycle()
     val selectedSource by viewModel.selectedSource.collectAsStateWithLifecycle()
-    val remoteSections by viewModel.remoteSections.collectAsStateWithLifecycle()
-    val isLoadingRemote by viewModel.isLoadingRemote.collectAsStateWithLifecycle()
-    val remoteError by viewModel.remoteError.collectAsStateWithLifecycle()
+    val trackerSyncStatus by viewModel.trackerSyncStatus.collectAsStateWithLifecycle()
     var showSourceMenu by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -157,7 +155,7 @@ fun LibraryScreen(
         }
     }
 
-    val tabs = listOf("Continue", "Watchlist", "Favorites", "History", "Downloads")
+    val tabs = listOf("Now Watching", "Watch Later", "Liked", "Recently Watched", "Downloads")
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var sort by rememberSaveable { mutableStateOf(LibrarySort.RECENT) }
     var filter by rememberSaveable { mutableStateOf("") }
@@ -186,13 +184,22 @@ fun LibraryScreen(
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = if (selectedSource == SavedSource.APERTURE) "Library" else "Saved · ${selectedSource.label}",
+                    text = "Library - ${selectedSource.label}",
                     style = MaterialTheme.typography.headlineLarge,
                     color = ApertureColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                if (selectedSource == SavedSource.APERTURE && !activeProfileLabel.isNullOrBlank()) {
+                val subtitleText = when (selectedSource) {
+                    SavedSource.APERTURE -> activeProfileLabel.orEmpty()
+                    SavedSource.TRAKT -> trackerSyncStatus["trakt"].orEmpty().ifBlank { "Synced with Trakt" }
+                    SavedSource.SIMKL -> trackerSyncStatus["simkl"].orEmpty().ifBlank { "Synced with SIMKL" }
+                    SavedSource.MDBLIST -> trackerSyncStatus["mdblist"].orEmpty().ifBlank { "Synced with MDBList" }
+                    SavedSource.ANILIST -> "Aperture Library · AniList"
+                }
+                if (subtitleText.isNotBlank()) {
                     Text(
-                        text = activeProfileLabel.orEmpty(),
+                        text = subtitleText,
                         style = MaterialTheme.typography.bodySmall,
                         color = ApertureColors.TextTertiary,
                         maxLines = 1,
@@ -266,86 +273,6 @@ fun LibraryScreen(
             }
         }
 
-        if (selectedSource != SavedSource.APERTURE) {
-            when {
-                isLoadingRemote -> Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ApertureLoadingIndicator(size = 40.dp, color = Color.White)
-                }
-                remoteError != null && remoteSections.isEmpty() -> Box(
-                    modifier = Modifier.fillMaxSize().padding(28.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = remoteError.orEmpty(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ApertureColors.TextSecondary,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-                else -> LazyColumn(
-                    contentPadding = PaddingValues(bottom = 110.dp, top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(22.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    lazyColumnItems(remoteSections, key = { "saved_remote_${selectedSource.name}_${it.title}" }) { section ->
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = section.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 20.dp),
-                            )
-                            if (LocalIsTv.current) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                                ) {
-                                    section.items.forEach { item ->
-                                        AperturePosterCard(
-                                            item = item,
-                                            onClick = {
-                                                val targetAddon = selectedSource.catalogAddonId
-                                                if (targetAddon != null) {
-                                                    onAddonMediaClick(targetAddon, item)
-                                                } else {
-                                                    handleMediaClick(item)
-                                                }
-                                            },
-                                            width = 138.dp,
-                                        )
-                                    }
-                                }
-                            } else {
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 20.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    lazyRowItemsIndexed(section.items, key = { idx, item -> "saved_item_${section.title}_${item.id}_$idx" }) { _, item ->
-                                        AperturePosterCard(
-                                            item = item,
-                                            onClick = {
-                                                val targetAddon = selectedSource.catalogAddonId
-                                                if (targetAddon != null) {
-                                                    onAddonMediaClick(targetAddon, item)
-                                                } else {
-                                                    handleMediaClick(item)
-                                                }
-                                            },
-                                            width = 118.dp,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
         LazyRow(
             modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
             contentPadding = PaddingValues(horizontal = 20.dp),
@@ -575,9 +502,8 @@ fun LibraryScreen(
             }
         }
         }
-        }
 
-        if (selectedSource == SavedSource.APERTURE && selectedTab in 1..2 && tabItems.isNotEmpty() && shownItems.isEmpty()) {
+        if (selectedTab in 1..2 && tabItems.isNotEmpty() && shownItems.isEmpty()) {
             Text(
                 text = "Nothing here matches \"${filter.trim()}\"",
                 style = MaterialTheme.typography.bodyLarge,
