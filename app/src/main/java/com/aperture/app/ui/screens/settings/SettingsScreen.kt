@@ -19,6 +19,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -104,9 +105,11 @@ import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ExpressiveColorTheme
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalTvNavMenu
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.ProfileAvatar
+import com.aperture.app.ui.components.TvCornerNavMenuButton
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
 import com.aperture.app.ui.theme.ApertureMotion
@@ -774,42 +777,66 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxSize(),
         ) { menu ->
             if (menu == SettingsSubMenu.HUB) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = horizontalPadding,
-                        top = 14.dp,
-                        end = horizontalPadding,
-                        bottom = 118.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    item(key = "settings_header") {
-                        Text(
-                            text = "Settings",
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = ApertureColors.TextPrimary,
-                            modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
-                        )
-                    }
-
-                    items(hubGroups, key = { it.key }) { group ->
-                        SettingsSection(
-                            title = group.tagTitle,
-                            modifier = Modifier.fillMaxWidth(),
+                val showTvSettingsHeader = isTv && LocalTvNavMenu.current != null
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (showTvSettingsHeader) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = horizontalPadding, vertical = 12.dp)
+                                .focusGroup(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            group.items.forEachIndexed { index, box ->
-                                if (index > 0) SettingsDivider()
-                                SettingsHubRow(
-                                    title = box.title,
-                                    summary = box.summary,
-                                    icon = box.icon,
-                                    trailingValue = box.trailingValue,
-                                    trailingValueColor = box.trailingValueColor,
-                                    onClick = box.onClick,
-                                    leadingSlot = box.leadingSlot,
-                                    modifier = Modifier.testTag(box.testTag),
+                            TvCornerNavMenuButton()
+                            Text(
+                                text = "Settings",
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = ApertureColors.TextPrimary,
+                            )
+                        }
+                    }
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(
+                            start = horizontalPadding,
+                            top = if (showTvSettingsHeader) 4.dp else 14.dp,
+                            end = horizontalPadding,
+                            bottom = 118.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        if (!showTvSettingsHeader) {
+                            item(key = "settings_header") {
+                                Text(
+                                    text = "Settings",
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    color = ApertureColors.TextPrimary,
+                                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
                                 )
+                            }
+                        }
+
+                        items(hubGroups, key = { it.key }) { group ->
+                            SettingsSection(
+                                title = group.tagTitle,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                group.items.forEachIndexed { index, box ->
+                                    if (index > 0) SettingsDivider()
+                                    SettingsHubRow(
+                                        title = box.title,
+                                        summary = box.summary,
+                                        icon = box.icon,
+                                        trailingValue = box.trailingValue,
+                                        trailingValueColor = box.trailingValueColor,
+                                        onClick = box.onClick,
+                                        leadingSlot = box.leadingSlot,
+                                        modifier = Modifier.testTag(box.testTag),
+                                    )
+                                }
                             }
                         }
                     }

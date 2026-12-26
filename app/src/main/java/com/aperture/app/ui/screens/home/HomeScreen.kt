@@ -128,11 +128,13 @@ import com.aperture.app.ui.components.HeroCarousel
 import com.aperture.app.ui.components.HomeRefreshingBanner
 import com.aperture.app.ui.components.InlineErrorRetryCard
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalTvNavMenu
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.MediaHorizontalRow
 import com.aperture.app.ui.components.SectionHeader
 import com.aperture.app.ui.components.SkeletonStructuredRow
 import com.aperture.app.ui.components.StatusBarScrim
+import com.aperture.app.ui.components.TvCornerNavMenuButton
 import com.aperture.app.ui.components.adaptivePosterColumns
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.aperturePressScale
@@ -350,10 +352,34 @@ fun HomeScreen(
             }
 
             uiState.error != null && uiState.feed == null && !hasLocalHomeContent && !uiState.isLoading && !uiState.isRefreshing -> {
-                ErrorStateView(
-                    message = uiState.error ?: "Failed to load feed",
-                    onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
-                )
+                if (isTv && LocalTvNavMenu.current != null) {
+                    val tvNav = LocalTvNavMenu.current
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = 20.dp, vertical = 12.dp)
+                                .focusGroup(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TvCornerNavMenuButton()
+                            tvNav?.onSelectSearch?.let { HomeTvSearchPill(onClick = it) }
+                        }
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            ErrorStateView(
+                                message = uiState.error ?: "Failed to load feed",
+                                onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
+                            )
+                        }
+                    }
+                } else {
+                    ErrorStateView(
+                        message = uiState.error ?: "Failed to load feed",
+                        onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
+                    )
+                }
             }
 
             uiState.feed != null &&
@@ -362,10 +388,34 @@ fun HomeScreen(
                 !hasLocalHomeContent &&
                 !uiState.isLoading &&
                 !uiState.isRefreshing -> {
-                ErrorStateView(
-                    message = "No titles returned for $sectionTitle. Check connection or retry.",
-                    onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
-                )
+                if (isTv && LocalTvNavMenu.current != null) {
+                    val tvNav = LocalTvNavMenu.current
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = 20.dp, vertical = 12.dp)
+                                .focusGroup(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TvCornerNavMenuButton()
+                            tvNav?.onSelectSearch?.let { HomeTvSearchPill(onClick = it) }
+                        }
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            ErrorStateView(
+                                message = "No titles returned for $sectionTitle. Check connection or retry.",
+                                onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
+                            )
+                        }
+                    }
+                } else {
+                    ErrorStateView(
+                        message = "No titles returned for $sectionTitle. Check connection or retry.",
+                        onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
+                    )
+                }
             }
 
             else -> {
@@ -401,6 +451,7 @@ fun HomeScreen(
                                     logoUrl = activeAddonLogoUrl,
                                     onSourceClick = { showAddonSwitcher = true },
                                     onQrConnectClick = onQrConnectClick,
+                                    onSearchClick = onSearchClick,
                                 )
                             }
                             when {
@@ -924,17 +975,37 @@ private fun NoAddonHomeEmptyState(
     onOpenSettings: () -> Unit,
     onQrConnectClick: (() -> Unit)? = null,
 ) {
-    Box(
+    val isTvEmpty = LocalIsTv.current
+    val tvNavEmpty = LocalTvNavMenu.current
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(ApertureColors.PureBlack)
             .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 24.dp)
-            .testTag("home_no_addon_empty_state"),
-        contentAlignment = Alignment.Center,
+            .navigationBarsPadding(),
     ) {
+        if (isTvEmpty && tvNavEmpty != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                    .focusGroup(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TvCornerNavMenuButton()
+                HomeTvSearchPill(onClick = tvNavEmpty.onSelectSearch)
+            }
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 24.dp)
+                .testTag("home_no_addon_empty_state"),
+            contentAlignment = Alignment.Center,
+        ) {
         Column(
             modifier = Modifier
                 .widthIn(max = 460.dp)
@@ -1108,6 +1179,7 @@ private fun NoAddonHomeEmptyState(
                 }
             }
         }
+        }
     }
 }
 
@@ -1136,7 +1208,7 @@ internal fun ActiveAddonPill(
             modifier = Modifier
                 .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp, interactionSource = interaction)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.62f))
+                .background(Color.Black.copy(alpha = 0.65f))
                 .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                 .heightIn(min = 40.dp)
                 .padding(start = 12.dp, end = 10.dp),
@@ -1179,31 +1251,66 @@ internal fun HomeTopBar(
     onSourceClick: () -> Unit,
     logoUrl: String = "",
     onQrConnectClick: (() -> Unit)? = null,
+    onSearchClick: (() -> Unit)? = null,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        ApertureBrandMark()
-        if (onQrConnectClick != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
+    val isTv = LocalIsTv.current
+    val tvNavMenu = LocalTvNavMenu.current
+    if (isTv) {
+        val resolvedSearchClick = onSearchClick ?: tvNavMenu?.onSelectSearch
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .focusGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                HomeQrConnectPill(onClick = onQrConnectClick)
-                ActiveAddonPill(
-                    addonName = addonName.ifBlank { "Choose source" },
-                    logoRes = logoRes,
-                    logoUrl = logoUrl,
-                    onClick = onSourceClick,
-                )
+                if (tvNavMenu != null) {
+                    TvCornerNavMenuButton()
+                } else {
+                    ApertureBrandMark()
+                }
             }
-        } else {
+
+            ActiveAddonPill(
+                addonName = addonName.ifBlank { "Choose source" },
+                logoRes = logoRes,
+                logoUrl = logoUrl,
+                onClick = onSourceClick,
+            )
+
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.focusGroup(),
+                ) {
+                    if (resolvedSearchClick != null) {
+                        HomeTvSearchPill(onClick = resolvedSearchClick)
+                    }
+                    if (onQrConnectClick != null) {
+                        HomeQrConnectIconPill(onClick = onQrConnectClick)
+                    }
+                }
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            ApertureBrandMark()
             ActiveAddonPill(
                 addonName = addonName.ifBlank { "Choose source" },
                 logoRes = logoRes,
@@ -1215,7 +1322,7 @@ internal fun HomeTopBar(
 }
 
 @Composable
-private fun HomeQrConnectPill(
+private fun HomeTvSearchPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1230,31 +1337,69 @@ private fun HomeQrConnectPill(
                 indication = null,
                 onClick = onClick,
             )
-            .testTag("home_tv_qr_connect_button"),
+            .testTag("home_tv_search_button"),
     ) {
         Row(
             modifier = Modifier
                 .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp, interactionSource = interaction)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.62f))
+                .background(Color.Black.copy(alpha = 0.65f))
                 .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                 .heightIn(min = 40.dp)
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = "Search",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "Search",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeQrConnectIconPill(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(48.dp)
+            .aperturePressScale(interaction)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .testTag("home_tv_qr_connect_button"),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(40.dp)
+                .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp, interactionSource = interaction)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.65f))
+                .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape),
         ) {
             Icon(
                 imageVector = Icons.Rounded.QrCode2,
                 contentDescription = "Connect via QR Code",
                 tint = Color.White,
                 modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = "Connect QR",
-                style = MaterialTheme.typography.labelLarge,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }

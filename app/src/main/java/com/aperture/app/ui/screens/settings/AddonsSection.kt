@@ -38,6 +38,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -91,16 +93,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -129,6 +135,7 @@ import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.RoundIconButton
 import com.aperture.app.ui.components.apertureFocusRing
+import com.aperture.app.ui.components.tvDpadVerticalFocusExit
 import com.aperture.app.ui.theme.ApertureColors
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -569,6 +576,8 @@ private fun ExtensionsWorkspaceContent(
     var selectedLanguage by remember(category) { mutableStateOf<String?>(null) }
     var showLanguageMenu by remember { mutableStateOf(false) }
     var installingProviderKey by remember { mutableStateOf<String?>(null) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
 
     val fileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -724,7 +733,9 @@ private fun ExtensionsWorkspaceContent(
                     if (searchQuery.isNotEmpty()) {
                         IconButton(
                             onClick = { searchQuery = "" },
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
@@ -740,6 +751,7 @@ private fun ExtensionsWorkspaceContent(
                         },
                         modifier = Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
                             .testTag("addons_import_file_inline_button"),
                     ) {
                         Icon(
@@ -754,6 +766,7 @@ private fun ExtensionsWorkspaceContent(
                             onClick = { showLanguageMenu = true },
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
                                 .testTag("addons_language_filter_button"),
                         ) {
                             Icon(
@@ -806,6 +819,13 @@ private fun ExtensionsWorkspaceContent(
                 }
             },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = {
+                    keyboard?.hide()
+                    focusManager.moveFocus(FocusDirection.Down)
+                },
+            ),
             shape = RoundedCornerShape(24.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = Color.White.copy(alpha = 0.44f),
@@ -817,6 +837,8 @@ private fun ExtensionsWorkspaceContent(
             ),
             modifier = Modifier
                 .fillMaxWidth()
+                .tvDpadVerticalFocusExit()
+                .apertureFocusRing(shape = RoundedCornerShape(24.dp), borderWidth = 2.dp)
                 .testTag("addons_search_input"),
         )
 
@@ -1231,6 +1253,8 @@ private fun ExtensionTestingWorkspaceContent(
         }
 
         // Query Field
+        val testKeyboard = LocalSoftwareKeyboardController.current
+        val testFocusManager = LocalFocusManager.current
         OutlinedTextField(
             value = testQuery,
             onValueChange = { testQuery = it },
@@ -1240,13 +1264,22 @@ private fun ExtensionTestingWorkspaceContent(
                 if (testQuery.isNotEmpty()) {
                     IconButton(
                         onClick = { testQuery = "" },
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp),
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = "Clear query", tint = ApertureColors.TextSecondary)
                     }
                 }
             },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = {
+                    testKeyboard?.hide()
+                    testFocusManager.moveFocus(FocusDirection.Down)
+                },
+            ),
             shape = RoundedCornerShape(24.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = ApertureColors.AccentWhite.copy(alpha = 0.7f),
@@ -1258,6 +1291,8 @@ private fun ExtensionTestingWorkspaceContent(
             ),
             modifier = Modifier
                 .fillMaxWidth()
+                .tvDpadVerticalFocusExit()
+                .apertureFocusRing(shape = RoundedCornerShape(24.dp), borderWidth = 2.dp)
                 .testTag("test_query_input"),
         )
 
@@ -1282,6 +1317,7 @@ private fun ExtensionTestingWorkspaceContent(
                 border = BorderStroke(0.6.dp, ApertureColors.GlassBorderSubtle),
                 modifier = Modifier
                     .defaultMinSize(minHeight = 40.dp)
+                    .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
                     .testTag("test_select_all_button"),
             ) {
                 Text(

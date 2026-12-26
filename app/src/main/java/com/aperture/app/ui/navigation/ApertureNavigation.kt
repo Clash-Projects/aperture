@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -94,14 +93,14 @@ import com.aperture.app.data.cloud.AccountSessionState
 import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.PlayerTarget
-import com.aperture.app.ui.components.ApertureBrandMark
-import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalTvNavMenu
 import com.aperture.app.ui.components.TvMinimalBringIntoViewSpec
 import com.aperture.app.ui.components.LocalSubtleBlur
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.ProfileAvatar
+import com.aperture.app.ui.components.TvNavMenuState
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.aperturePressScale
 import com.aperture.app.ui.components.isTelevisionDevice
@@ -246,15 +245,41 @@ fun ApertureNavHost(
         navigateToTopDestination(TopDestination.HOME)
     }
 
+    val currentTopDest = TopDestination.entries.getOrNull(pagerState.currentPage) ?: TopDestination.HOME
+    val showTvCornerNav = isTv && showBottomBar && !(currentTopDest == TopDestination.HOME && isHomeDetailOpen)
+    val tvNavMenuState = remember(currentTopDest, showTvCornerNav) {
+        if (!showTvCornerNav) {
+            null
+        } else {
+            val tvLabel = when (currentTopDest) {
+                TopDestination.LIBRARY -> "Saved"
+                else -> currentTopDest.label
+            }
+            TvNavMenuState(
+                currentRoute = currentTopDest.route,
+                currentLabel = tvLabel,
+                currentIcon = currentTopDest.icon,
+                onSelectHome = { navigateToTopDestination(TopDestination.HOME) },
+                onSelectSaved = { navigateToTopDestination(TopDestination.LIBRARY) },
+                onSelectSettings = { navigateToTopDestination(TopDestination.SETTINGS) },
+                onSelectSearch = { navigateToTopDestination(TopDestination.SEARCH) },
+            )
+        }
+    }
+
     @OptIn(ExperimentalFoundationApi::class)
-    val compositionLocals = remember(isTv) {
+    val compositionLocals = remember(isTv, tvNavMenuState) {
         if (isTv) {
             arrayOf(
                 LocalIsTv provides true,
                 LocalBringIntoViewSpec provides TvMinimalBringIntoViewSpec,
+                LocalTvNavMenu provides tvNavMenuState,
             )
         } else {
-            arrayOf(LocalIsTv provides false)
+            arrayOf(
+                LocalIsTv provides false,
+                LocalTvNavMenu provides null,
+            )
         }
     }
 
@@ -264,8 +289,6 @@ fun ApertureNavHost(
                 .fillMaxSize()
                 .background(ApertureColors.PureBlack),
         ) {
-            val useSideRail = isTv
-
             val navHostContent: @Composable (Modifier) -> Unit = { hostModifier ->
                 NavHost(
                     navController = navController,
@@ -547,22 +570,8 @@ fun ApertureNavHost(
             }
 
             val hazeState = rememberHazeState(blurEnabled = LocalSubtleBlur.current && HazeDefaults.blurEnabled())
-            val showTvRail = showBottomBar && !(pagerState.currentPage == TopDestination.HOME.ordinal && isHomeDetailOpen)
-            if (useSideRail) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    if (showTvRail) {
-                        ApertureGlassNavigationRail(
-                            selectedIndex = pagerState.currentPage,
-                            accountSession = accountSession,
-                            onSelect = ::navigateToTopDestination,
-                        )
-                    }
-                    navHostContent(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    )
-                }
+            if (isTv) {
+                navHostContent(Modifier.fillMaxSize())
             } else {
                 Scaffold(
                     containerColor = ApertureColors.PureBlack,
@@ -618,170 +627,6 @@ fun ApertureNavHost(
                     },
                     onDismiss = { pendingExternalPayload = null },
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ApertureGlassNavigationRail(
-    selectedIndex: Int,
-    accountSession: AccountSessionState,
-    onSelect: (TopDestination) -> Unit,
-) {
-    val useGlassUi = LocalUseGlassUi.current
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    val railShape = RoundedCornerShape(30.dp)
-    val glassHighlight = if (isExpressive) lerp(Color.White, ApertureColors.AccentWhite, 0.28f) else Color.White
-
-    Box(
-        modifier = Modifier
-            .fillMaxHeight()
-            .width(96.dp)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 8.dp),
-    ) {
-        val railBaseBg = if (useGlassUi) {
-            if (isExpressive) ApertureColors.DockSurface.copy(alpha = 0.72f) else Color(0xA614151B)
-        } else {
-            Color(0xE00C0C0E)
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .shadow(
-                    elevation = if (useGlassUi) 14.dp else 0.dp,
-                    shape = railShape,
-                    ambientColor = Color.Black.copy(alpha = 0.65f),
-                    spotColor = Color.Black.copy(alpha = 0.8f),
-                )
-                .clip(railShape)
-                .background(railBaseBg, railShape)
-                .then(
-                    if (useGlassUi) {
-                        Modifier.background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    glassHighlight.copy(alpha = 0.14f),
-                                    Color.White.copy(alpha = 0.02f),
-                                    glassHighlight.copy(alpha = 0.05f),
-                                ),
-                            ),
-                            shape = railShape,
-                        )
-                    } else {
-                        Modifier
-                    },
-                )
-                .border(
-                    width = if (useGlassUi) 1.dp else 0.75.dp,
-                    brush = if (useGlassUi) {
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                glassHighlight.copy(alpha = 0.44f),
-                                Color.White.copy(alpha = 0.10f),
-                                glassHighlight.copy(alpha = 0.22f),
-                            ),
-                        )
-                    } else {
-                        Brush.verticalGradient(listOf(ApertureColors.GlassBorder, ApertureColors.GlassBorderSubtle))
-                    },
-                    shape = railShape,
-                )
-                .testTag("tv_nav_rail"),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 6.dp, vertical = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ApertureBrandMark(iconSize = 28.dp, showText = false)
-                Spacer(modifier = Modifier.height(8.dp))
-
-                TopDestination.entries.forEachIndexed { index, dest ->
-                    val selected = selectedIndex == index
-                    val itemShape = RoundedCornerShape(20.dp)
-                    val itemTint = when {
-                        selected -> Color.White
-                        else -> ApertureColors.TextSecondary.copy(alpha = 0.82f)
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 56.dp)
-                            .apertureFocusRing(shape = itemShape, focusedScale = 1.06f)
-                            .clip(itemShape)
-                            .then(
-                                if (selected && useGlassUi) {
-                                    Modifier
-                                        .background(
-                                            Brush.verticalGradient(
-                                                colors = listOf(
-                                                    glassHighlight.copy(alpha = 0.24f),
-                                                    glassHighlight.copy(alpha = 0.11f),
-                                                    glassHighlight.copy(alpha = 0.17f),
-                                                ),
-                                            ),
-                                            itemShape,
-                                        )
-                                        .border(
-                                            width = 1.dp,
-                                            brush = Brush.verticalGradient(
-                                                colors = listOf(
-                                                    glassHighlight.copy(alpha = 0.60f),
-                                                    Color.White.copy(alpha = 0.16f),
-                                                ),
-                                            ),
-                                            shape = itemShape,
-                                        )
-                                } else if (selected) {
-                                    Modifier
-                                        .background(ApertureColors.CharcoalElevated, itemShape)
-                                        .border(0.75.dp, ApertureColors.GlassBorderSubtle, itemShape)
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .clickable(onClick = { onSelect(dest) })
-                            .testTag("tv_nav_${dest.route}")
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        if (dest == TopDestination.SETTINGS && accountSession.signedIn) {
-                            ProfileAvatar(
-                                avatarData = accountSession.effectiveAvatar,
-                                name = accountSession.effectiveDisplayName,
-                                accentColorHex = accountSession.effectiveAccentHex,
-                                size = 24.dp,
-                                showBorder = selected,
-                                contentDescriptionText = "Profile and Settings",
-                            )
-                        } else {
-                            Icon(
-                                imageVector = dest.icon,
-                                contentDescription = dest.label,
-                                tint = itemTint,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = if (dest == TopDestination.SETTINGS && accountSession.signedIn) {
-                                accountSession.effectiveDisplayName.substringBefore(' ').take(8)
-                            } else {
-                                dest.label
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = itemTint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
             }
         }
     }

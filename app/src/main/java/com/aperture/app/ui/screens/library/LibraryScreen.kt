@@ -91,10 +91,13 @@ import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalTvNavMenu
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.PillButton
 import com.aperture.app.ui.components.SortMenuButton
+import com.aperture.app.ui.components.TvCornerNavMenuButton
 import com.aperture.app.ui.components.apertureFocusRing
+import com.aperture.app.ui.components.tvDpadVerticalFocusExit
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.theme.ApertureColors
 import kotlinx.coroutines.launch
@@ -162,9 +165,14 @@ fun LibraryScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 64.dp)
-                .padding(start = 20.dp, end = 8.dp),
+                .padding(start = 20.dp, end = 8.dp)
+                .then(if (LocalIsTv.current) Modifier.focusGroup() else Modifier),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (LocalIsTv.current && LocalTvNavMenu.current != null) {
+                TvCornerNavMenuButton()
+                Spacer(modifier = Modifier.width(14.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     text = "Library",
@@ -244,6 +252,7 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 6.dp)
+                    .tvDpadVerticalFocusExit()
                     .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
                     .testTag("library_filter_input"),
             )

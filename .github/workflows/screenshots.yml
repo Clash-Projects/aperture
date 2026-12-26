@@ -102,17 +102,7 @@ jobs:
           profile: ${{ inputs.device == 'tv' && 'tv_1080p' || inputs.device == 'tablet' && 'pixel_tablet' || 'pixel_7' }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio
-          script: |
-            adb install -r apk-out/app-debug.apk
-            if [ "$DEVICE" = "tv" ]; then
-              export TV_MODE=1
-              DEFAULT_STEPS="wait:10|shot:01-home-start|dpad:right|shot:02-home-focus1|dpad:down|shot:03-home-down1|dpad:down|shot:04-home-down2|dpad:left|shot:05-rail-home|dpad:down|dpad:center|wait:2|shot:06-search|dpad:right|shot:07-search-input|dpad:left|dpad:down|dpad:center|wait:2|shot:08-library|dpad:right|shot:09-library-tab|dpad:left|dpad:down|dpad:center|wait:2|shot:10-settings|dpad:right|shot:11-settings-row1|dpad:down|shot:12-settings-row2|dpad:center|wait:1|shot:13-settings-sub|dpad:back|wait:1|dpad:left|repeat:3:dpad:up|dpad:center|wait:1|shot:14-home-return"
-            else
-              export TV_MODE=0
-              DEFAULT_STEPS="wait:12|shot:home-1|swipe:up|wait:2|shot:home-2|swipe:up|wait:2|shot:home-3|tap:Search|wait:3|shot:search|tap:Library|wait:2|shot:saved|tap:Settings|wait:2|shot:settings"
-            fi
-            STEPS="${USER_STEPS:-$DEFAULT_STEPS}"
-            python3 .github/scripts/capture_screens.py screenshots "$STEPS"
+          script: bash .github/scripts/run_capture.sh
 
       - name: Upload screenshots
         if: always()

@@ -90,6 +90,26 @@ import android.app.UiModeManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import kotlinx.coroutines.yield
 import com.aperture.app.BuildConfig
 import com.aperture.app.R
 import com.aperture.app.data.local.WatchProgressEntity
@@ -103,6 +123,183 @@ import com.aperture.app.ui.theme.ApertureMotion
 val LocalAllowNsfw = compositionLocalOf { false }
 
 val LocalIsTv = compositionLocalOf { false }
+
+@Immutable
+data class TvNavMenuState(
+    val currentRoute: String,
+    val currentLabel: String,
+    val currentIcon: ImageVector,
+    val onSelectHome: () -> Unit,
+    val onSelectSaved: () -> Unit,
+    val onSelectSettings: () -> Unit,
+    val onSelectSearch: () -> Unit,
+)
+
+val LocalTvNavMenu = compositionLocalOf<TvNavMenuState?> { null }
+
+/**
+ * Compact dark-frosted top-left corner menu pill for Android TV.
+ * Opens a small dropdown anchored in the top-left corner containing ONLY
+ * Home, Saved, and Settings (Search stays on its own dedicated top-right pill).
+ */
+@Composable
+fun TvCornerNavMenuButton(
+    modifier: Modifier = Modifier,
+) {
+    if (!LocalIsTv.current) return
+    val navState = LocalTvNavMenu.current ?: return
+    var expanded by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val homeRequester = remember { FocusRequester() }
+    val savedRequester = remember { FocusRequester() }
+    val settingsRequester = remember { FocusRequester() }
+
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            yield()
+            val target = when (navState.currentRoute) {
+                "library" -> savedRequester
+                "settings" -> settingsRequester
+                else -> homeRequester
+            }
+            runCatching { target.requestFocus() }
+        }
+    }
+
+    Box(modifier = modifier) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = { expanded = true },
+                )
+                .testTag("tv_corner_nav_button"),
+        ) {
+            Row(
+                modifier = Modifier
+                    .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp, interactionSource = interaction)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                    .heightIn(min = 40.dp)
+                    .padding(start = 12.dp, end = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = navState.currentIcon,
+                    contentDescription = navState.currentLabel,
+                    tint = Color.White,
+                    modifier = Modifier.size(17.dp),
+                )
+                Text(
+                    text = navState.currentLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "Open navigation menu",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = RoundedCornerShape(18.dp),
+            containerColor = Color(0xF0121318),
+            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f)),
+            modifier = Modifier
+                .widthIn(min = 168.dp)
+                .testTag("tv_corner_nav_menu"),
+        ) {
+            val menuItems = listOf(
+                Triple("home", "Home", Icons.Rounded.Home) to (navState.onSelectHome to homeRequester),
+                Triple("library", "Saved", Icons.Rounded.Bookmark) to (navState.onSelectSaved to savedRequester),
+                Triple("settings", "Settings", Icons.Rounded.Settings) to (navState.onSelectSettings to settingsRequester),
+            )
+            menuItems.forEach { (meta, actionAndRequester) ->
+                val (route, label, icon) = meta
+                val (onSelect, requester) = actionAndRequester
+                val selected = navState.currentRoute == route
+                val itemShape = RoundedCornerShape(10.dp)
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (selected) Color.White else ApertureColors.TextSecondary,
+                            maxLines = 1,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (selected) Color.White else ApertureColors.TextSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect()
+                    },
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .focusRequester(requester)
+                        .apertureFocusRing(shape = itemShape, borderWidth = 2.dp)
+                        .clip(itemShape)
+                        .then(
+                            if (selected) {
+                                Modifier.background(Color.White.copy(alpha = 0.14f), itemShape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .testTag("tv_nav_$route"),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * TV-only preview key handler for [OutlinedTextField]s so D-pad UP / DOWN exits the
+ * text input cleanly instead of getting trapped in cursor/IME handling.
+ */
+fun Modifier.tvDpadVerticalFocusExit(
+    hideKeyboardOnExit: Boolean = true,
+): Modifier = composed {
+    if (!LocalIsTv.current) return@composed this
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    this.onPreviewKeyEvent { keyEvent ->
+        if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        when (keyEvent.nativeKeyEvent.keyCode) {
+            AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (hideKeyboardOnExit) keyboard?.hide()
+                focusManager.moveFocus(FocusDirection.Down)
+                true
+            }
+            AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                if (hideKeyboardOnExit) keyboard?.hide()
+                focusManager.moveFocus(FocusDirection.Up)
+                true
+            }
+            else -> false
+        }
+    }
+}
 
 /**
  * True when running the dedicated TV flavor APK, OR on a device reporting

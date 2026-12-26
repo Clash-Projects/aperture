@@ -108,6 +108,7 @@ import com.aperture.app.ui.components.StatusBarScrim
 import com.aperture.app.ui.components.adaptivePosterColumns
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.isTrendingSection
+import com.aperture.app.ui.components.tvDpadVerticalFocusExit
 import com.aperture.app.ui.navigation.MangaReaderPayload
 import com.aperture.app.ui.navigation.NovelReaderPayload
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
@@ -718,6 +719,7 @@ private fun NativeAddonHomeContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
+                            .tvDpadVerticalFocusExit()
                             .apertureFocusRing(
                                 shape = if (isExpressive) CircleShape else RoundedCornerShape(16.dp),
                                 borderWidth = 2.dp,
@@ -1195,7 +1197,8 @@ private fun AddonTopBar(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .then(if (LocalIsTv.current) Modifier.focusGroup() else Modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(

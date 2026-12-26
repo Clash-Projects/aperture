@@ -71,10 +71,13 @@ import com.aperture.app.ui.components.ApertureSearchResultCard
 import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.LocalCatalogId
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalTvNavMenu
 import com.aperture.app.ui.components.MediaHorizontalRow
 import com.aperture.app.ui.components.SectionHeader
 import com.aperture.app.ui.components.SortMenuButton
+import com.aperture.app.ui.components.TvCornerNavMenuButton
 import com.aperture.app.ui.components.apertureFocusRing
+import com.aperture.app.ui.components.tvDpadVerticalFocusExit
 import com.aperture.app.ui.theme.ApertureColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -150,10 +153,14 @@ fun SearchScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .then(if (isTv) Modifier.focusGroup() else Modifier),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (isTv && LocalTvNavMenu.current != null) {
+                TvCornerNavMenuButton()
+            }
             OutlinedTextField(
                 value = state.query,
                 onValueChange = viewModel::onQueryChange,
@@ -239,6 +246,7 @@ fun SearchScreen(
                 ),
                 modifier = Modifier
                     .weight(1f)
+                    .tvDpadVerticalFocusExit()
                     .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
                     .testTag("search_input"),
             )
