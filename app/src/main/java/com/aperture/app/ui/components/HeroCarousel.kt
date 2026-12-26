@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.theme.ApertureColors
@@ -375,9 +376,35 @@ private fun StaticTvSpotlightHero(
 ) {
     val background = ApertureColors.PureBlack
     val heroHeight = with(LocalDensity.current) { height.roundToPx().toDp() }
+    val context = LocalContext.current
+    val backdropUrl = item.backdropUrl.ifBlank { item.posterUrl }
+    val backdropRequest = remember(context, backdropUrl) {
+        ImageRequest.Builder(context)
+            .data(backdropUrl)
+            .crossfade(0)
+            .size(1280, 720)
+            .build()
+    }
+    val horizontalScrim = remember(background) {
+        Brush.horizontalGradient(
+            0f to background.copy(alpha = 0.96f),
+            0.42f to background.copy(alpha = 0.78f),
+            0.72f to background.copy(alpha = 0.24f),
+            1f to background.copy(alpha = 0f),
+        )
+    }
+    val verticalScrim = remember(background) {
+        Brush.verticalGradient(
+            0f to background.copy(alpha = 0.72f),
+            0.22f to background.copy(alpha = 0.18f),
+            0.58f to background.copy(alpha = 0f),
+            0.94f to background,
+            1f to background,
+        )
+    }
     Box(Modifier.fillMaxWidth().height(heroHeight).clipToBounds()) {
         AsyncImage(
-            model = item.backdropUrl.ifBlank { item.posterUrl },
+            model = backdropRequest,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             alignment = Alignment.TopCenter,
@@ -386,23 +413,8 @@ private fun StaticTvSpotlightHero(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        0f to background.copy(alpha = 0.96f),
-                        0.42f to background.copy(alpha = 0.78f),
-                        0.72f to background.copy(alpha = 0.24f),
-                        1f to background.copy(alpha = 0f),
-                    ),
-                )
-                .background(
-                    Brush.verticalGradient(
-                        0f to background.copy(alpha = 0.72f),
-                        0.22f to background.copy(alpha = 0.18f),
-                        0.58f to background.copy(alpha = 0f),
-                        0.94f to background,
-                        1f to background,
-                    ),
-                ),
+                .background(horizontalScrim)
+                .background(verticalScrim),
         )
         // Solid bottom mask guarantees zero 1px un-scrimmed bleed at the hero/background seam.
         Box(
