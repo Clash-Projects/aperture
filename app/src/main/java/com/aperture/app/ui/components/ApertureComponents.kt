@@ -85,6 +85,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import android.app.UiModeManager
@@ -405,6 +406,36 @@ fun Modifier.apertureFocusRing(
         }
 }
 
+/**
+ * Smooth GPU-only scale + elevation zoom for TV poster focus. Replaces the heavy
+ * white outline on poster cards so focused artwork feels premium and pops above neighbors
+ * without triggering layout re-measures.
+ */
+fun Modifier.aperturePosterFocusScale(
+    interactionSource: InteractionSource,
+    shape: Shape = RoundedCornerShape(18.dp),
+    focusedScale: Float = 1.09f,
+): Modifier = composed {
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) focusedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "poster_focus_scale",
+    )
+    this
+        .zIndex(if (isFocused) 1f else 0f)
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+            shadowElevation = if (isFocused) 14.dp.toPx() else 0f
+            this.shape = shape
+            clip = false
+        }
+}
+
 fun Modifier.aperturePressScale(
     interactionSource: MutableInteractionSource,
     enabled: Boolean = true,
@@ -568,9 +599,12 @@ fun AperturePosterCard(
     val actions = LocalTitleActions.current
     val catalogId = LocalCatalogId.current
     val interactionSource = remember { MutableInteractionSource() }
+    val isTv = LocalIsTv.current
+    val isFocused by interactionSource.collectIsFocusedAsState()
     Column(
         modifier = modifier
             .width(width)
+            .zIndex(if (isTv && isFocused) 1f else 0f)
             .aperturePressScale(interactionSource = interactionSource)
             .combinedClickable(
                 interactionSource = interactionSource,
@@ -579,13 +613,23 @@ fun AperturePosterCard(
                 onLongClick = { actions.showMenu(item, catalogId, onClick) },
                 onClick = onClick,
             )
-            .then(if (LocalIsTv.current) Modifier.padding(bottom = 12.dp) else Modifier),
+            .then(if (isTv) Modifier.padding(bottom = 12.dp) else Modifier),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .apertureFocusRing(shape = PosterShape, interactionSource = interactionSource)
+                .then(
+                    if (isTv) {
+                        Modifier.aperturePosterFocusScale(
+                            interactionSource = interactionSource,
+                            shape = PosterShape,
+                            focusedScale = 1.09f,
+                        )
+                    } else {
+                        Modifier.apertureFocusRing(shape = PosterShape, interactionSource = interactionSource)
+                    },
+                )
                 .clip(PosterShape)
                 .background(ApertureColors.CharcoalElevated),
         ) {
