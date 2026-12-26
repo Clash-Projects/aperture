@@ -31,6 +31,8 @@ import com.aperture.app.data.tracker.MdblistAuthRepository
 import com.aperture.app.data.tracker.MdblistClient
 import com.aperture.app.data.tracker.MdblistListSummary
 import com.aperture.app.data.tracker.MdblistSessionState
+import com.aperture.app.data.tracker.SimklAuthRepository
+import com.aperture.app.data.tracker.SimklSessionState
 import com.aperture.app.data.tracker.TraktAuthRepository
 import com.aperture.app.data.tracker.TraktSessionState
 import com.aperture.app.domain.model.MediaItem
@@ -65,6 +67,7 @@ class SettingsViewModel @Inject constructor(
     private val traktAuthRepository: TraktAuthRepository,
     private val mdblistAuthRepository: MdblistAuthRepository,
     private val mdblistClient: MdblistClient,
+    private val simklAuthRepository: SimklAuthRepository,
     private val tvAddonTransferServer: TvAddonTransferServer,
 ) : ViewModel() {
 
@@ -73,6 +76,8 @@ class SettingsViewModel @Inject constructor(
     val traktSession: StateFlow<TraktSessionState> = traktAuthRepository.sessionState
 
     val mdblistSession: StateFlow<MdblistSessionState> = mdblistAuthRepository.sessionState
+
+    val simklSession: StateFlow<SimklSessionState> = simklAuthRepository.sessionState
 
     private val _mdblistWatchlist = MutableStateFlow<List<MediaItem>>(emptyList())
     val mdblistWatchlist: StateFlow<List<MediaItem>> = _mdblistWatchlist.asStateFlow()
@@ -595,6 +600,26 @@ class SettingsViewModel @Inject constructor(
         _mdblistListItems.value = emptyList()
         _mdblistSelectedListName.value = ""
         _mdblistError.value = null
+    }
+
+    fun saveSimklClientId(clientId: String) {
+        simklAuthRepository.saveClientId(clientId)
+    }
+
+    fun connectSimklPkce(activityContext: Context) {
+        simklAuthRepository.startPkceSignIn(activityContext)
+    }
+
+    fun connectSimklPin() {
+        simklAuthRepository.startPinSignIn()
+    }
+
+    fun cancelSimklSignIn() {
+        simklAuthRepository.cancelPendingSignIn()
+    }
+
+    fun disconnectSimkl() {
+        simklAuthRepository.disconnect()
     }
 
     fun refreshMdblistContent() = viewModelScope.launch {
