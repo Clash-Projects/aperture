@@ -14,6 +14,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -96,6 +98,36 @@ import com.aperture.app.ui.theme.ApertureMotion
 val LocalAllowNsfw = compositionLocalOf { false }
 
 val LocalIsTv = compositionLocalOf { false }
+
+/**
+ * TV-only [BringIntoViewSpec] that replaces Compose Foundation's automatic Leanback
+ * pivot spec (which aligns focused items to 30% of the viewport even when already visible,
+ * shifting vertical pages downward during horizontal D-pad navigation).
+ *
+ * Returns 0f whenever the target fits inside the viewport (within a 1px rounding tolerance),
+ * and scrolls only the minimal distance needed when a focused item is genuinely off-screen.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+internal object TvMinimalBringIntoViewSpec : BringIntoViewSpec {
+    private const val TOLERANCE_PX = 1f
+
+    override fun calculateScrollDistance(
+        offset: Float,
+        size: Float,
+        containerSize: Float,
+    ): Float {
+        if (containerSize <= 0f || size <= 0f) return 0f
+
+        val trailingEdge = offset + size
+        return when {
+            offset >= -TOLERANCE_PX && trailingEdge <= containerSize + TOLERANCE_PX -> 0f
+            size >= containerSize && offset <= TOLERANCE_PX && trailingEdge >= containerSize - TOLERANCE_PX -> 0f
+            size >= containerSize -> if (offset > 0f) offset else trailingEdge - containerSize
+            offset < 0f -> offset
+            else -> trailingEdge - containerSize
+        }
+    }
+}
 
 val LocalUseGlassUi = compositionLocalOf { true }
 
@@ -686,6 +718,7 @@ fun MediaHorizontalRow(
             },
         )
         LazyRow(
+            modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
             contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {

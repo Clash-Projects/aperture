@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -482,6 +483,7 @@ private fun CategorySelectorBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (LocalIsTv.current) Modifier.focusGroup() else Modifier)
                     .then(if (useScroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -819,7 +821,10 @@ private fun ExtensionsWorkspaceContent(
         )
 
         // Ecosystem Filter Strip
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(
+            modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             item(key = "eco_filter_all") {
                 val selected = selectedEcosystemFilter == null
                 FilterChip(

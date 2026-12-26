@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -125,6 +127,7 @@ import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.HeroCarousel
 import com.aperture.app.ui.components.HomeRefreshingBanner
 import com.aperture.app.ui.components.InlineErrorRetryCard
+import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.MediaHorizontalRow
 import com.aperture.app.ui.components.SectionHeader
@@ -139,6 +142,7 @@ import com.aperture.app.ui.navigation.NovelReaderPayload
 import com.aperture.app.ui.screens.addon.AddonBrowserScreen
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
+import com.aperture.app.ui.screens.settings.TvQrTransferDialog
 import com.aperture.app.ui.screens.settings.ecosystemAccentColor
 import com.aperture.app.ui.theme.ApertureColors
 import kotlinx.coroutines.launch
@@ -186,14 +190,22 @@ fun HomeScreen(
     val hasLoadedAddons by viewModel.hasLoadedAddons.collectAsStateWithLifecycle()
     val hiddenCategories by viewModel.hiddenCategories.collectAsStateWithLifecycle()
     val hiddenCategoryKeys by viewModel.hiddenCategoryKeys.collectAsStateWithLifecycle()
+    val tvTransferState by viewModel.tvTransferState.collectAsStateWithLifecycle()
+    val isTv = LocalIsTv.current
     val haptic = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showAddonSwitcher by remember { mutableStateOf(false) }
     var showQuickAddAddonDialog by remember { mutableStateOf(false) }
+    var showQrTransferDialog by remember { mutableStateOf(false) }
     var pendingHideCategory by remember { mutableStateOf<String?>(null) }
     var showHiddenCategoriesDialog by remember { mutableStateOf(false) }
     var installAddonError by remember { mutableStateOf<String?>(null) }
+    val onQrConnectClick: (() -> Unit)? = if (isTv) {
+        { showQrTransferDialog = true }
+    } else {
+        null
+    }
 
     val addonFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -293,6 +305,7 @@ fun HomeScreen(
                     addonIdOverride = homeCatalogMode,
                     isHostedInHome = true,
                     onActiveAddonClick = { showAddonSwitcher = true },
+                    onQrConnectClick = onQrConnectClick,
                     onBack = { showAddonSwitcher = true },
                     onOpenAddonsSettings = onOpenSettings,
                     onLaunchPlayer = onLaunchPlayer,
@@ -313,6 +326,7 @@ fun HomeScreen(
                     },
                     onUploadAddonFile = launchAddonFilePicker,
                     onOpenSettings = onOpenSettings,
+                    onQrConnectClick = onQrConnectClick,
                 )
             }
 
@@ -321,6 +335,7 @@ fun HomeScreen(
                     addonIdOverride = activeHomeAddon!!.manifest.id,
                     isHostedInHome = true,
                     onActiveAddonClick = { showAddonSwitcher = true },
+                    onQrConnectClick = onQrConnectClick,
                     onBack = { showAddonSwitcher = true },
                     onOpenAddonsSettings = onOpenSettings,
                     onLaunchPlayer = onLaunchPlayer,
@@ -381,6 +396,7 @@ fun HomeScreen(
                                     logoRes = activeAddonLogoRes,
                                     logoUrl = activeAddonLogoUrl,
                                     onSourceClick = { showAddonSwitcher = true },
+                                    onQrConnectClick = onQrConnectClick,
                                 )
                             }
                             when {
@@ -407,6 +423,7 @@ fun HomeScreen(
                         // Specific Content / Genre Filter Strip (long-press any chip except All to hide)
                         item(key = "category_filter_bar") {
                             LazyRow(
+                                modifier = if (isTv) Modifier.focusGroup() else Modifier,
                                 contentPadding = PaddingValues(horizontal = 20.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -510,6 +527,7 @@ fun HomeScreen(
                                     Column(modifier = Modifier.fillMaxWidth()) {
                                         SectionHeader("Continue Watching")
                                         LazyRow(
+                                            modifier = if (isTv) Modifier.focusGroup() else Modifier,
                                             contentPadding = PaddingValues(horizontal = 20.dp),
                                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
@@ -871,6 +889,18 @@ fun HomeScreen(
             },
         )
     }
+
+    if (isTv && showQrTransferDialog) {
+        TvQrTransferDialog(
+            state = tvTransferState,
+            onStartOrRestart = viewModel::startQrTransferServer,
+            onStop = viewModel::stopQrTransferServer,
+            onDismiss = {
+                showQrTransferDialog = false
+                viewModel.stopQrTransferServer()
+            },
+        )
+    }
 }
 
 @Composable
@@ -881,6 +911,7 @@ private fun NoAddonHomeEmptyState(
     onAddAddonUrl: () -> Unit,
     onUploadAddonFile: () -> Unit,
     onOpenSettings: () -> Unit,
+    onQrConnectClick: (() -> Unit)? = null,
 ) {
     Box(
         modifier = Modifier
@@ -974,6 +1005,32 @@ private fun NoAddonHomeEmptyState(
                     },
                     fontWeight = FontWeight.SemiBold,
                 )
+            }
+
+            if (onQrConnectClick != null) {
+                OutlinedButton(
+                    onClick = onQrConnectClick,
+                    shape = emptyActionShape,
+                    border = BorderStroke(1.dp, ApertureColors.AccentWhite.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = emptyActionShape)
+                        .testTag("home_empty_tv_qr_connect_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.QrCode2,
+                        contentDescription = null,
+                        tint = ApertureColors.TextPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Connect via QR Code",
+                        color = ApertureColors.TextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
 
             OutlinedButton(
@@ -1109,6 +1166,7 @@ internal fun HomeTopBar(
     logoRes: Int?,
     onSourceClick: () -> Unit,
     logoUrl: String = "",
+    onQrConnectClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -1119,12 +1177,73 @@ internal fun HomeTopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         ApertureBrandMark()
-        ActiveAddonPill(
-            addonName = addonName.ifBlank { "Choose source" },
-            logoRes = logoRes,
-            logoUrl = logoUrl,
-            onClick = onSourceClick,
-        )
+        if (onQrConnectClick != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
+            ) {
+                HomeQrConnectPill(onClick = onQrConnectClick)
+                ActiveAddonPill(
+                    addonName = addonName.ifBlank { "Choose source" },
+                    logoRes = logoRes,
+                    logoUrl = logoUrl,
+                    onClick = onSourceClick,
+                )
+            }
+        } else {
+            ActiveAddonPill(
+                addonName = addonName.ifBlank { "Choose source" },
+                logoRes = logoRes,
+                logoUrl = logoUrl,
+                onClick = onSourceClick,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeQrConnectPill(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .aperturePressScale(interaction)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .testTag("home_tv_qr_connect_button"),
+    ) {
+        Row(
+            modifier = Modifier
+                .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp, interactionSource = interaction)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.14f))
+                .heightIn(min = 40.dp)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.QrCode2,
+                contentDescription = "Connect via QR Code",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = "Connect QR",
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

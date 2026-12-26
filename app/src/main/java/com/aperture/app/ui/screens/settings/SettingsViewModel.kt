@@ -58,6 +58,7 @@ class SettingsViewModel @Inject constructor(
     private val appLogger: AppLogger,
     private val userDataExportRepository: UserDataExportRepository,
     private val traktAuthRepository: TraktAuthRepository,
+    private val tvAddonTransferServer: TvAddonTransferServer,
 ) : ViewModel() {
 
     val accountSession: StateFlow<AccountSessionState> = accountRepository.sessionState
@@ -81,10 +82,6 @@ class SettingsViewModel @Inject constructor(
     val addonRepositories: StateFlow<List<SavedAddonRepository>> = addonRepository.repositories
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val tvAddonTransferServer = TvAddonTransferServer(
-        addonRepository = addonRepository,
-        appLogger = appLogger,
-    )
     val tvTransferState: StateFlow<TvTransferState> = tvAddonTransferServer.state
 
     private val _addonTestResults = MutableStateFlow<Map<String, AddonTestResult>>(emptyMap())
@@ -591,8 +588,9 @@ class SettingsViewModel @Inject constructor(
         onResult(accountRepository.deleteProfile(profileId))
     }
 
+    // TvQrTransferDialog's DisposableEffect stops the shared server when its dialog closes,
+    // so leaving Settings will not tear down an active QR session opened from TV Home.
     override fun onCleared() {
-        tvAddonTransferServer.stop()
         super.onCleared()
     }
 

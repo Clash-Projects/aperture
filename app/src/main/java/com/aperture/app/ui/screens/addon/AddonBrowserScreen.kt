@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -98,6 +99,7 @@ import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.HeroCarousel
 import com.aperture.app.ui.components.InlineErrorRetryCard
 import com.aperture.app.ui.components.LocalCatalogId
+import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.MediaHorizontalRow
 import com.aperture.app.ui.components.SectionHeader
@@ -127,6 +129,7 @@ fun AddonBrowserScreen(
     addonIdOverride: String? = null,
     isHostedInHome: Boolean = false,
     onActiveAddonClick: (() -> Unit)? = null,
+    onQrConnectClick: (() -> Unit)? = null,
     initialItem: MediaItem? = null,
     initialAniListMeta: AniListMediaMeta? = null,
     onInitialItemConsumed: () -> Unit = {},
@@ -419,6 +422,7 @@ fun AddonBrowserScreen(
                         activeAddonLogoUrl = activeAddonLogoUrl,
                         isHostedInHome = isHostedInHome,
                         onActiveAddonClick = onActiveAddonClick,
+                        onQrConnectClick = onQrConnectClick,
                         onToggleProvider = { aid, provider ->
                             val currentManifest = state.addon?.manifest
                             val isJsRepoProvider = currentManifest != null &&
@@ -583,6 +587,7 @@ private fun NativeAddonHomeContent(
     activeAddonLogoUrl: String = "",
     isHostedInHome: Boolean,
     onActiveAddonClick: (() -> Unit)?,
+    onQrConnectClick: (() -> Unit)?,
     onToggleProvider: (String, AddonProviderEntry) -> Unit,
     state: AddonBrowserUiState,
     continueWatching: List<WatchProgressEntity>,
@@ -639,6 +644,7 @@ private fun NativeAddonHomeContent(
                             logoRes = activeAddonLogoRes,
                             logoUrl = activeAddonLogoUrl,
                             onSourceClick = { onActiveAddonClick?.invoke() },
+                            onQrConnectClick = onQrConnectClick,
                         )
                     } else {
                         AddonTopBar(
@@ -771,6 +777,7 @@ private fun NativeAddonHomeContent(
                 // Genre Filter Chip Bar (identical to HomeScreen)
                 item(key = "addon_filter_bar") {
                     LazyRow(
+                        modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -789,6 +796,7 @@ private fun NativeAddonHomeContent(
                 if (state.isStremioAddon && state.selectedFilter != "All" && state.stremioCatalogGenres.isNotEmpty()) {
                     item(key = "addon_stremio_genre_bar") {
                         LazyRow(
+                            modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
                             contentPadding = PaddingValues(horizontal = 20.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -809,6 +817,7 @@ private fun NativeAddonHomeContent(
                 if (state.useAniListCatalog && state.selectedFilter != "All") {
                     item(key = "addon_sort_bar") {
                         LazyRow(
+                            modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
                             contentPadding = PaddingValues(horizontal = 20.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -892,6 +901,7 @@ private fun NativeAddonHomeContent(
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 SectionHeader("Continue Watching")
                                 LazyRow(
+                                    modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
                                     contentPadding = PaddingValues(horizontal = 20.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {

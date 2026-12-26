@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.aperture.app.data.addon.AddonRepository
 import com.aperture.app.data.addon.AddonHubConfig
 import com.aperture.app.data.addon.InstalledAddon
+import com.aperture.app.data.addon.TvAddonTransferServer
+import com.aperture.app.data.addon.TvTransferState
 import com.aperture.app.data.local.LibraryItemEntity
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.preferences.AddonWatchAttribution
@@ -54,7 +56,18 @@ class HomeViewModel @Inject constructor(
     private val addonWatchHistoryRepository: AddonWatchHistoryRepository,
     private val appLifecycleCoordinator: AppLifecycleCoordinator,
     private val addonRepository: AddonRepository,
+    private val tvAddonTransferServer: TvAddonTransferServer,
 ) : ViewModel() {
+
+    val tvTransferState: StateFlow<TvTransferState> = tvAddonTransferServer.state
+
+    fun startQrTransferServer() {
+        tvAddonTransferServer.start()
+    }
+
+    fun stopQrTransferServer() {
+        tvAddonTransferServer.stop()
+    }
 
     val hiddenCategories: StateFlow<List<String>> = hiddenCategoriesRepository.hiddenCategories
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())

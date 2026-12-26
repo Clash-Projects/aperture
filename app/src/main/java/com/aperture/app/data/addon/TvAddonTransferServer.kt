@@ -45,6 +45,8 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
 
 enum class TvTransferPhase {
     STOPPED,
@@ -211,7 +213,8 @@ object TvTransferSecurity {
  * Lightweight local Wi-Fi HTTP server enabling phones to scan a QR code on TV, paste repository
  * or addon URLs, pick specific providers & language options, and install straight onto the TV.
  */
-class TvAddonTransferServer(
+@Singleton
+class TvAddonTransferServer @Inject constructor(
     private val addonRepository: AddonRepository,
     private val appLogger: AppLogger,
 ) {

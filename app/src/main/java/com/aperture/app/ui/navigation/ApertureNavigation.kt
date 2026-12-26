@@ -18,9 +18,11 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -99,6 +101,7 @@ import com.aperture.app.domain.model.PlayerTarget
 import com.aperture.app.ui.components.ApertureBrandMark
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.TvMinimalBringIntoViewSpec
 import com.aperture.app.ui.components.LocalSubtleBlur
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
@@ -245,7 +248,19 @@ fun ApertureNavHost(
         navigateToTopDestination(TopDestination.HOME)
     }
 
-    CompositionLocalProvider(LocalIsTv provides isTv) {
+    @OptIn(ExperimentalFoundationApi::class)
+    val compositionLocals = remember(isTv) {
+        if (isTv) {
+            arrayOf(
+                LocalIsTv provides true,
+                LocalBringIntoViewSpec provides TvMinimalBringIntoViewSpec,
+            )
+        } else {
+            arrayOf(LocalIsTv provides false)
+        }
+    }
+
+    CompositionLocalProvider(*compositionLocals) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
