@@ -160,7 +160,10 @@ internal fun RepositoryManagementDialog(
                     text = if (isAddOnlyMode) "Add Repository" else (activeRepo?.name ?: "Repository"),
                     color = ApertureColors.TextPrimary,
                 )
-                IconButton(onClick = onDismiss) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.apertureFocusRing(shape = CircleShape, borderWidth = 2.dp),
+                ) {
                     Icon(Icons.Rounded.Close, contentDescription = "Close", tint = ApertureColors.TextSecondary)
                 }
             }
@@ -208,6 +211,7 @@ internal fun RepositoryManagementDialog(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .apertureFocusRing(shape = RoundedCornerShape(16.dp), borderWidth = 2.dp)
                             .testTag("repo_url_input"),
                     )
 
@@ -234,6 +238,7 @@ internal fun RepositoryManagementDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
+                            .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
                             .testTag("repo_fetch_button"),
                     ) {
                         if (isFetching) {
@@ -754,6 +759,7 @@ internal fun AddonSettingsAndDetailsDialog(
                 Switch(
                     checked = addon.isEnabled,
                     onCheckedChange = onToggleEnabled,
+                    modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp),
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = ApertureColors.OnAccent,
                         checkedTrackColor = ApertureColors.AccentWhite,
@@ -788,6 +794,7 @@ internal fun AddonSettingsAndDetailsDialog(
                             onClick = onRefresh,
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(0.75.dp, ApertureColors.AccentWhite.copy(alpha = 0.5f)),
+                            modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
                         ) {
                             if (isUpdating) {
                                 ApertureLoadingIndicator(
@@ -824,6 +831,7 @@ internal fun AddonSettingsAndDetailsDialog(
                         enabled = canMoveUp,
                         onClick = onMoveUp,
                         shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
                     ) {
                         Icon(Icons.Rounded.ArrowUpward, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -833,6 +841,7 @@ internal fun AddonSettingsAndDetailsDialog(
                         enabled = canMoveDown,
                         onClick = onMoveDown,
                         shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
                     ) {
                         Icon(Icons.Rounded.ArrowDownward, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -845,6 +854,7 @@ internal fun AddonSettingsAndDetailsDialog(
                         },
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(0.75.dp, ApertureColors.ErrorRed.copy(alpha = 0.5f)),
+                        modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
                     ) {
                         Icon(
                             Icons.Rounded.DeleteOutline,
@@ -897,12 +907,14 @@ internal fun AddonSettingsAndDetailsDialog(
                             selected = addon.preferredLanguage.isBlank(),
                             onClick = { onSetPreferredLanguage("") },
                             label = { Text("All") },
+                            modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp),
                         )
                         languages.forEach { lang ->
                             FilterChip(
                                 selected = addon.preferredLanguage.equals(lang, ignoreCase = true),
                                 onClick = { onSetPreferredLanguage(lang) },
                                 label = { Text(lang.uppercase()) },
+                                modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp),
                             )
                         }
                     }
@@ -924,10 +936,16 @@ internal fun AddonSettingsAndDetailsDialog(
                         )
                         if (providers.size > 1) {
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TextButton(onClick = { onToggleAllProviders(true) }) {
+                                TextButton(
+                                    onClick = { onToggleAllProviders(true) },
+                                    modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+                                ) {
                                     Text("All On", style = MaterialTheme.typography.labelSmall, color = ApertureColors.AccentWhite)
                                 }
-                                TextButton(onClick = { onToggleAllProviders(false) }) {
+                                TextButton(
+                                    onClick = { onToggleAllProviders(false) },
+                                    modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+                                ) {
                                     Text("All Off", style = MaterialTheme.typography.labelSmall, color = ApertureColors.TextTertiary)
                                 }
                             }
@@ -968,6 +986,7 @@ internal fun AddonSettingsAndDetailsDialog(
                                     Switch(
                                         checked = prov.isEnabled,
                                         onCheckedChange = { onToggleProvider(prov.id, it) },
+                                        modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp),
                                         colors = SwitchDefaults.colors(
                                             checkedThumbColor = ApertureColors.OnAccent,
                                             checkedTrackColor = ApertureColors.AccentWhite,

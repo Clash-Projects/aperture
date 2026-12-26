@@ -17,4 +17,6 @@
 /.build-outputs/
 /.kotlin/
 *-debug.log
+__pycache__/
+*.pyc
 

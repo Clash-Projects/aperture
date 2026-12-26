@@ -1071,6 +1071,7 @@ private fun ProfileEditorDialog(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .size(34.dp)
+                                .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
                                 .clip(CircleShape)
                                 .background(color)
                                 .then(
@@ -1101,6 +1102,8 @@ private fun ProfileEditorDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable(enabled = !saving) { kidsProfile = !kidsProfile },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1120,7 +1123,7 @@ private fun ProfileEditorDialog(
                     Switch(
                         checked = kidsProfile,
                         enabled = !saving,
-                        onCheckedChange = { kidsProfile = it },
+                        onCheckedChange = null,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = ApertureColors.OnAccent,
                             checkedTrackColor = ApertureColors.AccentWhite,

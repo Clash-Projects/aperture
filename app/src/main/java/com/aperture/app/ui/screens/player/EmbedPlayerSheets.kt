@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.ui.components.LocalUiStyle
+import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
 
 internal val EMBED_SPEED_OPTIONS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
@@ -218,6 +219,7 @@ internal fun EmbedPlayerSettingsSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 52.dp)
+                    .apertureFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { onTogglePassThroughTouches(!passThroughTouches) }
                     .padding(horizontal = 4.dp, vertical = 6.dp)
@@ -252,7 +254,7 @@ internal fun EmbedPlayerSettingsSheet(
                 }
                 Switch(
                     checked = passThroughTouches,
-                    onCheckedChange = onTogglePassThroughTouches,
+                    onCheckedChange = null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = ApertureColors.OnAccent,
                         checkedTrackColor = ApertureColors.AccentWhite,
