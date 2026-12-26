@@ -1,5 +1,6 @@
 package com.aperture.app.data.tracker
 
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -22,5 +23,20 @@ class TraktAuthRepositoryTest {
         assertNotEquals(a, b)
         assertTrue(a.matches(Regex("^[A-Za-z0-9_-]+$")))
         assertTrue(a.length >= 40)
+    }
+
+    @Test
+    fun buildTokenExchangePayload_alwaysIncludesGrantType() {
+        val payload = TraktAuthRepository.buildTokenExchangePayload(
+            code = "auth-code-123",
+            clientId = "client-456",
+            redirectUri = TraktAuthRepository.REDIRECT_URI,
+            codeVerifier = "verifier-789",
+        )
+        assertEquals("authorization_code", payload["grant_type"]?.jsonPrimitive?.content)
+        assertEquals("auth-code-123", payload["code"]?.jsonPrimitive?.content)
+        assertEquals("client-456", payload["client_id"]?.jsonPrimitive?.content)
+        assertEquals(TraktAuthRepository.REDIRECT_URI, payload["redirect_uri"]?.jsonPrimitive?.content)
+        assertEquals("verifier-789", payload["code_verifier"]?.jsonPrimitive?.content)
     }
 }
