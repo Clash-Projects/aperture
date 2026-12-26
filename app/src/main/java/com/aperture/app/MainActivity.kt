@@ -36,6 +36,7 @@ import com.aperture.app.data.tracker.MdblistAccountSync
 import com.aperture.app.data.tracker.MdblistAuthRepository
 import com.aperture.app.data.tracker.SimklAccountSync
 import com.aperture.app.data.tracker.SimklAuthRepository
+import com.aperture.app.data.tracker.TrackerFullSyncManager
 import com.aperture.app.data.tracker.TraktAccountSync
 import com.aperture.app.data.tracker.TraktAuthRepository
 import com.aperture.app.data.tracker.TraktHistorySync
@@ -99,6 +100,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var simklAccountSync: SimklAccountSync
+
+    @Inject
+    lateinit var trackerFullSyncManager: TrackerFullSyncManager
 
     private val requestedTab = mutableStateOf<TopDestination?>(null)
 
