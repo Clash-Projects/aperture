@@ -40,7 +40,19 @@ class TraktClient @Inject constructor(
 ) {
     private val detailCache = ConcurrentHashMap<String, MediaItem>()
 
-    suspend fun fetchHomeFeed(): Result<Pair<List<MediaItem>, List<HomeSection>>> = coroutineScope {
+    @Volatile
+    private var cachedHomeFeed: Pair<Long, Pair<List<MediaItem>, List<HomeSection>>>? = null
+
+    @Volatile
+    private var rateLimitedUntilMs: Long = 0L
+
+    suspend fun fetchHomeFeed(forceRefresh: Boolean = false): Result<Pair<List<MediaItem>, List<HomeSection>>> = coroutineScope {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            cachedHomeFeed?.let { (ts, data) ->
+                if (now - ts < HOME_CACHE_TTL_MS) return@coroutineScope Result.success(data)
+            }
+        }
         val token = authRepository.validAccessToken()
         val sections = mutableListOf<HomeSection>()
 
@@ -129,7 +141,9 @@ class TraktClient @Inject constructor(
             .take(8)
             .ifEmpty { sections.flatMap { it.items }.distinctBy { it.id }.take(6) }
 
-        Result.success(banners to sections)
+        val payload = banners to sections
+        cachedHomeFeed = System.currentTimeMillis() to payload
+        Result.success(payload)
     }
 
     suspend fun fetchWatchlist(token: String? = null): Result<List<MediaItem>> = coroutineScope {
@@ -239,10 +253,20 @@ class TraktClient @Inject constructor(
     }
 
     private suspend fun fetchMediaArray(url: String, token: String?): Result<List<MediaItem>> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        if (now < rateLimitedUntilMs) {
+            val waitSec = ((rateLimitedUntilMs - now) / 1000L).coerceAtLeast(1L)
+            return@withContext Result.failure(IllegalStateException("Trakt rate limit reached. Try again in ${waitSec}s."))
+        }
         val req = buildRequest(url, token)
             ?: return@withContext Result.failure(IllegalStateException("Trakt Client ID is not configured in this build."))
         runCatching {
             okHttpClient.newCall(req).execute().use { resp ->
+                if (resp.code == 429) {
+                    val retrySec = resp.header("Retry-After")?.toLongOrNull()?.coerceIn(1L, 300L) ?: 30L
+                    rateLimitedUntilMs = System.currentTimeMillis() + retrySec * 1000L
+                    error("Trakt rate limit reached (HTTP 429). Retry in ${retrySec}s.")
+                }
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) error("HTTP ${resp.code}: ${raw.take(120)}")
                 val arr = json.parseToJsonElement(raw) as? JsonArray ?: JsonArray(emptyList())
@@ -262,6 +286,7 @@ class TraktClient @Inject constructor(
         return Request.Builder()
             .url(url)
             .get()
+            .header("User-Agent", "Aperture/${BuildConfig.VERSION_NAME}")
             .header("trakt-api-version", "2")
             .header("trakt-api-key", clientId)
             .apply {
@@ -366,6 +391,7 @@ class TraktClient @Inject constructor(
 
     companion object {
         private const val TAG = "TraktClient"
+        private const val HOME_CACHE_TTL_MS = 5 * 60_000L
         const val API_BASE = "https://api.trakt.tv"
     }
 }
