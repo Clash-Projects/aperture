@@ -30,7 +30,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -450,19 +454,62 @@ private fun HeroButtons(
     val actions = LocalTitleActions.current
     val catalogId = LocalCatalogId.current
     val saved = item.id in actions.watchlistIds
+    val isTv = LocalIsTv.current
     Row(
-        modifier = modifier.then(if (LocalIsTv.current) Modifier.focusGroup() else Modifier),
+        modifier = modifier.then(if (isTv) Modifier.focusGroup() else Modifier),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         val share = if (fill) Modifier.weight(1f) else Modifier
         PillButton(playLabel, Icons.Rounded.PlayArrow, onClick = { onPlay(item) }, modifier = share, prominent = true)
-        PillButton(
-            label = if (saved) "Saved" else "My List",
-            icon = if (saved) Icons.Rounded.Check else Icons.Rounded.Add,
-            onClick = { actions.toggleWatchlist(item, catalogId) },
-            modifier = share,
-        )
-        if (onOpen != null) PillButton("Details", null, onClick = { onOpen(item) })
+        if (isTv) {
+            FilledTonalIconButton(
+                onClick = { actions.toggleWatchlist(item, catalogId) },
+                shape = CircleShape,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = Color.White.copy(alpha = 0.18f),
+                    contentColor = Color.White,
+                ),
+                modifier = Modifier
+                    .size(48.dp)
+                    .apertureFocusRing(shape = CircleShape)
+                    .testTag("hero_watchlist_icon_button"),
+            ) {
+                Icon(
+                    imageVector = if (saved) Icons.Rounded.Check else Icons.Rounded.Add,
+                    contentDescription = if (saved) "Saved in My List" else "Add to My List",
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            if (onOpen != null) {
+                FilledTonalIconButton(
+                    onClick = { onOpen(item) },
+                    shape = CircleShape,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = Color.White.copy(alpha = 0.18f),
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .apertureFocusRing(shape = CircleShape)
+                        .testTag("hero_details_icon_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = "Details",
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        } else {
+            PillButton(
+                label = if (saved) "Saved" else "My List",
+                icon = if (saved) Icons.Rounded.Check else Icons.Rounded.Add,
+                onClick = { actions.toggleWatchlist(item, catalogId) },
+                modifier = share,
+            )
+            if (onOpen != null) PillButton("Details", null, onClick = { onOpen(item) })
+        }
     }
 }
 
