@@ -32,7 +32,9 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.data.cloud.AccountRepository
+import com.aperture.app.data.tracker.MdblistAccountSync
 import com.aperture.app.data.tracker.MdblistAuthRepository
+import com.aperture.app.data.tracker.TraktAccountSync
 import com.aperture.app.data.tracker.TraktAuthRepository
 import com.aperture.app.data.tracker.TraktHistorySync
 import com.aperture.app.data.update.AppUpdateChecker
@@ -80,9 +82,15 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var mdblistAuthRepository: MdblistAuthRepository
 
-    // Starts listening for finished titles as soon as it is created.
+    // Starts listening for finished titles and list/favorite mutations as soon as created.
     @Inject
     lateinit var traktHistorySync: TraktHistorySync
+
+    @Inject
+    lateinit var traktAccountSync: TraktAccountSync
+
+    @Inject
+    lateinit var mdblistAccountSync: MdblistAccountSync
 
     private val requestedTab = mutableStateOf<TopDestination?>(null)
 
