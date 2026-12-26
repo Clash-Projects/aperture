@@ -60,7 +60,7 @@
 - **Manga &amp; novel readers:** Manifest-driven chapters, page prefetch and retry tiles, saved reading progress, and customizable novel text view.
 - **Library &amp; offline:** Watchlist, Favorites, Continue Watching, History, offline downloads in `Downloads/Aperture/<Title>/`, and one-file JSON backup &amp; restore.
 - **Adaptive design:** Single-handed phone UI, widescreen tablet layout, and 10-foot Android TV / Google TV experience with side `NavigationRail`, crisp focus rings, and a Home QR shortcut.
-- **Customization &amp; sync:** Material 3 Expressive, Liquid Glass, or Classic styles; Dynamic, Google Default, Gray, and Black/AMOLED themes; optional Google Sign-In with up to **6 watch profiles** (including Kids Profile) and Trakt.tv OAuth 2.0 PKCE scrobbling.
+- **Customization &amp; sync:** Material 3 Expressive, Liquid Glass, or Classic styles; Dynamic, Google Default, Gray, and Black/AMOLED themes; optional Google Sign-In with up to **6 watch profiles** (including Kids Profile), plus built-in two-way sync and discovery for **MDBList**, **SIMKL** (PKCE &amp; TV PIN code), and **Trakt.tv (Beta)**.
 - **Safety &amp; diagnostics:** Built-in 18+ content filter (plus `-PsafeOnly=true` safe-only builds), tracker blocking, in-app update checker, and rotating diagnostic logs in `Settings → Diagnostics`.
 
 </details>
@@ -89,6 +89,23 @@
   </picture>
 </p>
 
+### Sync &amp; Tracker Integrations
+
+All three tracker integrations are grouped under **Settings → Accounts &amp; sync** alongside your optional Aperture (Google) account. Connecting an account automatically syncs your **Watch History**, **Now Watching**, **Watch Later**, **Liked / Favorites**, and **Lists** — and **Sync everything to all apps** transfers your full merged on-device library across every connected service.
+
+| Service | Status | Sign-In | What Syncs &amp; Loads |
+| :--- | :--- | :--- | :--- |
+| **MDBList** | Supported | PKCE, TV Code, or API Key | Watch History, Currently Watching, Watch Later, Collection/Likes, Rated, User Lists, Liked Lists &amp; Top Lists |
+| **SIMKL** | Supported | PKCE (Mobile) &amp; TV PIN Code (TV) | Continue Watching, Watching, Plan to Watch, Recently Watched, On Hold, Dropped, Best &amp; Trending Movies/TV/Anime |
+| **Trakt.tv** | **Beta** *(pending production verification)* | OAuth 2.0 PKCE | Watch History, Currently Watching, Watch Later, Favorites/Likes, Collection, Rated, Recommendations, Custom Lists &amp; Trending |
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/divider-dark.svg" />
+    <img src="assets/readme/divider-light.svg" alt="" width="100%" />
+  </picture>
+</p>
+
 ### Download
 
 1. Grab the latest APK from [GitHub Releases](https://github.com/Clash-Projects/aperture/releases/latest) (Android 8.0+, Tablet, and Android TV builds).
@@ -104,7 +121,7 @@ Works locally with no login required. No ads, no trackers.
 
 - **Local-first storage:** Library, watch progress, downloads, and addon settings live on your device in Room and DataStore.
 - **Google Sync (Optional):** Sign in only if you want multi-device sync and up to 6 profiles backed by owner-only Firestore security rules.
-- **Trakt.tv (Optional):** OAuth 2.0 PKCE scrobbling with no embedded client secret.
+- **External Trackers (Optional):** Connect **MDBList**, **SIMKL**, or **Trakt.tv (Beta)** using OAuth 2.0 PKCE / device PIN flows with no embedded client secrets.
 - **Tracker blocking:** Built-in host blocker filters known ad and tracker domains from addon requests and embedded streams.
 - **No media permissions spam:** Uses Android's zero-permission Photo Picker for profile avatars and Storage Access Framework for backups and addon imports.
 
@@ -134,7 +151,7 @@ By design, Aperture enforces strict category isolation. Providers only resolve w
 
 <details>
 <summary><strong>Do I need an account to use Aperture?</strong></summary>
-No. Home, Search, Library, Downloads, Readers, and Playback work completely without signing in. Google Sign-In and Trakt.tv are strictly optional.
+No. Home, Search, Library, Downloads, Readers, and Playback work completely without signing in. Google Sign-In, MDBList, SIMKL, and Trakt.tv (Beta) are strictly optional.
 </details>
 
 <details>
