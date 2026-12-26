@@ -119,13 +119,15 @@ All three tracker integrations are grouped under **Settings → Accounts &amp; s
 
 ### Privacy
 
-Works locally with no login required. No ads, no trackers.
+Works locally with no login required. No ads, no trackers. Read the [full Privacy Policy](PRIVACY.md).
 
 - **Local-first storage:** Library, watch progress, downloads, and addon settings live on your device in Room and DataStore.
 - **Google Sync (Optional):** Sign in only if you want multi-device sync and up to 6 profiles backed by owner-only Firestore security rules.
 - **External Trackers (Optional):** Connect **MDBList**, **SIMKL**, or **Trakt.tv (Beta)** using OAuth 2.0 PKCE / device PIN flows with no embedded client secrets.
 - **Tracker blocking:** Built-in host blocker filters known ad and tracker domains from addon requests and embedded streams.
 - **No media permissions spam:** Uses Android's zero-permission Photo Picker for profile avatars and Storage Access Framework for backups and addon imports.
+
+Aperture uses Trakt but is not endorsed or certified by Trakt.
 
 <p align="center">
   <picture>
