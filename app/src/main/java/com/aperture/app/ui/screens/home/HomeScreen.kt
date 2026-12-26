@@ -90,6 +90,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -440,6 +441,7 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         val listState = rememberLazyListState()
+                        var heroHadFocus by remember { mutableStateOf(false) }
                         val filteredRows = remember(uiState.filteredItems, gridColumns) {
                             uiState.filteredItems.chunked(gridColumns)
                         }
@@ -460,12 +462,26 @@ fun HomeScreen(
                                     onSearchClick = onSearchClick,
                                 )
                             }
+                            val heroFocusMod = if (isTv) {
+                                Modifier.onFocusChanged { fs ->
+                                    val nowFocused = fs.hasFocus
+                                    if (nowFocused && !heroHadFocus &&
+                                        (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+                                    ) {
+                                        scope.launch { listState.animateScrollToItem(0, 0) }
+                                    }
+                                    heroHadFocus = nowFocused
+                                }
+                            } else {
+                                Modifier
+                            }
                             when {
                                 feed != null -> HeroCarousel(
                                     items = feed.featuredBanners,
                                     onOpen = handleMediaClick,
                                     onPlay = handleMediaClick,
                                     playLabel = "Watch",
+                                    modifier = heroFocusMod,
                                     header = topBar,
                                 )
                                 uiState.isLoading || uiState.isRefreshing -> HeroSkeleton(topBar)
