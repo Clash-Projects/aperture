@@ -149,16 +149,21 @@ internal fun CatalogSwitcherSheet(
         }
     }
 
+    val isTvSheet = LocalIsTv.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = ApertureColors.Charcoal,
         contentColor = ApertureColors.TextPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = ApertureColors.TextTertiary.copy(alpha = 0.42f),
-            )
+        dragHandle = if (isTvSheet) {
+            null
+        } else {
+            {
+                BottomSheetDefaults.DragHandle(
+                    color = ApertureColors.TextTertiary.copy(alpha = 0.42f),
+                )
+            }
         },
     ) {
         Column(
@@ -167,7 +172,7 @@ internal fun CatalogSwitcherSheet(
                 .widthIn(max = 600.dp)
                 .align(Alignment.CenterHorizontally)
                 .navigationBarsPadding()
-                .padding(bottom = 18.dp),
+                .padding(top = if (isTvSheet) 20.dp else 0.dp, bottom = 18.dp),
         ) {
             // Header
             Row(
@@ -969,16 +974,21 @@ internal fun HomeQuickAddAddonSheet(
         else -> jsonInput.isNotBlank()
     }
 
+    val isTvSheet = LocalIsTv.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = ApertureColors.Charcoal,
         contentColor = ApertureColors.TextPrimary,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = ApertureColors.TextTertiary.copy(alpha = 0.42f),
-            )
+        dragHandle = if (isTvSheet) {
+            null
+        } else {
+            {
+                BottomSheetDefaults.DragHandle(
+                    color = ApertureColors.TextTertiary.copy(alpha = 0.42f),
+                )
+            }
         },
     ) {
         Column(
@@ -989,7 +999,7 @@ internal fun HomeQuickAddAddonSheet(
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp),
+                .padding(top = if (isTvSheet) 20.dp else 0.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

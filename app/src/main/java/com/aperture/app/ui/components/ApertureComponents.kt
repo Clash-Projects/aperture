@@ -578,7 +578,8 @@ fun AperturePosterCard(
                 onLongClickLabel = "More options",
                 onLongClick = { actions.showMenu(item, catalogId, onClick) },
                 onClick = onClick,
-            ),
+            )
+            .then(if (LocalIsTv.current) Modifier.padding(bottom = 12.dp) else Modifier),
     ) {
         Box(
             modifier = Modifier
