@@ -83,9 +83,112 @@ class TrackerFullSyncManager @Inject constructor(
     }
 
     fun syncAllConnectedNow() {
-        if (traktAuthRepository.sessionState.value.isConnected) syncTraktNow()
-        if (mdblistAuthRepository.sessionState.value.isConnected) syncMdblistNow()
-        if (simklAuthRepository.sessionState.value.isConnected) syncSimklNow()
+        val hasTrakt = traktAuthRepository.sessionState.value.isConnected
+        val hasMdblist = mdblistAuthRepository.sessionState.value.isConnected
+        val hasSimkl = simklAuthRepository.sessionState.value.isConnected
+        if (!hasTrakt && !hasMdblist && !hasSimkl) return
+        if (KEY_ALL in _syncingTrackers.value) return
+
+        scope.launch {
+            _syncingTrackers.update { it + KEY_ALL }
+            _statusByTracker.update { it + (KEY_ALL to "Step 1/2: Collecting from all connected apps…") }
+            val profileKey = activeProfileStore.currentKey()
+
+            // Phase 1: Pull from every connected app into Aperture's on-device database.
+            var pulledTotal = 0
+            if (hasTrakt) {
+                runCatching {
+                    val token = traktAuthRepository.validAccessToken() ?: return@runCatching
+                    val wl = traktClient.fetchWatchlist(token).getOrDefault(emptyList())
+                    val fav = traktClient.fetchFavorites(token).getOrDefault(emptyList())
+                    val hist = traktClient.fetchRecentlyWatched(token).getOrDefault(emptyList())
+                    pulledTotal += mergeRemoteIntoLocal(profileKey, wl, fav, hist)
+                }
+            }
+            if (hasMdblist) {
+                runCatching {
+                    val wl = mdblistClient.fetchWatchlist().getOrDefault(emptyList())
+                    val col = mdblistClient.fetchCollection().getOrDefault(emptyList())
+                    val hist = mdblistClient.fetchRecentlyWatched().getOrDefault(emptyList())
+                    pulledTotal += mergeRemoteIntoLocal(profileKey, wl, col, hist)
+                }
+            }
+            if (hasSimkl) {
+                runCatching {
+                    val buckets = simklClient.fetchUserBuckets().getOrDefault(emptyMap())
+                    val wl = buckets["My Watchlist"].orEmpty()
+                    val fav = buckets["Watching"].orEmpty()
+                    val hist = buckets["Recently Watched"].orEmpty()
+                    pulledTotal += mergeRemoteIntoLocal(profileKey, wl, fav, hist)
+                }
+            }
+
+            // Phase 2: Push the complete merged on-device library (watched, watch later, liked) to every connected app.
+            _statusByTracker.update { it + (KEY_ALL to "Step 2/2: Transferring everything to all apps…") }
+            val localItems = libraryRepository.getAllLibraryItemsForProfile(profileKey)
+            val localHistory = libraryRepository.getAllWatchHistoryForProfile(profileKey)
+                .filter { it.completed && extractImdbId(it.subjectId, it.detailPath) != null }
+            val wlItems = localItems.filter { it.inWatchlist }
+            val favItems = localItems.filter { it.isFavorite }
+
+            var appsSynced = 0
+            if (hasTrakt) {
+                runCatching {
+                    val token = traktAuthRepository.validAccessToken() ?: return@runCatching
+                    val clientId = BuildConfig.TRAKT_CLIENT_ID.trim()
+                    if (clientId.isBlank()) return@runCatching
+                    buildBatchMediaPayload(wlItems, includeFlatImdb = false)?.let {
+                        postTrakt("https://api.trakt.tv/sync/watchlist", it, token, clientId)
+                    }
+                    buildBatchMediaPayload(favItems, includeFlatImdb = false)?.let {
+                        postTrakt("https://api.trakt.tv/sync/favorites", it, token, clientId)
+                    }
+                    if (localHistory.isNotEmpty()) {
+                        postTrakt("https://api.trakt.tv/sync/history", TraktHistorySync.historyPayload(localHistory), token, clientId)
+                    }
+                    appsSynced++
+                    _statusByTracker.update { it + (KEY_TRAKT to "Transferred · ${wlItems.size + favItems.size + localHistory.size} items") }
+                }
+            }
+            if (hasMdblist) {
+                runCatching {
+                    buildBatchMediaPayload(wlItems, includeFlatImdb = true)?.let {
+                        postMdblist("${MdblistAuthRepository.API_BASE}/watchlist/items/add", it)
+                    }
+                    buildBatchMediaPayload(favItems, includeFlatImdb = true)?.let {
+                        postMdblist("${MdblistAuthRepository.API_BASE}/sync/collection", it)
+                    }
+                    if (localHistory.isNotEmpty()) {
+                        postMdblist("${MdblistAuthRepository.API_BASE}/sync/history", MdblistAccountSync.historyPayload(localHistory))
+                    }
+                    appsSynced++
+                    _statusByTracker.update { it + (KEY_MDBLIST to "Transferred · ${wlItems.size + favItems.size + localHistory.size} items") }
+                }
+            }
+            if (hasSimkl) {
+                runCatching {
+                    val clientId = simklAuthRepository.currentClientId()
+                    val token = simklAuthRepository.currentAccessToken()
+                    if (clientId.isBlank() || token.isBlank()) return@runCatching
+                    buildSimklListPayload(wlItems, "plantowatch")?.let {
+                        postSimkl("${SimklAuthRepository.API_BASE}/sync/add-to-list", it, clientId, token)
+                    }
+                    buildSimklListPayload(favItems, "watching")?.let {
+                        postSimkl("${SimklAuthRepository.API_BASE}/sync/add-to-list", it, clientId, token)
+                    }
+                    if (localHistory.isNotEmpty()) {
+                        postSimkl("${SimklAuthRepository.API_BASE}/sync/history", SimklAccountSync.historyPayload(localHistory), clientId, token)
+                    }
+                    appsSynced++
+                    _statusByTracker.update { it + (KEY_SIMKL to "Transferred · ${wlItems.size + favItems.size + localHistory.size} items") }
+                }
+            }
+
+            _statusByTracker.update {
+                it + (KEY_ALL to "Synced everything · ↓$pulledTotal merged → $appsSynced apps")
+            }
+            _syncingTrackers.update { it - KEY_ALL }
+        }
     }
 
     fun syncTraktNow() = launchTrackerSync(KEY_TRAKT) { profileKey ->
@@ -365,5 +468,6 @@ class TrackerFullSyncManager @Inject constructor(
         const val KEY_TRAKT = "trakt"
         const val KEY_MDBLIST = "mdblist"
         const val KEY_SIMKL = "simkl"
+        const val KEY_ALL = "all"
     }
 }
