@@ -1364,14 +1364,21 @@ object AddonManifestParser {
     }
 
     private fun extractNsfwFlag(obj: JsonObject): Boolean {
+        fun JsonPrimitive.isTruthyFlag(): Boolean {
+            if (booleanOrNull == true) return true
+            if ((intOrNull ?: 0) > 0) return true
+            return when (contentOrNull?.trim()?.lowercase(Locale.ROOT)) {
+                "1", "true", "yes", "nsfw", "adult", "r18", "18+" -> true
+                else -> false
+            }
+        }
         val behaviorHints = obj["behaviorHints"] as? JsonObject
-        val hintAdult = (behaviorHints?.get("adult") as? JsonPrimitive)?.let {
-            it.booleanOrNull == true || (it.intOrNull ?: 0) > 0
-        } ?: false
-        if (hintAdult) return true
+        if ((behaviorHints?.get("adult") as? JsonPrimitive)?.isTruthyFlag() == true) return true
         val prim = (obj["nsfw"] ?: obj["isNsfw"] ?: obj["isAdult"] ?: obj["adult"]) as? JsonPrimitive
-            ?: return false
-        return prim.booleanOrNull == true || (prim.intOrNull ?: 0) > 0
+        if (prim?.isTruthyFlag() == true) return true
+        val ageRating = ((obj["ageRating"] ?: obj["contentRating"]) as? JsonPrimitive)
+            ?.contentOrNull?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        return ageRating in setOf("18+", "r18", "nc-17", "x", "adult", "ao")
     }
 
     private fun normalizeStremioResourceName(raw: String): String =
