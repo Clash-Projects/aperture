@@ -307,7 +307,8 @@ fun HomeScreen(
 
             homeCatalogMode == AddonHubConfig.ANILIST_ANIME_CATALOG_ID ||
                 homeCatalogMode == AddonHubConfig.ANILIST_MANGA_CATALOG_ID ||
-                homeCatalogMode == AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID -> {
+                homeCatalogMode == AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID ||
+                homeCatalogMode == AddonHubConfig.TRAKT_MOVIES_TV_CATALOG_ID -> {
                 AddonBrowserScreen(
                     addonIdOverride = homeCatalogMode,
                     isHostedInHome = true,
