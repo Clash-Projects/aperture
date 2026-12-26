@@ -548,14 +548,26 @@ internal object StremioProtocolParser {
     }
 
     private fun detectStreamFormat(url: String, label: String): String {
-        val lowerUrl = url.substringBefore('?').lowercase(Locale.ROOT)
+        val fullLowerUrl = url.lowercase(Locale.ROOT)
+        val pathLowerUrl = fullLowerUrl.substringBefore('#').substringBefore('?')
         val lowerLabel = label.lowercase(Locale.ROOT)
         return when {
-            lowerUrl.endsWith(".m3u8") || lowerUrl.contains(".m3u8") || Regex("""\bhls\b""").containsMatchIn(lowerLabel) -> "HLS"
-            lowerUrl.endsWith(".mpd") || lowerUrl.contains(".mpd") || Regex("""\bdash\b""").containsMatchIn(lowerLabel) -> "DASH"
-            lowerUrl.endsWith(".mkv") || lowerLabel.contains(".mkv") -> "MKV"
-            lowerUrl.endsWith(".avi") || lowerLabel.contains(".avi") -> "AVI"
-            lowerUrl.endsWith(".webm") -> "WEBM"
+            pathLowerUrl.endsWith(".m3u8") ||
+                fullLowerUrl.contains(".m3u8") ||
+                fullLowerUrl.contains("format=m3u8") ||
+                fullLowerUrl.contains("type=hls") ||
+                fullLowerUrl.contains("mpegurl") ||
+                Regex("""\bhls\b""").containsMatchIn(lowerLabel) -> "HLS"
+            pathLowerUrl.endsWith(".mpd") ||
+                fullLowerUrl.contains(".mpd") ||
+                fullLowerUrl.contains("format=mpd") ||
+                fullLowerUrl.contains("dash+xml") ||
+                Regex("""\bdash\b""").containsMatchIn(lowerLabel) -> "DASH"
+            pathLowerUrl.endsWith(".mkv") || lowerLabel.contains(".mkv") || fullLowerUrl.contains("matroska") -> "MKV"
+            pathLowerUrl.endsWith(".ts") || lowerLabel.contains("mpegts") -> "TS"
+            pathLowerUrl.endsWith(".avi") || lowerLabel.contains(".avi") -> "AVI"
+            pathLowerUrl.endsWith(".webm") -> "WEBM"
+            pathLowerUrl.endsWith(".mov") || pathLowerUrl.endsWith(".m4v") -> "MP4"
             else -> "MP4"
         }
     }
@@ -580,7 +592,8 @@ internal object StremioProtocolParser {
                 it.startsWith("https://", true) ||
                 it.startsWith("udp://", true)
         }
-            .take(8)
+            .distinct()
+            .take(16)
             .forEach { src ->
                 val tracker = src.removePrefix("tracker:").trim()
                 if (tracker.isNotBlank()) {
