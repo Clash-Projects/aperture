@@ -69,15 +69,16 @@ fun SimklDialog(
                 Image(
                     painter = painterResource(R.drawable.ic_simkl_logo),
                     contentDescription = "SIMKL",
-                    modifier = Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)),
+                    modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)),
                 )
                 Column {
                     Text("SIMKL", color = ApertureColors.TextPrimary, style = MaterialTheme.typography.titleLarge)
                     Text(
-                        text = if (session.isConnected) {
-                            if (session.username.isNotBlank()) "Connected as ${session.username}" else "Connected"
-                        } else {
-                            "Movies, TV & Anime · Sync & Browse"
+                        text = when {
+                            session.isConnected && session.username.isNotBlank() -> "Connected as ${session.username}"
+                            session.isConnected -> "Connected"
+                            session.isSigningIn -> "Waiting for authorization…"
+                            else -> "Movies, TV & Anime · Automatic Sync"
                         },
                         color = ApertureColors.TextSecondary,
                         style = MaterialTheme.typography.labelSmall,
@@ -97,7 +98,7 @@ fun SimklDialog(
 
                 if (session.isConnected) {
                     Text(
-                        text = "Your Watchlist (Plan to Watch), Watching, On Hold, Dropped, and Completed watch history sync automatically with SIMKL. Choose SIMKL · Movies, TV & Anime under Browse source on Home.",
+                        text = "Your Watch History, Continue Watching, Watch Later, Watching, On Hold, and Dropped lists sync automatically and appear on Home and Saved.",
                         color = ApertureColors.TextSecondary,
                         style = MaterialTheme.typography.bodySmall,
                     )
