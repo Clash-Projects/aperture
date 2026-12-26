@@ -2,7 +2,10 @@ package com.aperture.app.ui.screens.library
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aperture.app.data.addon.AddonHubConfig
 import com.aperture.app.data.addon.AddonRepository
+import com.aperture.app.data.addon.AniListMediaType
+import com.aperture.app.data.addon.AniListMetadataClient
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.cloud.AccountRepository
 import com.aperture.app.data.download.DownloadItemUi
@@ -13,7 +16,11 @@ import com.aperture.app.data.preferences.AddonWatchAttribution
 import com.aperture.app.data.preferences.AddonWatchHistoryRepository
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.repository.LibraryRepository
+import com.aperture.app.data.tracker.MdblistClient
+import com.aperture.app.data.tracker.SimklClient
+import com.aperture.app.data.tracker.TraktClient
 import com.aperture.app.domain.model.ContentSafetyFilter
+import com.aperture.app.domain.model.HomeSection
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
@@ -30,6 +37,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+enum class SavedSource(val label: String, val catalogAddonId: String? = null) {
+    APERTURE("Aperture", null),
+    TRAKT("Trakt", AddonHubConfig.TRAKT_MOVIES_TV_CATALOG_ID),
+    SIMKL("SIMKL", AddonHubConfig.SIMKL_MOVIES_TV_CATALOG_ID),
+    MDBLIST("MDBList", AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID),
+    ANILIST("AniList", AddonHubConfig.ANILIST_ANIME_CATALOG_ID),
+}
+
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
@@ -38,7 +53,82 @@ class LibraryViewModel @Inject constructor(
     accountRepository: AccountRepository,
     addonWatchHistoryRepository: AddonWatchHistoryRepository,
     addonRepository: AddonRepository,
+    private val traktClient: TraktClient,
+    private val simklClient: SimklClient,
+    private val mdblistClient: MdblistClient,
+    private val aniListMetadataClient: AniListMetadataClient,
 ) : ViewModel() {
+
+    private val _selectedSource = MutableStateFlow(SavedSource.APERTURE)
+    val selectedSource: StateFlow<SavedSource> = _selectedSource.asStateFlow()
+
+    private val _remoteSections = MutableStateFlow<List<HomeSection>>(emptyList())
+    val remoteSections: StateFlow<List<HomeSection>> = _remoteSections.asStateFlow()
+
+    private val _isLoadingRemote = MutableStateFlow(false)
+    val isLoadingRemote: StateFlow<Boolean> = _isLoadingRemote.asStateFlow()
+
+    private val _remoteError = MutableStateFlow<String?>(null)
+    val remoteError: StateFlow<String?> = _remoteError.asStateFlow()
+
+    fun selectSource(source: SavedSource) {
+        _selectedSource.value = source
+        if (source == SavedSource.APERTURE) {
+            _remoteSections.value = emptyList()
+            _remoteError.value = null
+            _isLoadingRemote.value = false
+            return
+        }
+        loadRemoteSource(source)
+    }
+
+    fun refreshSelectedSource() {
+        val current = _selectedSource.value
+        if (current != SavedSource.APERTURE) loadRemoteSource(current)
+    }
+
+    private fun loadRemoteSource(source: SavedSource) {
+        viewModelScope.launch {
+            _isLoadingRemote.value = true
+            _remoteError.value = null
+            _remoteSections.value = emptyList()
+            val result: Result<List<HomeSection>> = when (source) {
+                SavedSource.APERTURE -> Result.success(emptyList())
+                SavedSource.TRAKT -> traktClient.fetchHomeFeed().map { it.second }
+                SavedSource.SIMKL -> simklClient.fetchHomeFeed().map { it.second }
+                SavedSource.MDBLIST -> mdblistClient.fetchHomeFeed().map { it.second }
+                SavedSource.ANILIST -> runCatching {
+                    val trending = aniListMetadataClient.fetchAllPage(
+                        mediaType = AniListMediaType.ANIME,
+                        page = 1,
+                        perPage = 20,
+                        sort = AniListMetadataClient.SORT_TRENDING,
+                        allowNsfwContent = false,
+                    ).items
+                    val popular = aniListMetadataClient.fetchAllPage(
+                        mediaType = AniListMediaType.ANIME,
+                        page = 1,
+                        perPage = 20,
+                        sort = AniListMetadataClient.SORT_POPULAR,
+                        allowNsfwContent = false,
+                    ).items
+                    buildList {
+                        if (trending.isNotEmpty()) add(HomeSection(title = "Trending Anime", items = trending))
+                        if (popular.isNotEmpty()) add(HomeSection(title = "Popular Anime", items = popular))
+                    }
+                }
+            }
+            if (_selectedSource.value == source) {
+                result.onSuccess { sections ->
+                    _remoteSections.value = sections
+                    _remoteError.value = if (sections.isEmpty()) "No items found on ${source.label}. Sign in under Settings → ${source.label}." else null
+                }.onFailure { err ->
+                    _remoteError.value = err.message ?: "Unable to load ${source.label}."
+                }
+                _isLoadingRemote.value = false
+            }
+        }
+    }
 
     private val addonAttributions: StateFlow<Map<String, AddonWatchAttribution>> =
         addonWatchHistoryRepository.attributions
