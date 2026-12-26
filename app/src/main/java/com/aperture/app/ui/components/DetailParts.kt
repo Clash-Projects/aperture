@@ -62,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -72,6 +73,7 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -105,14 +107,22 @@ fun DetailHero(
     BoxWithConstraints(modifier.fillMaxWidth().drawBehind { drawRect(Brush.verticalGradient(listOf(tint, Color.Transparent))) }) {
         val wide = maxWidth >= 700.dp || LocalIsTv.current
         if (wide) {
-            val height = (LocalConfiguration.current.screenHeightDp.dp * 0.66f).coerceIn(300.dp, 560.dp)
-            Box(Modifier.fillMaxWidth().height(height)) {
-                HeroBackdrop(backdropUrl.ifBlank { posterUrl }, Modifier.fillMaxSize())
+            val rawHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.66f).coerceIn(300.dp, 560.dp)
+            val height = with(LocalDensity.current) { rawHeight.roundToPx().toDp() }
+            Box(Modifier.fillMaxWidth().height(height).clipToBounds()) {
+                HeroBackdrop(backdropUrl.ifBlank { posterUrl }, Modifier.fillMaxSize().clipToBounds())
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Brush.horizontalGradient(0f to background.copy(alpha = 0.92f), 0.7f to Color.Transparent))
-                        .background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to background)),
+                        .background(Brush.horizontalGradient(0f to background.copy(alpha = 0.92f), 0.7f to background.copy(alpha = 0f)))
+                        .background(Brush.verticalGradient(0.5f to background.copy(alpha = 0f), 0.94f to background, 1f to background)),
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .background(background),
                 )
                 Column(
                     modifier = Modifier
