@@ -81,13 +81,15 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.aperture.app.domain.model.CastMember
 import com.aperture.app.ui.theme.ApertureColors
 
@@ -604,6 +606,120 @@ fun nextEpisodeLabel(episode: Int?, airingAtSec: Long?, nowSec: Long): String {
         else -> "${minutes}m"
     }
     return "Episode $episode in $wait"
+}
+
+/**
+ * Minimal horizontal episode card for TV carousels. Shows only the 16:9 thumbnail,
+ * season/episode number, and episode name (plus a subtle progress bar if watched/started).
+ */
+@Composable
+fun TvEpisodeCard(
+    seasonNumber: Int,
+    episodeNumber: Int,
+    episodeName: String,
+    thumbnailUrl: String,
+    progress: Float = 0f,
+    watched: Boolean = false,
+    current: Boolean = false,
+    enabled: Boolean = true,
+    isChapter: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(18.dp)
+    val label = if (isChapter) {
+        "Ch $episodeNumber"
+    } else if (seasonNumber >= 0) {
+        "S$seasonNumber · E$episodeNumber"
+    } else {
+        "E$episodeNumber"
+    }
+    val request = remember(context, thumbnailUrl) {
+        ImageRequest.Builder(context)
+            .data(thumbnailUrl)
+            .crossfade(0)
+            .size(440, 248)
+            .build()
+    }
+    Column(
+        modifier = modifier
+            .width(220.dp)
+            .apertureFocusRing(shape = shape, focusedScale = 1.07f)
+            .clip(shape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(shape)
+                .background(ApertureColors.CharcoalElevated),
+        ) {
+            if (thumbnailUrl.isNotBlank()) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = episodeName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (current && !watched) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.92f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = "Playing",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.Black,
+                    )
+                }
+            }
+            val barFraction = if (watched) 1f else progress.coerceIn(0f, 1f)
+            if (barFraction > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color.White.copy(alpha = 0.25f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(barFraction)
+                            .height(3.dp)
+                            .background(Color.White),
+                    )
+                }
+            }
+        }
+        Column(
+            modifier = Modifier.padding(horizontal = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (current) Color.White else ApertureColors.TextTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = episodeName,
+                style = MaterialTheme.typography.titleSmall,
+                color = ApertureColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 /**
