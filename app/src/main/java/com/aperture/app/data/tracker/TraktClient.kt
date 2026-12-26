@@ -47,26 +47,40 @@ class TraktClient @Inject constructor(
         val personalJobs = if (!token.isNullOrBlank()) {
             listOf(
                 async {
-                    val items = fetchWatchlist(token).getOrDefault(emptyList())
-                    if (items.isNotEmpty()) HomeSection(title = "My Watchlist", items = items) else null
+                    val items = fetchCurrentlyWatching(token).getOrDefault(emptyList())
+                    if (items.isNotEmpty()) HomeSection(title = "Currently Watching", items = items) else null
                 },
                 async {
-                    val items = fetchRecentlyWatched(token).getOrDefault(emptyList())
-                    if (items.isNotEmpty()) HomeSection(title = "Recently Watched", items = items) else null
+                    val items = fetchWatchlist(token).getOrDefault(emptyList())
+                    if (items.isNotEmpty()) HomeSection(title = "Watch Later · Watchlist", items = items) else null
                 },
                 async {
                     val items = fetchFavorites(token).getOrDefault(emptyList())
-                    if (items.isNotEmpty()) HomeSection(title = "Favorites", items = items) else null
+                    if (items.isNotEmpty()) HomeSection(title = "Liked · Favorites", items = items) else null
+                },
+                async {
+                    val items = fetchRecentlyWatched(token).getOrDefault(emptyList())
+                    if (items.isNotEmpty()) HomeSection(title = "Watch History", items = items) else null
                 },
                 async {
                     val items = fetchCollection(token).getOrDefault(emptyList())
-                    if (items.isNotEmpty()) HomeSection(title = "Collection", items = items) else null
+                    if (items.isNotEmpty()) HomeSection(title = "Saved · Collection", items = items) else null
                 },
                 async {
                     val items = fetchRatings(token).getOrDefault(emptyList())
                     if (items.isNotEmpty()) HomeSection(title = "Rated", items = items) else null
                 },
+                async {
+                    val items = fetchRecommendations(token).getOrDefault(emptyList())
+                    if (items.isNotEmpty()) HomeSection(title = "Recommended For You", items = items) else null
+                },
             )
+        } else {
+            emptyList()
+        }
+
+        val customListSections = if (!token.isNullOrBlank()) {
+            fetchCustomListSections(token)
         } else {
             emptyList()
         }
@@ -88,9 +102,18 @@ class TraktClient @Inject constructor(
                 val items = fetchMediaArray("$API_BASE/shows/popular?limit=24&extended=full,images", token).getOrDefault(emptyList())
                 if (items.isNotEmpty()) HomeSection(title = "Popular Shows", items = items) else null
             },
+            async {
+                val items = fetchMediaArray("$API_BASE/movies/anticipated?limit=20&extended=full,images", token).getOrDefault(emptyList())
+                if (items.isNotEmpty()) HomeSection(title = "Anticipated Movies", items = items) else null
+            },
+            async {
+                val items = fetchMediaArray("$API_BASE/shows/anticipated?limit=20&extended=full,images", token).getOrDefault(emptyList())
+                if (items.isNotEmpty()) HomeSection(title = "Anticipated Shows", items = items) else null
+            },
         )
 
         sections.addAll(personalJobs.awaitAll().filterNotNull())
+        sections.addAll(customListSections)
         sections.addAll(publicJobs.awaitAll().filterNotNull())
 
         if (sections.isEmpty()) {
@@ -141,6 +164,46 @@ class TraktClient @Inject constructor(
         val effToken = token ?: authRepository.validAccessToken()
             ?: return Result.failure(IllegalStateException("Not signed in to Trakt."))
         return fetchMediaArray("$API_BASE/sync/ratings?limit=30&extended=full,images", effToken)
+    }
+
+    suspend fun fetchCurrentlyWatching(token: String? = null): Result<List<MediaItem>> = coroutineScope {
+        val effToken = token ?: authRepository.validAccessToken()
+            ?: return@coroutineScope Result.failure(IllegalStateException("Not signed in to Trakt."))
+        val playback = async { fetchMediaArray("$API_BASE/sync/playback?extended=full,images", effToken).getOrDefault(emptyList()) }
+        val watchedShows = async { fetchMediaArray("$API_BASE/sync/watched/shows?extended=full,images", effToken).getOrDefault(emptyList()) }
+        Result.success((playback.await() + watchedShows.await()).distinctBy { it.id }.take(30))
+    }
+
+    suspend fun fetchRecommendations(token: String? = null): Result<List<MediaItem>> = coroutineScope {
+        val effToken = token ?: authRepository.validAccessToken()
+            ?: return@coroutineScope Result.failure(IllegalStateException("Not signed in to Trakt."))
+        val movies = async { fetchMediaArray("$API_BASE/recommendations/movies?limit=15&extended=full,images", effToken).getOrDefault(emptyList()) }
+        val shows = async { fetchMediaArray("$API_BASE/recommendations/shows?limit=15&extended=full,images", effToken).getOrDefault(emptyList()) }
+        Result.success((movies.await() + shows.await()).distinctBy { it.id })
+    }
+
+    private suspend fun fetchCustomListSections(token: String): List<HomeSection> = withContext(Dispatchers.IO) {
+        val req = buildRequest("$API_BASE/users/me/lists", token) ?: return@withContext emptyList()
+        val lists = runCatching {
+            okHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use emptyList<Pair<String, String>>()
+                val arr = json.parseToJsonElement(resp.body?.string().orEmpty()) as? JsonArray ?: return@use emptyList()
+                arr.mapNotNull { elem ->
+                    val obj = elem as? JsonObject ?: return@mapNotNull null
+                    val name = obj.strVal("name").ifBlank { return@mapNotNull null }
+                    val slug = (obj["ids"] as? JsonObject)?.strVal("slug").orEmpty().ifBlank { return@mapNotNull null }
+                    name to slug
+                }.take(8)
+            }
+        }.getOrDefault(emptyList())
+        coroutineScope {
+            lists.map { (name, slug) ->
+                async {
+                    val items = fetchMediaArray("$API_BASE/users/me/lists/$slug/items?extended=full,images", token).getOrDefault(emptyList())
+                    if (items.isNotEmpty()) HomeSection(title = name, items = items) else null
+                }
+            }.awaitAll().filterNotNull()
+        }
     }
 
     suspend fun search(query: String): Result<List<MediaItem>> {
