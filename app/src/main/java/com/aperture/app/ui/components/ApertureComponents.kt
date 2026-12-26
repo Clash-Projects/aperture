@@ -436,6 +436,35 @@ fun Modifier.aperturePosterFocusScale(
         }
 }
 
+/**
+ * Gently scales up the entire TV content row when any poster inside it holds D-pad focus,
+ * and elevates its z-order so it sits above neighboring rows. Uses GPU-only graphicsLayer
+ * scaling so row focus changes never trigger layout re-measures.
+ */
+fun Modifier.tvFocusRowScale(
+    focusedScale: Float = 1.035f,
+): Modifier = composed {
+    var rowHasFocus by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (rowHasFocus) focusedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "tv_row_focus_scale",
+    )
+    this
+        .zIndex(if (rowHasFocus) 1f else 0f)
+        .onFocusChanged { state ->
+            val next = state.hasFocus
+            if (rowHasFocus != next) rowHasFocus = next
+        }
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+}
+
 fun Modifier.aperturePressScale(
     interactionSource: MutableInteractionSource,
     enabled: Boolean = true,
@@ -1099,6 +1128,7 @@ fun LazyListScope.adaptiveMediaSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .tvFocusRowScale()
                 .padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1168,6 +1198,7 @@ fun LazyListScope.adaptiveContinueWatchingSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .tvFocusRowScale()
                 .padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
