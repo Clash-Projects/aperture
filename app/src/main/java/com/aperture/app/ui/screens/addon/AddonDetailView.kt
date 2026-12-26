@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
@@ -106,6 +107,7 @@ import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.CastRow
 import com.aperture.app.ui.components.DetailAction
 import com.aperture.app.ui.components.DetailHero
+import com.aperture.app.ui.components.DetailInfoDialog
 import com.aperture.app.ui.components.DetailPlayButton
 import com.aperture.app.ui.components.EpisodeRow
 import com.aperture.app.ui.components.EpisodeRowState
@@ -454,6 +456,20 @@ fun AddonDetailView(
     val unitSingular = if (isMangaItem) "chapter" else "episode"
     val unitPlural = if (isMangaItem) "chapters" else "episodes"
     val isTv = LocalIsTv.current
+    var showInfoDialog by remember { mutableStateOf(false) }
+    val detailFacts = listOf(
+        yearOrSeason,
+        formatLabel,
+        when {
+            isSingleVideoItem -> heroRuntimeLabel
+            isMangaItem -> if (totalEpisodes > 1) "$totalEpisodes chapters" else ""
+            isOneEpisodeFilm -> ""
+            totalEpisodes == 1 -> "1 episode"
+            else -> "$totalEpisodes episodes"
+        },
+        contentRatingLabel,
+        statusLabel,
+    )
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val gridColumns = adaptivePosterColumns(maxWidth)
@@ -611,6 +627,14 @@ fun AddonDetailView(
                             modifier = Modifier.testTag("addon_detail_sources_button"),
                         )
                     }
+                    if (isTv) {
+                        DetailAction(
+                            icon = Icons.Rounded.Info,
+                            label = "Info",
+                            onClick = { showInfoDialog = true },
+                            modifier = Modifier.testTag("addon_detail_info_button"),
+                        )
+                    }
                     val trailer = aniListMeta?.trailerUrl.orEmpty()
                     if (trailer.isNotEmpty()) {
                         DetailAction(
@@ -718,8 +742,8 @@ fun AddonDetailView(
                     }
                 }
 
-                // Playback source status row
-                if (isMangaItem || isLoadingDetail || matchStatus == AddonMatchStatus.RESOLVING || matchStatus == AddonMatchStatus.MATCHED) {
+                // Playback source status row (shown inline on phone/tablet; inside Info popup on TV)
+                if (!isTv && (isMangaItem || isLoadingDetail || matchStatus == AddonMatchStatus.RESOLVING || matchStatus == AddonMatchStatus.MATCHED)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -818,7 +842,7 @@ fun AddonDetailView(
                     }
                 }
 
-                if (description.isNotBlank()) {
+                if (!isTv && description.isNotBlank()) {
                     ExpandableText(description, Modifier.testTag("addon_detail_synopsis"))
                 }
             }
@@ -1133,7 +1157,7 @@ fun AddonDetailView(
             }
         }
 
-        if (uniqueCast.isNotEmpty()) {
+        if (!isTv && uniqueCast.isNotEmpty()) {
             item(key = "addon_detail_cast") { CastRow(uniqueCast, Modifier.padding(top = 18.dp)) }
         }
 
@@ -1151,6 +1175,27 @@ fun AddonDetailView(
     }
     }
     StatusBarScrim(listState)
+
+    if (showInfoDialog) {
+        val providerStatus = when {
+            isLoadingDetail || matchStatus == AddonMatchStatus.RESOLVING -> "Checking $shortAddonName…"
+            matchStatus == AddonMatchStatus.MATCHED -> "Ready to play from $shortAddonName"
+            isMangaItem -> "Add a manga extension in Settings to read chapters"
+            else -> "Source addon: $addonName"
+        }
+        DetailInfoDialog(
+            title = title,
+            subtitle = aniListMeta?.romajiTitle.orEmpty(),
+            providerLabel = shortAddonName.ifBlank { addonName },
+            providerDetail = providerStatus,
+            rating = ratingLabel,
+            facts = detailFacts,
+            genres = genres,
+            description = description,
+            cast = uniqueCast,
+            onDismiss = { showInfoDialog = false },
+        )
+    }
 
     if (showDownloadSheet) {
         val sheetSeasons = remember(seasons, stremioSeasons, totalEpisodes, isSeries) {
