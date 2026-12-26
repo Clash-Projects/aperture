@@ -3,6 +3,7 @@ package com.aperture.app.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,7 +13,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Surface
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -596,4 +604,152 @@ fun nextEpisodeLabel(episode: Int?, airingAtSec: Long?, nowSec: Long): String {
         else -> "${minutes}m"
     }
     return "Episode $episode in $wait"
+}
+
+/**
+ * Rounded info popup shown on TV when clicking the "i" button beside Sources.
+ * Displays provider status, rating/facts, genres, full synopsis, and cast in one
+ * uncluttered modal so the main detail page stays concise.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DetailInfoDialog(
+    title: String,
+    subtitle: String = "",
+    providerLabel: String = "",
+    providerDetail: String = "",
+    rating: String = "",
+    facts: List<String> = emptyList(),
+    genres: List<String> = emptyList(),
+    description: String = "",
+    cast: List<CastMember> = emptyList(),
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = Color(0xF712131A),
+            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f)),
+            modifier = Modifier
+                .fillMaxWidth(0.86f)
+                .widthIn(max = 700.dp)
+                .heightIn(max = 460.dp)
+                .testTag("detail_info_dialog"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (subtitle.isNotBlank() && !subtitle.equals(title, ignoreCase = true)) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ApertureColors.TextTertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    PillButton("Close", null, onClick = onDismiss, prominent = true)
+                }
+
+                if (providerLabel.isNotBlank() || providerDetail.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color.White.copy(alpha = 0.08f),
+                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            if (providerLabel.isNotBlank()) {
+                                Text(
+                                    text = "Provider · $providerLabel",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                )
+                            }
+                            if (providerDetail.isNotBlank()) {
+                                Text(
+                                    text = providerDetail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ApertureColors.TextSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val metaParts = buildList {
+                    if (hasRating(rating)) add("★ $rating")
+                    addAll(facts.filter { it.isNotBlank() })
+                }
+                if (metaParts.isNotEmpty()) {
+                    Text(
+                        text = metaParts.joinToString("  ·  "),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White.copy(alpha = 0.85f),
+                    )
+                }
+
+                if (genres.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        genres.filter { it.isNotBlank() }.forEach { genre ->
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.12f),
+                            ) {
+                                Text(
+                                    text = genre,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White.copy(alpha = 0.9f),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (description.isNotBlank()) {
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ApertureColors.TextSecondary,
+                    )
+                }
+
+                if (cast.isNotEmpty()) {
+                    CastRow(cast)
+                }
+            }
+        }
+    }
 }
