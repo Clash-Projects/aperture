@@ -134,6 +134,7 @@ private enum class SettingsSubMenu(
 @Composable
 fun SettingsScreen(
     onSubMenuOpenChanged: (Boolean) -> Unit = {},
+    onOpenMdblistQuery: (String) -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
@@ -147,6 +148,14 @@ fun SettingsScreen(
     val hiddenCategories by viewModel.hiddenCategories.collectAsStateWithLifecycle()
     val accountSession by viewModel.accountSession.collectAsStateWithLifecycle()
     val traktSession by viewModel.traktSession.collectAsStateWithLifecycle()
+    val mdblistSession by viewModel.mdblistSession.collectAsStateWithLifecycle()
+    val mdblistWatchlist by viewModel.mdblistWatchlist.collectAsStateWithLifecycle()
+    val mdblistUserLists by viewModel.mdblistUserLists.collectAsStateWithLifecycle()
+    val mdblistTopLists by viewModel.mdblistTopLists.collectAsStateWithLifecycle()
+    val mdblistListItems by viewModel.mdblistListItems.collectAsStateWithLifecycle()
+    val mdblistSelectedListName by viewModel.mdblistSelectedListName.collectAsStateWithLifecycle()
+    val mdblistLoading by viewModel.mdblistLoading.collectAsStateWithLifecycle()
+    val mdblistError by viewModel.mdblistError.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val cacheSize by viewModel.cacheSizeLabel.collectAsStateWithLifecycle()
     val logSize by viewModel.logSizeLabel.collectAsStateWithLifecycle()
@@ -161,6 +170,7 @@ fun SettingsScreen(
 
     var activeMenu by rememberSaveable { mutableStateOf(SettingsSubMenu.HUB) }
     var showLogsDialog by remember { mutableStateOf(false) }
+    var showMdblistDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var showClearSearchesDialog by remember { mutableStateOf(false) }
     var showHiddenCategoriesDialog by remember { mutableStateOf(false) }
@@ -338,6 +348,26 @@ fun SettingsScreen(
                                     else -> statusBanner = "Trakt is not available in this build"
                                 }
                             },
+                        ),
+                        HubBoxSpec(
+                            title = "MDBList",
+                            summary = when {
+                                mdblistSession.errorMessage != null -> mdblistSession.errorMessage!!
+                                mdblistSession.isSigningIn -> "Completing sign-in…"
+                                mdblistSession.isConnected && mdblistSession.username.isNotBlank() ->
+                                    "@${mdblistSession.username} · Watchlist & lists"
+                                mdblistSession.isConnected -> "Connected · Watchlist & lists"
+                                else -> "Sign in for movies & TV lists, stream with addons"
+                            },
+                            icon = Icons.Rounded.Sync,
+                            testTag = "settings_hub_mdblist",
+                            trailingValue = if (mdblistSession.isConnected) "Open" else "Connect",
+                            trailingValueColor = if (mdblistSession.isConnected) {
+                                ApertureColors.AccentWhite
+                            } else {
+                                ApertureColors.TextSecondary
+                            },
+                            onClick = { showMdblistDialog = true },
                         ),
                     ),
                 ),
@@ -559,6 +589,20 @@ fun SettingsScreen(
                                     }
                                 },
                                 modifier = Modifier.testTag("settings_trakt_connect"),
+                            )
+                            SettingsValueRow(
+                                icon = Icons.Rounded.AccountCircle,
+                                title = "MDBList",
+                                subtitle = when {
+                                    mdblistSession.isConnected && mdblistSession.username.isNotBlank() ->
+                                        "@${mdblistSession.username} · Browse watchlist & lists"
+                                    mdblistSession.isConnected -> "Browse your watchlist & custom lists"
+                                    else -> "PKCE, TV Device Code, or API Key"
+                                },
+                                value = if (mdblistSession.isConnected) "Open" else "Connect",
+                                valueColor = ApertureColors.AccentWhite,
+                                onClick = { showMdblistDialog = true },
+                                modifier = Modifier.testTag("settings_mdblist_connect"),
                             )
                         }
                     }
@@ -1097,6 +1141,36 @@ fun SettingsScreen(
                     Text("Close", color = ApertureColors.TextSecondary)
                 }
             },
+        )
+    }
+
+    if (showMdblistDialog) {
+        MdblistDialog(
+            session = mdblistSession,
+            watchlist = mdblistWatchlist,
+            userLists = mdblistUserLists,
+            topLists = mdblistTopLists,
+            selectedListName = mdblistSelectedListName,
+            selectedListItems = mdblistListItems,
+            isLoading = mdblistLoading,
+            errorMessage = mdblistError,
+            onConnectPkce = { viewModel.connectMdblistPkce(context) },
+            onConnectDevice = viewModel::connectMdblistDevice,
+            onConnectApiKey = viewModel::connectMdblistApiKey,
+            onCancelSignIn = viewModel::cancelMdblistSignIn,
+            onDisconnect = {
+                viewModel.disconnectMdblist()
+                statusBanner = "Disconnected MDBList"
+            },
+            onRefresh = viewModel::refreshMdblistContent,
+            onOpenList = viewModel::openMdblistList,
+            onBackFromList = viewModel::clearMdblistSelectedList,
+            onSearch = viewModel::searchMdblist,
+            onPlayWithAddons = { item ->
+                showMdblistDialog = false
+                onOpenMdblistQuery(item.title)
+            },
+            onDismiss = { showMdblistDialog = false },
         )
     }
 
