@@ -310,10 +310,9 @@ fun SearchScreen(
             }
         }
 
-        // Genre Filter Chips when results exist
-        if (state.rawResults.isNotEmpty()) {
+        // Genre Filter Chips when results exist (hidden on TV — keep only Movies / TV / Anime chips)
+        if (!isTv && state.rawResults.isNotEmpty()) {
             LazyRow(
-                modifier = if (isTv) Modifier.focusGroup() else Modifier,
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
