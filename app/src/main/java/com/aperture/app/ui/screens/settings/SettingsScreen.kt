@@ -154,6 +154,8 @@ fun SettingsScreen(
     val traktSession by viewModel.traktSession.collectAsStateWithLifecycle()
     val mdblistSession by viewModel.mdblistSession.collectAsStateWithLifecycle()
     val simklSession by viewModel.simklSession.collectAsStateWithLifecycle()
+    val trackerSyncStatus by viewModel.trackerSyncStatus.collectAsStateWithLifecycle()
+    val trackerSyncing by viewModel.trackerSyncing.collectAsStateWithLifecycle()
     val mdblistWatchlist by viewModel.mdblistWatchlist.collectAsStateWithLifecycle()
     val mdblistUserLists by viewModel.mdblistUserLists.collectAsStateWithLifecycle()
     val mdblistTopLists by viewModel.mdblistTopLists.collectAsStateWithLifecycle()
@@ -669,6 +671,7 @@ fun SettingsScreen(
                                 icon = Icons.Rounded.AccountCircle,
                                 title = "SIMKL",
                                 subtitle = when {
+                                    !trackerSyncStatus["simkl"].isNullOrBlank() -> trackerSyncStatus["simkl"]!!
                                     simklSession.isConnected && simklSession.username.isNotBlank() ->
                                         "${simklSession.username} · Watchlist, history & anime"
                                     simklSession.isConnected -> "Synced · Browse & stream with addons"
@@ -686,6 +689,23 @@ fun SettingsScreen(
                                 onClick = { showSimklDialog = true },
                                 modifier = Modifier.testTag("settings_simkl_connect"),
                             )
+                            if (traktSession.isConnected || mdblistSession.isConnected || simklSession.isConnected) {
+                                val anySyncing = trackerSyncing.isNotEmpty()
+                                val statusSummary = listOfNotNull(
+                                    trackerSyncStatus["trakt"]?.let { "Trakt: $it" },
+                                    trackerSyncStatus["mdblist"]?.let { "MDBList: $it" },
+                                    trackerSyncStatus["simkl"]?.let { "SIMKL: $it" },
+                                ).joinToString(" · ")
+                                SettingsValueRow(
+                                    icon = Icons.Rounded.Sync,
+                                    title = "Sync all connected trackers",
+                                    subtitle = statusSummary.ifBlank { "Pull watch history & lists and push local library now" },
+                                    value = if (anySyncing) "Syncing…" else "Sync Now",
+                                    valueColor = ApertureColors.AccentWhite,
+                                    onClick = { if (!anySyncing) viewModel.syncAllTrackersNow() },
+                                    modifier = Modifier.testTag("settings_trackers_sync_all"),
+                                )
+                            }
                         }
                     }
                 }
@@ -1259,6 +1279,9 @@ fun SettingsScreen(
     if (showSimklDialog) {
         SimklDialog(
             session = simklSession,
+            syncStatus = trackerSyncStatus["simkl"],
+            isSyncing = "simkl" in trackerSyncing,
+            onSyncNow = viewModel::syncSimklNow,
             onSaveClientId = viewModel::saveSimklClientId,
             onConnectPkce = { viewModel.connectSimklPkce(context) },
             onConnectPin = viewModel::connectSimklPin,
