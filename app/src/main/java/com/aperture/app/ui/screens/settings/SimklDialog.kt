@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.aperture.app.R
 import com.aperture.app.data.tracker.SimklSessionState
 import com.aperture.app.ui.components.ApertureLoadingIndicator
+import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
 
@@ -50,6 +51,7 @@ fun SimklDialog(
     onDisconnect: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val isTv = LocalIsTv.current
     var clientIdInput by remember(session.clientId) { mutableStateOf(session.clientId) }
 
     AlertDialog(
@@ -113,11 +115,13 @@ fun SimklDialog(
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Text(
-                        text = "Redirect URI: aperture://simkl/callback",
-                        color = ApertureColors.TextTertiary,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
+                    if (!isTv) {
+                        Text(
+                            text = "Redirect URI: aperture://simkl/callback",
+                            color = ApertureColors.TextTertiary,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
 
                     if (session.isSigningIn && !session.deviceUserCode.isNullOrBlank()) {
                         Column(
@@ -158,30 +162,44 @@ fun SimklDialog(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+                    if (isTv) {
                         Button(
-                            onClick = {
-                                onSaveClientId(clientIdInput)
-                                onConnectPkce()
-                            },
-                            enabled = clientIdInput.trim().isNotBlank() && !session.isSigningIn,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                            modifier = Modifier.weight(1f).apertureFocusRing(shape = RoundedCornerShape(12.dp)),
-                        ) {
-                            Text("Browser Login")
-                        }
-                        OutlinedButton(
                             onClick = {
                                 onSaveClientId(clientIdInput)
                                 onConnectPin()
                             },
                             enabled = clientIdInput.trim().isNotBlank() && !session.isSigningIn,
-                            modifier = Modifier.weight(1f).apertureFocusRing(shape = RoundedCornerShape(12.dp)),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                            modifier = Modifier.fillMaxWidth().apertureFocusRing(shape = RoundedCornerShape(12.dp)),
                         ) {
-                            Text("TV PIN Code", color = Color.White)
+                            Text("Get TV PIN Code")
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = {
+                                    onSaveClientId(clientIdInput)
+                                    onConnectPkce()
+                                },
+                                enabled = clientIdInput.trim().isNotBlank() && !session.isSigningIn,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                                modifier = Modifier.weight(1f).apertureFocusRing(shape = RoundedCornerShape(12.dp)),
+                            ) {
+                                Text("Browser Login")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onSaveClientId(clientIdInput)
+                                    onConnectPin()
+                                },
+                                enabled = clientIdInput.trim().isNotBlank() && !session.isSigningIn,
+                                modifier = Modifier.weight(1f).apertureFocusRing(shape = RoundedCornerShape(12.dp)),
+                            ) {
+                                Text("PIN Code", color = Color.White)
+                            }
                         }
                     }
                 }
