@@ -1065,7 +1065,8 @@ private fun ExtensionsWorkspaceContent(
 
         when (activeTab) {
             CategoryAddonTab.INSTALLED -> {
-                // Updates Pending + Update All Banner
+                // Only show Updates Pending / Update All when this category actually has installed addons.
+                if (categoryAddons.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1103,6 +1104,7 @@ private fun ExtensionsWorkspaceContent(
                             },
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
                                 .testTag("addons_check_updates_button"),
                         ) {
                             if (isBulkUpdatingAddons) {
@@ -1144,6 +1146,7 @@ private fun ExtensionsWorkspaceContent(
                             },
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 48.dp)
+                                .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
                                 .testTag("addons_update_all_button"),
                         ) {
                             Row(
@@ -1167,6 +1170,7 @@ private fun ExtensionsWorkspaceContent(
                             }
                         }
                     }
+                }
                 }
 
                 if (filteredInstalled.isEmpty()) {
