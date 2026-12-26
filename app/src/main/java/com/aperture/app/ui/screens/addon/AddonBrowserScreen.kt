@@ -534,21 +534,27 @@ fun AddonBrowserScreen(
 
         // Clean fallback notice if a hero banner quick-play title isn't in direct streams
         if (state.selectedItem == null && state.playbackError != null) {
+            val isTvNotice = LocalIsTv.current
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 16.dp, vertical = if (isHostedInHome) 96.dp else 24.dp),
+                    .padding(horizontal = 20.dp, vertical = if (isTvNotice) 28.dp else if (isHostedInHome) 96.dp else 24.dp),
             ) {
-                GlassPanel(shape = RoundedCornerShape(16.dp)) {
+                GlassPanel(
+                    shape = RoundedCornerShape(18.dp),
+                    backgroundColor = Color(0xF5121318),
+                    borderColor = Color.White.copy(alpha = 0.24f),
+                    modifier = if (isTvNotice) Modifier.widthIn(max = 680.dp) else Modifier,
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
                             text = state.playbackError.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = ApertureColors.TextPrimary,
                         )
                         Row(
@@ -561,14 +567,18 @@ fun AddonBrowserScreen(
                                         viewModel.clearPlaybackError()
                                         onLaunchEmbedPlayer(fallback)
                                     },
-                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
                                 ) {
                                     Text("Try Embed", color = ApertureColors.AccentWhite)
                                 }
                             }
                             TextButton(
                                 onClick = viewModel::clearPlaybackError,
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
                             ) {
                                 Text("Dismiss", color = ApertureColors.TextSecondary)
                             }
