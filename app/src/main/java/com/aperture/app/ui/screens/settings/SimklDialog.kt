@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.aperture.app.BuildConfig
 import com.aperture.app.R
 import com.aperture.app.data.tracker.SimklSessionState
 import com.aperture.app.ui.components.ApertureLoadingIndicator
@@ -118,23 +119,25 @@ fun SimklDialog(
                         Text(if (isSyncing) "Syncing…" else "Sync Now")
                     }
                 } else {
-                    OutlinedTextField(
-                        value = clientIdInput,
-                        onValueChange = { clientIdInput = it },
-                        label = { Text("SIMKL Client ID") },
-                        placeholder = { Text("Paste Client ID from simkl.com/settings/developer") },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color.White,
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedLabelColor = Color.White,
-                            unfocusedLabelColor = ApertureColors.TextSecondary,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (!isTv) {
+                    if (BuildConfig.SIMKL_CLIENT_ID.isBlank()) {
+                        OutlinedTextField(
+                            value = clientIdInput,
+                            onValueChange = { clientIdInput = it },
+                            label = { Text("SIMKL Client ID") },
+                            placeholder = { Text("Paste Client ID from simkl.com/settings/developer") },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Color.White,
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedLabelColor = Color.White,
+                                unfocusedLabelColor = ApertureColors.TextSecondary,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (!isTv && BuildConfig.SIMKL_CLIENT_ID.isBlank()) {
                         Text(
                             text = "Redirect URI: aperture://simkl/callback",
                             color = ApertureColors.TextTertiary,
@@ -179,6 +182,12 @@ fun SimklDialog(
                             ApertureLoadingIndicator(size = 18.dp, color = Color.White, strokeWidth = 2.dp)
                             Text("Waiting for browser authorization…", color = ApertureColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                         }
+                    } else {
+                        Text(
+                            text = "Sign in to sync Watch History, Watchlist, Watching, On Hold, and Dropped lists automatically across Aperture.",
+                            color = ApertureColors.TextSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
 
                     if (isTv) {
