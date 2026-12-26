@@ -1071,7 +1071,7 @@ private fun ProviderPackOverview(
             fontWeight = FontWeight.SemiBold,
             color = ApertureColors.TextPrimary,
         )
-        providers.take(40).forEach { prov ->
+        providers.forEach { prov ->
             val isActiveJs = prov.id == activeJsProviderId && prov.isEnabled
             val cardShape = RoundedCornerShape(14.dp)
             GlassPanel(
