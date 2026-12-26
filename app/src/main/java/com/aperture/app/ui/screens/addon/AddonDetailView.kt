@@ -116,6 +116,7 @@ import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.StatusBarScrim
+import com.aperture.app.ui.components.TvEpisodeCard
 import com.aperture.app.ui.components.adaptiveMediaSection
 import com.aperture.app.ui.components.adaptivePosterColumns
 import com.aperture.app.ui.components.apertureFocusRing
@@ -1053,6 +1054,53 @@ fun AddonDetailView(
                 }
             }
 
+            if (isTv) {
+                item(key = "addon_episodes_tv_row", contentType = "tv_episode_row") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("addon_episodes_tv_row"),
+                    ) {
+                        items(
+                            items = matchingEpisodes,
+                            key = { "tv_ep_${selectedSeason}_$it" },
+                            contentType = { "tv_episode_card" },
+                        ) { epNum ->
+                            val stremioEp = stremioByEp[epNum]
+                            val jsEp = jsByEp[epNum]
+                            val epMeta = activeSeasonMetaMap[epNum]
+                            val epProgress = episodeProgressList.firstOrNull {
+                                (it.season == selectedSeason || (!isSeries && it.season <= 1)) && it.episode == epNum
+                            }
+                            val epImageUrl = epMeta?.thumbnailUrl?.ifBlank { null }
+                                ?: stremioEp?.thumbnail?.ifBlank { null }
+                                ?: backdrop.ifBlank { poster }
+                            val epTitle = epMeta?.title?.takeIf { it.isNotBlank() && !it.equals("Episode $epNum", true) }
+                                ?: stremioEp?.title?.takeIf { it.isNotBlank() && !it.equals("Episode $epNum", true) }
+                                ?: jsEp?.title?.takeIf { it.isNotBlank() && !it.equals("Episode $epNum", true) }
+                                ?: if (isMangaItem) "Chapter $epNum" else "Episode $epNum"
+                            TvEpisodeCard(
+                                seasonNumber = if (isSeries) selectedSeason else -1,
+                                episodeNumber = epNum,
+                                episodeName = epTitle,
+                                thumbnailUrl = epImageUrl,
+                                progress = epProgress?.takeIf { it.durationMs > 0 }?.let { it.positionMs.toFloat() / it.durationMs } ?: 0f,
+                                watched = epProgress?.completed == true,
+                                current = epNum == selectedEpisode && !isMangaItem,
+                                enabled = !isResolvingPlayback,
+                                isChapter = isMangaItem,
+                                onClick = {
+                                    onSelectEpisode(epNum)
+                                    onPlayEpisode(epNum)
+                                },
+                                modifier = Modifier.testTag("addon_episode_$epNum"),
+                            )
+                        }
+                    }
+                }
+            } else {
             items(displayedEpisodes, key = { "episode_${selectedSeason}_$it" }) { epNum ->
                 val stremioEp = stremioByEp[epNum]
                 val jsEp = jsByEp[epNum]
@@ -1125,7 +1173,7 @@ fun AddonDetailView(
                 )
             }
 
-            if (matchingEpisodes.size > pageLimit) {
+            if (!isTv && matchingEpisodes.size > pageLimit) {
                 item(key = "addon_episodes_toggle") {
                 OutlinedButton(
                     onClick = { showAllEpisodes = !showAllEpisodes },
@@ -1154,6 +1202,7 @@ fun AddonDetailView(
                     )
                 }
                 }
+            }
             }
         }
 
