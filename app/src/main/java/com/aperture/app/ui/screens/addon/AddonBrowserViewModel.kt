@@ -855,7 +855,12 @@ class AddonBrowserViewModel @Inject constructor(
                 if (targetReadingType != null) {
                     val readingProviders = addonRepository.getEnabledAddons().flatMap { installed ->
                         installed.manifest.resolvedProviders
-                            .filter { it.isEnabled && it.resolvedContentType(installed.manifest) == targetReadingType && it.format.equals("js", ignoreCase = true) }
+                            .filter {
+                                it.isEnabled &&
+                                    it.resolvedContentType(installed.manifest) == targetReadingType &&
+                                    (it.format.equals("js", ignoreCase = true) ||
+                                        it.scriptFormat in setOf("lnreader", "nuvio", "sora", "seanime", "zangetsu"))
+                            }
                             .map { installed.manifest to it }
                     }
                     if (readingProviders.isEmpty()) {

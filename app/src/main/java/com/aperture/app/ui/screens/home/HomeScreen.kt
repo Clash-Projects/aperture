@@ -254,6 +254,11 @@ fun HomeScreen(
             else -> null
         }
     }
+    val activeAddonLogoUrl = activeHomeAddon?.manifest?.let { manifest ->
+        manifest.logoUrl.ifBlank {
+            manifest.resolvedProviders.firstOrNull { it.logoUrl.isNotBlank() }?.logoUrl.orEmpty()
+        }
+    }.orEmpty()
     val hasLocalHomeContent = tabId == MediaApiConfig.TabId.ALL &&
         activeHomeAddon?.manifest?.isDirectRestCatalog == true &&
         (continueWatching.isNotEmpty() || recentlyWatched.isNotEmpty() || watchlist.isNotEmpty() || hiddenCategories.isNotEmpty())
@@ -374,6 +379,7 @@ fun HomeScreen(
                                 HomeTopBar(
                                     addonName = activeAddonName,
                                     logoRes = activeAddonLogoRes,
+                                    logoUrl = activeAddonLogoUrl,
                                     onSourceClick = { showAddonSwitcher = true },
                                 )
                             }
@@ -795,6 +801,9 @@ fun HomeScreen(
             onSelectAddon = { addonId ->
                 viewModel.selectActiveHomeAddon(addonId)
                 showAddonSwitcher = false
+            },
+            onToggleAddon = { addonId, enabled ->
+                viewModel.setAddonEnabled(addonId, enabled)
             },
             onToggleProvider = { addonId, providerId, enabled ->
                 viewModel.setProviderEnabled(addonId, providerId, enabled)

@@ -83,6 +83,7 @@ import com.aperture.app.data.addon.AddonHubConfig
 import com.aperture.app.data.addon.AddonProviderEntry
 import com.aperture.app.data.addon.AniListMediaMeta
 import com.aperture.app.data.addon.InstalledAddon
+import com.aperture.app.data.addon.resolvedContentType
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.MediaCategory
@@ -650,13 +651,17 @@ private fun NativeAddonHomeContent(
                 }
                 when {
                     state.isSearchActive -> topBar()
-                    state.featuredBanners.isNotEmpty() -> HeroCarousel(
-                        items = state.featuredBanners,
-                        onOpen = onOpenItem,
-                        onPlay = if (state.isMangaCatalog) onOpenItem else onQuickPlay,
-                        playLabel = if (state.isMangaCatalog) "Read" else "Play",
-                        header = topBar,
-                    )
+                    state.featuredBanners.isNotEmpty() -> {
+                        val isReadingHero = state.isMangaCatalog ||
+                            state.addon?.manifest?.resolvedContentType() == "novel"
+                        HeroCarousel(
+                            items = state.featuredBanners,
+                            onOpen = onOpenItem,
+                            onPlay = if (isReadingHero) onOpenItem else onQuickPlay,
+                            playLabel = if (isReadingHero) "Read" else "Play",
+                            header = topBar,
+                        )
+                    }
                     state.isLoadingFeed -> HeroSkeleton(topBar)
                     else -> topBar()
                 }

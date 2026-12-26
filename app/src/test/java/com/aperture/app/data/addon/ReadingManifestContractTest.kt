@@ -207,4 +207,41 @@ class ReadingManifestContractTest {
             store.recordFailureWithThreshold("addon:p1", ProviderFailureReason.NETWORK_ERROR),
         )
     }
+
+    @Test
+    fun `novel manifests and lnreader plugins route to NOVELS and reject video addons`() {
+        val lnReaderScript = """
+            // name: Example Light Novel
+            // Mentions movie adaptation and series metadata in comments
+            async function popularNovels(page) { return []; }
+            async function parseNovel(path) { return { name: "Test", chapters: [] }; }
+            async function parseChapter(path) { return "<p>Hello</p>"; }
+        """.trimIndent()
+        val lnManifest = AddonManifestParser.parse(lnReaderScript, "https://example.com/ln.js", json).getOrThrow()
+        assertEquals("novel", lnManifest.resolvedContentType())
+        assertEquals("novel", lnManifest.providers.single().resolvedContentType(lnManifest))
+        assertTrue(AddonContentCategory.NOVELS in lnManifest.supportedCategories())
+        assertTrue(AddonCapabilityValidator.validateInstallForCategory(lnManifest, AddonContentCategory.NOVELS).isSuccess)
+        assertTrue(AddonCapabilityValidator.validateInstallForCategory(lnManifest, AddonContentCategory.MANGA).isFailure)
+        assertTrue(AddonCapabilityValidator.validateInstallForCategory(lnManifest, AddonContentCategory.MOVIES_TV).isFailure)
+
+        val videoManifest = AddonManifest(
+            id = "org.example.video.novelcheck",
+            name = "Video Addon",
+            baseUrl = "https://video.example.com",
+            contentType = "video",
+            capabilities = listOf("stream"),
+        )
+        assertTrue(AddonCapabilityValidator.validateInstallForCategory(videoManifest, AddonContentCategory.NOVELS).isFailure)
+
+        val contentNovelScript = """
+            // name: Standard Novel
+            // contentType: novel
+            // capabilities: ["content"]
+            function getChapterContent(url) { return { title: "Ch 1", text: "Body", html: "" }; }
+        """.trimIndent()
+        val contentManifest = AddonManifestParser.parse(contentNovelScript, "https://example.com/novel.js", json).getOrThrow()
+        assertEquals("novel", contentManifest.resolvedContentType())
+        assertTrue(AddonCapabilityValidator.validateInstallForCategory(contentManifest, AddonContentCategory.NOVELS).isSuccess)
+    }
 }

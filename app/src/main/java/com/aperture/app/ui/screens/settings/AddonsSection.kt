@@ -563,11 +563,6 @@ private fun ExtensionsWorkspaceContent(
     onOpenSettings: (String) -> Unit,
     onStatusMessage: (String) -> Unit,
 ) {
-    if (category == AddonContentCategory.MANGA || category == AddonContentCategory.NOVELS) {
-        CategoryComingSoonCard(category = category)
-        return
-    }
-
     var searchQuery by remember(category) { mutableStateOf("") }
     var selectedLanguage by remember(category) { mutableStateOf<String?>(null) }
     var showLanguageMenu by remember { mutableStateOf(false) }
@@ -2182,67 +2177,4 @@ internal fun ecosystemCreatorLabel(ecosystem: AddonEcosystem): String? = when (e
     AddonEcosystem.ZANGETSU -> "by Spyou"
     AddonEcosystem.APERTURE -> "by @ayush9942"
     else -> null
-}
-
-@Composable
-private fun CategoryComingSoonCard(category: AddonContentCategory) {
-    val isManga = category == AddonContentCategory.MANGA
-    GlassPanel(shape = RoundedCornerShape(22.dp)) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 34.dp)
-                .testTag("addon_coming_soon_${category.key}"),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .border(0.75.dp, ApertureColors.GlassBorderSubtle, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = categoryIcon(category),
-                    contentDescription = category.label,
-                    tint = ApertureColors.AccentWhite,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = Color.White.copy(alpha = 0.10f),
-                border = BorderStroke(0.6.dp, ApertureColors.GlassBorderSubtle),
-            ) {
-                Text(
-                    text = "COMING SOON",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = ApertureColors.AccentWhite,
-                    letterSpacing = 1.sp,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                )
-            }
-            Text(
-                text = if (isManga) "Manga Addons Coming Soon" else "Novel Addons Coming Soon",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = ApertureColors.TextPrimary,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = if (isManga) {
-                    "Chapter reader addons are on the way. You can still browse and explore manga metadata powered by AniList right now."
-                } else {
-                    "Light novel and web novel addon support is currently in development and will arrive in a future update."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = ApertureColors.TextSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
-        }
-    }
 }

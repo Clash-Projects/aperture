@@ -109,6 +109,7 @@ internal fun CatalogSwitcherSheet(
     installError: String?,
     onSelectCatalogMode: (String) -> Unit,
     onSelectAddon: (String) -> Unit,
+    onToggleAddon: (String, Boolean) -> Unit,
     onToggleProvider: (String, String, Boolean) -> Unit,
     onToggleAllProviders: (String, Boolean) -> Unit,
     onAddAddonClick: () -> Unit,
@@ -335,6 +336,7 @@ internal fun CatalogSwitcherSheet(
                                 isExpanded = isExpanded,
                                 providerSearchQuery = providerSearchQuery,
                                 onSelect = { onSelectAddon(manifest.id) },
+                                onToggleAddon = { enabled -> onToggleAddon(manifest.id, enabled) },
                                 onToggleExpand = {
                                     expandedAddonIds = if (isExpanded) {
                                         expandedAddonIds - manifest.id
@@ -609,6 +611,7 @@ private fun AddonSwitcherCard(
     isExpanded: Boolean,
     providerSearchQuery: String,
     onSelect: () -> Unit,
+    onToggleAddon: (Boolean) -> Unit,
     onToggleExpand: () -> Unit,
     onToggleProvider: (String, Boolean) -> Unit,
     onToggleAllProviders: (Boolean) -> Unit,
@@ -618,6 +621,11 @@ private fun AddonSwitcherCard(
     val shape = RoundedCornerShape(20.dp)
     val providers = manifest.resolvedProviders
     val activeProviderCount = providers.count { it.isEnabled }
+    val resolvedAddonLogoUrl = remember(manifest.logoUrl, providers) {
+        manifest.logoUrl.ifBlank {
+            providers.firstOrNull { it.logoUrl.isNotBlank() }?.logoUrl.orEmpty()
+        }
+    }
     val filteredProviders = remember(providers, providerSearchQuery) {
         if (providerSearchQuery.isBlank()) {
             providers
@@ -650,28 +658,43 @@ private fun AddonSwitcherCard(
                         indication = null,
                         onClick = onSelect,
                     )
-                    .padding(start = 14.dp, end = if (providers.size > 1) 6.dp else 14.dp, top = 12.dp, bottom = 12.dp),
+                    .padding(start = 14.dp, end = if (providers.size > 1) 6.dp else 12.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 AddonLogoTile(
                     displayName = AddonHubConfig.displayNameFor(manifest),
                     manifestId = manifest.id,
                     manifestName = manifest.name,
-                    logoUrl = manifest.logoUrl,
+                    logoUrl = resolvedAddonLogoUrl,
                     ecoColor = ecoColor,
+                    isEnabled = addon.isEnabled,
                 )
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Text(
-                        text = AddonHubConfig.displayNameFor(manifest),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = ApertureColors.TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = AddonHubConfig.displayNameFor(manifest),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (addon.isEnabled) ApertureColors.TextPrimary else ApertureColors.TextTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (isRunning) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Active",
+                                tint = ApertureColors.AccentWhite,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
                     Text(
                         text = buildString {
                             append(manifest.resolvedEcosystem.displayName)
@@ -679,7 +702,7 @@ private fun AddonSwitcherCard(
                             append(
                                 when {
                                     isRunning -> "Active on Home"
-                                    !addon.isEnabled -> "Disabled · Tap to enable"
+                                    !addon.isEnabled -> "Off · Toggle to enable"
                                     else -> "Tap to browse"
                                 },
                             )
@@ -688,19 +711,26 @@ private fun AddonSwitcherCard(
                             }
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (isRunning) ApertureColors.TextPrimary.copy(alpha = 0.84f) else ApertureColors.TextSecondary,
+                        color = when {
+                            isRunning -> ApertureColors.TextPrimary.copy(alpha = 0.84f)
+                            !addon.isEnabled -> ApertureColors.TextTertiary
+                            else -> ApertureColors.TextSecondary
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (isRunning) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = "Active",
-                        tint = ApertureColors.AccentWhite,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
+                Switch(
+                    checked = addon.isEnabled,
+                    onCheckedChange = onToggleAddon,
+                    modifier = Modifier
+                        .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
+                        .testTag("addon_switcher_toggle_${manifest.id}"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = ApertureColors.OnAccent,
+                        checkedTrackColor = ApertureColors.AccentWhite,
+                    ),
+                )
                 if (providers.size > 1) {
                     IconButton(
                         onClick = onToggleExpand,
@@ -753,6 +783,9 @@ private fun AddonSwitcherCard(
                     filteredProviders.forEach { provider ->
                         ProviderToggleRow(
                             provider = provider,
+                            fallbackLogoUrl = resolvedAddonLogoUrl,
+                            manifestId = manifest.id,
+                            manifestName = manifest.name,
                             badgeLabel = provider.displayFormatBadge(manifest.resolvedEcosystem),
                             ecoColor = ecoColor,
                             onToggle = { checked -> onToggleProvider(provider.id, checked) },
@@ -771,48 +804,56 @@ private fun AddonLogoTile(
     manifestName: String,
     logoUrl: String,
     ecoColor: Color,
+    sizeDp: androidx.compose.ui.unit.Dp = 40.dp,
+    isEnabled: Boolean = true,
 ) {
     val logoRes = when {
         AddonHubConfig.isMovieBoxAddon(manifestId, manifestName) -> R.drawable.ic_aperture_logo
         AddonHubConfig.isAniPmAddon(manifestId, manifestName) -> R.drawable.ic_anipm_logo
         else -> null
     }
-    val tileShape = RoundedCornerShape(12.dp)
-    when {
-        logoUrl.isNotBlank() -> {
-            AsyncImage(
-                model = logoUrl,
-                contentDescription = displayName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(tileShape)
-                    .background(ApertureColors.SurfaceDark),
-            )
-        }
-        logoRes != null -> {
-            Image(
-                painter = painterResource(id = logoRes),
-                contentDescription = displayName,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(tileShape),
-            )
-        }
-        else -> {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(tileShape)
-                    .background(ecoColor.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
-            ) {
+    val tileShape = RoundedCornerShape(if (sizeDp >= 36.dp) 12.dp else 8.dp)
+    var imageFailed by remember(logoUrl) { mutableStateOf(false) }
+    val alpha = if (isEnabled) 1f else 0.45f
+    Box(
+        modifier = Modifier
+            .size(sizeDp)
+            .clip(tileShape)
+            .background(
+                when {
+                    logoUrl.isNotBlank() && !imageFailed -> ApertureColors.SurfaceDark
+                    logoRes != null -> ApertureColors.SurfaceDark
+                    else -> ecoColor.copy(alpha = if (isEnabled) 0.16f else 0.08f)
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            logoUrl.isNotBlank() && !imageFailed -> {
+                AsyncImage(
+                    model = logoUrl,
+                    contentDescription = displayName,
+                    contentScale = ContentScale.Crop,
+                    alpha = alpha,
+                    onError = { imageFailed = true },
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+            logoRes != null -> {
+                Image(
+                    painter = painterResource(id = logoRes),
+                    contentDescription = displayName,
+                    contentScale = ContentScale.Crop,
+                    alpha = alpha,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+            else -> {
                 Icon(
                     imageVector = Icons.Rounded.Extension,
-                    contentDescription = null,
-                    tint = ecoColor,
-                    modifier = Modifier.size(20.dp),
+                    contentDescription = displayName,
+                    tint = ecoColor.copy(alpha = alpha),
+                    modifier = Modifier.size(if (sizeDp >= 36.dp) 20.dp else 16.dp),
                 )
             }
         }
@@ -822,6 +863,9 @@ private fun AddonLogoTile(
 @Composable
 private fun ProviderToggleRow(
     provider: AddonProviderEntry,
+    fallbackLogoUrl: String,
+    manifestId: String,
+    manifestName: String,
     badgeLabel: String,
     ecoColor: Color,
     onToggle: (Boolean) -> Unit,
@@ -834,13 +878,22 @@ private fun ProviderToggleRow(
             .background(ApertureColors.CharcoalElevated.copy(alpha = 0.65f))
             .clickable { onToggle(!provider.isEnabled) }
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        AddonLogoTile(
+            displayName = provider.name,
+            manifestId = manifestId,
+            manifestName = manifestName,
+            logoUrl = provider.logoUrl.ifBlank { fallbackLogoUrl },
+            ecoColor = ecoColor,
+            sizeDp = 28.dp,
+            isEnabled = provider.isEnabled,
+        )
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 8.dp),
+                .padding(end = 4.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

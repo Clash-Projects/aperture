@@ -143,6 +143,12 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun setAddonEnabled(addonId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            addonRepository.setAddonEnabled(addonId, enabled)
+        }
+    }
+
     fun setProviderEnabled(addonId: String, providerId: String, enabled: Boolean) {
         viewModelScope.launch {
             addonRepository.setProviderEnabled(addonId, providerId, enabled)

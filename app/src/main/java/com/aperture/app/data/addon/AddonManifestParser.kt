@@ -712,6 +712,7 @@ object AddonManifestParser {
             when {
                 "pages" in resolvedCapabilities -> "manga"
                 "content" in resolvedCapabilities -> "novel"
+                detectedScriptFormat == "lnreader" -> "novel"
                 else -> ""
             }
         }
@@ -894,6 +895,8 @@ object AddonManifestParser {
                 isEnabled = enabled,
                 maintainer = defaultMaintainer,
                 isNsfw = isNsfw,
+                contentType = "novel",
+                capabilities = listOf("novel", "content"),
             )
         }.distinctBy { it.id }
     }
