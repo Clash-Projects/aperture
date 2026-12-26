@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -85,6 +86,7 @@ import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.CastRow
 import com.aperture.app.ui.components.DetailAction
 import com.aperture.app.ui.components.DetailHero
+import com.aperture.app.ui.components.DetailInfoDialog
 import com.aperture.app.ui.components.DetailPlayButton
 import com.aperture.app.ui.components.EpisodeRow
 import com.aperture.app.ui.components.EpisodeRowState
@@ -380,6 +382,13 @@ fun DetailsScreen(
                     )
                 }
 
+                val isTv = LocalIsTv.current
+                var showInfoDialog by remember { mutableStateOf(false) }
+                val detailFacts = listOf(
+                    item.releaseYear,
+                    if (detail.seasons.size > 1) "${detail.seasons.size} seasons" else formatRuntime(item.durationSeconds).orEmpty(),
+                    detail.contentRating,
+                )
                 val listState = rememberLazyListState()
                 LazyColumn(
                     state = listState,
@@ -509,9 +518,17 @@ fun DetailsScreen(
                                         )
                                     },
                                 )
+                                if (isTvDetail) {
+                                    DetailAction(
+                                        icon = Icons.Rounded.Info,
+                                        label = "Info",
+                                        onClick = { showInfoDialog = true },
+                                        modifier = Modifier.testTag("details_info_button"),
+                                    )
+                                }
                             }
 
-                            if (item.description.isNotBlank()) ExpandableText(item.description)
+                            if (!isTvDetail && item.description.isNotBlank()) ExpandableText(item.description)
                         }
                     }
 
@@ -732,11 +749,29 @@ fun DetailsScreen(
                         }
                     }
 
-                    if (uniqueCast.isNotEmpty()) {
+                    if (!isTv && uniqueCast.isNotEmpty()) {
                         item(key = "cast") { CastRow(uniqueCast, Modifier.padding(top = 18.dp)) }
                     }
                 }
                 StatusBarScrim(listState)
+
+                if (showInfoDialog) {
+                    val providerNames = state.providerResults
+                        .mapNotNull { it.providerName.takeIf(String::isNotBlank) }
+                        .distinct()
+                    DetailInfoDialog(
+                        title = item.title,
+                        subtitle = detail.originalTitle,
+                        providerLabel = if (providerNames.isNotEmpty()) providerNames.joinToString(", ") else "Built-in catalog",
+                        providerDetail = if (detail.seasons.isNotEmpty()) "${detail.seasons.size} season(s)" else "",
+                        rating = item.rating,
+                        facts = detailFacts,
+                        genres = item.genres,
+                        description = item.description,
+                        cast = uniqueCast,
+                        onDismiss = { showInfoDialog = false },
+                    )
+                }
 
                 if (state.showSourcesSheet) {
                     ModalBottomSheet(
