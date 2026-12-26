@@ -40,6 +40,8 @@ import com.aperture.app.data.local.LibraryItemEntity
 import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.preferences.AddonWatchAttribution
 import com.aperture.app.data.preferences.AddonWatchHistoryRepository
+import com.aperture.app.data.preferences.DefaultPlaybackAddonStore
+import com.aperture.app.data.preferences.PlaybackDefaultCategory
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.provider.JsReadingBridge
 import com.aperture.app.data.provider.PlaybackProviderManager
@@ -241,6 +243,7 @@ class AddonBrowserViewModel @Inject constructor(
     private val episodeMetadataRepository: EpisodeMetadataRepository,
     private val libraryRepository: LibraryRepository,
     private val addonWatchHistoryRepository: AddonWatchHistoryRepository,
+    private val defaultPlaybackAddonStore: DefaultPlaybackAddonStore,
     private val providerManager: PlaybackProviderManager,
     private val mediaDownloadManager: MediaDownloadManager,
     private val nuvioJsRunner: NuvioJsRunner,
@@ -257,6 +260,35 @@ class AddonBrowserViewModel @Inject constructor(
 
     val addonId: String
         get() = targetAddonId.value
+
+    val playableAddons: StateFlow<List<InstalledAddon>> = addonRepository.addons
+        .map { list ->
+            list.filter { it.isEnabled && !it.manifest.isDirectRestCatalog }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    suspend fun getDefaultAddonId(category: PlaybackDefaultCategory): String =
+        defaultPlaybackAddonStore.getDefaultAddonId(category)
+
+    suspend fun resolveDefaultAddon(category: PlaybackDefaultCategory): InstalledAddon? =
+        defaultPlaybackAddonStore.resolveDefault(category, playableAddons.value)
+
+    fun saveDefaultAddon(category: PlaybackDefaultCategory, addonId: String) {
+        viewModelScope.launch {
+            defaultPlaybackAddonStore.setDefaultAddon(category, addonId)
+        }
+    }
+
+    fun clearDefaultAddon(category: PlaybackDefaultCategory) {
+        viewModelScope.launch {
+            defaultPlaybackAddonStore.clearDefault(category)
+        }
+    }
+
+    fun switchActiveCatalog(newAddonId: String) {
+        loadedFeedForAddonId = ""
+        targetAddonId.value = newAddonId
+    }
 
     val sortOptions: List<Pair<String, String>> = AniListMetadataClient.ANIME_SORT_OPTIONS
 
