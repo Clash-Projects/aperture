@@ -2186,7 +2186,9 @@ private fun EmptyAddonStateCard(
                         containerColor = ApertureColors.AccentWhite,
                         contentColor = ApertureColors.OnAccent,
                     ),
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp),
                 ) {
                     Text(primaryLabel, fontWeight = FontWeight.SemiBold)
                 }
@@ -2195,7 +2197,9 @@ private fun EmptyAddonStateCard(
                         onClick = onSecondaryAction,
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .apertureFocusRing(shape = RoundedCornerShape(12.dp), borderWidth = 2.dp),
                     ) {
                         Text(secondaryLabel, color = ApertureColors.TextPrimary)
                     }
