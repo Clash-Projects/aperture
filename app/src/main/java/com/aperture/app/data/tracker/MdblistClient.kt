@@ -52,12 +52,27 @@ class MdblistClient @Inject constructor(
     suspend fun fetchHomeFeed(): Result<Pair<List<MediaItem>, List<HomeSection>>> = coroutineScope {
         val sections = mutableListOf<HomeSection>()
         val watchlistDeferred = async { fetchWatchlist().getOrDefault(emptyList()) }
+        val historyDeferred = async { fetchRecentlyWatched().getOrDefault(emptyList()) }
+        val collectionDeferred = async { fetchCollection().getOrDefault(emptyList()) }
+        val ratingsDeferred = async { fetchRatings().getOrDefault(emptyList()) }
         val userListsDeferred = async { fetchUserLists().getOrDefault(emptyList()) }
         val topListsDeferred = async { fetchTopLists().getOrDefault(emptyList()) }
 
         val watchlist = watchlistDeferred.await()
         if (watchlist.isNotEmpty()) {
             sections.add(HomeSection(title = "My Watchlist", items = watchlist))
+        }
+        val history = historyDeferred.await()
+        if (history.isNotEmpty()) {
+            sections.add(HomeSection(title = "Recently Watched", items = history))
+        }
+        val collection = collectionDeferred.await()
+        if (collection.isNotEmpty()) {
+            sections.add(HomeSection(title = "Collection & Likes", items = collection))
+        }
+        val ratings = ratingsDeferred.await()
+        if (ratings.isNotEmpty()) {
+            sections.add(HomeSection(title = "Rated", items = ratings))
         }
 
         val userLists = userListsDeferred.await().take(6)
@@ -196,6 +211,21 @@ class MdblistClient @Inject constructor(
             if (fallback.isSuccess) return@withContext fallback
         }
         Result.success(combined)
+    }
+
+    suspend fun fetchRecentlyWatched(): Result<List<MediaItem>> = withContext(Dispatchers.IO) {
+        val append = "append_to_response=genre,poster,backdrop,description,ratings&limit=30"
+        fetchMediaList("${MdblistAuthRepository.API_BASE}/sync/history?$append")
+    }
+
+    suspend fun fetchCollection(): Result<List<MediaItem>> = withContext(Dispatchers.IO) {
+        val append = "append_to_response=genre,poster,backdrop,description,ratings&limit=30"
+        fetchMediaList("${MdblistAuthRepository.API_BASE}/sync/collection?$append")
+    }
+
+    suspend fun fetchRatings(): Result<List<MediaItem>> = withContext(Dispatchers.IO) {
+        val append = "append_to_response=genre,poster,backdrop,description,ratings&limit=30"
+        fetchMediaList("${MdblistAuthRepository.API_BASE}/sync/ratings?$append")
     }
 
     suspend fun fetchUserLists(): Result<List<MdblistListSummary>> = withContext(Dispatchers.IO) {
