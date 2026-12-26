@@ -137,6 +137,7 @@ internal fun CatalogSwitcherSheet(
             AddonHubConfig.ANILIST_MANGA_CATALOG_ID -> AddonContentCategory.MANGA
             AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID -> AddonContentCategory.MOVIES_TV
             AddonHubConfig.TRAKT_MOVIES_TV_CATALOG_ID -> AddonContentCategory.MOVIES_TV
+            AddonHubConfig.SIMKL_MOVIES_TV_CATALOG_ID -> AddonContentCategory.MOVIES_TV
             else -> installedAddons.firstOrNull { it.manifest.id == activeHomeAddonId }
                 ?.manifest
                 ?.supportedCategories()
@@ -159,6 +160,7 @@ internal fun CatalogSwitcherSheet(
             AddonHubConfig.ANILIST_MANGA_CATALOG_ID -> "Active · AniList Manga"
             AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID -> "Active · MDBList Movies & TV"
             AddonHubConfig.TRAKT_MOVIES_TV_CATALOG_ID -> "Active · Trakt Movies & TV"
+            AddonHubConfig.SIMKL_MOVIES_TV_CATALOG_ID -> "Active · SIMKL Movies, TV & Anime"
             else -> installedAddons.firstOrNull { it.manifest.id == activeHomeAddonId }
                 ?.let { "Active · ${AddonHubConfig.displayNameFor(it.manifest)}" }
                 ?: "Pick a catalog or connected addon"
@@ -309,6 +311,19 @@ internal fun CatalogSwitcherSheet(
                             isActive = isActiveCatalog,
                             onClick = { onSelectCatalogMode(AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID) },
                             modifier = Modifier.testTag("catalog_loader_mdblist_movies_tv"),
+                        )
+                        val isSimklActive = homeCatalogMode == AddonHubConfig.SIMKL_MOVIES_TV_CATALOG_ID
+                        BuiltInCatalogRow(
+                            title = "SIMKL · Movies, TV & Anime",
+                            subtitle = if (isSimklActive) {
+                                "Active on Home · Watchlist, watching, history & trending"
+                            } else {
+                                "Sign in via Settings → SIMKL · Streams with your addons"
+                            },
+                            icon = Icons.Rounded.LiveTv,
+                            isActive = isSimklActive,
+                            onClick = { onSelectCatalogMode(AddonHubConfig.SIMKL_MOVIES_TV_CATALOG_ID) },
+                            modifier = Modifier.testTag("catalog_loader_simkl_movies_tv"),
                         )
                     }
 
