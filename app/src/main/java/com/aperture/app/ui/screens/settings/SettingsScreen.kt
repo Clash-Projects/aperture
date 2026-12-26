@@ -179,6 +179,7 @@ fun SettingsScreen(
     var showLogsDialog by remember { mutableStateOf(false) }
     var showMdblistDialog by remember { mutableStateOf(false) }
     var showSimklDialog by remember { mutableStateOf(false) }
+    var showTraktDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var showClearSearchesDialog by remember { mutableStateOf(false) }
     var showHiddenCategoriesDialog by remember { mutableStateOf(false) }
@@ -299,7 +300,7 @@ fun SettingsScreen(
         }
         val traktHubValue = when {
             traktSession.isSigningIn -> "Signing in…"
-            traktSession.isConnected -> "Connected"
+            traktSession.isConnected -> "Open"
             traktSession.isConfigured -> "Connect"
             else -> "Unavailable"
         }
@@ -355,13 +356,7 @@ fun SettingsScreen(
                                 )
                             },
                             onClick = {
-                                when {
-                                    traktSession.isConnected -> activeMenu = SettingsSubMenu.ACCOUNT
-                                    traktSession.isConfigured && !traktSession.isSigningIn -> {
-                                        viewModel.connectTrakt(context)
-                                    }
-                                    else -> statusBanner = "Trakt is not available in this build"
-                                }
+                                showTraktDialog = true
                             },
                         ),
                         HubBoxSpec(
@@ -598,18 +593,19 @@ fun SettingsScreen(
                         )
                         SettingsSection(title = "Trackers") {
                             val traktSubtitle = when {
+                                !trackerSyncStatus["trakt"].isNullOrBlank() -> trackerSyncStatus["trakt"]!!
                                 traktSession.errorMessage != null -> traktSession.errorMessage!!
                                 traktSession.isSigningIn -> "Waiting for browser authorization…"
                                 traktSession.isConnected && traktSession.username.isNotBlank() ->
-                                    "Finished films and episodes are added to @${traktSession.username}"
-                                traktSession.isConnected -> "Finished films and episodes are added to Trakt"
+                                    "@${traktSession.username} · Watch history, watching & lists"
+                                traktSession.isConnected -> "Watch history, watching & lists synced"
                                 !traktSession.isConfigured ->
                                     "Not available in this build"
                                 else -> "Keep your Trakt history up to date"
                             }
                             val traktValue = when {
                                 traktSession.isSigningIn -> "Signing in…"
-                                traktSession.isConnected -> "Disconnect"
+                                traktSession.isConnected -> "Open"
                                 traktSession.isConfigured -> "Connect"
                                 else -> "Unavailable"
                             }
@@ -618,11 +614,7 @@ fun SettingsScreen(
                                 title = "Trakt.tv",
                                 subtitle = traktSubtitle,
                                 value = traktValue,
-                                valueColor = if (traktSession.isConnected) {
-                                    ApertureColors.ErrorRed
-                                } else {
-                                    ApertureColors.AccentWhite
-                                },
+                                valueColor = ApertureColors.AccentWhite,
                                 leadingSlot = {
                                     Image(
                                         painter = painterResource(R.drawable.ic_trakt_logo),
@@ -631,18 +623,7 @@ fun SettingsScreen(
                                     )
                                 },
                                 onClick = {
-                                    when {
-                                        traktSession.isConnected -> {
-                                            viewModel.disconnectTrakt()
-                                            statusBanner = "Disconnected Trakt"
-                                        }
-                                        traktSession.isConfigured && !traktSession.isSigningIn -> {
-                                            viewModel.connectTrakt(context)
-                                        }
-                                        !traktSession.isConfigured -> {
-                                            statusBanner = "Trakt is not available in this build"
-                                        }
-                                    }
+                                    showTraktDialog = true
                                 },
                                 modifier = Modifier.testTag("settings_trakt_connect"),
                             )
@@ -650,9 +631,10 @@ fun SettingsScreen(
                                 icon = Icons.Rounded.AccountCircle,
                                 title = "MDBList",
                                 subtitle = when {
+                                    !trackerSyncStatus["mdblist"].isNullOrBlank() -> trackerSyncStatus["mdblist"]!!
                                     mdblistSession.isConnected && mdblistSession.username.isNotBlank() ->
-                                        "@${mdblistSession.username} · Browse watchlist & lists"
-                                    mdblistSession.isConnected -> "Browse your watchlist & custom lists"
+                                        "@${mdblistSession.username} · Watch history, watching & lists"
+                                    mdblistSession.isConnected -> "Watch history, watching & lists synced"
                                     else -> "PKCE, TV Device Code, or API Key"
                                 },
                                 value = if (mdblistSession.isConnected) "Open" else "Connect",
@@ -1249,6 +1231,9 @@ fun SettingsScreen(
     if (showMdblistDialog) {
         MdblistDialog(
             session = mdblistSession,
+            syncStatus = trackerSyncStatus["mdblist"],
+            isSyncing = "mdblist" in trackerSyncing,
+            onSyncNow = viewModel::syncMdblistNow,
             watchlist = mdblistWatchlist,
             userLists = mdblistUserLists,
             topLists = mdblistTopLists,
@@ -1273,6 +1258,21 @@ fun SettingsScreen(
                 onOpenMdblistQuery(item.title)
             },
             onDismiss = { showMdblistDialog = false },
+        )
+    }
+
+    if (showTraktDialog) {
+        TraktDialog(
+            session = traktSession,
+            syncStatus = trackerSyncStatus["trakt"],
+            isSyncing = "trakt" in trackerSyncing,
+            onSyncNow = viewModel::syncTraktNow,
+            onConnect = { viewModel.connectTrakt(context) },
+            onDisconnect = {
+                viewModel.disconnectTrakt()
+                statusBanner = "Disconnected Trakt"
+            },
+            onDismiss = { showTraktDialog = false },
         )
     }
 
