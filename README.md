@@ -79,6 +79,10 @@
 </p>
 
 <p align="center">
+  <img src="assets/readme/screenshots_tv.png" width="100%" alt="Android TV & Google TV Home Showcase" />
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/divider-dark.svg" />
     <img src="assets/readme/divider-light.svg" alt="" width="100%" />
