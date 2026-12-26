@@ -98,6 +98,7 @@ import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.RoundIconButton
 import com.aperture.app.ui.components.StatusBarScrim
+import com.aperture.app.ui.components.TvEpisodeCard
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.shareTitle
 import com.aperture.app.ui.screens.addon.nextUnwatchedEpisode
@@ -701,6 +702,46 @@ fun DetailsScreen(
                             }
                         }
 
+                        if (isTv) {
+                            item(key = "details_episodes_tv_row", contentType = "tv_episode_row") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("details_episodes_tv_row"),
+                                ) {
+                                    items(
+                                        items = displayedEpisodes,
+                                        key = { "tv_s${currentSeason.seasonNumber}_e$it" },
+                                        contentType = { "tv_episode_card" },
+                                    ) { epNum ->
+                                        LaunchedEffect(epNum) {
+                                            viewModel.ensureEpisodeMetadataForEpisode(currentSeason.seasonNumber, epNum)
+                                        }
+                                        val epProgress = episodeProgressList.firstOrNull {
+                                            it.season == currentSeason.seasonNumber && it.episode == epNum
+                                        }
+                                        val epMeta = seasonEpisodeMeta[epNum]
+                                        val epTitle = epMeta?.title?.takeIf {
+                                            it.isNotBlank() && !it.equals("Episode $epNum", ignoreCase = true)
+                                        } ?: "Episode $epNum"
+                                        TvEpisodeCard(
+                                            seasonNumber = currentSeason.seasonNumber,
+                                            episodeNumber = epNum,
+                                            episodeName = epTitle,
+                                            thumbnailUrl = epMeta?.thumbnailUrl.orEmpty().ifBlank { item.backdropUrl },
+                                            progress = epProgress?.takeIf { it.durationMs > 0 }?.let { it.positionMs.toFloat() / it.durationMs } ?: 0f,
+                                            watched = epProgress?.completed == true,
+                                            current = state.selectedEpisode == epNum,
+                                            enabled = !state.isResolvingSources,
+                                            onClick = { launchEpisode(epNum) },
+                                            modifier = Modifier.testTag("episode_card_$epNum"),
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
                         items(displayedEpisodes, key = { "s${currentSeason.seasonNumber}_e$it" }) { epNum ->
                             LaunchedEffect(epNum) {
                                 viewModel.ensureEpisodeMetadataForEpisode(currentSeason.seasonNumber, epNum)
@@ -746,6 +787,7 @@ fun DetailsScreen(
                                     .padding(horizontal = 12.dp)
                                     .testTag("episode_card_$epNum"),
                             )
+                        }
                         }
                     }
 
