@@ -99,6 +99,8 @@ All three tracker integrations are grouped under **Settings → Accounts &amp; s
 | **SIMKL** | Supported | PKCE (Mobile) &amp; TV PIN Code (TV) | Continue Watching, Watching, Plan to Watch, Recently Watched, On Hold, Dropped, Best &amp; Trending Movies/TV/Anime |
 | **Trakt.tv** | **Beta** *(pending production verification)* | OAuth 2.0 PKCE | Watch History, Currently Watching, Watch Later, Favorites/Likes, Collection, Rated, Recommendations, Custom Lists &amp; Trending |
 
+<sub>Aperture uses Trakt but is not endorsed or certified by Trakt.</sub>
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/divider-dark.svg" />
