@@ -34,11 +34,10 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
 private val Context.mdblistStore: DataStore<Preferences> by preferencesDataStore(name = "aperture_mdblist")
 
@@ -178,8 +177,9 @@ class MdblistAuthRepository @Inject constructor(
                 deviceVerificationUrl = null,
                 errorMessage = null,
             )
-            val body = """{"client_id":"$CLIENT_ID"}"""
-                .toRequestBody("application/json".toMediaType())
+            val body = FormBody.Builder()
+                .add("client_id", CLIENT_ID)
+                .build()
             val req = Request.Builder()
                 .url(DEVICE_CODE_URL)
                 .post(body)
@@ -219,8 +219,12 @@ class MdblistAuthRepository @Inject constructor(
             val deadline = System.currentTimeMillis() + codeResp.expiresInSeconds.coerceIn(60, 900) * 1000L
             while (System.currentTimeMillis() < deadline) {
                 delay(intervalMs)
-                val pollBody = """{"client_id":"$CLIENT_ID","code":"${codeResp.deviceCode}","grant_type":"urn:ietf:params:oauth:grant-type:device_code"}"""
-                    .toRequestBody("application/json".toMediaType())
+                val pollBody = FormBody.Builder()
+                    .add("client_id", CLIENT_ID)
+                    .add("device_code", codeResp.deviceCode)
+                    .add("code", codeResp.deviceCode)
+                    .add("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
+                    .build()
                 val pollReq = Request.Builder().url(TOKEN_URL).post(pollBody).build()
                 val outcome = runCatching {
                     okHttpClient.newCall(pollReq).execute().use { resp ->
@@ -347,18 +351,18 @@ class MdblistAuthRepository @Inject constructor(
     }
 
     private suspend fun exchangeCodeForToken(code: String, verifier: String) {
-        val payload = json.encodeToString(
-            MdblistTokenRequest(
-                clientId = CLIENT_ID,
-                grantType = "authorization_code",
-                code = code,
-                redirectUri = REDIRECT_URI,
-                codeVerifier = verifier.takeIf { it.isNotBlank() },
-            ),
-        )
+        val formBuilder = FormBody.Builder()
+            .add("client_id", CLIENT_ID)
+            .add("grant_type", "authorization_code")
+            .add("code", code)
+            .add("redirect_uri", REDIRECT_URI)
+        if (verifier.isNotBlank()) {
+            formBuilder.add("code_verifier", verifier)
+        }
         val req = Request.Builder()
             .url(TOKEN_URL)
-            .post(payload.toRequestBody("application/json".toMediaType()))
+            .header("Accept", "application/json")
+            .post(formBuilder.build())
             .build()
         val outcome = runCatching {
             okHttpClient.newCall(req).execute().use { resp ->
@@ -462,16 +466,15 @@ class MdblistAuthRepository @Inject constructor(
     }
 
     private fun refreshAccessToken(refreshToken: String): MdblistTokenResponse? = try {
-        val payload = json.encodeToString(
-            MdblistTokenRequest(
-                clientId = CLIENT_ID,
-                grantType = "refresh_token",
-                refreshToken = refreshToken,
-            ),
-        )
+        val formBody = FormBody.Builder()
+            .add("client_id", CLIENT_ID)
+            .add("grant_type", "refresh_token")
+            .add("refresh_token", refreshToken)
+            .build()
         val req = Request.Builder()
             .url(TOKEN_URL)
-            .post(payload.toRequestBody("application/json".toMediaType()))
+            .header("Accept", "application/json")
+            .post(formBody)
             .build()
         okHttpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return null
