@@ -179,6 +179,7 @@ fun AddonBrowserScreen(
             state.isVirtualAniListCatalog ||
                 state.isVirtualMdblistCatalog ||
                 state.isVirtualTraktCatalog ||
+                state.isVirtualSimklCatalog ||
                 (state.addon != null && state.addon!!.isEnabled)
             )
         if (!ready) return@LaunchedEffect
@@ -239,6 +240,7 @@ fun AddonBrowserScreen(
                 baseName
             }
         }
+        state.isVirtualSimklCatalog -> "SIMKL • Movies, TV & Anime"
         state.isVirtualTraktCatalog -> "Trakt • Movies & TV"
         state.isVirtualMdblistCatalog -> "MDBList • Movies & TV"
         state.isVirtualAniListCatalog && state.isMangaCatalog -> "AniList • Manga"
@@ -264,7 +266,7 @@ fun AddonBrowserScreen(
                 )
             }
 
-            !state.isVirtualAniListCatalog && !state.isVirtualMdblistCatalog && !state.isVirtualTraktCatalog && state.addon == null -> {
+            !state.isVirtualAniListCatalog && !state.isVirtualMdblistCatalog && !state.isVirtualTraktCatalog && !state.isVirtualSimklCatalog && state.addon == null -> {
                 if (!isHostedInHome) {
                     BackHandler(onBack = onBack)
                 }
@@ -312,6 +314,7 @@ fun AddonBrowserScreen(
                 AddonDetailView(
                     addonName = activeManifest?.name
                         ?: when {
+                            state.isVirtualSimklCatalog -> "SIMKL"
                             state.isVirtualTraktCatalog -> "Trakt"
                             state.isVirtualMdblistCatalog -> "MDBList"
                             state.isMangaCatalog -> "AniList Manga"
@@ -319,6 +322,7 @@ fun AddonBrowserScreen(
                         },
                     ecosystemLabel = activeManifest?.resolvedEcosystem?.displayName
                         ?: when {
+                            state.isVirtualSimklCatalog -> "SIMKL"
                             state.isVirtualTraktCatalog -> "Trakt"
                             state.isVirtualMdblistCatalog -> "MDBList"
                             else -> "AniList"
@@ -361,7 +365,7 @@ fun AddonBrowserScreen(
                     availableSourceResults = state.availableSourceResults,
                     sourcesError = state.sourcesError,
                     onOpenSourcesForEpisode = { epNum ->
-                        if (state.isVirtualTraktCatalog || state.isVirtualMdblistCatalog || (state.isVirtualAniListCatalog && !state.isMangaCatalog)) {
+                        if (state.isVirtualSimklCatalog || state.isVirtualTraktCatalog || state.isVirtualMdblistCatalog || (state.isVirtualAniListCatalog && !state.isMangaCatalog)) {
                             viewModel.openStreamPickerForPlay(
                                 item = item,
                                 season = state.selectedSeason,
@@ -377,7 +381,7 @@ fun AddonBrowserScreen(
                         if (sNum != state.selectedSeason) {
                             viewModel.selectSeason(sNum)
                         }
-                        if (state.isVirtualTraktCatalog || state.isVirtualMdblistCatalog || (state.isVirtualAniListCatalog && !state.isMangaCatalog)) {
+                        if (state.isVirtualSimklCatalog || state.isVirtualTraktCatalog || state.isVirtualMdblistCatalog || (state.isVirtualAniListCatalog && !state.isMangaCatalog)) {
                             viewModel.openStreamPickerForPlay(
                                 item = item,
                                 season = sNum,
@@ -430,7 +434,7 @@ fun AddonBrowserScreen(
                                 onLaunchMangaReader = onLaunchMangaReader,
                                 onLaunchNovelReader = onLaunchNovelReader,
                             )
-                        } else if (state.isVirtualTraktCatalog || state.isVirtualMdblistCatalog || (state.isVirtualAniListCatalog && !state.isMangaCatalog)) {
+                        } else if (state.isVirtualSimklCatalog || state.isVirtualTraktCatalog || state.isVirtualMdblistCatalog || (state.isVirtualAniListCatalog && !state.isMangaCatalog)) {
                             viewModel.openStreamPickerForPlay(
                                 item = item,
                                 season = state.selectedSeason,
@@ -461,7 +465,7 @@ fun AddonBrowserScreen(
                                 onLaunchMangaReader = onLaunchMangaReader,
                                 onLaunchNovelReader = onLaunchNovelReader,
                             )
-                        } else if (state.isVirtualTraktCatalog || state.isVirtualMdblistCatalog || (state.isVirtualAniListCatalog && !state.isMangaCatalog)) {
+                        } else if (state.isVirtualSimklCatalog || state.isVirtualTraktCatalog || state.isVirtualMdblistCatalog || (state.isVirtualAniListCatalog && !state.isMangaCatalog)) {
                             viewModel.openStreamPickerForPlay(
                                 item = item,
                                 season = sNum,
@@ -575,7 +579,7 @@ fun AddonBrowserScreen(
                             }
                         },
                         onQuickPlay = { item ->
-                            if (state.isVirtualTraktCatalog || state.isVirtualMdblistCatalog || (state.isVirtualAniListCatalog && !state.isMangaCatalog)) {
+                            if (state.isVirtualSimklCatalog || state.isVirtualTraktCatalog || state.isVirtualMdblistCatalog || (state.isVirtualAniListCatalog && !state.isMangaCatalog)) {
                                 viewModel.openStreamPickerForPlay(
                                     item = item,
                                     season = 1,
