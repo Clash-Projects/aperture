@@ -1691,6 +1691,7 @@ internal fun SettingsValueRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     valueColor: Color = Color.Unspecified,
+    leadingSlot: (@Composable () -> Unit)? = null,
 ) {
     val resolvedValueColor = valueColor.takeOrElse { ApertureColors.TextSecondary }
     Row(
@@ -1710,7 +1711,7 @@ internal fun SettingsValueRow(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SettingsLeadingIcon(icon)
+        if (leadingSlot != null) leadingSlot() else SettingsLeadingIcon(icon)
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = ApertureColors.TextPrimary)
             if (!subtitle.isNullOrBlank()) {
