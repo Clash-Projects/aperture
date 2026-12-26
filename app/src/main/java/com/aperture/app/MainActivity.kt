@@ -32,6 +32,7 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.data.cloud.AccountRepository
+import com.aperture.app.data.tracker.MdblistAuthRepository
 import com.aperture.app.data.tracker.TraktAuthRepository
 import com.aperture.app.data.tracker.TraktHistorySync
 import com.aperture.app.data.update.AppUpdateChecker
@@ -76,6 +77,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var traktAuthRepository: TraktAuthRepository
 
+    @Inject
+    lateinit var mdblistAuthRepository: MdblistAuthRepository
+
     // Starts listening for finished titles as soon as it is created.
     @Inject
     lateinit var traktHistorySync: TraktHistorySync
@@ -86,6 +90,8 @@ class MainActivity : ComponentActivity() {
         val data = intent?.data ?: return
         if (data.scheme == "aperture" && data.host == "open") {
             requestedTab.value = TopDestination.entries.firstOrNull { it.name.equals(data.lastPathSegment, ignoreCase = true) }
+        } else if (data.scheme == "aperture" && data.host == MdblistAuthRepository.REDIRECT_HOST) {
+            mdblistAuthRepository.handleAuthIntent(intent)
         } else {
             traktAuthRepository.handleAuthRedirect(data)
         }
