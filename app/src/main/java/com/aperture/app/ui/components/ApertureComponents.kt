@@ -153,10 +153,15 @@ fun TvCornerNavMenuButton(
     var expanded by remember { mutableStateOf(false) }
     var pillFocused by remember { mutableStateOf(false) }
     var suppressAutoOpen by remember { mutableStateOf(false) }
+    var allowAutoOpen by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val homeRequester = remember { FocusRequester() }
     val savedRequester = remember { FocusRequester() }
     val settingsRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(700L)
+        allowAutoOpen = true
+    }
     val pillScale by animateFloatAsState(
         targetValue = if (pillFocused || expanded) 1.10f else 1f,
         animationSpec = spring(
@@ -188,7 +193,7 @@ fun TvCornerNavMenuButton(
                     if (isNowFocused && !pillFocused) {
                         if (suppressAutoOpen) {
                             suppressAutoOpen = false
-                        } else if (!expanded) {
+                        } else if (allowAutoOpen && !expanded) {
                             expanded = true
                         }
                     } else if (!isNowFocused && !expanded) {
