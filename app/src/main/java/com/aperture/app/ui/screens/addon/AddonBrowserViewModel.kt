@@ -47,6 +47,7 @@ import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.provider.JsReadingBridge
 import com.aperture.app.data.provider.PlaybackProviderManager
 import com.aperture.app.data.tracker.MdblistClient
+import com.aperture.app.data.tracker.SimklClient
 import com.aperture.app.data.tracker.TraktClient
 import com.aperture.app.ui.navigation.MangaReaderPayload
 import com.aperture.app.ui.navigation.NovelReaderPayload
@@ -121,6 +122,7 @@ data class AddonBrowserUiState(
     val isVirtualAniListCatalog: Boolean = false,
     val isVirtualMdblistCatalog: Boolean = false,
     val isVirtualTraktCatalog: Boolean = false,
+    val isVirtualSimklCatalog: Boolean = false,
     val isMangaCatalog: Boolean = false,
     val isInstalling: Boolean = false,
     val installError: String? = null,
@@ -252,6 +254,7 @@ class AddonBrowserViewModel @Inject constructor(
     private val aniListMetadataClient: AniListMetadataClient,
     private val mdblistClient: MdblistClient,
     private val traktClient: TraktClient,
+    private val simklClient: SimklClient,
     private val mediaRepository: MediaRepository,
     private val episodeMetadataRepository: EpisodeMetadataRepository,
     private val libraryRepository: LibraryRepository,
@@ -571,6 +574,8 @@ class AddonBrowserViewModel @Inject constructor(
                         loadVirtualMdblistFeed(forceRefresh = true)
                     } else if (nsfwChanged && currentState.isVirtualTraktCatalog) {
                         loadVirtualTraktFeed(forceRefresh = true)
+                    } else if (nsfwChanged && currentState.isVirtualSimklCatalog) {
+                        loadVirtualSimklFeed(forceRefresh = true)
                     } else if (nsfwChanged && currentAddon != null && currentAddon.isEnabled) {
                         aniListMetaCache.clear()
                         loadFeed(currentAddon.manifest, forceRefresh = true)
@@ -581,6 +586,29 @@ class AddonBrowserViewModel @Inject constructor(
             combine(targetAddonId, addonRepository.addons) { currentId, list ->
                 currentId to list
             }.collect { (currentId, list) ->
+                val isVirtualSimkl = AddonHubConfig.isBuiltInSimklCatalog(currentId)
+                if (isVirtualSimkl) {
+                    _uiState.update {
+                        it.copy(
+                            addonId = currentId,
+                            hasLoadedAddons = true,
+                            addon = null,
+                            useAniListCatalog = false,
+                            isStremioAddon = false,
+                            isVirtualAniListCatalog = false,
+                            isVirtualMdblistCatalog = false,
+                            isVirtualTraktCatalog = false,
+                            isVirtualSimklCatalog = true,
+                            isMangaCatalog = false,
+                        )
+                    }
+                    if (loadedFeedForAddonId != currentId) {
+                        loadedFeedForAddonId = currentId
+                        loadVirtualSimklFeed(forceRefresh = false)
+                    }
+                    return@collect
+                }
+
                 val isVirtualTrakt = AddonHubConfig.isBuiltInTraktCatalog(currentId)
                 if (isVirtualTrakt) {
                     _uiState.update {
@@ -780,6 +808,10 @@ class AddonBrowserViewModel @Inject constructor(
             loadVirtualTraktFeed(forceRefresh = true)
             return
         }
+        if (state.isVirtualSimklCatalog) {
+            loadVirtualSimklFeed(forceRefresh = true)
+            return
+        }
         if (state.isVirtualAniListCatalog) {
             val mediaType = if (state.isMangaCatalog) AniListMediaType.MANGA else AniListMediaType.ANIME
             loadVirtualAniListFeed(mediaType = mediaType, forceRefresh = true)
@@ -787,6 +819,46 @@ class AddonBrowserViewModel @Inject constructor(
         }
         val manifest = state.addon?.manifest ?: return
         loadFeed(manifest, forceRefresh = true)
+    }
+
+    private fun loadVirtualSimklFeed(forceRefresh: Boolean) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    useAniListCatalog = false,
+                    isStremioAddon = false,
+                    isVirtualAniListCatalog = false,
+                    isVirtualMdblistCatalog = false,
+                    isVirtualTraktCatalog = false,
+                    isVirtualSimklCatalog = true,
+                    isMangaCatalog = false,
+                    isLoadingFeed = !forceRefresh && it.sections.isEmpty(),
+                    isRefreshing = forceRefresh,
+                    feedError = null,
+                )
+            }
+            simklClient.fetchHomeFeed()
+                .onSuccess { (banners, sections) ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingFeed = false,
+                            isRefreshing = false,
+                            featuredBanners = banners,
+                            sections = sections,
+                            feedError = null,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingFeed = false,
+                            isRefreshing = false,
+                            feedError = err.message ?: "Unable to load SIMKL feed.",
+                        )
+                    }
+                }
+        }
     }
 
     private fun loadVirtualTraktFeed(forceRefresh: Boolean) {
@@ -1624,6 +1696,38 @@ class AddonBrowserViewModel @Inject constructor(
 
     private fun runSearchPage(query: String, page: Int, append: Boolean) {
         val stateSnap = _uiState.value
+        if (stateSnap.isVirtualSimklCatalog) {
+            viewModelScope.launch {
+                _uiState.update {
+                    it.copy(
+                        isSearching = true,
+                        hasSearched = true,
+                        searchError = null,
+                    )
+                }
+                simklClient.search(query)
+                    .onSuccess { items ->
+                        _uiState.update {
+                            it.copy(
+                                isSearching = false,
+                                searchResults = items,
+                                searchHasNextPage = false,
+                                searchError = if (items.isEmpty()) "No titles found on SIMKL." else null,
+                            )
+                        }
+                    }
+                    .onFailure { err ->
+                        _uiState.update {
+                            it.copy(
+                                isSearching = false,
+                                searchResults = emptyList(),
+                                searchError = err.message ?: "SIMKL search failed.",
+                            )
+                        }
+                    }
+            }
+            return
+        }
         if (stateSnap.isVirtualTraktCatalog) {
             viewModelScope.launch {
                 _uiState.update {
@@ -2166,7 +2270,8 @@ class AddonBrowserViewModel @Inject constructor(
         val manifest = stateSnap.addon?.manifest
         val isVirtualMdblist = stateSnap.isVirtualMdblistCatalog
         val isVirtualTrakt = stateSnap.isVirtualTraktCatalog
-        val isVirtual = stateSnap.isVirtualAniListCatalog || isVirtualMdblist || isVirtualTrakt
+        val isVirtualSimkl = stateSnap.isVirtualSimklCatalog
+        val isVirtual = stateSnap.isVirtualAniListCatalog || isVirtualMdblist || isVirtualTrakt || isVirtualSimkl
         if (manifest == null && !isVirtual) return
         if (seedMeta != null) {
             aniListMetaCache[item.id] = seedMeta
@@ -2221,6 +2326,20 @@ class AddonBrowserViewModel @Inject constructor(
         observeDownloadsForSubject(item.id)
 
         viewModelScope.launch {
+            if (isVirtualSimkl) {
+                // Keep SIMKL detail view strictly on SIMKL metadata only.
+                val enriched = simklClient.fetchMediaDetail(item).getOrDefault(item)
+                if (_uiState.value.selectedItem?.id == item.id) {
+                    _uiState.update {
+                        it.copy(
+                            selectedItem = enriched,
+                            isLoadingDetail = false,
+                            matchStatus = AddonMatchStatus.MATCHED,
+                        )
+                    }
+                }
+                return@launch
+            }
             if (isVirtualTrakt) {
                 // Keep Trakt detail view strictly on Trakt metadata only.
                 val enriched = traktClient.fetchMediaDetail(item).getOrDefault(item)
