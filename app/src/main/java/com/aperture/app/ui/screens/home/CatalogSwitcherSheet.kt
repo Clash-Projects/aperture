@@ -135,6 +135,7 @@ internal fun CatalogSwitcherSheet(
         when (homeCatalogMode) {
             AddonHubConfig.ANILIST_ANIME_CATALOG_ID -> AddonContentCategory.ANIME
             AddonHubConfig.ANILIST_MANGA_CATALOG_ID -> AddonContentCategory.MANGA
+            AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID -> AddonContentCategory.MOVIES_TV
             else -> installedAddons.firstOrNull { it.manifest.id == activeHomeAddonId }
                 ?.manifest
                 ?.supportedCategories()
@@ -155,6 +156,7 @@ internal fun CatalogSwitcherSheet(
         when (homeCatalogMode) {
             AddonHubConfig.ANILIST_ANIME_CATALOG_ID -> "Active · AniList Anime"
             AddonHubConfig.ANILIST_MANGA_CATALOG_ID -> "Active · AniList Manga"
+            AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID -> "Active · MDBList Movies & TV"
             else -> installedAddons.firstOrNull { it.manifest.id == activeHomeAddonId }
                 ?.let { "Active · ${AddonHubConfig.displayNameFor(it.manifest)}" }
                 ?: "Pick a catalog or connected addon"
@@ -278,6 +280,23 @@ internal fun CatalogSwitcherSheet(
                         .padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    // Built-in MDBList Catalog for Movies & TV
+                    if (currentCategory == AddonContentCategory.MOVIES_TV) {
+                        val isActiveCatalog = homeCatalogMode == AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID
+                        BuiltInCatalogRow(
+                            title = "MDBList · Movies & TV",
+                            subtitle = if (isActiveCatalog) {
+                                "Active on Home · Watchlist, custom lists & search"
+                            } else {
+                                "Sign in via Settings → MDBList · Streams with your addons"
+                            },
+                            icon = Icons.Rounded.LiveTv,
+                            isActive = isActiveCatalog,
+                            onClick = { onSelectCatalogMode(AddonHubConfig.MDBLIST_MOVIES_TV_CATALOG_ID) },
+                            modifier = Modifier.testTag("catalog_loader_mdblist_movies_tv"),
+                        )
+                    }
+
                     // Built-in AniList Catalog for Anime & Manga
                     if (currentCategory == AddonContentCategory.ANIME || currentCategory == AddonContentCategory.MANGA) {
                         val isAnime = currentCategory == AddonContentCategory.ANIME
