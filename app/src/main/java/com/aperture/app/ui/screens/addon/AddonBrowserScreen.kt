@@ -650,13 +650,16 @@ private fun NativeAddonHomeContent(
             modifier = Modifier.fillMaxSize(),
         ) {
             val listState = rememberLazyListState()
+            val filteredRows = remember(state.filteredItems, gridColumns) {
+                state.filteredItems.chunked(gridColumns)
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = if (isHostedInHome) 114.dp else 36.dp),
                 verticalArrangement = Arrangement.spacedBy(if (isTv) 10.dp else 22.dp),
             ) {
-            item(key = "addon_hero") {
+            item(key = "addon_hero", contentType = "hero") {
                 val topBar = @Composable {
                     if (isHostedInHome && !state.isSearchActive) {
                         HomeTopBar(
@@ -901,10 +904,10 @@ private fun NativeAddonHomeContent(
                             )
                         }
                     } else {
-                        val rows = state.filteredItems.chunked(gridColumns)
                         itemsIndexed(
-                            items = rows,
+                            items = filteredRows,
                             key = { idx, row -> "filter_row_${state.selectedFilter}_${idx}_${row.firstOrNull()?.id.orEmpty()}" },
+                            contentType = { _, _ -> "media_poster_row" },
                         ) { _, rowItems ->
                             PosterGridRow(rowItems, columns = gridColumns, onItemClick = onOpenItem)
                         }
