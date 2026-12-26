@@ -52,6 +52,8 @@ import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -64,6 +66,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,9 +74,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -81,6 +90,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -98,6 +108,8 @@ import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.PillButton
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.aperturePressScale
+import com.aperture.app.ui.components.tvDpadVerticalFocusExit
+import kotlinx.coroutines.yield
 import com.aperture.app.ui.screens.settings.ecosystemAccentColor
 import com.aperture.app.ui.theme.ApertureColors
 import com.aperture.app.ui.theme.ApertureMotion
@@ -290,39 +302,101 @@ internal fun CatalogSwitcherSheet(
                     }
 
                     if (totalProviderCount > 6) {
-                        OutlinedTextField(
-                            value = providerSearchQuery,
-                            onValueChange = { providerSearchQuery = it },
-                            placeholder = {
-                                Text(
-                                    "Filter providers...",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = ApertureColors.TextTertiary,
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = null,
-                                    tint = ApertureColors.TextTertiary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = ApertureColors.SurfaceDark,
-                                unfocusedContainerColor = ApertureColors.SurfaceDark,
-                                focusedBorderColor = ApertureColors.AccentWhite.copy(alpha = 0.6f),
-                                unfocusedBorderColor = Color.Transparent,
-                                focusedTextColor = ApertureColors.TextPrimary,
-                                unfocusedTextColor = ApertureColors.TextPrimary,
-                                cursorColor = ApertureColors.AccentWhite,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .apertureFocusRing(shape = RoundedCornerShape(16.dp), borderWidth = 2.dp),
-                        )
+                        var isProviderSearchEditing by remember { mutableStateOf(false) }
+                        val providerSearchFocusRequester = remember { FocusRequester() }
+                        val focusManager = LocalFocusManager.current
+                        val keyboard = LocalSoftwareKeyboardController.current
+                        LaunchedEffect(isProviderSearchEditing) {
+                            if (isTvSheet && isProviderSearchEditing) {
+                                yield()
+                                runCatching { providerSearchFocusRequester.requestFocus() }
+                                keyboard?.show()
+                            }
+                        }
+                        if (isTvSheet && !isProviderSearchEditing) {
+                            Surface(
+                                onClick = { isProviderSearchEditing = true },
+                                shape = RoundedCornerShape(16.dp),
+                                color = ApertureColors.SurfaceDark,
+                                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.16f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .apertureFocusRing(shape = RoundedCornerShape(16.dp), borderWidth = 2.dp)
+                                    .testTag("catalog_switcher_provider_search_pill"),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = "Filter providers",
+                                        tint = ApertureColors.TextTertiary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = providerSearchQuery.ifBlank { "Filter providers... (Press OK)" },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (providerSearchQuery.isBlank()) ApertureColors.TextTertiary else ApertureColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        } else {
+                            OutlinedTextField(
+                                value = providerSearchQuery,
+                                onValueChange = { providerSearchQuery = it },
+                                placeholder = {
+                                    Text(
+                                        "Filter providers...",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = ApertureColors.TextTertiary,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        tint = ApertureColors.TextTertiary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
+                                        keyboard?.hide()
+                                        if (isTvSheet) isProviderSearchEditing = false
+                                        focusManager.moveFocus(FocusDirection.Down)
+                                    },
+                                ),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = ApertureColors.SurfaceDark,
+                                    unfocusedContainerColor = ApertureColors.SurfaceDark,
+                                    focusedBorderColor = ApertureColors.AccentWhite.copy(alpha = 0.6f),
+                                    unfocusedBorderColor = Color.Transparent,
+                                    focusedTextColor = ApertureColors.TextPrimary,
+                                    unfocusedTextColor = ApertureColors.TextPrimary,
+                                    cursorColor = ApertureColors.AccentWhite,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(providerSearchFocusRequester)
+                                    .onFocusChanged { focusState ->
+                                        if (isTvSheet && isProviderSearchEditing && !focusState.isFocused && !focusState.hasFocus) {
+                                            isProviderSearchEditing = false
+                                        }
+                                    }
+                                    .tvDpadVerticalFocusExit()
+                                    .apertureFocusRing(shape = RoundedCornerShape(16.dp), borderWidth = 2.dp),
+                            )
+                        }
                     }
 
                     if (listForCat.isEmpty()) {
