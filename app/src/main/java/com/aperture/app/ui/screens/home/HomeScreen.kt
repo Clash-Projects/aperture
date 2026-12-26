@@ -478,43 +478,9 @@ fun HomeScreen(
                             }
                         }
 
-                        // Specific Content / Genre Filter Strip (long-press any chip except All to hide)
-                        item(key = "category_filter_bar") {
-                            if (isTv) {
-                                FlowRow(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp)
-                                        .focusGroup(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    visibleFilterChips.forEach { chip ->
-                                        val selected = uiState.selectedFilter == chip
-                                        val hide = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            pendingHideCategory = chip
-                                        }
-                                        ApertureChip(
-                                            label = chip,
-                                            selected = selected,
-                                            onClick = { viewModel.selectFilter(tabId, chip) },
-                                            onLongClick = hide.takeIf { chip != "All" },
-                                            onLongClickLabel = "Hide $chip",
-                                            modifier = Modifier.testTag("home_filter_chip_${chip.lowercase()}"),
-                                        )
-                                    }
-                                    if (hiddenCategories.isNotEmpty()) {
-                                        ApertureChip(
-                                            label = "Hidden (${hiddenCategories.size})",
-                                            selected = false,
-                                            onClick = { showHiddenCategoriesDialog = true },
-                                            icon = Icons.Rounded.VisibilityOff,
-                                            modifier = Modifier.testTag("home_filter_manage_hidden_chip"),
-                                        )
-                                    }
-                                }
-                            } else {
+                // Specific Content / Genre Filter Strip (hidden on TV — all sections show vertically below the hero)
+                        if (!isTv) {
+                            item(key = "category_filter_bar") {
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = 20.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
