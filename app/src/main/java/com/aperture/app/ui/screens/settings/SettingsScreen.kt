@@ -305,6 +305,19 @@ fun SettingsScreen(
             else -> "Unavailable"
         }
 
+        val connectedAccountsCount = listOf(
+            accountSession.signedIn,
+            traktSession.isConnected,
+            mdblistSession.isConnected,
+            simklSession.isConnected,
+        ).count { it }
+        val connectedNames = listOfNotNull(
+            if (accountSession.signedIn) "Aperture" else null,
+            if (traktSession.isConnected) "Trakt" else null,
+            if (mdblistSession.isConnected) "MDBList" else null,
+            if (simklSession.isConnected) "SIMKL" else null,
+        )
+
         val hubGroups = buildList {
             add(
                 HubGroupSpec(
@@ -312,15 +325,15 @@ fun SettingsScreen(
                     tagTitle = "Account",
                     items = listOf(
                         HubBoxSpec(
-                            title = "Account and profiles",
-                            summary = if (accountSession.signedIn) {
-                                accountSession.effectiveDisplayName
+                            title = "Accounts & sync",
+                            summary = if (connectedNames.isNotEmpty()) {
+                                "${connectedNames.joinToString(", ")} · Tap to manage all 4 logins"
                             } else {
-                                "Sign in to sync across devices"
+                                "Aperture, Trakt, MDBList & SIMKL sign-in"
                             },
                             icon = Icons.Rounded.AccountCircle,
                             testTag = "settings_box_account",
-                            trailingValue = if (accountSession.signedIn) "Signed in" else null,
+                            trailingValue = "$connectedAccountsCount/4 connected",
                             leadingSlot = if (accountSession.signedIn) {
                                 {
                                     ProfileAvatar(
@@ -336,82 +349,6 @@ fun SettingsScreen(
                                 null
                             },
                             onClick = { activeMenu = SettingsSubMenu.ACCOUNT },
-                        ),
-                        HubBoxSpec(
-                            title = "Trakt.tv",
-                            summary = traktHubSummary,
-                            icon = Icons.Rounded.Sync,
-                            testTag = "settings_hub_trakt",
-                            trailingValue = traktHubValue,
-                            trailingValueColor = if (traktSession.isConnected) {
-                                ApertureColors.AccentWhite
-                            } else {
-                                ApertureColors.TextSecondary
-                            },
-                            leadingSlot = {
-                                Image(
-                                    painter = painterResource(R.drawable.ic_trakt_logo),
-                                    contentDescription = "Trakt.tv",
-                                    modifier = Modifier.size(34.dp).clip(CircleShape),
-                                )
-                            },
-                            onClick = {
-                                showTraktDialog = true
-                            },
-                        ),
-                        HubBoxSpec(
-                            title = "MDBList",
-                            summary = when {
-                                mdblistSession.errorMessage != null -> mdblistSession.errorMessage!!
-                                mdblistSession.isSigningIn -> "Completing sign-in…"
-                                mdblistSession.isConnected && mdblistSession.username.isNotBlank() ->
-                                    "@${mdblistSession.username} · Watchlist & lists"
-                                mdblistSession.isConnected -> "Connected · Watchlist & lists"
-                                else -> "Sign in for movies & TV lists, stream with addons"
-                            },
-                            icon = Icons.Rounded.Sync,
-                            testTag = "settings_hub_mdblist",
-                            trailingValue = if (mdblistSession.isConnected) "Open" else "Connect",
-                            trailingValueColor = if (mdblistSession.isConnected) {
-                                ApertureColors.AccentWhite
-                            } else {
-                                ApertureColors.TextSecondary
-                            },
-                            leadingSlot = {
-                                Image(
-                                    painter = painterResource(R.drawable.ic_mdblist_logo),
-                                    contentDescription = "MDBList",
-                                    modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)),
-                                )
-                            },
-                            onClick = { showMdblistDialog = true },
-                        ),
-                        HubBoxSpec(
-                            title = "SIMKL",
-                            summary = when {
-                                simklSession.errorMessage != null -> simklSession.errorMessage!!
-                                simklSession.isSigningIn -> "Completing sign-in…"
-                                simklSession.isConnected && simklSession.username.isNotBlank() ->
-                                    "${simklSession.username} · Watchlist & history"
-                                simklSession.isConnected -> "Connected · Watchlist & history"
-                                else -> "Sign in for movies, TV & anime sync"
-                            },
-                            icon = Icons.Rounded.Sync,
-                            testTag = "settings_hub_simkl",
-                            trailingValue = if (simklSession.isConnected) "Open" else "Connect",
-                            trailingValueColor = if (simklSession.isConnected) {
-                                ApertureColors.AccentWhite
-                            } else {
-                                ApertureColors.TextSecondary
-                            },
-                            leadingSlot = {
-                                Image(
-                                    painter = painterResource(R.drawable.ic_simkl_logo),
-                                    contentDescription = "SIMKL",
-                                    modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)),
-                                )
-                            },
-                            onClick = { showSimklDialog = true },
                         ),
                     ),
                 ),
