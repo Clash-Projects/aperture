@@ -151,10 +151,20 @@ fun TvCornerNavMenuButton(
     if (!LocalIsTv.current) return
     val navState = LocalTvNavMenu.current ?: return
     var expanded by remember { mutableStateOf(false) }
+    var pillFocused by remember { mutableStateOf(false) }
+    var suppressAutoOpen by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val homeRequester = remember { FocusRequester() }
     val savedRequester = remember { FocusRequester() }
     val settingsRequester = remember { FocusRequester() }
+    val pillScale by animateFloatAsState(
+        targetValue = if (pillFocused || expanded) 1.10f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "tv_corner_nav_pill_scale",
+    )
 
     LaunchedEffect(expanded) {
         if (expanded) {
@@ -173,19 +183,44 @@ fun TvCornerNavMenuButton(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .heightIn(min = 48.dp)
+                .onFocusChanged { focusState ->
+                    val isNowFocused = focusState.isFocused
+                    if (isNowFocused && !pillFocused) {
+                        if (suppressAutoOpen) {
+                            suppressAutoOpen = false
+                        } else if (!expanded) {
+                            expanded = true
+                        }
+                    } else if (!isNowFocused && !expanded) {
+                        suppressAutoOpen = false
+                    }
+                    pillFocused = isNowFocused
+                }
                 .clickable(
                     interactionSource = interaction,
                     indication = null,
-                    onClick = { expanded = true },
+                    onClick = { expanded = !expanded },
                 )
                 .testTag("tv_corner_nav_button"),
         ) {
             Row(
                 modifier = Modifier
-                    .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp, interactionSource = interaction)
+                    .graphicsLayer {
+                        scaleX = pillScale
+                        scaleY = pillScale
+                        shadowElevation = if (pillFocused || expanded) 12.dp.toPx() else 0f
+                        shape = CircleShape
+                        clip = false
+                    }
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.65f))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                    .background(
+                        if (pillFocused || expanded) Color(0xD91A1C24) else Color.Black.copy(alpha = 0.65f),
+                    )
+                    .border(
+                        width = 0.75.dp,
+                        color = Color.White.copy(alpha = if (pillFocused || expanded) 0.36f else 0.22f),
+                        shape = CircleShape,
+                    )
                     .heightIn(min = 40.dp)
                     .padding(start = 12.dp, end = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -216,7 +251,10 @@ fun TvCornerNavMenuButton(
 
         DropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
+            onDismissRequest = {
+                suppressAutoOpen = true
+                expanded = false
+            },
             shape = RoundedCornerShape(18.dp),
             containerColor = Color(0xFC0E0F14),
             border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.24f)),
@@ -234,13 +272,22 @@ fun TvCornerNavMenuButton(
                 val (onSelect, requester) = actionAndRequester
                 val selected = navState.currentRoute == route
                 val itemShape = RoundedCornerShape(10.dp)
+                var itemFocused by remember { mutableStateOf(false) }
+                val itemScale by animateFloatAsState(
+                    targetValue = if (itemFocused) 1.07f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                    label = "tv_nav_item_scale_$route",
+                )
                 DropdownMenuItem(
                     text = {
                         Text(
                             text = label,
                             style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) Color.White else ApertureColors.TextSecondary,
+                            fontWeight = if (selected || itemFocused) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (selected || itemFocused) Color.White else ApertureColors.TextSecondary,
                             maxLines = 1,
                         )
                     },
@@ -248,24 +295,29 @@ fun TvCornerNavMenuButton(
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
-                            tint = if (selected) Color.White else ApertureColors.TextSecondary,
+                            tint = if (selected || itemFocused) Color.White else ApertureColors.TextSecondary,
                             modifier = Modifier.size(20.dp),
                         )
                     },
                     onClick = {
+                        suppressAutoOpen = true
                         expanded = false
                         onSelect()
                     },
                     modifier = Modifier
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                         .focusRequester(requester)
-                        .apertureFocusRing(shape = itemShape, borderWidth = 2.dp)
+                        .onFocusChanged { itemFocused = it.isFocused }
+                        .graphicsLayer {
+                            scaleX = itemScale
+                            scaleY = itemScale
+                        }
                         .clip(itemShape)
                         .then(
-                            if (selected) {
-                                Modifier.background(Color.White.copy(alpha = 0.14f), itemShape)
-                            } else {
-                                Modifier
+                            when {
+                                itemFocused -> Modifier.background(Color.White.copy(alpha = 0.18f), itemShape)
+                                selected -> Modifier.background(Color.White.copy(alpha = 0.10f), itemShape)
+                                else -> Modifier
                             },
                         )
                         .testTag("tv_nav_$route"),
