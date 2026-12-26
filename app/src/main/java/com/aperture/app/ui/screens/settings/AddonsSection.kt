@@ -85,6 +85,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -94,6 +95,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -578,6 +582,14 @@ private fun ExtensionsWorkspaceContent(
     var installingProviderKey by remember { mutableStateOf<String?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val isTv = LocalIsTv.current
+    var isSearchEditing by remember { mutableStateOf(false) }
+    val searchFieldFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(isSearchEditing) {
+        if (isTv && isSearchEditing) {
+            runCatching { searchFieldFocusRequester.requestFocus() }
+        }
+    }
 
     val fileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -711,7 +723,127 @@ private fun ExtensionsWorkspaceContent(
         }
 
         // Rounded Search Bar with Inline Import File & Language Filter icons
-        OutlinedTextField(
+        // On TV, keep it a focusable pill until clicked so D-pad DOWN never triggers the soft keyboard trap.
+        if (isTv && !isSearchEditing) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusGroup(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = Color(0x66101218),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 56.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(24.dp), borderWidth = 2.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .clickable { isSearchEditing = true }
+                        .testTag("addons_search_input"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = ApertureColors.TextTertiary)
+                        Text(
+                            text = searchQuery.ifBlank { "Search addons..." },
+                            color = if (searchQuery.isBlank()) ApertureColors.TextTertiary else ApertureColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(
+                        onClick = { searchQuery = "" },
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear search",
+                            tint = ApertureColors.TextSecondary,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { runCatching { fileLauncher.launch(arrayOf("*/*")) } },
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                        .testTag("addons_inline_import_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.UploadFile,
+                        contentDescription = "Import addon file",
+                        tint = ApertureColors.TextPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Box {
+                    IconButton(
+                        onClick = { showLanguageMenu = true },
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                            .testTag("addons_inline_language_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Translate,
+                            contentDescription = "Filter by language",
+                            tint = if (selectedLanguage != null) ApertureColors.AccentWhite else ApertureColors.TextSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showLanguageMenu,
+                        onDismissRequest = { showLanguageMenu = false },
+                        containerColor = ApertureColors.CharcoalElevated,
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "All Languages",
+                                    color = if (selectedLanguage == null) ApertureColors.AccentWhite else ApertureColors.TextPrimary,
+                                    fontWeight = if (selectedLanguage == null) FontWeight.Bold else FontWeight.Normal,
+                                )
+                            },
+                            onClick = {
+                                selectedLanguage = null
+                                showLanguageMenu = false
+                            },
+                            modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+                        )
+                        availableLanguages.forEach { lang ->
+                            val isChosen = selectedLanguage.equals(lang, true)
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = displayLanguageHeading(lang),
+                                        color = if (isChosen) ApertureColors.AccentWhite else ApertureColors.TextPrimary,
+                                        fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Normal,
+                                    )
+                                },
+                                onClick = {
+                                    selectedLanguage = if (isChosen) null else lang
+                                    showLanguageMenu = false
+                                },
+                                modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        } else OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
             placeholder = {
@@ -823,6 +955,7 @@ private fun ExtensionsWorkspaceContent(
             keyboardActions = KeyboardActions(
                 onSearch = {
                     keyboard?.hide()
+                    if (isTv) isSearchEditing = false
                     focusManager.moveFocus(FocusDirection.Down)
                 },
             ),
@@ -837,6 +970,12 @@ private fun ExtensionsWorkspaceContent(
             ),
             modifier = Modifier
                 .fillMaxWidth()
+                .focusRequester(searchFieldFocusRequester)
+                .onFocusChanged { focusState ->
+                    if (isTv && isSearchEditing && !focusState.isFocused && !focusState.hasFocus) {
+                        isSearchEditing = false
+                    }
+                }
                 .tvDpadVerticalFocusExit()
                 .apertureFocusRing(shape = RoundedCornerShape(24.dp), borderWidth = 2.dp)
                 .testTag("addons_search_input"),
