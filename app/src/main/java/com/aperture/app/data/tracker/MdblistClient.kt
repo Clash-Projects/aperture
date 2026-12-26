@@ -1,11 +1,15 @@
 package com.aperture.app.data.tracker
 
 import com.aperture.app.data.logging.AppLogger
+import com.aperture.app.domain.model.HomeSection
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -40,6 +44,52 @@ class MdblistClient @Inject constructor(
     private val json: Json,
     private val appLogger: AppLogger,
 ) {
+    suspend fun fetchHomeFeed(): Result<Pair<List<MediaItem>, List<HomeSection>>> = coroutineScope {
+        val sections = mutableListOf<HomeSection>()
+        val watchlistDeferred = async { fetchWatchlist().getOrDefault(emptyList()) }
+        val userListsDeferred = async { fetchUserLists().getOrDefault(emptyList()) }
+        val topListsDeferred = async { fetchTopLists().getOrDefault(emptyList()) }
+
+        val watchlist = watchlistDeferred.await()
+        if (watchlist.isNotEmpty()) {
+            sections.add(HomeSection(title = "My Watchlist", items = watchlist))
+        }
+
+        val userLists = userListsDeferred.await().take(6)
+        val topLists = topListsDeferred.await().take(4)
+
+        val userSections = userLists.map { list ->
+            async {
+                val items = fetchListItems(list.id).getOrDefault(emptyList())
+                if (items.isNotEmpty()) HomeSection(title = list.name, items = items) else null
+            }
+        }.awaitAll().filterNotNull()
+        sections.addAll(userSections)
+
+        val topSections = topLists
+            .filter { top -> userLists.none { it.id == top.id } }
+            .map { list ->
+                async {
+                    val items = fetchListItems(list.id).getOrDefault(emptyList())
+                    if (items.isNotEmpty()) HomeSection(title = list.name, items = items) else null
+                }
+            }.awaitAll().filterNotNull()
+        sections.addAll(topSections)
+
+        if (sections.isEmpty()) {
+            return@coroutineScope Result.failure(
+                IllegalStateException("No MDBList lists or watchlist items found. Sign in under Settings → MDBList or add titles to your watchlist."),
+            )
+        }
+
+        val banners = sections
+            .flatMap { it.items }
+            .distinctBy { it.id }
+            .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
+            .take(6)
+        Result.success(banners to sections)
+    }
+
     suspend fun fetchWatchlist(): Result<List<MediaItem>> = withContext(Dispatchers.IO) {
         val movies = fetchMediaList("${MdblistAuthRepository.API_BASE}/watchlist/items/movies").getOrDefault(emptyList())
         val shows = fetchMediaList("${MdblistAuthRepository.API_BASE}/watchlist/items/shows").getOrDefault(emptyList())
