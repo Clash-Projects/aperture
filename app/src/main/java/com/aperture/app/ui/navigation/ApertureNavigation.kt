@@ -442,6 +442,10 @@ fun ApertureNavHost(
                                 TopDestination.SETTINGS -> {
                                     SettingsScreen(
                                         onSubMenuOpenChanged = { open -> isSettingsSubMenuOpen = open },
+                                        onOpenMdblistQuery = { title ->
+                                            pendingSearchQuery = title
+                                            navigateToTopDestination(TopDestination.SEARCH)
+                                        },
                                     )
                                 }
                             }
