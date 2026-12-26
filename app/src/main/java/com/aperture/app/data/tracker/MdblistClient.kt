@@ -10,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.Json
@@ -85,23 +87,50 @@ class MdblistClient @Inject constructor(
             )
         }
 
-        // Enrich hero banners via MDBList metadata endpoint so the top poster & banner always render crisp artwork.
+        // Enrich hero banners & top cards via MDBList metadata endpoints so the top poster & banner always render crisp artwork.
+        val enrichSem = Semaphore(4)
         val bannerCandidates = sections
             .flatMap { it.items }
             .distinctBy { it.id }
-            .take(6)
-        val banners = bannerCandidates.map { candidate ->
+            .take(8)
+        val enrichedTop = bannerCandidates.map { candidate ->
             async {
                 if (candidate.backdropUrl.isNotBlank() && candidate.posterUrl.isNotBlank() && candidate.description.isNotBlank()) {
                     candidate
                 } else {
-                    fetchMediaDetail(candidate).getOrDefault(candidate)
+                    enrichSem.withPermit {
+                        fetchMediaDetail(candidate).getOrDefault(candidate)
+                    }
                 }
             }
-        }.awaitAll().filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
+        }.awaitAll()
 
-        // Backfill enriched banner artwork/metadata back into the matching section cards.
-        val enrichedById = banners.associateBy { it.id }
+        // Also enrich up to 16 additional items missing poster artwork so home rows don't look blank.
+        val alreadyEnrichedIds = enrichedTop.mapTo(HashSet()) { it.id }
+        val missingPosterCandidates = sections
+            .flatMap { it.items }
+            .distinctBy { it.id }
+            .filter { it.id !in alreadyEnrichedIds && it.posterUrl.isBlank() }
+            .take(16)
+        val enrichedExtra = if (missingPosterCandidates.isNotEmpty()) {
+            missingPosterCandidates.map { candidate ->
+                async {
+                    enrichSem.withPermit {
+                        fetchMediaDetail(candidate).getOrDefault(candidate)
+                    }
+                }
+            }.awaitAll()
+        } else {
+            emptyList()
+        }
+
+        // Prefer items with actual artwork for the hero carousel; keep raw candidates if none returned images.
+        val banners = enrichedTop
+            .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
+            .ifEmpty { enrichedTop.take(5) }
+
+        // Backfill enriched artwork & metadata back into all section cards.
+        val enrichedById = (enrichedTop + enrichedExtra).associateBy { it.id }
         val finalSections = sections.map { sec ->
             sec.copy(
                 items = sec.items.map { item -> enrichedById[item.id] ?: item },
@@ -113,23 +142,48 @@ class MdblistClient @Inject constructor(
     suspend fun fetchMediaDetail(base: MediaItem): Result<MediaItem> = withContext(Dispatchers.IO) {
         val imdbId = base.detailPath.takeIf { it.startsWith("tt") }
             ?: base.id.takeIf { it.startsWith("tt") }
-            ?: return@withContext Result.success(base)
-        detailCache[imdbId]?.let { cached ->
+        val tmdbId = base.id.removePrefix("tmdb:").takeIf { base.id.startsWith("tmdb:") && it.isNotBlank() }
+        val cacheKey = imdbId ?: tmdbId?.let { "tmdb:$it" } ?: return@withContext Result.success(base)
+        detailCache[cacheKey]?.let { cached ->
             return@withContext Result.success(cached)
         }
-        val url = "${MdblistAuthRepository.API_BASE}/?i=$imdbId&append_to_response=poster,backdrop,description,genre,ratings"
-        val req = authRepository.buildAuthorizedRequest(url)
-            ?: return@withContext Result.success(base)
-        runCatching {
-            okHttpClient.newCall(req).execute().use { resp ->
-                val raw = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                val obj = json.parseToJsonElement(raw) as? JsonObject ?: return@use base
-                val parsed = parseSingleObject(obj, fallback = base) ?: base
-                detailCache[imdbId] = parsed
-                parsed
+        val mediaTypePath = if (base.category == MediaCategory.TV_SERIES) "show" else "movie"
+        val candidateUrls = buildList {
+            if (imdbId != null) {
+                add("${MdblistAuthRepository.API_BASE}/imdb/$mediaTypePath/$imdbId")
+                add("${MdblistAuthRepository.API_BASE}/?i=$imdbId&append_to_response=poster,backdrop,description,genre,ratings")
+            } else if (tmdbId != null) {
+                add("${MdblistAuthRepository.API_BASE}/tmdb/$mediaTypePath/$tmdbId")
             }
         }
+        var lastError: Throwable? = null
+        for (url in candidateUrls) {
+            val req = authRepository.buildAuthorizedRequest(url)
+                ?: return@withContext Result.success(base)
+            val attempt = runCatching {
+                okHttpClient.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) error("HTTP ${resp.code}: ${raw.take(120)}")
+                    val obj = json.parseToJsonElement(raw) as? JsonObject ?: error("Unexpected JSON shape")
+                    val parsed = parseSingleObject(obj, fallback = base) ?: base
+                    // Only stop early if we actually got richer artwork/description back.
+                    if (parsed.posterUrl.isNotBlank() || parsed.backdropUrl.isNotBlank() || parsed.description.isNotBlank()) {
+                        detailCache[cacheKey] = parsed
+                    }
+                    parsed
+                }
+            }
+            if (attempt.isSuccess) {
+                val value = attempt.getOrThrow()
+                if (value.posterUrl.isNotBlank() || value.backdropUrl.isNotBlank() || url == candidateUrls.last()) {
+                    return@withContext Result.success(value)
+                }
+            } else {
+                lastError = attempt.exceptionOrNull()
+                appLogger.w(TAG, "MDBList detail fetch failed ($url): ${lastError?.message}")
+            }
+        }
+        if (lastError != null) Result.failure(lastError) else Result.success(base)
     }
 
     suspend fun fetchWatchlist(): Result<List<MediaItem>> = withContext(Dispatchers.IO) {
@@ -230,14 +284,17 @@ class MdblistClient @Inject constructor(
         }.distinctBy { it.id }
     }
 
-    private fun parseSingleObject(obj: JsonObject, fallback: MediaItem?): MediaItem? {
+    private fun parseSingleObject(rawObj: JsonObject, fallback: MediaItem?): MediaItem? {
+        val obj = (rawObj["movie"] as? JsonObject)
+            ?: (rawObj["show"] as? JsonObject)
+            ?: rawObj
         val title = obj.strVal("title")
             .ifBlank { obj.strVal("name") }
             .ifBlank { fallback?.title.orEmpty() }
             .ifBlank { return null }
         val imdbId = obj.strVal("imdb_id").ifBlank { obj.strVal("imdbid") }
             .ifBlank { fallback?.detailPath?.takeIf { it.startsWith("tt") }.orEmpty() }
-        val tmdbId = obj.strVal("id").ifBlank { obj.strVal("tmdbid") }
+        val tmdbId = obj.strVal("tmdbid").ifBlank { obj.strVal("tmdb_id") }.ifBlank { obj.strVal("id") }
         val id = imdbId.ifBlank { fallback?.id.orEmpty() }.ifBlank {
             if (tmdbId.isNotBlank()) "tmdb:$tmdbId" else return null
         }
