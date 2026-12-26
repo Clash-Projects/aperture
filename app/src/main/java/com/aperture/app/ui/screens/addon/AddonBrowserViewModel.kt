@@ -483,7 +483,6 @@ class AddonBrowserViewModel @Inject constructor(
             val catalogNames = manifest.stremioCatalogs
                 .map { it.name.ifBlank { "${it.type.replaceFirstChar { c -> c.uppercase() }} (${it.id})" } }
                 .distinct()
-                .take(16)
             return if (catalogNames.isEmpty()) listOf("All") else listOf("All") + catalogNames
         }
         return filterChipsFor(state.useAniListCatalog, state.isMangaCatalog)
