@@ -260,11 +260,11 @@ fun TvCornerNavMenuButton(
                 suppressAutoOpen = true
                 expanded = false
             },
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(26.dp),
             containerColor = Color(0xFC0E0F14),
             border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.24f)),
             modifier = Modifier
-                .widthIn(min = 168.dp)
+                .widthIn(min = 172.dp)
                 .testTag("tv_corner_nav_menu"),
         ) {
             val menuItems = listOf(
@@ -276,7 +276,7 @@ fun TvCornerNavMenuButton(
                 val (route, label, icon) = meta
                 val (onSelect, requester) = actionAndRequester
                 val selected = navState.currentRoute == route
-                val itemShape = RoundedCornerShape(10.dp)
+                val itemShape = CircleShape
                 var itemFocused by remember { mutableStateOf(false) }
                 val itemScale by animateFloatAsState(
                     targetValue = if (itemFocused) 1.07f else 1f,
@@ -310,7 +310,7 @@ fun TvCornerNavMenuButton(
                         onSelect()
                     },
                     modifier = Modifier
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                         .focusRequester(requester)
                         .onFocusChanged { itemFocused = it.isFocused }
                         .graphicsLayer {
