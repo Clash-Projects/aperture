@@ -21,6 +21,8 @@
         android:required="false" />
 
     <queries>
+        <package android:name="com.aperture.extension" />
+        <provider android:authorities="com.aperture.extension.provider" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="video/*" />
