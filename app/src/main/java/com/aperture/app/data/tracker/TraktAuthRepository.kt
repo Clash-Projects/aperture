@@ -32,8 +32,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
@@ -50,15 +50,6 @@ data class TraktSessionState(
     val username: String = "",
     val displayName: String = "",
     val errorMessage: String? = null,
-)
-
-@Serializable
-private data class TraktTokenRequest(
-    val code: String,
-    @SerialName("client_id") val clientId: String,
-    @SerialName("redirect_uri") val redirectUri: String,
-    @SerialName("grant_type") val grantType: String = "authorization_code",
-    @SerialName("code_verifier") val codeVerifier: String,
 )
 
 @Serializable
@@ -206,14 +197,12 @@ class TraktAuthRepository @Inject constructor(
 
     private suspend fun exchangeCodeForToken(code: String, codeVerifier: String) {
         val clientId = BuildConfig.TRAKT_CLIENT_ID.trim()
-        val payload = json.encodeToString(
-            TraktTokenRequest(
-                code = code,
-                clientId = clientId,
-                redirectUri = REDIRECT_URI,
-                codeVerifier = codeVerifier,
-            ),
-        )
+        val payload = buildTokenExchangePayload(
+            code = code,
+            clientId = clientId,
+            redirectUri = REDIRECT_URI,
+            codeVerifier = codeVerifier,
+        ).toString()
         val request = Request.Builder()
             .url("https://api.trakt.tv/oauth/token")
             .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -377,6 +366,19 @@ class TraktAuthRepository @Inject constructor(
             val digest = MessageDigest.getInstance("SHA-256")
                 .digest(input.toByteArray(Charsets.US_ASCII))
             return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+        }
+
+        internal fun buildTokenExchangePayload(
+            code: String,
+            clientId: String,
+            redirectUri: String,
+            codeVerifier: String,
+        ): JsonObject = buildJsonObject {
+            put("code", code)
+            put("client_id", clientId)
+            put("redirect_uri", redirectUri)
+            put("grant_type", "authorization_code")
+            put("code_verifier", codeVerifier)
         }
 
         internal fun buildAuthorizeUrl(
