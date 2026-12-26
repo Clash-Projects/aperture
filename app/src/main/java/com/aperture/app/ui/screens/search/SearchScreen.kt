@@ -292,22 +292,43 @@ fun SearchScreen(
             }
         }
 
-        // Live Typeahead Suggestions
+        // Live Typeahead Suggestions (wrapped vertically on TV instead of scrolling horizontally)
         if (state.typeaheadSuggestions.isNotEmpty() && state.query.isNotBlank()) {
-            LazyRow(
-                modifier = if (isTv) Modifier.focusGroup() else Modifier,
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(state.typeaheadSuggestions) { suggestion ->
-                    ApertureChip(
-                        label = suggestion,
-                        selected = false,
-                        onClick = {
-                            viewModel.onQueryChange(suggestion)
-                            viewModel.submitSearch()
-                        },
-                    )
+            if (isTv) {
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                        .focusGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    state.typeaheadSuggestions.forEach { suggestion ->
+                        ApertureChip(
+                            label = suggestion,
+                            selected = false,
+                            onClick = {
+                                viewModel.onQueryChange(suggestion)
+                                viewModel.submitSearch()
+                            },
+                        )
+                    }
+                }
+            } else {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(state.typeaheadSuggestions) { suggestion ->
+                        ApertureChip(
+                            label = suggestion,
+                            selected = false,
+                            onClick = {
+                                viewModel.onQueryChange(suggestion)
+                                viewModel.submitSearch()
+                            },
+                        )
+                    }
                 }
             }
         }
