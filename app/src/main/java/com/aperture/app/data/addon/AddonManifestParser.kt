@@ -992,26 +992,38 @@ object AddonManifestParser {
         return arr.mapNotNull { elem ->
             val obj = elem as? JsonObject ?: return@mapNotNull null
             val rawName = (obj["name"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-            val cleanName = rawName
-                .removePrefix("Tachiyomi:")
-                .removePrefix("Aniyomi:")
-                .trim()
-                .ifBlank { rawName }
+            val cleanName = listOf(
+                "Tachiyomi:", "TachiyomiSY:", "TachiyomiJ2K:", "TachiyomiAZ:",
+                "Aniyomi:", "Mihon:", "Komikku:", "Animiru:", "Anikku:", "Kuukiyomi:",
+            ).fold(rawName) { acc, prefix ->
+                if (acc.startsWith(prefix, ignoreCase = true)) acc.substring(prefix.length).trim() else acc
+            }.ifBlank { rawName }
             val pkg = (obj["pkg"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
             val apk = (obj["apk"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
             val lang = (obj["lang"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase(Locale.ROOT).orEmpty()
             val version = (obj["version"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-            val nsfwFlag = ((obj["nsfw"] as? JsonPrimitive)?.intOrNull ?: 0) > 0
+            val nsfwFlag = extractNsfwFlag(obj)
             val sources = obj["sources"] as? JsonArray
-            val firstSourceObj = sources?.firstOrNull() as? JsonObject
+            val sourceObjects = sources?.mapNotNull { it as? JsonObject }.orEmpty()
+            val firstSourceObj = sourceObjects.firstOrNull()
             val firstSourceBase = (firstSourceObj?.get("baseUrl") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-            val sourceLang = (firstSourceObj?.get("lang") as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val sourceLangs = sourceObjects.mapNotNull { srcObj ->
+                (srcObj["lang"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
+            }
 
             if (cleanName.isEmpty() && pkg.isEmpty()) return@mapNotNull null
 
             val isAnimePkg = pkg.contains("animeextension", ignoreCase = true) ||
-                (!isMangaSource && rawName.startsWith("Aniyomi:", ignoreCase = true))
+                (!isMangaSource && (
+                    rawName.startsWith("Aniyomi:", ignoreCase = true) ||
+                        rawName.startsWith("Animiru:", ignoreCase = true) ||
+                        rawName.startsWith("Anikku:", ignoreCase = true) ||
+                        rawName.startsWith("Kuukiyomi:", ignoreCase = true)
+                    ))
+            val isNovelPkg = pkg.contains("novel", ignoreCase = true) ||
+                sourceUrl.contains("novel", ignoreCase = true)
             val inferredTypes = when {
+                isNovelPkg -> listOf("novel")
                 isAnimePkg -> listOf("anime")
                 isMangaSource || pkg.contains("tachiyomi.extension", ignoreCase = true) -> listOf("manga")
                 else -> listOf("manga")
@@ -1032,9 +1044,13 @@ object AddonManifestParser {
             } else {
                 ""
             }
-            val languages = listOf(lang, sourceLang).filter { it.isNotBlank() }.distinct()
+            val languages = (listOf(lang) + sourceLangs).filter { it.isNotBlank() }.distinct()
             val descText = buildString {
                 if (version.isNotBlank()) append("v$version")
+                if (sourceObjects.size > 1) {
+                    if (isNotEmpty()) append(" • ")
+                    append("${sourceObjects.size} sources")
+                }
                 if (firstSourceBase.isNotBlank()) {
                     if (isNotEmpty()) append(" • ")
                     append(firstSourceBase.removePrefix("https://").removePrefix("http://"))
