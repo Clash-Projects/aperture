@@ -126,6 +126,13 @@ fun LibraryScreen(
     val activeProfileLabel by viewModel.activeProfileLabel.collectAsStateWithLifecycle()
     val selectedSource by viewModel.selectedSource.collectAsStateWithLifecycle()
     val trackerSyncStatus by viewModel.trackerSyncStatus.collectAsStateWithLifecycle()
+    val isSourceConnected by viewModel.isSourceConnected.collectAsStateWithLifecycle()
+    val isLoadingSource by viewModel.isLoadingSource.collectAsStateWithLifecycle()
+    val sourceError by viewModel.sourceError.collectAsStateWithLifecycle()
+    val sourceNowWatching by viewModel.sourceNowWatching.collectAsStateWithLifecycle()
+    val sourceWatchLater by viewModel.sourceWatchLater.collectAsStateWithLifecycle()
+    val sourceLiked by viewModel.sourceLiked.collectAsStateWithLifecycle()
+    val sourceHistory by viewModel.sourceHistory.collectAsStateWithLifecycle()
     var showSourceMenu by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -288,7 +295,7 @@ fun LibraryScreen(
             }
         }
 
-        if (selectedTab in 1..2 && (tabItems.size > FILTER_MIN_ITEMS || filter.isNotEmpty())) {
+        if (selectedSource == SavedSource.APERTURE && selectedTab in 1..2 && (tabItems.size > FILTER_MIN_ITEMS || filter.isNotEmpty())) {
             OutlinedTextField(
                 value = filter,
                 onValueChange = { filter = it },
@@ -323,7 +330,93 @@ fun LibraryScreen(
             )
         }
 
-        when (selectedTab) {
+        if (selectedSource != SavedSource.APERTURE && selectedTab in 0..3) {
+            when {
+                !isSourceConnected -> Box(
+                    modifier = Modifier.fillMaxSize().padding(28.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BookmarkBorder,
+                            contentDescription = null,
+                            tint = ApertureColors.TextTertiary,
+                            modifier = Modifier.size(44.dp),
+                        )
+                        Text(
+                            text = "Connect to ${selectedSource.label}",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = if (selectedSource == SavedSource.ANILIST) {
+                                "AniList account login is not connected. Browse AniList anime & manga from Home."
+                            } else {
+                                "Connect your ${selectedSource.label} account under Settings → Accounts & sync to view your ${tabs[selectedTab]}."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ApertureColors.TextSecondary,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+                isLoadingSource -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ApertureLoadingIndicator(size = 40.dp, color = Color.White)
+                }
+                else -> {
+                    val remoteItems = when (selectedTab) {
+                        0 -> sourceNowWatching
+                        1 -> sourceWatchLater
+                        2 -> sourceLiked
+                        else -> sourceHistory
+                    }
+                    if (remoteItems.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(28.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = sourceError ?: "Nothing in ${tabs[selectedTab]} on ${selectedSource.label} yet.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ApertureColors.TextSecondary,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = if (LocalIsTv.current) 138.dp else 108.dp),
+                            contentPadding = PaddingValues(20.dp, 12.dp, 20.dp, 120.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            itemsIndexed(
+                                items = remoteItems,
+                                key = { idx, item -> "src_${selectedSource.name}_${selectedTab}_${idx}_${item.id}" },
+                            ) { _, item ->
+                                AperturePosterCard(
+                                    item = item,
+                                    onClick = {
+                                        val targetAddon = selectedSource.catalogAddonId
+                                        if (targetAddon != null) {
+                                            onAddonMediaClick(targetAddon, item)
+                                        } else {
+                                            handleMediaClick(item)
+                                        }
+                                    },
+                                    width = if (LocalIsTv.current) 138.dp else 118.dp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else when (selectedTab) {
             0 -> {
                 if (continueWatching.isEmpty()) {
                     EmptyLibraryMessage(
@@ -503,7 +596,7 @@ fun LibraryScreen(
         }
         }
 
-        if (selectedTab in 1..2 && tabItems.isNotEmpty() && shownItems.isEmpty()) {
+        if (selectedSource == SavedSource.APERTURE && selectedTab in 1..2 && tabItems.isNotEmpty() && shownItems.isEmpty()) {
             Text(
                 text = "Nothing here matches \"${filter.trim()}\"",
                 style = MaterialTheme.typography.bodyLarge,
