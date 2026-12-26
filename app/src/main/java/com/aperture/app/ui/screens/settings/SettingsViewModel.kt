@@ -33,6 +33,7 @@ import com.aperture.app.data.tracker.MdblistListSummary
 import com.aperture.app.data.tracker.MdblistSessionState
 import com.aperture.app.data.tracker.SimklAuthRepository
 import com.aperture.app.data.tracker.SimklSessionState
+import com.aperture.app.data.tracker.TrackerFullSyncManager
 import com.aperture.app.data.tracker.TraktAuthRepository
 import com.aperture.app.data.tracker.TraktSessionState
 import com.aperture.app.domain.model.MediaItem
@@ -68,6 +69,7 @@ class SettingsViewModel @Inject constructor(
     private val mdblistAuthRepository: MdblistAuthRepository,
     private val mdblistClient: MdblistClient,
     private val simklAuthRepository: SimklAuthRepository,
+    private val trackerFullSyncManager: TrackerFullSyncManager,
     private val tvAddonTransferServer: TvAddonTransferServer,
 ) : ViewModel() {
 
@@ -78,6 +80,9 @@ class SettingsViewModel @Inject constructor(
     val mdblistSession: StateFlow<MdblistSessionState> = mdblistAuthRepository.sessionState
 
     val simklSession: StateFlow<SimklSessionState> = simklAuthRepository.sessionState
+
+    val trackerSyncStatus: StateFlow<Map<String, String>> = trackerFullSyncManager.statusByTracker
+    val trackerSyncing: StateFlow<Set<String>> = trackerFullSyncManager.syncingTrackers
 
     private val _mdblistWatchlist = MutableStateFlow<List<MediaItem>>(emptyList())
     val mdblistWatchlist: StateFlow<List<MediaItem>> = _mdblistWatchlist.asStateFlow()
@@ -620,6 +625,22 @@ class SettingsViewModel @Inject constructor(
 
     fun disconnectSimkl() {
         simklAuthRepository.disconnect()
+    }
+
+    fun syncTraktNow() {
+        trackerFullSyncManager.syncTraktNow()
+    }
+
+    fun syncMdblistNow() {
+        trackerFullSyncManager.syncMdblistNow()
+    }
+
+    fun syncSimklNow() {
+        trackerFullSyncManager.syncSimklNow()
+    }
+
+    fun syncAllTrackersNow() {
+        trackerFullSyncManager.syncAllConnectedNow()
     }
 
     fun refreshMdblistContent() = viewModelScope.launch {
