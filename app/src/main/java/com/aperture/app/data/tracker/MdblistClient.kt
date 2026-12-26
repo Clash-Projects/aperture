@@ -51,32 +51,39 @@ class MdblistClient @Inject constructor(
 
     suspend fun fetchHomeFeed(): Result<Pair<List<MediaItem>, List<HomeSection>>> = coroutineScope {
         val sections = mutableListOf<HomeSection>()
+        val watchingDeferred = async { fetchCurrentlyWatching().getOrDefault(emptyList()) }
         val watchlistDeferred = async { fetchWatchlist().getOrDefault(emptyList()) }
         val historyDeferred = async { fetchRecentlyWatched().getOrDefault(emptyList()) }
         val collectionDeferred = async { fetchCollection().getOrDefault(emptyList()) }
         val ratingsDeferred = async { fetchRatings().getOrDefault(emptyList()) }
         val userListsDeferred = async { fetchUserLists().getOrDefault(emptyList()) }
+        val likedListsDeferred = async { fetchLikedLists().getOrDefault(emptyList()) }
         val topListsDeferred = async { fetchTopLists().getOrDefault(emptyList()) }
 
+        val watching = watchingDeferred.await()
+        if (watching.isNotEmpty()) {
+            sections.add(HomeSection(title = "Currently Watching", items = watching))
+        }
         val watchlist = watchlistDeferred.await()
         if (watchlist.isNotEmpty()) {
-            sections.add(HomeSection(title = "My Watchlist", items = watchlist))
-        }
-        val history = historyDeferred.await()
-        if (history.isNotEmpty()) {
-            sections.add(HomeSection(title = "Recently Watched", items = history))
+            sections.add(HomeSection(title = "Watch Later · Watchlist", items = watchlist))
         }
         val collection = collectionDeferred.await()
         if (collection.isNotEmpty()) {
-            sections.add(HomeSection(title = "Collection & Likes", items = collection))
+            sections.add(HomeSection(title = "Saved & Liked · Collection", items = collection))
+        }
+        val history = historyDeferred.await()
+        if (history.isNotEmpty()) {
+            sections.add(HomeSection(title = "Watch History", items = history))
         }
         val ratings = ratingsDeferred.await()
         if (ratings.isNotEmpty()) {
             sections.add(HomeSection(title = "Rated", items = ratings))
         }
 
-        val userLists = userListsDeferred.await().take(6)
-        val topLists = topListsDeferred.await().take(4)
+        val userLists = userListsDeferred.await().take(12)
+        val likedLists = likedListsDeferred.await().take(6)
+        val topLists = topListsDeferred.await().take(6)
 
         val userSections = userLists.map { list ->
             async {
@@ -86,8 +93,20 @@ class MdblistClient @Inject constructor(
         }.awaitAll().filterNotNull()
         sections.addAll(userSections)
 
+        val seenListIds = userLists.mapTo(HashSet()) { it.id }
+        val likedSections = likedLists
+            .filter { it.id !in seenListIds }
+            .map { list ->
+                seenListIds.add(list.id)
+                async {
+                    val items = fetchListItems(list.id).getOrDefault(emptyList())
+                    if (items.isNotEmpty()) HomeSection(title = "♥ ${list.name}", items = items) else null
+                }
+            }.awaitAll().filterNotNull()
+        sections.addAll(likedSections)
+
         val topSections = topLists
-            .filter { top -> userLists.none { it.id == top.id } }
+            .filter { it.id !in seenListIds }
             .map { list ->
                 async {
                     val items = fetchListItems(list.id).getOrDefault(emptyList())
@@ -211,6 +230,15 @@ class MdblistClient @Inject constructor(
             if (fallback.isSuccess) return@withContext fallback
         }
         Result.success(combined)
+    }
+
+    suspend fun fetchCurrentlyWatching(): Result<List<MediaItem>> = withContext(Dispatchers.IO) {
+        val append = "append_to_response=genre,poster,backdrop,description,ratings&limit=30"
+        fetchMediaList("${MdblistAuthRepository.API_BASE}/sync/playback?$append")
+    }
+
+    suspend fun fetchLikedLists(): Result<List<MdblistListSummary>> = withContext(Dispatchers.IO) {
+        fetchListsArray("${MdblistAuthRepository.API_BASE}/lists/liked")
     }
 
     suspend fun fetchRecentlyWatched(): Result<List<MediaItem>> = withContext(Dispatchers.IO) {
