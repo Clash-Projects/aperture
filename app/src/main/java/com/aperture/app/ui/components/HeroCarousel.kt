@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -368,12 +370,13 @@ private fun StaticTvSpotlightHero(
     header: @Composable () -> Unit,
 ) {
     val background = ApertureColors.PureBlack
-    Box(Modifier.fillMaxWidth().height(height)) {
+    val heroHeight = with(LocalDensity.current) { height.roundToPx().toDp() }
+    Box(Modifier.fillMaxWidth().height(heroHeight).clipToBounds()) {
         AsyncImage(
             model = item.backdropUrl.ifBlank { item.posterUrl },
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().clipToBounds(),
         )
         Box(
             Modifier
@@ -383,17 +386,26 @@ private fun StaticTvSpotlightHero(
                         0f to background.copy(alpha = 0.96f),
                         0.42f to background.copy(alpha = 0.78f),
                         0.72f to background.copy(alpha = 0.24f),
-                        1f to Color.Transparent,
+                        1f to background.copy(alpha = 0f),
                     ),
                 )
                 .background(
                     Brush.verticalGradient(
                         0f to background.copy(alpha = 0.72f),
                         0.22f to background.copy(alpha = 0.18f),
-                        0.58f to Color.Transparent,
+                        0.58f to background.copy(alpha = 0f),
+                        0.94f to background,
                         1f to background,
                     ),
                 ),
+        )
+        // Solid bottom mask guarantees zero 1px un-scrimmed bleed at the hero/background seam.
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(4.dp)
+                .background(background),
         )
         Column(
             modifier = Modifier
