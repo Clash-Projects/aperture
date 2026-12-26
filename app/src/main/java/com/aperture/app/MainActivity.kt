@@ -34,6 +34,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.data.cloud.AccountRepository
 import com.aperture.app.data.tracker.MdblistAccountSync
 import com.aperture.app.data.tracker.MdblistAuthRepository
+import com.aperture.app.data.tracker.SimklAccountSync
+import com.aperture.app.data.tracker.SimklAuthRepository
 import com.aperture.app.data.tracker.TraktAccountSync
 import com.aperture.app.data.tracker.TraktAuthRepository
 import com.aperture.app.data.tracker.TraktHistorySync
@@ -82,6 +84,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var mdblistAuthRepository: MdblistAuthRepository
 
+    @Inject
+    lateinit var simklAuthRepository: SimklAuthRepository
+
     // Starts listening for finished titles and list/favorite mutations as soon as created.
     @Inject
     lateinit var traktHistorySync: TraktHistorySync
@@ -92,6 +97,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var mdblistAccountSync: MdblistAccountSync
 
+    @Inject
+    lateinit var simklAccountSync: SimklAccountSync
+
     private val requestedTab = mutableStateOf<TopDestination?>(null)
 
     private fun handleLink(intent: Intent?) {
@@ -100,6 +108,8 @@ class MainActivity : ComponentActivity() {
             requestedTab.value = TopDestination.entries.firstOrNull { it.name.equals(data.lastPathSegment, ignoreCase = true) }
         } else if (data.scheme == "aperture" && data.host == MdblistAuthRepository.REDIRECT_HOST) {
             mdblistAuthRepository.handleAuthIntent(intent)
+        } else if (data.scheme == "aperture" && data.host == SimklAuthRepository.REDIRECT_HOST) {
+            simklAuthRepository.handleAuthRedirect(data)
         } else {
             traktAuthRepository.handleAuthRedirect(data)
         }
