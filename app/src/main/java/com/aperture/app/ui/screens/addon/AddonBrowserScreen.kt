@@ -89,6 +89,7 @@ import com.aperture.app.data.addon.AniListMediaMeta
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.resolvedContentType
 import com.aperture.app.data.local.WatchProgressEntity
+import com.aperture.app.data.preferences.PlaybackDefaultCategory
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
@@ -103,6 +104,7 @@ import com.aperture.app.ui.components.InlineErrorRetryCard
 import com.aperture.app.ui.components.LocalCatalogId
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalUiStyle
+import com.aperture.app.ui.components.PlaybackAddonPickerSheet
 import com.aperture.app.ui.components.SkeletonStructuredRow
 import com.aperture.app.ui.components.StatusBarScrim
 import com.aperture.app.ui.components.adaptiveContinueWatchingColumns
@@ -174,6 +176,7 @@ fun AddonBrowserScreen(
         if (consumedInitialItemKey == key) return@LaunchedEffect
         val ready = state.hasLoadedAddons && (
             state.isVirtualAniListCatalog ||
+                state.isVirtualMdblistCatalog ||
                 (state.addon != null && state.addon!!.isEnabled)
             )
         if (!ready) return@LaunchedEffect
@@ -184,6 +187,32 @@ fun AddonBrowserScreen(
     }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val playableAddons by viewModel.playableAddons.collectAsStateWithLifecycle()
+    var pendingPickerItem by remember { mutableStateOf<MediaItem?>(null) }
+    var pendingPickerCategory by remember { mutableStateOf(PlaybackDefaultCategory.MOVIE) }
+    var pendingPickerDefaultId by remember { mutableStateOf("") }
+
+    fun categoryForItem(item: MediaItem): PlaybackDefaultCategory = when {
+        state.isVirtualAniListCatalog && !state.isMangaCatalog -> PlaybackDefaultCategory.ANIME
+        item.category == MediaCategory.ANIME -> PlaybackDefaultCategory.ANIME
+        item.category == MediaCategory.TV_SERIES -> PlaybackDefaultCategory.SERIES
+        else -> PlaybackDefaultCategory.MOVIE
+    }
+
+    fun requestAddonPlay(item: MediaItem) {
+        val cat = categoryForItem(item)
+        scope.launch {
+            val savedDefault = viewModel.resolveDefaultAddon(cat)
+            if (savedDefault != null) {
+                viewModel.switchActiveCatalog(savedDefault.manifest.id)
+                viewModel.openItemDetail(item, initialAniListMeta)
+            } else {
+                pendingPickerCategory = cat
+                pendingPickerDefaultId = viewModel.getDefaultAddonId(cat)
+                pendingPickerItem = item
+            }
+        }
+    }
     val activeAddonLogoRes = state.addon?.manifest?.let { manifest ->
         when {
             AddonHubConfig.isMovieBoxAddon(manifest.id, manifest.name) -> R.drawable.ic_aperture_logo
@@ -208,6 +237,7 @@ fun AddonBrowserScreen(
                 baseName
             }
         }
+        state.isVirtualMdblistCatalog -> "MDBList • Movies & TV"
         state.isVirtualAniListCatalog && state.isMangaCatalog -> "AniList • Manga"
         state.isVirtualAniListCatalog -> "AniList • Anime"
         else -> ""
@@ -231,7 +261,7 @@ fun AddonBrowserScreen(
                 )
             }
 
-            !state.isVirtualAniListCatalog && state.addon == null -> {
+            !state.isVirtualAniListCatalog && !state.isVirtualMdblistCatalog && state.addon == null -> {
                 if (!isHostedInHome) {
                     BackHandler(onBack = onBack)
                 }
@@ -460,7 +490,13 @@ fun AddonBrowserScreen(
                         onSearchQueryChange = viewModel::onSearchQueryChange,
                         onSearchSubmit = viewModel::submitSearch,
                         onLoadMoreSearch = viewModel::loadMoreSearchResults,
-                        onOpenItem = viewModel::openItemDetail,
+                        onOpenItem = { item ->
+                            if (state.isVirtualMdblistCatalog) {
+                                requestAddonPlay(item)
+                            } else {
+                                viewModel.openItemDetail(item)
+                            }
+                        },
                         onResumeItem = viewModel::openProgressEntry,
                         onRemoveContinueWatching = { entry ->
                             viewModel.removeContinueWatchingItem(entry) { removed ->
@@ -493,12 +529,16 @@ fun AddonBrowserScreen(
                             }
                         },
                         onQuickPlay = { item ->
-                            viewModel.playEpisodeInNativePlayer(
-                                item = item,
-                                detail = null,
-                                episode = 1,
-                                onLaunchNativePlayer = onLaunchPlayer,
-                            )
+                            if (state.isVirtualMdblistCatalog || (state.isVirtualAniListCatalog && !state.isMangaCatalog)) {
+                                requestAddonPlay(item)
+                            } else {
+                                viewModel.playEpisodeInNativePlayer(
+                                    item = item,
+                                    detail = null,
+                                    episode = 1,
+                                    onLaunchNativePlayer = onLaunchPlayer,
+                                )
+                            }
                         },
                     )
                 }
@@ -588,6 +628,30 @@ fun AddonBrowserScreen(
                     }
                 }
             }
+        }
+
+        pendingPickerItem?.let { pickerItem ->
+            PlaybackAddonPickerSheet(
+                title = pickerItem.title,
+                category = pendingPickerCategory,
+                addons = playableAddons,
+                currentDefaultAddonId = pendingPickerDefaultId,
+                onSelectAddon = { addon, saveAsDefault ->
+                    val cat = pendingPickerCategory
+                    if (saveAsDefault) {
+                        viewModel.saveDefaultAddon(cat, addon.manifest.id)
+                    }
+                    pendingPickerItem = null
+                    viewModel.switchActiveCatalog(addon.manifest.id)
+                    viewModel.openItemDetail(pickerItem, initialAniListMeta)
+                },
+                onClearDefault = {
+                    val cat = pendingPickerCategory
+                    viewModel.clearDefaultAddon(cat)
+                    pendingPickerDefaultId = ""
+                },
+                onDismiss = { pendingPickerItem = null },
+            )
         }
 
         SnackbarHost(
