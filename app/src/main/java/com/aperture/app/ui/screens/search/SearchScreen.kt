@@ -68,6 +68,7 @@ import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.components.ApertureChip
 import com.aperture.app.ui.components.ApertureLoadingIndicator
+import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ApertureSearchResultCard
 import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.LocalCatalogId
@@ -80,6 +81,7 @@ import com.aperture.app.ui.components.adaptiveMediaSection
 import com.aperture.app.ui.components.adaptivePosterColumns
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.tvDpadVerticalFocusExit
+import com.aperture.app.ui.components.tvFocusRowScale
 import com.aperture.app.ui.theme.ApertureColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -467,11 +469,16 @@ fun SearchScreen(
                 }
             }
             else -> {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val gridColumns = adaptivePosterColumns(maxWidth)
                 val listState = rememberLazyListState()
-                val shouldLoadMore by remember {
+                val resultRows = remember(state.displayedResults, gridColumns) {
+                    state.displayedResults.chunked(gridColumns)
+                }
+                val shouldLoadMore by remember(isTv, resultRows.size) {
                     derivedStateOf {
                         val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                        lastVisible >= listState.layoutInfo.totalItemsCount - 4
+                        lastVisible >= listState.layoutInfo.totalItemsCount - (if (isTv) 2 else 4)
                     }
                 }
                 LaunchedEffect(shouldLoadMore) {
@@ -481,20 +488,47 @@ fun SearchScreen(
                 LazyColumn(
                     state = listState,
                     contentPadding = PaddingValues(
-                        start = 12.dp,
-                        end = 12.dp,
+                        start = if (isTv) 0.dp else 12.dp,
+                        end = if (isTv) 0.dp else 12.dp,
                         top = 8.dp,
                         bottom = 110.dp,
                     ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    itemsIndexed(state.displayedResults, key = { idx, item -> "${idx}_${item.id}" }) { _, item ->
-                        ApertureSearchResultCard(
-                            item = item,
-                            onClick = { openItem(item) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                    if (isTv) {
+                        itemsIndexed(
+                            items = resultRows,
+                            key = { rowIdx, row -> "search_grid_r${rowIdx}_${row.firstOrNull()?.id.orEmpty()}" },
+                            contentType = { _, _ -> "media_poster_row" },
+                        ) { _, rowItems ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp)
+                                    .tvFocusRowScale(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                rowItems.forEach { item ->
+                                    AperturePosterCard(
+                                        item = item,
+                                        onClick = { openItem(item) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                repeat((gridColumns - rowItems.size).coerceAtLeast(0)) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
+                        itemsIndexed(state.displayedResults, key = { idx, item -> "${idx}_${item.id}" }) { _, item ->
+                            ApertureSearchResultCard(
+                                item = item,
+                                onClick = { openItem(item) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                     if (state.isLoadingMore) {
                         item(key = "search_loading_more") {
@@ -512,6 +546,7 @@ fun SearchScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
