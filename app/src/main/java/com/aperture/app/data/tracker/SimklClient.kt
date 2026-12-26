@@ -70,7 +70,32 @@ class SimklClient @Inject constructor(
                     .getOrDefault(emptyList())
                 if (items.isNotEmpty()) HomeSection(title = "Trending Anime", items = items) else null
             },
+            async {
+                val items = fetchArray("$API_BASE/movies/best/all?extended=overview,genres,metadata&client_id=$clientId", clientId, token, MediaCategory.MOVIE)
+                    .getOrDefault(emptyList())
+                if (items.isNotEmpty()) HomeSection(title = "Best Movies", items = items) else null
+            },
+            async {
+                val items = fetchArray("$API_BASE/tv/best/all?extended=overview,genres,metadata&client_id=$clientId", clientId, token, MediaCategory.TV_SERIES)
+                    .getOrDefault(emptyList())
+                if (items.isNotEmpty()) HomeSection(title = "Best Shows", items = items) else null
+            },
+            async {
+                val items = fetchArray("$API_BASE/anime/best/all?extended=overview,genres,metadata&client_id=$clientId", clientId, token, MediaCategory.ANIME)
+                    .getOrDefault(emptyList())
+                if (items.isNotEmpty()) HomeSection(title = "Best Anime", items = items) else null
+            },
         )
+        if (token.isNotBlank()) {
+            val playbackDeferred = async {
+                fetchArray("$API_BASE/sync/playback?extended=full", clientId, token, MediaCategory.TV_SERIES)
+                    .getOrDefault(emptyList())
+            }
+            val playback = playbackDeferred.await()
+            if (playback.isNotEmpty()) {
+                sections.add(0, HomeSection(title = "Continue Watching", items = playback))
+            }
+        }
         sections.addAll(publicJobs.awaitAll().filterNotNull())
 
         if (sections.isEmpty()) {
