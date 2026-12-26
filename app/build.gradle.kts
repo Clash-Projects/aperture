@@ -26,20 +26,29 @@ android {
 
         val traktClientId = System.getenv("TRAKT_CLIENT_ID")?.trim().orEmpty()
         buildConfigField("String", "TRAKT_CLIENT_ID", "\"${traktClientId.replace("\"", "\\\"")}\"")
-        val simklClientId = System.getenv("SIMKL_CLIENT_ID")?.trim().orEmpty()
-        buildConfigField("String", "SIMKL_CLIENT_ID", "\"${simklClientId.replace("\"", "\\\"")}\"")
+        val simklEnvClientId = System.getenv("SIMKL_CLIENT_ID")?.trim().orEmpty()
+        buildConfigField("String", "SIMKL_CLIENT_ID", "\"${simklEnvClientId.replace("\"", "\\\"")}\"")
         buildConfigField("boolean", "IS_TV_BUILD", "false")
     }
 
     flavorDimensions += "device"
     productFlavors {
+        val simklEnvOverride = System.getenv("SIMKL_CLIENT_ID")?.trim().orEmpty()
         create("mobile") {
             dimension = "device"
             buildConfigField("boolean", "IS_TV_BUILD", "false")
+            val mobileSimklId = simklEnvOverride.ifBlank {
+                "bf60df69aff4152112dad1118d7afde1c4b8e977f203d98bfdc802c2ed642da0"
+            }
+            buildConfigField("String", "SIMKL_CLIENT_ID", "\"${mobileSimklId.replace("\"", "\\\"")}\"")
         }
         create("tv") {
             dimension = "device"
             buildConfigField("boolean", "IS_TV_BUILD", "true")
+            val tvSimklId = simklEnvOverride.ifBlank {
+                "cf260673fa63381be73430b83fdc09b45187a40313346a82cb1e7588bf71e371"
+            }
+            buildConfigField("String", "SIMKL_CLIENT_ID", "\"${tvSimklId.replace("\"", "\\\"")}\"")
             // Keep com.aperture.app by default so Firebase Google Sign-In & google-services.json work without re-registration.
             // Pass -PtvSeparateAppId=true once com.aperture.app.tv is registered in Firebase Console.
             if ((project.findProperty("tvSeparateAppId") as String?)?.toBoolean() == true) {
