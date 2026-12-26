@@ -115,6 +115,11 @@ fun TraktDialog(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+                Text(
+                    text = "Aperture uses Trakt but is not endorsed or certified by Trakt.",
+                    color = ApertureColors.TextTertiary,
+                    style = MaterialTheme.typography.labelSmall,
+                )
             }
         },
         confirmButton = {
