@@ -111,6 +111,7 @@ import com.aperture.app.ui.components.adaptivePosterColumns
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.isTrendingSection
 import com.aperture.app.ui.components.tvDpadVerticalFocusExit
+import com.aperture.app.ui.components.tvFocusRowScale
 import com.aperture.app.ui.navigation.MangaReaderPayload
 import com.aperture.app.ui.navigation.NovelReaderPayload
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
@@ -653,6 +654,9 @@ private fun NativeAddonHomeContent(
             val filteredRows = remember(state.filteredItems, gridColumns) {
                 state.filteredItems.chunked(gridColumns)
             }
+            val searchRows = remember(state.searchResults, gridColumns) {
+                state.searchResults.chunked(gridColumns)
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -764,15 +768,25 @@ private fun NativeAddonHomeContent(
                     }
 
                     state.searchResults.isNotEmpty() -> {
-                        itemsIndexed(
-                            items = state.searchResults,
-                            key = { idx, item -> "search_${idx}_${item.id}" },
-                        ) { _, item ->
-                            Box(modifier = Modifier.padding(horizontal = 20.dp)) {
-                                ApertureSearchResultCard(
-                                    item = item,
-                                    onClick = { onOpenItem(item) },
-                                )
+                        if (isTv) {
+                            itemsIndexed(
+                                items = searchRows,
+                                key = { idx, row -> "search_grid_r${idx}_${row.firstOrNull()?.id.orEmpty()}" },
+                                contentType = { _, _ -> "media_poster_row" },
+                            ) { _, rowItems ->
+                                PosterGridRow(rowItems, columns = gridColumns, onItemClick = onOpenItem)
+                            }
+                        } else {
+                            itemsIndexed(
+                                items = state.searchResults,
+                                key = { idx, item -> "search_${idx}_${item.id}" },
+                            ) { _, item ->
+                                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                                    ApertureSearchResultCard(
+                                        item = item,
+                                        onClick = { onOpenItem(item) },
+                                    )
+                                }
                             }
                         }
                         if ((state.useAniListCatalog || state.isStremioAddon) && state.searchHasNextPage) {
@@ -1188,10 +1202,12 @@ private fun PosterGridRow(
     columns: Int,
     onItemClick: (MediaItem) -> Unit,
 ) {
+    val isTv = LocalIsTv.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = if (isTv) 24.dp else 20.dp)
+            .then(if (isTv) Modifier.tvFocusRowScale() else Modifier),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         rowItems.forEach { item ->
