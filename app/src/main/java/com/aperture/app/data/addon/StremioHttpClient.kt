@@ -444,7 +444,7 @@ class StremioHttpClient @Inject constructor(
 
     companion object {
         private const val TAG = "StremioHttpClient"
-        private const val MAX_HOME_CATALOGS = 10
+        private const val MAX_HOME_CATALOGS = 24
         private const val STREMIO_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
 
