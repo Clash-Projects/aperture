@@ -43,7 +43,7 @@ If you choose to sign in with Google (via Android **Credential Manager**):
 Connecting any tracker is completely optional and controlled by you under **Settings → Accounts & sync**. All three integrations communicate directly between your device and the tracker's official HTTPS API — Aperture does not operate a proxy server that stores your tracker credentials.
 
 ### Trakt.tv
-- **Authentication:** Uses **OAuth 2.0 PKCE** (`aperture://trakt/callback`) with **no embedded client secret**.
+- **Authentication:** Uses **OAuth 2.0 PKCE** (`https://ayush9942.github.io/aperture-auth/trakt/callback.html` bouncing into `aperture://trakt/callback`) with **no embedded client secret**.
 - **Data accessed & synced:** When connected, Aperture displays your Trakt profile (`username`), loads your personal lists/history (Watch History, Currently Watching, Watch Later/Watchlist, Favorites/Liked, Collection, Rated, Recommendations, and Custom Lists), and syncs your watch history, watchlist, and favorites when you use those features or tap **Sync Now** / **Sync everything to all apps**.
 - **Caching & fair use:** Responses and artwork are cached locally (home feed cached in memory; images cached by Coil) to minimize repeated requests, and HTTP `429 Retry-After` rate-limit headers are respected.
 - **Attribution:** *Aperture uses Trakt but is not endorsed or certified by Trakt.*
