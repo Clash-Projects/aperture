@@ -16,8 +16,11 @@ import com.aperture.app.data.preferences.AddonWatchAttribution
 import com.aperture.app.data.preferences.AddonWatchHistoryRepository
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.repository.LibraryRepository
+import com.aperture.app.data.tracker.MdblistAuthRepository
 import com.aperture.app.data.tracker.MdblistClient
+import com.aperture.app.data.tracker.SimklAuthRepository
 import com.aperture.app.data.tracker.SimklClient
+import com.aperture.app.data.tracker.TraktAuthRepository
 import com.aperture.app.data.tracker.TraktClient
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.HomeSection
@@ -25,6 +28,8 @@ import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -53,6 +58,9 @@ class LibraryViewModel @Inject constructor(
     accountRepository: AccountRepository,
     addonWatchHistoryRepository: AddonWatchHistoryRepository,
     addonRepository: AddonRepository,
+    private val traktAuthRepository: TraktAuthRepository,
+    private val mdblistAuthRepository: MdblistAuthRepository,
+    private val simklAuthRepository: SimklAuthRepository,
     private val traktClient: TraktClient,
     private val simklClient: SimklClient,
     private val mdblistClient: MdblistClient,
@@ -65,19 +73,118 @@ class LibraryViewModel @Inject constructor(
 
     val trackerSyncStatus: StateFlow<Map<String, String>> = trackerFullSyncManager.statusByTracker
 
+    private val _isSourceConnected = MutableStateFlow(true)
+    val isSourceConnected: StateFlow<Boolean> = _isSourceConnected.asStateFlow()
+
+    private val _isLoadingSource = MutableStateFlow(false)
+    val isLoadingSource: StateFlow<Boolean> = _isLoadingSource.asStateFlow()
+
+    private val _sourceError = MutableStateFlow<String?>(null)
+    val sourceError: StateFlow<String?> = _sourceError.asStateFlow()
+
+    private val _sourceNowWatching = MutableStateFlow<List<MediaItem>>(emptyList())
+    val sourceNowWatching: StateFlow<List<MediaItem>> = _sourceNowWatching.asStateFlow()
+
+    private val _sourceWatchLater = MutableStateFlow<List<MediaItem>>(emptyList())
+    val sourceWatchLater: StateFlow<List<MediaItem>> = _sourceWatchLater.asStateFlow()
+
+    private val _sourceLiked = MutableStateFlow<List<MediaItem>>(emptyList())
+    val sourceLiked: StateFlow<List<MediaItem>> = _sourceLiked.asStateFlow()
+
+    private val _sourceHistory = MutableStateFlow<List<MediaItem>>(emptyList())
+    val sourceHistory: StateFlow<List<MediaItem>> = _sourceHistory.asStateFlow()
+
     fun selectSource(source: SavedSource) {
         _selectedSource.value = source
+        _sourceError.value = null
+        _sourceNowWatching.value = emptyList()
+        _sourceWatchLater.value = emptyList()
+        _sourceLiked.value = emptyList()
+        _sourceHistory.value = emptyList()
+
         when (source) {
-            SavedSource.TRAKT -> trackerFullSyncManager.syncTraktNow()
-            SavedSource.SIMKL -> trackerFullSyncManager.syncSimklNow()
-            SavedSource.MDBLIST -> trackerFullSyncManager.syncMdblistNow()
-            SavedSource.APERTURE, SavedSource.ANILIST -> Unit
+            SavedSource.APERTURE -> {
+                _isSourceConnected.value = true
+                _isLoadingSource.value = false
+            }
+            SavedSource.ANILIST -> {
+                _isSourceConnected.value = false
+                _isLoadingSource.value = false
+            }
+            SavedSource.TRAKT -> {
+                val connected = traktAuthRepository.sessionState.value.isConnected
+                _isSourceConnected.value = connected
+                if (connected) loadSourceData(source)
+            }
+            SavedSource.SIMKL -> {
+                val connected = simklAuthRepository.sessionState.value.isConnected
+                _isSourceConnected.value = connected
+                if (connected) loadSourceData(source)
+            }
+            SavedSource.MDBLIST -> {
+                val connected = mdblistAuthRepository.sessionState.value.isConnected
+                _isSourceConnected.value = connected
+                if (connected) loadSourceData(source)
+            }
         }
     }
 
     fun refreshSelectedSource() {
-        selectSource(_selectedSource.value)
+        val source = _selectedSource.value
+        selectSource(source)
     }
+
+    private fun loadSourceData(source: SavedSource) {
+        viewModelScope.launch {
+            _isLoadingSource.value = true
+            _sourceError.value = null
+            runCatching {
+                when (source) {
+                    SavedSource.TRAKT -> coroutineScope {
+                        val token = traktAuthRepository.validAccessToken() ?: error("Not signed in to Trakt.")
+                        val nw = async { traktClient.fetchCurrentlyWatching(token).getOrDefault(emptyList()) }
+                        val wl = async { traktClient.fetchWatchlist(token).getOrDefault(emptyList()) }
+                        val lk = async { traktClient.fetchFavorites(token).getOrDefault(emptyList()) }
+                        val hi = async { traktClient.fetchRecentlyWatched(token).getOrDefault(emptyList()) }
+                        Quadruple(nw.await(), wl.await(), lk.await(), hi.await())
+                    }
+                    SavedSource.SIMKL -> {
+                        val buckets = simklClient.fetchUserBuckets().getOrDefault(emptyMap())
+                        Quadruple(
+                            buckets["Watching"].orEmpty(),
+                            buckets["My Watchlist"].orEmpty(),
+                            buckets["On Hold"].orEmpty(),
+                            buckets["Recently Watched"].orEmpty(),
+                        )
+                    }
+                    SavedSource.MDBLIST -> coroutineScope {
+                        val nw = async { mdblistClient.fetchCurrentlyWatching().getOrDefault(emptyList()) }
+                        val wl = async { mdblistClient.fetchWatchlist().getOrDefault(emptyList()) }
+                        val lk = async { mdblistClient.fetchCollection().getOrDefault(emptyList()) }
+                        val hi = async { mdblistClient.fetchRecentlyWatched().getOrDefault(emptyList()) }
+                        Quadruple(nw.await(), wl.await(), lk.await(), hi.await())
+                    }
+                    else -> Quadruple(emptyList(), emptyList(), emptyList(), emptyList())
+                }
+            }.onSuccess { (nw, wl, lk, hi) ->
+                if (_selectedSource.value == source) {
+                    _sourceNowWatching.value = nw
+                    _sourceWatchLater.value = wl
+                    _sourceLiked.value = lk
+                    _sourceHistory.value = hi
+                }
+            }.onFailure { err ->
+                if (_selectedSource.value == source) {
+                    _sourceError.value = err.message ?: "Unable to load ${source.label} data."
+                }
+            }
+            if (_selectedSource.value == source) {
+                _isLoadingSource.value = false
+            }
+        }
+    }
+
+    private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
     private val addonAttributions: StateFlow<Map<String, AddonWatchAttribution>> =
         addonWatchHistoryRepository.attributions
