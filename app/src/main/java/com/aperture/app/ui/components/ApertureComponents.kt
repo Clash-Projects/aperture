@@ -97,6 +97,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -141,8 +142,8 @@ val LocalTvNavMenu = compositionLocalOf<TvNavMenuState?> { null }
 
 /**
  * Compact dark-frosted top-left corner menu pill for Android TV.
- * Opens a small dropdown anchored in the top-left corner containing ONLY
- * Home, Saved, and Settings (Search stays on its own dedicated top-right pill).
+ * Opens a small rounded dropdown anchored in the top-left corner containing
+ * Home, Search, Saved, and Settings.
  */
 @Composable
 fun TvCornerNavMenuButton(
@@ -156,6 +157,7 @@ fun TvCornerNavMenuButton(
     var allowAutoOpen by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val homeRequester = remember { FocusRequester() }
+    val searchRequester = remember { FocusRequester() }
     val savedRequester = remember { FocusRequester() }
     val settingsRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -175,6 +177,7 @@ fun TvCornerNavMenuButton(
         if (expanded) {
             yield()
             val target = when (navState.currentRoute) {
+                "search" -> searchRequester
                 "library" -> savedRequester
                 "settings" -> settingsRequester
                 else -> homeRequester
@@ -269,6 +272,7 @@ fun TvCornerNavMenuButton(
         ) {
             val menuItems = listOf(
                 Triple("home", "Home", Icons.Rounded.Home) to (navState.onSelectHome to homeRequester),
+                Triple("search", "Search", Icons.Rounded.Search) to (navState.onSelectSearch to searchRequester),
                 Triple("library", "Saved", Icons.Rounded.Bookmark) to (navState.onSelectSaved to savedRequester),
                 Triple("settings", "Settings", Icons.Rounded.Settings) to (navState.onSelectSettings to settingsRequester),
             )
