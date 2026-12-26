@@ -43,6 +43,7 @@ import com.aperture.app.data.preferences.AddonWatchHistoryRepository
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.provider.JsReadingBridge
 import com.aperture.app.data.provider.PlaybackProviderManager
+import com.aperture.app.data.tracker.MdblistClient
 import com.aperture.app.ui.navigation.MangaReaderPayload
 import com.aperture.app.ui.navigation.NovelReaderPayload
 import com.aperture.app.data.remote.MediaApiConfig
@@ -114,6 +115,7 @@ data class AddonBrowserUiState(
     val useAniListCatalog: Boolean = false,
     val isStremioAddon: Boolean = false,
     val isVirtualAniListCatalog: Boolean = false,
+    val isVirtualMdblistCatalog: Boolean = false,
     val isMangaCatalog: Boolean = false,
     val isInstalling: Boolean = false,
     val installError: String? = null,
@@ -234,6 +236,7 @@ class AddonBrowserViewModel @Inject constructor(
     private val restEmbedAddonClient: RestEmbedAddonClient,
     private val stremioHttpClient: StremioHttpClient,
     private val aniListMetadataClient: AniListMetadataClient,
+    private val mdblistClient: MdblistClient,
     private val mediaRepository: MediaRepository,
     private val episodeMetadataRepository: EpisodeMetadataRepository,
     private val libraryRepository: LibraryRepository,
@@ -518,6 +521,8 @@ class AddonBrowserViewModel @Inject constructor(
                         aniListMetaCache.clear()
                         val mediaType = if (currentState.isMangaCatalog) AniListMediaType.MANGA else AniListMediaType.ANIME
                         loadVirtualAniListFeed(mediaType = mediaType, forceRefresh = true)
+                    } else if (nsfwChanged && currentState.isVirtualMdblistCatalog) {
+                        loadVirtualMdblistFeed(forceRefresh = true)
                     } else if (nsfwChanged && currentAddon != null && currentAddon.isEnabled) {
                         aniListMetaCache.clear()
                         loadFeed(currentAddon.manifest, forceRefresh = true)
@@ -528,6 +533,27 @@ class AddonBrowserViewModel @Inject constructor(
             combine(targetAddonId, addonRepository.addons) { currentId, list ->
                 currentId to list
             }.collect { (currentId, list) ->
+                val isVirtualMdblist = AddonHubConfig.isBuiltInMdblistCatalog(currentId)
+                if (isVirtualMdblist) {
+                    _uiState.update {
+                        it.copy(
+                            addonId = currentId,
+                            hasLoadedAddons = true,
+                            addon = null,
+                            useAniListCatalog = false,
+                            isStremioAddon = false,
+                            isVirtualAniListCatalog = false,
+                            isVirtualMdblistCatalog = true,
+                            isMangaCatalog = false,
+                        )
+                    }
+                    if (loadedFeedForAddonId != currentId) {
+                        loadedFeedForAddonId = currentId
+                        loadVirtualMdblistFeed(forceRefresh = false)
+                    }
+                    return@collect
+                }
+
                 val isVirtualAniList = AddonHubConfig.isBuiltInAniListCatalog(currentId)
                 if (isVirtualAniList) {
                     val isVirtualManga = currentId == AddonHubConfig.ANILIST_MANGA_CATALOG_ID
@@ -676,6 +702,10 @@ class AddonBrowserViewModel @Inject constructor(
 
     fun refreshFeed() {
         val state = _uiState.value
+        if (state.isVirtualMdblistCatalog) {
+            loadVirtualMdblistFeed(forceRefresh = true)
+            return
+        }
         if (state.isVirtualAniListCatalog) {
             val mediaType = if (state.isMangaCatalog) AniListMediaType.MANGA else AniListMediaType.ANIME
             loadVirtualAniListFeed(mediaType = mediaType, forceRefresh = true)
@@ -683,6 +713,44 @@ class AddonBrowserViewModel @Inject constructor(
         }
         val manifest = state.addon?.manifest ?: return
         loadFeed(manifest, forceRefresh = true)
+    }
+
+    private fun loadVirtualMdblistFeed(forceRefresh: Boolean) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    useAniListCatalog = false,
+                    isStremioAddon = false,
+                    isVirtualAniListCatalog = false,
+                    isVirtualMdblistCatalog = true,
+                    isMangaCatalog = false,
+                    isLoadingFeed = !forceRefresh && it.sections.isEmpty(),
+                    isRefreshing = forceRefresh,
+                    feedError = null,
+                )
+            }
+            mdblistClient.fetchHomeFeed()
+                .onSuccess { (banners, sections) ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingFeed = false,
+                            isRefreshing = false,
+                            featuredBanners = banners,
+                            sections = sections,
+                            feedError = null,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingFeed = false,
+                            isRefreshing = false,
+                            feedError = err.message ?: "Unable to load MDBList feed.",
+                        )
+                    }
+                }
+        }
     }
 
     private fun loadVirtualAniListFeed(mediaType: AniListMediaType, forceRefresh: Boolean) {
@@ -1443,6 +1511,38 @@ class AddonBrowserViewModel @Inject constructor(
 
     private fun runSearchPage(query: String, page: Int, append: Boolean) {
         val stateSnap = _uiState.value
+        if (stateSnap.isVirtualMdblistCatalog) {
+            viewModelScope.launch {
+                _uiState.update {
+                    it.copy(
+                        isSearching = true,
+                        hasSearched = true,
+                        searchError = null,
+                    )
+                }
+                mdblistClient.search(query)
+                    .onSuccess { items ->
+                        _uiState.update {
+                            it.copy(
+                                isSearching = false,
+                                searchResults = items,
+                                searchHasNextPage = false,
+                                searchError = if (items.isEmpty()) "No titles found on MDBList." else null,
+                            )
+                        }
+                    }
+                    .onFailure { err ->
+                        _uiState.update {
+                            it.copy(
+                                isSearching = false,
+                                searchResults = emptyList(),
+                                searchError = err.message ?: "MDBList search failed.",
+                            )
+                        }
+                    }
+            }
+            return
+        }
         val manifest = stateSnap.addon?.manifest
         if (manifest == null && !stateSnap.isVirtualAniListCatalog) return
         val useAniList = stateSnap.useAniListCatalog
