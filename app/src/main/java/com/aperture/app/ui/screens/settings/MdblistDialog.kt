@@ -85,6 +85,9 @@ import kotlinx.coroutines.yield
 @Composable
 fun MdblistDialog(
     session: MdblistSessionState,
+    syncStatus: String? = null,
+    isSyncing: Boolean = false,
+    onSyncNow: () -> Unit = {},
     watchlist: List<MediaItem>,
     userLists: List<MdblistListSummary>,
     topLists: List<MdblistListSummary>,
@@ -386,264 +389,74 @@ fun MdblistDialog(
                         }
                     }
                 } else {
-                    // Connected view: Tabs + Search + Movies/TV Series Browser
-                    Row(
+                    // Clean connected view matching Trakt and SIMKL — all lists now live on Home and Saved.
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("Watchlist", "My Lists", "Top Lists").forEachIndexed { idx, label ->
-                                ApertureChip(
-                                    label = label,
-                                    selected = selectedListName.isBlank() && selectedTab == idx,
-                                    onClick = {
-                                        onBackFromList()
-                                        selectedTab = idx
-                                    },
-                                )
-                            }
-                        }
-                        TextButton(
-                            onClick = onDisconnect,
-                            modifier = Modifier.apertureFocusRing(shape = CircleShape),
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color.White.copy(alpha = 0.06f),
+                            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.14f)),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Disconnect", color = ApertureColors.ErrorRed)
-                        }
-                    }
-
-                    // Search MDBList Movies & Shows
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (isTv && !isSearchEditing) {
-                            Surface(
-                                onClick = { isSearchEditing = true },
-                                shape = CircleShape,
-                                color = ApertureColors.Charcoal,
-                                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.16f)),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 46.dp)
-                                    .apertureFocusRing(shape = CircleShape),
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Search, contentDescription = null, tint = ApertureColors.TextTertiary, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = if (session.username.isNotBlank()) {
+                                        "Connected as @${session.username}"
+                                    } else {
+                                        "Connected to MDBList"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White,
+                                )
+                                Text(
+                                    text = "Watch History, Currently Watching, Watch Later, Collection, Rated, and all custom lists sync automatically and appear on Home and Saved.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ApertureColors.TextSecondary,
+                                )
+                                if (!syncStatus.isNullOrBlank()) {
                                     Text(
-                                        text = searchInput.ifBlank { "Search MDBList movies & TV... (Press OK)" },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = if (searchInput.isBlank()) ApertureColors.TextTertiary else Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        text = syncStatus,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
                                     )
                                 }
                             }
-                        } else {
-                            OutlinedTextField(
-                                value = searchInput,
-                                onValueChange = { searchInput = it },
-                                placeholder = { Text("Search MDBList movies & TV…", color = ApertureColors.TextTertiary) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(
-                                    onSearch = {
-                                        keyboard?.hide()
-                                        isSearchEditing = false
-                                        onSearch(searchInput)
-                                    },
-                                ),
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Button(
+                                onClick = onSyncNow,
+                                enabled = !isSyncing,
                                 shape = CircleShape,
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = ApertureColors.Charcoal,
-                                    unfocusedContainerColor = ApertureColors.Charcoal,
-                                    focusedBorderColor = Color.White.copy(alpha = 0.6f),
-                                    unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color.White,
+                                    contentColor = Color.Black,
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .focusRequester(searchFocus)
-                                    .tvDpadVerticalFocusExit()
+                                    .heightIn(min = 46.dp)
                                     .apertureFocusRing(shape = CircleShape),
-                            )
-                        }
-                        if (searchInput.isNotBlank()) {
-                            Button(
-                                onClick = {
-                                    isSearchEditing = false
-                                    onSearch(searchInput)
-                                },
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                            ) {
+                                Text(if (isSyncing) "Syncing…" else "Sync Now")
+                            }
+                            TextButton(
+                                onClick = onDisconnect,
                                 modifier = Modifier
                                     .heightIn(min = 46.dp)
                                     .apertureFocusRing(shape = CircleShape),
                             ) {
-                                Text("Go")
+                                Text("Disconnect", color = ApertureColors.ErrorRed)
                             }
                         }
                     }
-
-                    if (!errorMessage.isNullOrBlank()) {
-                        Text(errorMessage, style = MaterialTheme.typography.bodySmall, color = ApertureColors.ErrorRed)
-                    }
-
-                    if (isLoading) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(180.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            ApertureLoadingIndicator(size = 32.dp, color = Color.White, strokeWidth = 2.dp)
-                        }
-                    } else if (selectedListName.isNotBlank()) {
-                        MdblistMediaListView(selectedListItems, onPlayWithAddons)
-                    } else {
-                        when (selectedTab) {
-                            0 -> MdblistMediaListView(watchlist, onPlayWithAddons)
-                            1 -> MdblistCollectionsView(userLists, onOpenList, "No custom lists found on your account.")
-                            else -> MdblistCollectionsView(topLists, onOpenList, "No community lists available.")
-                        }
-                    }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MdblistMediaListView(
-    items: List<MediaItem>,
-    onPlayWithAddons: (MediaItem) -> Unit,
-) {
-    if (items.isEmpty()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(140.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("No movies or TV series here yet.", style = MaterialTheme.typography.bodyMedium, color = ApertureColors.TextSecondary)
-        }
-        return
-    }
-    LazyColumn(
-        contentPadding = PaddingValues(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 310.dp),
-    ) {
-        items(items, key = { it.id }) { item ->
-            val shape = RoundedCornerShape(16.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .apertureFocusRing(shape = shape)
-                    .clip(shape)
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .clickable { onPlayWithAddons(item) }
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(48.dp)
-                        .aspectRatio(2f / 3f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ApertureColors.CharcoalElevated),
-                ) {
-                    if (item.posterUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = item.posterUrl,
-                            contentDescription = item.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val meta = listOf(
-                        if (item.category == MediaCategory.TV_SERIES) "TV Series" else "Movie",
-                        item.releaseYear,
-                        item.rating.takeIf { it.isNotBlank() }?.let { "★ $it" }.orEmpty(),
-                    ).filter { it.isNotBlank() }.joinToString(" · ")
-                    Text(meta, style = MaterialTheme.typography.labelSmall, color = ApertureColors.TextTertiary, maxLines = 1)
-                }
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "Stream with addons",
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MdblistCollectionsView(
-    lists: List<MdblistListSummary>,
-    onOpenList: (MdblistListSummary) -> Unit,
-    emptyText: String,
-) {
-    if (lists.isEmpty()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(140.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(emptyText, style = MaterialTheme.typography.bodyMedium, color = ApertureColors.TextSecondary)
-        }
-        return
-    }
-    LazyColumn(
-        contentPadding = PaddingValues(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 310.dp),
-    ) {
-        items(lists, key = { it.id }) { list ->
-            val shape = RoundedCornerShape(16.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .apertureFocusRing(shape = shape)
-                    .clip(shape)
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .clickable { onOpenList(list) }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(list.name, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val meta = buildString {
-                        append("${list.itemCount} items")
-                        if (list.isDynamic) append(" · Dynamic")
-                        if (list.likes > 0) append(" · ${list.likes} likes")
-                    }
-                    Text(meta, style = MaterialTheme.typography.labelSmall, color = ApertureColors.TextTertiary)
-                }
-                Text("Open", style = MaterialTheme.typography.labelMedium, color = Color.White)
             }
         }
     }
