@@ -7,7 +7,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -91,6 +93,7 @@ import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalUiStyle
+import com.aperture.app.ui.components.TvEpisodeCard
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
 
@@ -207,7 +210,7 @@ fun PlayerEpisodesSidePanel(
 
     LaunchedEffect(visible) {
         if (visible) {
-            if (isTv) {
+            if (isTv && effectiveSeasons.isEmpty()) {
                 runCatching { closeFocusRequester.requestFocus() }
             }
         } else {
@@ -260,7 +263,249 @@ fun PlayerEpisodesSidePanel(
             )
         }
 
-        AnimatedVisibility(
+        if (isTv) {
+            AnimatedVisibility(
+                visible = visible,
+                enter = slideInVertically(animationSpec = tween(240)) { it } + fadeIn(animationSpec = tween(180)),
+                exit = slideOutVertically(animationSpec = tween(200)) { it } + fadeOut(animationSpec = tween(150)),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                val tvPanelShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+                val firstEpFocusRequester = remember { FocusRequester() }
+                var autoScrolledKey by remember(visible, currentSeason, currentEpisode) {
+                    mutableStateOf<String?>(null)
+                }
+                LaunchedEffect(visible, browsedSeason, filteredEpisodeNumbers, currentSeason, currentEpisode) {
+                    if (!visible) return@LaunchedEffect
+                    val curIdx = if (browsedSeason == currentSeason) {
+                        filteredEpisodeNumbers.indexOf(currentEpisode)
+                    } else {
+                        0
+                    }.coerceAtLeast(0)
+                    val desiredKey = "tv_drawer_${browsedSeason}_${currentEpisode}"
+                    if (autoScrolledKey != desiredKey && filteredEpisodeNumbers.isNotEmpty()) {
+                        runCatching { episodeListState.scrollToItem((curIdx - 1).coerceAtLeast(0)) }
+                        autoScrolledKey = desiredKey
+                    }
+                    kotlinx.coroutines.yield()
+                    if (filteredEpisodeNumbers.isNotEmpty()) {
+                        runCatching { firstEpFocusRequester.requestFocus() }
+                    } else {
+                        runCatching { closeFocusRequester.requestFocus() }
+                    }
+                }
+                Surface(
+                    shape = tvPanelShape,
+                    color = Color(0xF50B0C11),
+                    border = BorderStroke(0.85.dp, Color.White.copy(alpha = 0.22f)),
+                    shadowElevation = 20.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .testTag("player_episodes_drawer"),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(top = 12.dp, bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        // Compact header with inline season chips + Next + Close
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 24.dp, end = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = "Episodes",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1,
+                            )
+                            if (effectiveSeasons.size > 1) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    itemsIndexed(
+                                        items = effectiveSeasons,
+                                        key = { _, s -> "tv_drawer_season_${s.seasonNumber}" },
+                                    ) { _, season ->
+                                        val selected = season.seasonNumber == browsedSeason
+                                        Surface(
+                                            onClick = { browsedSeason = season.seasonNumber },
+                                            shape = CircleShape,
+                                            color = if (selected) Color.White else Color.White.copy(alpha = 0.12f),
+                                            modifier = Modifier
+                                                .heightIn(min = 36.dp)
+                                                .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp),
+                                        ) {
+                                            Text(
+                                                text = if (season.seasonNumber == 0) "Specials" else "S${season.seasonNumber}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (selected) Color.Black else Color.White,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                            if (nextTarget != null) {
+                                val (nextSeason, nextEp) = nextTarget
+                                Surface(
+                                    onClick = { onSelectEpisode(nextSeason, nextEp) },
+                                    shape = CircleShape,
+                                    color = Color.White.copy(alpha = 0.16f),
+                                    modifier = Modifier
+                                        .heightIn(min = 36.dp)
+                                        .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                                        .testTag("player_drawer_next_button"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SkipNext,
+                                            contentDescription = "Next episode",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = "S$nextSeason · E$nextEp",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White,
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .focusRequester(closeFocusRequester)
+                                    .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
+                                    .testTag("player_episodes_close_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close episodes",
+                                    tint = Color.White,
+                                )
+                            }
+                        }
+
+                        if (isLoadingSeasonEpisodes && filteredEpisodeNumbers.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(140.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                ApertureLoadingIndicator(
+                                    size = 30.dp,
+                                    color = ApertureColors.AccentWhite,
+                                    strokeWidth = 2.dp,
+                                )
+                            }
+                        } else if (filteredEpisodeNumbers.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(120.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "No episodes available.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ApertureColors.TextSecondary,
+                                )
+                            }
+                        } else {
+                            val focusTargetEp = if (browsedSeason == currentSeason && currentEpisode in filteredEpisodeNumbers) {
+                                currentEpisode
+                            } else {
+                                filteredEpisodeNumbers.firstOrNull()
+                            }
+                            LazyRow(
+                                state = episodeListState,
+                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                itemsIndexed(
+                                    items = filteredEpisodeNumbers,
+                                    key = { _, epNum -> "tv_drawer_s${browsedSeason}_ep${epNum}" },
+                                    contentType = { _, _ -> "tv_episode_card" },
+                                ) { _, epNum ->
+                                    val epMeta = seasonMeta[epNum]
+                                    val epProgress = progressByEpisode[browsedSeason to epNum]
+                                    val isPlayingThis = browsedSeason == currentSeason && epNum == currentEpisode
+                                    val progressFraction = if (epProgress != null && epProgress.durationMs > 0L) {
+                                        (epProgress.positionMs.toFloat() / epProgress.durationMs.toFloat()).coerceIn(0f, 1f)
+                                    } else {
+                                        0f
+                                    }
+                                    val epTitle = epMeta?.title?.takeIf { it.isNotBlank() } ?: "Episode $epNum"
+                                    val resolvedThumb = epMeta?.thumbnailUrl?.trim().takeIf { !it.isNullOrBlank() }
+                                        ?: seriesBackdropUrl.trim().takeIf { it.isNotBlank() }
+                                        ?: seriesPosterUrl.trim()
+                                    val safeThumb = if (allowNsfw || ContentSafetyFilter.isSafeMetadata(epTitle, epMeta?.overview.orEmpty())) {
+                                        resolvedThumb
+                                    } else {
+                                        ""
+                                    }
+                                    TvEpisodeCard(
+                                        seasonNumber = browsedSeason,
+                                        episodeNumber = epNum,
+                                        episodeName = epTitle,
+                                        thumbnailUrl = safeThumb,
+                                        progress = progressFraction,
+                                        watched = epProgress?.completed == true,
+                                        current = isPlayingThis,
+                                        enabled = switchingTarget == null,
+                                        onClick = {
+                                            if (!isPlayingThis) {
+                                                onSelectEpisode(browsedSeason, epNum)
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .width(196.dp)
+                                            .then(
+                                                if (epNum == focusTargetEp) {
+                                                    Modifier.focusRequester(firstEpFocusRequester)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
+                                            .testTag("player_drawer_episode_${browsedSeason}_${epNum}"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else AnimatedVisibility(
             visible = visible,
             enter = slideInHorizontally(animationSpec = tween(240)) { it } + fadeIn(animationSpec = tween(180)),
             exit = slideOutHorizontally(animationSpec = tween(200)) { it } + fadeOut(animationSpec = tween(150)),
