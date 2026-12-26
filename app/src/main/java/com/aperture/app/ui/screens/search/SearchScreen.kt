@@ -365,9 +365,11 @@ fun SearchScreen(
                 }
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val gridColumns = adaptivePosterColumns(maxWidth)
+                    val emptyListState = rememberLazyListState()
                     LazyColumn(
+                        state = emptyListState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 120.dp),
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 120.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
                         if (recentSearches.isNotEmpty()) {
@@ -410,16 +412,6 @@ fun SearchScreen(
                                 }
                             }
                         }
-                        if (state.trendingTitles.isNotEmpty()) {
-                            adaptiveMediaSection(
-                                keyPrefix = "search_popular",
-                                title = "New & Popular",
-                                items = state.trendingTitles,
-                                columns = gridColumns,
-                                onItemClick = openItem,
-                                isTv = isTv,
-                            )
-                        }
                         item(key = "popular_searches") {
                             Column {
                                 SectionHeader("Try searching for")
@@ -432,6 +424,16 @@ fun SearchScreen(
                                     }
                                 }
                             }
+                        }
+                        if (state.trendingTitles.isNotEmpty()) {
+                            adaptiveMediaSection(
+                                keyPrefix = "search_popular",
+                                title = "New & Popular",
+                                items = state.trendingTitles,
+                                columns = gridColumns,
+                                onItemClick = openItem,
+                                isTv = isTv,
+                            )
                         }
                     }
                 }
