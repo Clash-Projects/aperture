@@ -589,7 +589,13 @@ fun AperturePosterCard(
                 .clip(PosterShape)
                 .background(ApertureColors.CharcoalElevated),
         ) {
-            ArtworkImage(item.posterUrl, item.title, Modifier.fillMaxSize())
+            ArtworkImage(
+                url = item.posterUrl,
+                contentDescription = item.title,
+                modifier = Modifier.fillMaxSize(),
+                tvWidthPx = 280,
+                tvHeightPx = 420,
+            )
 
             if (item.cornerBadge.isNotBlank()) {
                 CardBadge(item.cornerBadge, Modifier.align(Alignment.TopStart).padding(8.dp))
@@ -643,12 +649,28 @@ fun AperturePosterCard(
 private val PosterShape = RoundedCornerShape(18.dp)
 
 @Composable
-private fun ArtworkImage(url: String, contentDescription: String?, modifier: Modifier = Modifier) {
-    AsyncImage(
-        model = ImageRequest.Builder(LocalContext.current)
+private fun ArtworkImage(
+    url: String,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    tvWidthPx: Int = 0,
+    tvHeightPx: Int = 0,
+) {
+    val context = LocalContext.current
+    val isTv = LocalIsTv.current
+    val request = remember(context, url, isTv, tvWidthPx, tvHeightPx) {
+        ImageRequest.Builder(context)
             .data(url)
-            .crossfade(if (LocalIsTv.current) 0 else 200)
-            .build(),
+            .crossfade(if (isTv) 0 else 200)
+            .apply {
+                if (isTv && tvWidthPx > 0 && tvHeightPx > 0) {
+                    size(tvWidthPx, tvHeightPx)
+                }
+            }
+            .build()
+    }
+    AsyncImage(
+        model = request,
         contentDescription = contentDescription,
         contentScale = ContentScale.Crop,
         modifier = modifier,
@@ -707,7 +729,13 @@ fun ApertureSearchResultCard(
                 .clip(RoundedCornerShape(14.dp))
                 .background(ApertureColors.CharcoalElevated),
         ) {
-            ArtworkImage(item.posterUrl, null, Modifier.fillMaxSize())
+            ArtworkImage(
+                url = item.posterUrl,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                tvWidthPx = 180,
+                tvHeightPx = 270,
+            )
             if (item.cornerBadge.isNotBlank()) {
                 CardBadge(item.cornerBadge, Modifier.align(Alignment.TopStart).padding(5.dp))
             }
@@ -771,7 +799,13 @@ fun ContinueWatchingCard(
                 .clip(shape)
                 .background(ApertureColors.CharcoalElevated),
         ) {
-            ArtworkImage(entry.backdropUrl.ifBlank { entry.posterUrl }, entry.title, Modifier.fillMaxSize())
+            ArtworkImage(
+                url = entry.backdropUrl.ifBlank { entry.posterUrl },
+                contentDescription = entry.title,
+                modifier = Modifier.fillMaxSize(),
+                tvWidthPx = 480,
+                tvHeightPx = 270,
+            )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -991,7 +1025,7 @@ fun LazyListScope.adaptiveMediaSection(
     }
     if (items.isEmpty()) return
     val safeColumns = columns.coerceAtLeast(1)
-    item(key = "${keyPrefix}_header") {
+    item(key = "${keyPrefix}_header", contentType = "section_header") {
         SectionHeader(
             title = title,
             action = sectionHideAction(title, onHideSection),
@@ -1003,6 +1037,7 @@ fun LazyListScope.adaptiveMediaSection(
     itemsIndexed(
         items = indexedRows,
         key = { rowIdx, row -> "${keyPrefix}_r${rowIdx}_${row.firstOrNull()?.second?.id.orEmpty()}" },
+        contentType = { _, _ -> "media_poster_row" },
     ) { _, rowItems ->
         Row(
             modifier = Modifier
@@ -1064,13 +1099,14 @@ fun LazyListScope.adaptiveContinueWatchingSection(
         return
     }
     val safeColumns = columns.coerceAtLeast(1)
-    item(key = "${keyPrefix}_header") {
+    item(key = "${keyPrefix}_header", contentType = "section_header") {
         SectionHeader("Continue Watching")
     }
     val rows = entries.chunked(safeColumns)
     itemsIndexed(
         items = rows,
         key = { rowIdx, row -> "${keyPrefix}_r${rowIdx}_${row.firstOrNull()?.key.orEmpty()}" },
+        contentType = { _, _ -> "continue_watching_row" },
     ) { _, rowEntries ->
         Row(
             modifier = Modifier
