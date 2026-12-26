@@ -17,7 +17,10 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.res.painterResource
+import com.aperture.app.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -339,6 +342,13 @@ fun SettingsScreen(
                             } else {
                                 ApertureColors.TextSecondary
                             },
+                            leadingSlot = {
+                                Image(
+                                    painter = painterResource(R.drawable.ic_trakt_logo),
+                                    contentDescription = "Trakt.tv",
+                                    modifier = Modifier.size(34.dp).clip(CircleShape),
+                                )
+                            },
                             onClick = {
                                 when {
                                     traktSession.isConnected -> activeMenu = SettingsSubMenu.ACCOUNT
@@ -366,6 +376,13 @@ fun SettingsScreen(
                                 ApertureColors.AccentWhite
                             } else {
                                 ApertureColors.TextSecondary
+                            },
+                            leadingSlot = {
+                                Image(
+                                    painter = painterResource(R.drawable.ic_mdblist_logo),
+                                    contentDescription = "MDBList",
+                                    modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)),
+                                )
                             },
                             onClick = { showMdblistDialog = true },
                         ),
@@ -574,6 +591,13 @@ fun SettingsScreen(
                                 } else {
                                     ApertureColors.AccentWhite
                                 },
+                                leadingSlot = {
+                                    Image(
+                                        painter = painterResource(R.drawable.ic_trakt_logo),
+                                        contentDescription = "Trakt.tv",
+                                        modifier = Modifier.size(34.dp).clip(CircleShape),
+                                    )
+                                },
                                 onClick = {
                                     when {
                                         traktSession.isConnected -> {
@@ -601,6 +625,13 @@ fun SettingsScreen(
                                 },
                                 value = if (mdblistSession.isConnected) "Open" else "Connect",
                                 valueColor = ApertureColors.AccentWhite,
+                                leadingSlot = {
+                                    Image(
+                                        painter = painterResource(R.drawable.ic_mdblist_logo),
+                                        contentDescription = "MDBList",
+                                        modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)),
+                                    )
+                                },
                                 onClick = { showMdblistDialog = true },
                                 modifier = Modifier.testTag("settings_mdblist_connect"),
                             )
