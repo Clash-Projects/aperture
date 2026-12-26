@@ -881,7 +881,7 @@ fun SectionHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = if (action != null || !LocalIsTv.current) 48.dp else 32.dp)
             .padding(start = 20.dp, end = if (action != null) 6.dp else 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

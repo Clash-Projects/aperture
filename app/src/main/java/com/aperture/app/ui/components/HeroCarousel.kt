@@ -104,7 +104,7 @@ fun HeroCarousel(
             val screenHeight = LocalConfiguration.current.screenHeightDp.dp
             when {
                 isTv -> {
-                    StaticTvSpotlightHero(titles.first(), (screenHeight * 0.74f).coerceIn(320.dp, 620.dp), playLabel, onOpen, onPlay, header)
+                    StaticTvSpotlightHero(titles.first(), (screenHeight * 0.64f).coerceIn(290.dp, 520.dp), playLabel, onOpen, onPlay, header)
                 }
                 maxWidth >= 700.dp -> {
                     val cardHeight = (screenHeight * 0.50f).coerceIn(280.dp, 460.dp)
@@ -376,6 +376,7 @@ private fun StaticTvSpotlightHero(
             model = item.backdropUrl.ifBlank { item.posterUrl },
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            alignment = Alignment.TopCenter,
             modifier = Modifier.fillMaxSize().clipToBounds(),
         )
         Box(
@@ -411,7 +412,7 @@ private fun StaticTvSpotlightHero(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .widthIn(max = 580.dp)
-                .padding(start = 28.dp, end = 28.dp, bottom = 34.dp),
+                .padding(start = 28.dp, end = 28.dp, bottom = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(

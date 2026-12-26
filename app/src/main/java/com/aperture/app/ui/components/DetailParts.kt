@@ -184,7 +184,13 @@ fun DetailHero(
 
 @Composable
 private fun HeroBackdrop(url: String, modifier: Modifier) {
-    AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
+    AsyncImage(
+        model = url,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        alignment = Alignment.TopCenter,
+        modifier = modifier,
+    )
 }
 
 @Composable

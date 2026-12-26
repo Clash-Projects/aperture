@@ -444,7 +444,7 @@ fun HomeScreen(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 114.dp),
-                            verticalArrangement = Arrangement.spacedBy(22.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (isTv) 10.dp else 22.dp),
                         ) {
                         item(key = "hero") {
                             val topBar = @Composable {
