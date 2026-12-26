@@ -36,8 +36,10 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 private val Context.mdblistStore: DataStore<Preferences> by preferencesDataStore(name = "aperture_mdblist")
 
@@ -463,6 +465,13 @@ class MdblistAuthRepository @Inject constructor(
                 .build()
             else -> null
         }
+    }
+
+    suspend fun buildAuthorizedPostRequest(rawUrl: String, jsonBody: String): Request? {
+        val base = buildAuthorizedRequest(rawUrl) ?: return null
+        return base.newBuilder()
+            .post(jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
     }
 
     private fun refreshAccessToken(refreshToken: String): MdblistTokenResponse? = try {
