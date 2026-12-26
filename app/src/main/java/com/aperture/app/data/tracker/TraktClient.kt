@@ -58,6 +58,14 @@ class TraktClient @Inject constructor(
                     val items = fetchFavorites(token).getOrDefault(emptyList())
                     if (items.isNotEmpty()) HomeSection(title = "Favorites", items = items) else null
                 },
+                async {
+                    val items = fetchCollection(token).getOrDefault(emptyList())
+                    if (items.isNotEmpty()) HomeSection(title = "Collection", items = items) else null
+                },
+                async {
+                    val items = fetchRatings(token).getOrDefault(emptyList())
+                    if (items.isNotEmpty()) HomeSection(title = "Rated", items = items) else null
+                },
             )
         } else {
             emptyList()
@@ -119,6 +127,20 @@ class TraktClient @Inject constructor(
         val effToken = token ?: authRepository.validAccessToken()
             ?: return Result.failure(IllegalStateException("Not signed in to Trakt."))
         return fetchMediaArray("$API_BASE/sync/favorites?limit=30&extended=full,images", effToken)
+    }
+
+    suspend fun fetchCollection(token: String? = null): Result<List<MediaItem>> = coroutineScope {
+        val effToken = token ?: authRepository.validAccessToken()
+            ?: return@coroutineScope Result.failure(IllegalStateException("Not signed in to Trakt."))
+        val movies = async { fetchMediaArray("$API_BASE/sync/collection/movies?extended=full,images", effToken).getOrDefault(emptyList()) }
+        val shows = async { fetchMediaArray("$API_BASE/sync/collection/shows?extended=full,images", effToken).getOrDefault(emptyList()) }
+        Result.success((movies.await() + shows.await()).distinctBy { it.id })
+    }
+
+    suspend fun fetchRatings(token: String? = null): Result<List<MediaItem>> {
+        val effToken = token ?: authRepository.validAccessToken()
+            ?: return Result.failure(IllegalStateException("Not signed in to Trakt."))
+        return fetchMediaArray("$API_BASE/sync/ratings?limit=30&extended=full,images", effToken)
     }
 
     suspend fun search(query: String): Result<List<MediaItem>> {
