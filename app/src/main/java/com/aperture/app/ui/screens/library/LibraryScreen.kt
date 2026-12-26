@@ -20,11 +20,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items as lazyColumnItems
 import androidx.compose.foundation.lazy.itemsIndexed as lazyRowItemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +44,8 @@ import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -85,6 +89,7 @@ import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.components.ApertureChip
+import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ApertureWavyProgressBar
 import com.aperture.app.ui.components.ContinueWatchingCard
@@ -102,6 +107,7 @@ import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.theme.ApertureColors
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreen(
     onMediaClick: (MediaItem) -> Unit,
@@ -118,6 +124,11 @@ fun LibraryScreen(
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val downloadNotice by viewModel.downloadNotice.collectAsStateWithLifecycle()
     val activeProfileLabel by viewModel.activeProfileLabel.collectAsStateWithLifecycle()
+    val selectedSource by viewModel.selectedSource.collectAsStateWithLifecycle()
+    val remoteSections by viewModel.remoteSections.collectAsStateWithLifecycle()
+    val isLoadingRemote by viewModel.isLoadingRemote.collectAsStateWithLifecycle()
+    val remoteError by viewModel.remoteError.collectAsStateWithLifecycle()
+    var showSourceMenu by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -175,11 +186,11 @@ fun LibraryScreen(
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "Library",
+                    text = if (selectedSource == SavedSource.APERTURE) "Library" else "Saved · ${selectedSource.label}",
                     style = MaterialTheme.typography.headlineLarge,
                     color = ApertureColors.TextPrimary,
                 )
-                if (!activeProfileLabel.isNullOrBlank()) {
+                if (selectedSource == SavedSource.APERTURE && !activeProfileLabel.isNullOrBlank()) {
                     Text(
                         text = activeProfileLabel.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
@@ -189,7 +200,54 @@ fun LibraryScreen(
                     )
                 }
             }
+            Box {
+                Surface(
+                    onClick = { showSourceMenu = true },
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.12f),
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .apertureFocusRing(shape = CircleShape)
+                        .testTag("saved_source_switcher_button"),
+                ) {
+                    Text(
+                        text = "${selectedSource.label} ▾",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = showSourceMenu,
+                    onDismissRequest = { showSourceMenu = false },
+                    containerColor = ApertureColors.CharcoalElevated,
+                ) {
+                    SavedSource.entries.forEach { source ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = source.label,
+                                    color = if (source == selectedSource) Color.White else ApertureColors.TextSecondary,
+                                    fontWeight = if (source == selectedSource) FontWeight.Bold else FontWeight.Normal,
+                                )
+                            },
+                            onClick = {
+                                showSourceMenu = false
+                                viewModel.selectSource(source)
+                            },
+                        )
+                    }
+                }
+            }
             when {
+                selectedSource != SavedSource.APERTURE -> IconButton(
+                    onClick = viewModel::refreshSelectedSource,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .apertureFocusRing(shape = CircleShape),
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = Color.White)
+                }
                 selectedTab in 1..2 && tabItems.isNotEmpty() -> SortMenuButton(
                     selected = sort,
                     options = LibrarySort.entries,
@@ -208,6 +266,86 @@ fun LibraryScreen(
             }
         }
 
+        if (selectedSource != SavedSource.APERTURE) {
+            when {
+                isLoadingRemote -> Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ApertureLoadingIndicator(size = 40.dp, color = Color.White)
+                }
+                remoteError != null && remoteSections.isEmpty() -> Box(
+                    modifier = Modifier.fillMaxSize().padding(28.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = remoteError.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ApertureColors.TextSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                else -> LazyColumn(
+                    contentPadding = PaddingValues(bottom = 110.dp, top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    lazyColumnItems(remoteSections, key = { "saved_remote_${selectedSource.name}_${it.title}" }) { section ->
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = section.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 20.dp),
+                            )
+                            if (LocalIsTv.current) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                                ) {
+                                    section.items.forEach { item ->
+                                        AperturePosterCard(
+                                            item = item,
+                                            onClick = {
+                                                val targetAddon = selectedSource.catalogAddonId
+                                                if (targetAddon != null) {
+                                                    onAddonMediaClick(targetAddon, item)
+                                                } else {
+                                                    handleMediaClick(item)
+                                                }
+                                            },
+                                            width = 138.dp,
+                                        )
+                                    }
+                                }
+                            } else {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 20.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    lazyRowItemsIndexed(section.items, key = { idx, item -> "saved_item_${section.title}_${item.id}_$idx" }) { _, item ->
+                                        AperturePosterCard(
+                                            item = item,
+                                            onClick = {
+                                                val targetAddon = selectedSource.catalogAddonId
+                                                if (targetAddon != null) {
+                                                    onAddonMediaClick(targetAddon, item)
+                                                } else {
+                                                    handleMediaClick(item)
+                                                }
+                                            },
+                                            width = 118.dp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
         LazyRow(
             modifier = if (LocalIsTv.current) Modifier.focusGroup() else Modifier,
             contentPadding = PaddingValues(horizontal = 20.dp),
@@ -437,8 +575,9 @@ fun LibraryScreen(
             }
         }
         }
+        }
 
-        if (selectedTab in 1..2 && tabItems.isNotEmpty() && shownItems.isEmpty()) {
+        if (selectedSource == SavedSource.APERTURE && selectedTab in 1..2 && tabItems.isNotEmpty() && shownItems.isEmpty()) {
             Text(
                 text = "Nothing here matches \"${filter.trim()}\"",
                 style = MaterialTheme.typography.bodyLarge,
