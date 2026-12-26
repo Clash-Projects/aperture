@@ -104,6 +104,8 @@ class SimklClient @Inject constructor(
         val planToWatch = mutableListOf<MediaItem>()
         val watching = mutableListOf<MediaItem>()
         val completed = mutableListOf<MediaItem>()
+        val onHold = mutableListOf<MediaItem>()
+        val dropped = mutableListOf<MediaItem>()
 
         fun process(arr: JsonArray?, defaultCat: MediaCategory) {
             arr?.forEach { elem ->
@@ -114,6 +116,8 @@ class SimklClient @Inject constructor(
                     "plantowatch" -> planToWatch.add(item)
                     "watching" -> watching.add(item)
                     "completed" -> completed.add(item)
+                    "hold" -> onHold.add(item)
+                    "dropped" -> dropped.add(item)
                 }
             }
         }
@@ -125,7 +129,19 @@ class SimklClient @Inject constructor(
             if (watching.isNotEmpty()) add(HomeSection(title = "Watching", items = watching.distinctBy { it.id }))
             if (planToWatch.isNotEmpty()) add(HomeSection(title = "My Watchlist", items = planToWatch.distinctBy { it.id }))
             if (completed.isNotEmpty()) add(HomeSection(title = "Recently Watched", items = completed.distinctBy { it.id }))
+            if (onHold.isNotEmpty()) add(HomeSection(title = "On Hold", items = onHold.distinctBy { it.id }))
+            if (dropped.isNotEmpty()) add(HomeSection(title = "Dropped", items = dropped.distinctBy { it.id }))
         }
+    }
+
+    suspend fun fetchUserBuckets(): Result<Map<String, List<MediaItem>>> = withContext(Dispatchers.IO) {
+        val clientId = authRepository.currentClientId()
+        val token = authRepository.currentAccessToken()
+        if (clientId.isBlank() || token.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Not signed in to SIMKL."))
+        }
+        val sections = fetchUserAllItems(clientId, token)
+        Result.success(sections.associate { it.title to it.items })
     }
 
     suspend fun search(query: String): Result<List<MediaItem>> = coroutineScope {
