@@ -11,6 +11,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -44,6 +45,8 @@ class MdblistClient @Inject constructor(
     private val json: Json,
     private val appLogger: AppLogger,
 ) {
+    private val detailCache = ConcurrentHashMap<String, MediaItem>()
+
     suspend fun fetchHomeFeed(): Result<Pair<List<MediaItem>, List<HomeSection>>> = coroutineScope {
         val sections = mutableListOf<HomeSection>()
         val watchlistDeferred = async { fetchWatchlist().getOrDefault(emptyList()) }
@@ -82,21 +85,60 @@ class MdblistClient @Inject constructor(
             )
         }
 
-        val banners = sections
+        // Enrich hero banners via MDBList metadata endpoint so the top poster & banner always render crisp artwork.
+        val bannerCandidates = sections
             .flatMap { it.items }
             .distinctBy { it.id }
-            .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
             .take(6)
-        Result.success(banners to sections)
+        val banners = bannerCandidates.map { candidate ->
+            async {
+                if (candidate.backdropUrl.isNotBlank() && candidate.posterUrl.isNotBlank() && candidate.description.isNotBlank()) {
+                    candidate
+                } else {
+                    fetchMediaDetail(candidate).getOrDefault(candidate)
+                }
+            }
+        }.awaitAll().filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
+
+        // Backfill enriched banner artwork/metadata back into the matching section cards.
+        val enrichedById = banners.associateBy { it.id }
+        val finalSections = sections.map { sec ->
+            sec.copy(
+                items = sec.items.map { item -> enrichedById[item.id] ?: item },
+            )
+        }
+        Result.success(banners to finalSections)
+    }
+
+    suspend fun fetchMediaDetail(base: MediaItem): Result<MediaItem> = withContext(Dispatchers.IO) {
+        val imdbId = base.detailPath.takeIf { it.startsWith("tt") }
+            ?: base.id.takeIf { it.startsWith("tt") }
+            ?: return@withContext Result.success(base)
+        detailCache[imdbId]?.let { cached ->
+            return@withContext Result.success(cached)
+        }
+        val url = "${MdblistAuthRepository.API_BASE}/?i=$imdbId&append_to_response=poster,backdrop,description,genre,ratings"
+        val req = authRepository.buildAuthorizedRequest(url)
+            ?: return@withContext Result.success(base)
+        runCatching {
+            okHttpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val obj = json.parseToJsonElement(raw) as? JsonObject ?: return@use base
+                val parsed = parseSingleObject(obj, fallback = base) ?: base
+                detailCache[imdbId] = parsed
+                parsed
+            }
+        }
     }
 
     suspend fun fetchWatchlist(): Result<List<MediaItem>> = withContext(Dispatchers.IO) {
-        val movies = fetchMediaList("${MdblistAuthRepository.API_BASE}/watchlist/items/movies").getOrDefault(emptyList())
-        val shows = fetchMediaList("${MdblistAuthRepository.API_BASE}/watchlist/items/shows").getOrDefault(emptyList())
+        val append = "append_to_response=genre,poster,backdrop,description,ratings"
+        val movies = fetchMediaList("${MdblistAuthRepository.API_BASE}/watchlist/items/movies?$append").getOrDefault(emptyList())
+        val shows = fetchMediaList("${MdblistAuthRepository.API_BASE}/watchlist/items/shows?$append").getOrDefault(emptyList())
         val combined = (movies + shows).distinctBy { it.id }
         if (combined.isEmpty()) {
-            // Fallback single-endpoint shape used by some MDBList API versions
-            val fallback = fetchMediaList("${MdblistAuthRepository.API_BASE}/watchlist/items")
+            val fallback = fetchMediaList("${MdblistAuthRepository.API_BASE}/watchlist/items?$append")
             if (fallback.isSuccess) return@withContext fallback
         }
         Result.success(combined)
@@ -111,13 +153,15 @@ class MdblistClient @Inject constructor(
     }
 
     suspend fun fetchListItems(listId: Long): Result<List<MediaItem>> = withContext(Dispatchers.IO) {
-        fetchMediaList("${MdblistAuthRepository.API_BASE}/lists/$listId/items")
+        val append = "append_to_response=genre,poster,backdrop,description,ratings&limit=40"
+        fetchMediaList("${MdblistAuthRepository.API_BASE}/lists/$listId/items?$append")
     }
 
     suspend fun search(query: String): Result<List<MediaItem>> = withContext(Dispatchers.IO) {
         val encoded = URLEncoder.encode(query.trim(), StandardCharsets.UTF_8.name())
-        val movies = fetchMediaList("${MdblistAuthRepository.API_BASE}/search/movie?query=$encoded").getOrDefault(emptyList())
-        val shows = fetchMediaList("${MdblistAuthRepository.API_BASE}/search/show?query=$encoded").getOrDefault(emptyList())
+        val append = "append_to_response=genre,poster,backdrop,description,ratings"
+        val movies = fetchMediaList("${MdblistAuthRepository.API_BASE}/search/movie?query=$encoded&$append").getOrDefault(emptyList())
+        val shows = fetchMediaList("${MdblistAuthRepository.API_BASE}/search/show?query=$encoded&$append").getOrDefault(emptyList())
         Result.success((movies + shows).distinctBy { it.id })
     }
 
@@ -182,34 +226,85 @@ class MdblistClient @Inject constructor(
         }
         return elements.mapNotNull { elem ->
             val obj = elem as? JsonObject ?: return@mapNotNull null
-            val title = obj.strVal("title").ifBlank { obj.strVal("name") }.ifBlank { return@mapNotNull null }
-            val imdbId = obj.strVal("imdb_id").ifBlank { obj.strVal("imdbid") }
-            val tmdbId = obj.strVal("id").ifBlank { obj.strVal("tmdbid") }
-            val id = imdbId.ifBlank { if (tmdbId.isNotBlank()) "tmdb:$tmdbId" else return@mapNotNull null }
-            val typeStr = obj.strVal("mediatype").ifBlank { obj.strVal("type") }.lowercase()
-            val category = if (typeStr == "show" || typeStr == "series" || typeStr == "tv") {
-                MediaCategory.TV_SERIES
-            } else {
-                MediaCategory.MOVIE
-            }
-            val year = obj.strVal("release_year").ifBlank { obj.strVal("year") }.take(4)
-            val poster = obj.strVal("poster").ifBlank { obj.strVal("poster_url") }
-            val score = (obj["score"] as? JsonPrimitive)?.doubleOrNull?.let {
-                if (it > 10.0) String.format("%.1f", it / 10.0) else String.format("%.1f", it)
-            }.orEmpty()
-            MediaItem(
-                id = id,
-                detailPath = imdbId.ifBlank { id },
-                title = title,
-                posterUrl = poster,
-                backdropUrl = obj.strVal("backdrop").ifBlank { poster },
-                releaseYear = year,
-                rating = score,
-                category = category,
-                description = obj.strVal("description"),
-                cornerBadge = if (category == MediaCategory.TV_SERIES) "TV" else "",
-            )
+            parseSingleObject(obj, fallback = null)
         }.distinctBy { it.id }
+    }
+
+    private fun parseSingleObject(obj: JsonObject, fallback: MediaItem?): MediaItem? {
+        val title = obj.strVal("title")
+            .ifBlank { obj.strVal("name") }
+            .ifBlank { fallback?.title.orEmpty() }
+            .ifBlank { return null }
+        val imdbId = obj.strVal("imdb_id").ifBlank { obj.strVal("imdbid") }
+            .ifBlank { fallback?.detailPath?.takeIf { it.startsWith("tt") }.orEmpty() }
+        val tmdbId = obj.strVal("id").ifBlank { obj.strVal("tmdbid") }
+        val id = imdbId.ifBlank { fallback?.id.orEmpty() }.ifBlank {
+            if (tmdbId.isNotBlank()) "tmdb:$tmdbId" else return null
+        }
+        val typeStr = obj.strVal("mediatype").ifBlank { obj.strVal("type") }.lowercase()
+        val category = when {
+            typeStr == "show" || typeStr == "series" || typeStr == "tv" -> MediaCategory.TV_SERIES
+            typeStr == "movie" -> MediaCategory.MOVIE
+            else -> fallback?.category ?: MediaCategory.MOVIE
+        }
+        val year = obj.strVal("release_year")
+            .ifBlank { obj.strVal("year") }
+            .ifBlank { fallback?.releaseYear.orEmpty() }
+            .take(4)
+        val rawPoster = obj.strVal("poster").ifBlank { obj.strVal("poster_url") }
+        val rawBackdrop = obj.strVal("backdrop").ifBlank { obj.strVal("backdrop_url") }
+        val poster = normalizeImageUrl(rawPoster, "w500").ifBlank { fallback?.posterUrl.orEmpty() }
+        val backdrop = normalizeImageUrl(rawBackdrop, "w1280")
+            .ifBlank { fallback?.backdropUrl.orEmpty() }
+            .ifBlank { poster }
+        val description = obj.strVal("description")
+            .ifBlank { obj.strVal("overview") }
+            .ifBlank { fallback?.description.orEmpty() }
+        val genres = ((obj["genres"] ?: obj["genre"]) as? JsonArray)
+            ?.mapNotNull { g ->
+                when (g) {
+                    is JsonPrimitive -> g.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+                    is JsonObject -> g.strVal("title").ifBlank { g.strVal("name") }.takeIf { it.isNotBlank() }
+                    else -> null
+                }
+            }.orEmpty().ifEmpty { fallback?.genres.orEmpty() }
+        val score = (obj["score"] as? JsonPrimitive)?.doubleOrNull?.let {
+            if (it > 10.0) String.format("%.1f", it / 10.0) else String.format("%.1f", it)
+        }.orEmpty().ifBlank {
+            val ratings = obj["ratings"] as? JsonArray
+            val imdbRating = ratings?.mapNotNull { it as? JsonObject }
+                ?.firstOrNull { it.strVal("source").equals("imdb", true) }
+                ?.let { (it["value"] as? JsonPrimitive)?.doubleOrNull }
+            if (imdbRating != null && imdbRating > 0.0) String.format("%.1f", imdbRating)
+            else fallback?.rating.orEmpty()
+        }
+        val runtimeMinutes = obj.intVal("runtime") ?: 0
+        val contentRating = obj.strVal("certification").ifBlank { fallback?.contentRating.orEmpty() }
+        return MediaItem(
+            id = id,
+            detailPath = imdbId.ifBlank { id },
+            title = title,
+            posterUrl = poster,
+            backdropUrl = backdrop,
+            releaseYear = year,
+            rating = score,
+            genres = genres,
+            category = category,
+            description = description,
+            durationSeconds = if (runtimeMinutes > 0) runtimeMinutes * 60 else (fallback?.durationSeconds ?: 0),
+            contentRating = contentRating,
+            cornerBadge = if (category == MediaCategory.TV_SERIES) "TV" else "",
+        )
+    }
+
+    private fun normalizeImageUrl(raw: String, size: String): String {
+        val trimmed = raw.trim()
+        return when {
+            trimmed.isBlank() -> ""
+            trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
+            trimmed.startsWith("/") -> "https://image.tmdb.org/t/p/$size$trimmed"
+            else -> trimmed
+        }
     }
 
     private fun JsonObject.strVal(key: String): String =
