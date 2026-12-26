@@ -617,9 +617,10 @@ fun SettingsScreen(
                                 ).joinToString(" · ")
                                 SettingsValueRow(
                                     icon = Icons.Rounded.Sync,
-                                    title = "Sync all connected trackers",
-                                    subtitle = statusSummary.ifBlank { "Pull watch history & lists and push local library now" },
-                                    value = if (anySyncing) "Syncing…" else "Sync Now",
+                                    title = "Sync everything to all apps",
+                                    subtitle = trackerSyncStatus["all"]
+                                        ?: statusSummary.ifBlank { "Transfer all watched, liked & watch later data across every connected app" },
+                                    value = if (anySyncing) "Syncing…" else "Sync All",
                                     valueColor = ApertureColors.AccentWhite,
                                     onClick = { if (!anySyncing) viewModel.syncAllTrackersNow() },
                                     modifier = Modifier.testTag("settings_trackers_sync_all"),
