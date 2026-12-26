@@ -69,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -651,6 +652,8 @@ private fun NativeAddonHomeContent(
             modifier = Modifier.fillMaxSize(),
         ) {
             val listState = rememberLazyListState()
+            val heroScope = rememberCoroutineScope()
+            var heroHadFocus by remember { mutableStateOf(false) }
             val filteredRows = remember(state.filteredItems, gridColumns) {
                 state.filteredItems.chunked(gridColumns)
             }
@@ -682,6 +685,19 @@ private fun NativeAddonHomeContent(
                         )
                     }
                 }
+                val heroFocusMod = if (isTv) {
+                    Modifier.onFocusChanged { fs ->
+                        val nowFocused = fs.hasFocus
+                        if (nowFocused && !heroHadFocus &&
+                            (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+                        ) {
+                            heroScope.launch { listState.animateScrollToItem(0, 0) }
+                        }
+                        heroHadFocus = nowFocused
+                    }
+                } else {
+                    Modifier
+                }
                 when {
                     state.isSearchActive -> topBar()
                     state.featuredBanners.isNotEmpty() -> {
@@ -692,6 +708,7 @@ private fun NativeAddonHomeContent(
                             onOpen = onOpenItem,
                             onPlay = if (isReadingHero) onOpenItem else onQuickPlay,
                             playLabel = if (isReadingHero) "Read" else "Play",
+                            modifier = heroFocusMod,
                             header = topBar,
                         )
                     }
