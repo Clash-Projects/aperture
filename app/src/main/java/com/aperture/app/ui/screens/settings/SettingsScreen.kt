@@ -153,6 +153,7 @@ fun SettingsScreen(
     val accountSession by viewModel.accountSession.collectAsStateWithLifecycle()
     val traktSession by viewModel.traktSession.collectAsStateWithLifecycle()
     val mdblistSession by viewModel.mdblistSession.collectAsStateWithLifecycle()
+    val simklSession by viewModel.simklSession.collectAsStateWithLifecycle()
     val mdblistWatchlist by viewModel.mdblistWatchlist.collectAsStateWithLifecycle()
     val mdblistUserLists by viewModel.mdblistUserLists.collectAsStateWithLifecycle()
     val mdblistTopLists by viewModel.mdblistTopLists.collectAsStateWithLifecycle()
@@ -175,6 +176,7 @@ fun SettingsScreen(
     var activeMenu by rememberSaveable { mutableStateOf(SettingsSubMenu.HUB) }
     var showLogsDialog by remember { mutableStateOf(false) }
     var showMdblistDialog by remember { mutableStateOf(false) }
+    var showSimklDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var showClearSearchesDialog by remember { mutableStateOf(false) }
     var showHiddenCategoriesDialog by remember { mutableStateOf(false) }
@@ -386,6 +388,33 @@ fun SettingsScreen(
                                 )
                             },
                             onClick = { showMdblistDialog = true },
+                        ),
+                        HubBoxSpec(
+                            title = "SIMKL",
+                            summary = when {
+                                simklSession.errorMessage != null -> simklSession.errorMessage!!
+                                simklSession.isSigningIn -> "Completing sign-in…"
+                                simklSession.isConnected && simklSession.username.isNotBlank() ->
+                                    "${simklSession.username} · Watchlist & history"
+                                simklSession.isConnected -> "Connected · Watchlist & history"
+                                else -> "Sign in for movies, TV & anime sync"
+                            },
+                            icon = Icons.Rounded.Sync,
+                            testTag = "settings_hub_simkl",
+                            trailingValue = if (simklSession.isConnected) "Open" else "Connect",
+                            trailingValueColor = if (simklSession.isConnected) {
+                                ApertureColors.AccentWhite
+                            } else {
+                                ApertureColors.TextSecondary
+                            },
+                            leadingSlot = {
+                                Image(
+                                    painter = painterResource(R.drawable.ic_simkl_logo),
+                                    contentDescription = "SIMKL",
+                                    modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)),
+                                )
+                            },
+                            onClick = { showSimklDialog = true },
                         ),
                     ),
                 ),
@@ -635,6 +664,27 @@ fun SettingsScreen(
                                 },
                                 onClick = { showMdblistDialog = true },
                                 modifier = Modifier.testTag("settings_mdblist_connect"),
+                            )
+                            SettingsValueRow(
+                                icon = Icons.Rounded.AccountCircle,
+                                title = "SIMKL",
+                                subtitle = when {
+                                    simklSession.isConnected && simklSession.username.isNotBlank() ->
+                                        "${simklSession.username} · Watchlist, history & anime"
+                                    simklSession.isConnected -> "Synced · Browse & stream with addons"
+                                    else -> "PKCE (aperture://simkl/callback) or TV PIN Code"
+                                },
+                                value = if (simklSession.isConnected) "Open" else "Connect",
+                                valueColor = ApertureColors.AccentWhite,
+                                leadingSlot = {
+                                    Image(
+                                        painter = painterResource(R.drawable.ic_simkl_logo),
+                                        contentDescription = "SIMKL",
+                                        modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)),
+                                    )
+                                },
+                                onClick = { showSimklDialog = true },
+                                modifier = Modifier.testTag("settings_simkl_connect"),
                             )
                         }
                     }
@@ -1203,6 +1253,21 @@ fun SettingsScreen(
                 onOpenMdblistQuery(item.title)
             },
             onDismiss = { showMdblistDialog = false },
+        )
+    }
+
+    if (showSimklDialog) {
+        SimklDialog(
+            session = simklSession,
+            onSaveClientId = viewModel::saveSimklClientId,
+            onConnectPkce = { viewModel.connectSimklPkce(context) },
+            onConnectPin = viewModel::connectSimklPin,
+            onCancelSignIn = viewModel::cancelSimklSignIn,
+            onDisconnect = {
+                viewModel.disconnectSimkl()
+                statusBanner = "Disconnected SIMKL"
+            },
+            onDismiss = { showSimklDialog = false },
         )
     }
 
