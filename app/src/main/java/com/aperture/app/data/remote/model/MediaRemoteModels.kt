@@ -3,6 +3,9 @@ package com.aperture.app.data.remote.model
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 
 @Serializable
 data class ApiEnvelope<T>(
@@ -35,6 +38,7 @@ data class H5SubjectModel(
     val stills: ImageModel? = null,
     val countryName: String = "",
     val imdbRatingValue: String = "",
+    val imdbRatingCount: JsonElement? = null,
     val detailPath: String = "",
     val corner: String = "",
     val hasResource: Boolean = false,
@@ -45,7 +49,15 @@ data class H5SubjectModel(
     @SerialName("seNum") val seasonNumbers: Int = 0,
     val dubs: List<DubModel> = emptyList(),
     val trailer: JsonElement? = null,
-)
+) {
+    fun resolvedDurationSeconds(): Int =
+        durationSeconds.takeIf { it > 0 } ?: duration
+
+    fun parsedImdbRatingCount(): Int {
+        val prim = imdbRatingCount as? JsonPrimitive ?: return 0
+        return prim.intOrNull ?: prim.contentOrNull?.trim()?.toIntOrNull() ?: 0
+    }
+}
 
 @Serializable
 data class H5BannerItemModel(

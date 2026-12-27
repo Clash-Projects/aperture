@@ -602,7 +602,7 @@ class MediaRepository @Inject constructor(
             bodyJson = body,
             serializer = H5SearchDataModel.serializer(),
         )
-        return (data.items.ifEmpty { data.subjects.ifEmpty { data.list } })
+        return filterRestDirectSubjects(data.items.ifEmpty { data.subjects.ifEmpty { data.list } })
             .map { it.toMediaItem() }
             .filter { it.id.isNotBlank() && it.title.isNotBlank() && (allowNsfw || ContentSafetyFilter.isSafe(it)) }
             .distinctBy { it.id }
@@ -624,6 +624,7 @@ class MediaRepository @Inject constructor(
 
         homeData.banners.forEach { b ->
             val subj = b.subject
+            if (subj?.subjectType == MUSIC_VIDEO_SUBJECT_TYPE) return@forEach
             val id = subj?.subjectId?.ifBlank { b.subjectId } ?: b.subjectId
             val slug = subj?.detailPath?.ifBlank { b.detailPath } ?: b.detailPath
             val title = subj?.title?.ifBlank { b.title } ?: b.title
@@ -653,6 +654,7 @@ class MediaRepository @Inject constructor(
         for (op in homeData.operatingList) {
             op.banner?.items.orEmpty().forEach { b ->
                 val subj = b.subject
+                if (subj?.subjectType == MUSIC_VIDEO_SUBJECT_TYPE) return@forEach
                 val id = subj?.subjectId?.ifBlank { b.subjectId } ?: b.subjectId
                 val slug = subj?.detailPath?.ifBlank { b.detailPath } ?: b.detailPath
                 val title = subj?.title?.ifBlank { b.title } ?: b.title
@@ -679,7 +681,7 @@ class MediaRepository @Inject constructor(
                 }
             }
 
-            val rawItems = (op.subjects + op.items + op.list + op.subjectList)
+            val rawItems = filterRestDirectSubjects(op.subjects + op.items + op.list + op.subjectList)
             if (rawItems.isNotEmpty() && (allowNsfw || !ContentSafetyFilter.isNsfwText(op.title))) {
                 val items = rawItems
                     .map { it.toMediaItem() }
@@ -697,7 +699,7 @@ class MediaRepository @Inject constructor(
             }
         }
 
-        val topLevelItems = (homeData.subjects + homeData.items)
+        val topLevelItems = filterRestDirectSubjects(homeData.subjects + homeData.items)
             .map { it.toMediaItem() }
             .filter { it.id.isNotBlank() && it.title.isNotBlank() && (allowNsfw || ContentSafetyFilter.isSafe(it)) }
             .distinctBy { it.id }
@@ -728,6 +730,9 @@ class MediaRepository @Inject constructor(
             serializer = H5SearchSuggestDataModel.serializer(),
         )
         (data.items + data.list).mapNotNull { entry ->
+            if (entry.subject?.subjectType == MUSIC_VIDEO_SUBJECT_TYPE) {
+                return@mapNotNull null
+            }
             val subjItem = entry.subject?.toMediaItem()
             if (!allowNsfw && subjItem != null && !ContentSafetyFilter.isSafe(subjItem)) {
                 return@mapNotNull null
@@ -800,7 +805,7 @@ class MediaRepository @Inject constructor(
                 serializer = H5SearchDataModel.serializer(),
             )
 
-            val raw = resp.items.ifEmpty { resp.list.ifEmpty { resp.subjects } }
+            val raw = filterRestDirectSubjects(resp.items.ifEmpty { resp.list.ifEmpty { resp.subjects } })
             val mapped = raw
                 .map { it.toMediaItem() }
                 .filter { item ->
@@ -996,4 +1001,31 @@ class MediaRepository @Inject constructor(
     private data class Sextuple<A, B, C, D, E, F>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E, val sixth: F)
     private data class Septuple<A, B, C, D, E, F, G>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E, val sixth: F, val seventh: G)
     private data class Octuple<A, B, C, D, E, F, G, H>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E, val sixth: F, val seventh: G, val eighth: H)
+
+    companion object {
+        internal const val MOVIE_SUBJECT_TYPE = 1
+        internal const val MUSIC_VIDEO_SUBJECT_TYPE = 6
+
+        /**
+         * Filters REST_DIRECT (MovieBox Aperture) results:
+         *  - Always removes music/lyric videos (`subjectType == 6`).
+         *  - Drops unverified movie clones (`subjectType == 1 && duration == 0 && imdbRatingCount == 0`)
+         *    whenever at least one verified result exists.
+         */
+        internal fun filterRestDirectSubjects(subjects: List<H5SubjectModel>): List<H5SubjectModel> {
+            val withoutMusic = subjects.filterNot { it.subjectType == MUSIC_VIDEO_SUBJECT_TYPE }
+            val hasVerifiedResult = withoutMusic.any {
+                it.resolvedDurationSeconds() > 0 || it.parsedImdbRatingCount() > 0
+            }
+            return if (hasVerifiedResult) {
+                withoutMusic.filterNot {
+                    it.subjectType == MOVIE_SUBJECT_TYPE &&
+                        it.resolvedDurationSeconds() == 0 &&
+                        it.parsedImdbRatingCount() == 0
+                }
+            } else {
+                withoutMusic
+            }
+        }
+    }
 }
