@@ -90,7 +90,7 @@ class HomeViewModel @Inject constructor(
         addonRepository.activeCatalogAddonId,
     ) { list, activeId ->
         val enabledDirect = list.filter { it.isEnabled && it.manifest.isDirectRestCatalog }
-        enabledDirect.firstOrNull { it.manifest.id == activeId } ?: enabledDirect.firstOrNull()
+        AddonHubConfig.selectPreferredDirectCatalogAddon(enabledDirect, activeId)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val activeHomeAddon: StateFlow<InstalledAddon?> = combine(
@@ -99,14 +99,11 @@ class HomeViewModel @Inject constructor(
         addonRepository.activeHomeAddonId,
     ) { list, catalogId, homeId ->
         val enabled = list.filter { it.isEnabled }
-        if (enabled.isEmpty()) {
-            null
-        } else {
-            enabled.firstOrNull { it.manifest.id == homeId }
-                ?: enabled.firstOrNull { it.manifest.isDirectRestCatalog && it.manifest.id == catalogId }
-                ?: enabled.firstOrNull { it.manifest.isDirectRestCatalog }
-                ?: enabled.first()
-        }
+        AddonHubConfig.selectPreferredAddon(
+            enabled = enabled,
+            activeHomeAddonId = homeId,
+            activeCatalogAddonId = catalogId,
+        )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val homeCatalogMode: StateFlow<String> = combine(

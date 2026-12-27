@@ -99,8 +99,7 @@ class AddonRepository @Inject constructor(
         val enabledDirect = list.filter { it.isEnabled && it.manifest.isDirectRestCatalog }
         if (enabledDirect.isEmpty()) return null
         val preferredId = prefs[Keys.ACTIVE_CATALOG_ADDON_ID].orEmpty()
-        return enabledDirect.firstOrNull { it.manifest.id == preferredId }
-            ?: enabledDirect.first()
+        return AddonHubConfig.selectPreferredDirectCatalogAddon(enabledDirect, preferredId)
     }
 
     suspend fun getEnabledAddons(): List<InstalledAddon> =

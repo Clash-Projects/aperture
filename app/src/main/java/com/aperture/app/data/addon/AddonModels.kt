@@ -516,6 +516,7 @@ object AddonHubConfig {
     const val ANIPM_ADDON_NAME = "Ani.pm"
     const val MOVIEBOX_ADDON_ID = "ph.moviebox.aperture"
     const val MOVIEBOX_DISPLAY_NAME = "MovieBox Aperture"
+    const val MOVIEBOX_REDESIGN_DISPLAY_NAME = "MovieBox Redesign"
     const val ANILIST_ANIME_CATALOG_ID = "anilist_anime"
     const val ANILIST_MANGA_CATALOG_ID = "anilist_manga"
     const val MDBLIST_MOVIES_TV_CATALOG_ID = "mdblist_movies_tv"
@@ -554,8 +555,65 @@ object AddonHubConfig {
             id.contains("moviebox", ignoreCase = true) ||
             name.contains("moviebox", ignoreCase = true)
 
-    fun displayNameFor(manifest: AddonManifest): String =
-        if (isMovieBoxAddon(manifest.id, manifest.name)) MOVIEBOX_DISPLAY_NAME else manifest.name
+    fun isMovieBoxRedesignAddon(id: String, name: String): Boolean =
+        isMovieBoxAddon(id, name) &&
+            (id.contains("redesign", ignoreCase = true) || name.contains("redesign", ignoreCase = true))
+
+    fun isMovieBoxApertureAddon(id: String, name: String): Boolean =
+        isMovieBoxAddon(id, name) && !isMovieBoxRedesignAddon(id, name)
+
+    fun displayNameFor(manifest: AddonManifest): String = when {
+        isMovieBoxRedesignAddon(manifest.id, manifest.name) ->
+            manifest.name.ifBlank { MOVIEBOX_REDESIGN_DISPLAY_NAME }
+        isMovieBoxAddon(manifest.id, manifest.name) -> MOVIEBOX_DISPLAY_NAME
+        else -> manifest.name
+    }
+
+    /**
+     * Picks the active REST_DIRECT catalog addon, defaulting to MovieBox Redesign
+     * over MovieBox Aperture whenever both are enabled.
+     */
+    fun selectPreferredDirectCatalogAddon(
+        enabledDirect: List<InstalledAddon>,
+        preferredId: String,
+    ): InstalledAddon? {
+        if (enabledDirect.isEmpty()) return null
+        val redesign = enabledDirect.firstOrNull { isMovieBoxRedesignAddon(it.manifest.id, it.manifest.name) }
+        val chosen = enabledDirect.firstOrNull { it.manifest.id == preferredId }
+        if (chosen != null) {
+            return if (redesign != null && isMovieBoxApertureAddon(chosen.manifest.id, chosen.manifest.name)) {
+                redesign
+            } else {
+                chosen
+            }
+        }
+        return redesign ?: enabledDirect.first()
+    }
+
+    /**
+     * Picks the active home/search addon, defaulting to MovieBox Redesign
+     * over MovieBox Aperture whenever both are enabled and no other addon is chosen.
+     */
+    fun selectPreferredAddon(
+        enabled: List<InstalledAddon>,
+        activeHomeAddonId: String,
+        activeCatalogAddonId: String,
+    ): InstalledAddon? {
+        if (enabled.isEmpty()) return null
+        val redesign = enabled.firstOrNull { isMovieBoxRedesignAddon(it.manifest.id, it.manifest.name) }
+        val chosenHome = enabled.firstOrNull { it.manifest.id == activeHomeAddonId }
+        if (chosenHome != null) {
+            return if (redesign != null && isMovieBoxApertureAddon(chosenHome.manifest.id, chosenHome.manifest.name)) {
+                redesign
+            } else {
+                chosenHome
+            }
+        }
+        val direct = enabled.filter { it.manifest.isDirectRestCatalog }
+        return selectPreferredDirectCatalogAddon(direct, activeCatalogAddonId)
+            ?: redesign
+            ?: enabled.first()
+    }
 }
 
 @Serializable

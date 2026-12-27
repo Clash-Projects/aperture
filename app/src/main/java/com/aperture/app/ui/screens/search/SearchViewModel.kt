@@ -129,14 +129,11 @@ internal fun resolveActiveSearchTarget(
     }
 
     val enabled = addons.filter { it.isEnabled }
-    val active = if (enabled.isEmpty()) {
-        null
-    } else {
-        enabled.firstOrNull { it.manifest.id == activeHomeAddonId }
-            ?: enabled.firstOrNull { it.manifest.isDirectRestCatalog && it.manifest.id == activeCatalogAddonId }
-            ?: enabled.firstOrNull { it.manifest.isDirectRestCatalog }
-            ?: enabled.first()
-    } ?: return ActiveSearchTarget(kind = SearchTargetKind.NONE)
+    val active = AddonHubConfig.selectPreferredAddon(
+        enabled = enabled,
+        activeHomeAddonId = activeHomeAddonId,
+        activeCatalogAddonId = activeCatalogAddonId,
+    ) ?: return ActiveSearchTarget(kind = SearchTargetKind.NONE)
 
     val manifest = active.manifest
     val displayName = AddonHubConfig.displayNameFor(manifest)
