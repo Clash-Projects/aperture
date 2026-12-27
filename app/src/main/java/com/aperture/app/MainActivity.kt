@@ -19,7 +19,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -45,7 +44,6 @@ import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ExpressiveColorTheme
 import com.aperture.app.ui.components.ApertureBrandMark
 import com.aperture.app.ui.components.ApertureLoadingIndicator
-import com.aperture.app.ui.components.AppOpenRefreshHintPopup
 import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.components.LocalExpressiveColorTheme
 import com.aperture.app.ui.components.LocalIsTv
@@ -136,13 +134,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private var wasStopped = false
-    private val openPopupTrigger = mutableLongStateOf(1L)
 
     override fun onStart() {
         super.onStart()
         if (wasStopped) {
             wasStopped = false
-            openPopupTrigger.longValue = System.currentTimeMillis()
             appLifecycleCoordinator.notifyAppReopened()
         }
     }
@@ -238,10 +234,6 @@ class MainActivity : ComponentActivity() {
                                     onRequestedTabOpened = { requestedTab.value = null },
                                 )
                             }
-                            AppOpenRefreshHintPopup(
-                                triggerId = openPopupTrigger.longValue,
-                                modifier = Modifier.align(Alignment.TopCenter),
-                            )
 
                             pendingUpdate?.let { updateInfo ->
                                 UpdateAvailableDialog(
