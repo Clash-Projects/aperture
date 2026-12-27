@@ -158,7 +158,6 @@ fun TvPlayerOptionsOverlay(
                         TvPlayerOptionTab.QUALITY -> Icons.Rounded.HighQuality
                         TvPlayerOptionTab.INFO -> Icons.Rounded.Info
                         TvPlayerOptionTab.PLAYBACK -> Icons.Rounded.Tune
-                        TvPlayerOptionTab.ASPECT -> Icons.Rounded.AspectRatio
                     }
                     val headerTitle = when (tab) {
                         TvPlayerOptionTab.SUBTITLES -> "Subtitles"
@@ -166,7 +165,6 @@ fun TvPlayerOptionsOverlay(
                         TvPlayerOptionTab.QUALITY -> if (isLive) "Channels & Quality" else "Video Quality"
                         TvPlayerOptionTab.INFO -> "Playback Info"
                         TvPlayerOptionTab.PLAYBACK -> "Playback Controls"
-                        TvPlayerOptionTab.ASPECT -> "Aspect Ratio"
                     }
 
                     Column(
@@ -286,15 +284,6 @@ fun TvPlayerOptionsOverlay(
                                     onSelectSpeed = onSelectSpeed,
                                     onSelectAspectMode = onSelectAspectMode,
                                     onSelectSleepTimer = onSelectSleepTimer,
-                                )
-
-                                TvPlayerOptionTab.ASPECT -> TvAspectPanelContent(
-                                    aspectMode = aspectMode,
-                                    firstFocusRequester = firstItemRequester,
-                                    onSelectAspectMode = {
-                                        onSelectAspectMode(it)
-                                        onDismiss()
-                                    },
                                 )
                             }
                         }
@@ -681,29 +670,6 @@ private fun TvPlaybackPanelContent(
                 onClick = { onSelectSleepTimer(opt) },
             )
         }
-    }
-}
-
-@Composable
-private fun TvAspectPanelContent(
-    aspectMode: PlayerAspectMode,
-    firstFocusRequester: FocusRequester,
-    onSelectAspectMode: (PlayerAspectMode) -> Unit,
-) {
-    val descriptions = mapOf(
-        PlayerAspectMode.FIT to "Preserve original framing",
-        PlayerAspectMode.FILL to "Fill screen edges",
-        PlayerAspectMode.ZOOM to "Closer crop zoom",
-        PlayerAspectMode.STRETCH to "Stretch to full screen",
-    )
-    PlayerAspectMode.entries.forEachIndexed { idx, mode ->
-        TvGlowOptionRow(
-            title = mode.label,
-            subtitle = descriptions[mode],
-            selected = mode == aspectMode,
-            focusRequester = if (idx == 0) firstFocusRequester else null,
-            onClick = { onSelectAspectMode(mode) },
-        )
     }
 }
 

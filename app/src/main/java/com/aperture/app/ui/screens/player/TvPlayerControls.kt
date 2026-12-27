@@ -100,7 +100,6 @@ enum class TvPlayerOptionTab {
     QUALITY,
     INFO,
     PLAYBACK,
-    ASPECT,
 }
 
 /**
@@ -843,7 +842,7 @@ fun TvPlayerBottomDock(
                     TvGlowCircleButton(
                         icon = thirdBottomIcon,
                         contentDescription = thirdBottomLabel,
-                        active = if (isSeries) episodesPanelOpen else (aspectActive || activeOptionTab == TvPlayerOptionTab.ASPECT),
+                        active = if (isSeries) episodesPanelOpen else aspectActive,
                         focusRequester = thirdBottomFocusRequester,
                         onFocusChanged = { focused ->
                             focusedBelowPreview = if (focused) {
@@ -854,9 +853,7 @@ fun TvPlayerBottomDock(
                                 focusedBelowPreview
                             }
                         },
-                        onClick = {
-                            if (isSeries) onOpenEpisodes() else onOpenTab(TvPlayerOptionTab.ASPECT)
-                        },
+                        onClick = { onOpenEpisodes() },
                         modifier = Modifier.testTag(if (isSeries) "player_episodes_button" else "player_aspect_button"),
                     )
                 }

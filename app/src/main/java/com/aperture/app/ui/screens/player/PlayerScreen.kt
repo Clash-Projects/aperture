@@ -1134,7 +1134,6 @@ fun PlayerScreen(
                 lastTvFocusTab == TvPlayerOptionTab.QUALITY -> tvQualityFocusRequester
                 lastTvFocusTab == TvPlayerOptionTab.INFO -> tvInfoFocusRequester
                 lastTvFocusTab == TvPlayerOptionTab.PLAYBACK -> tvPlaybackFocusRequester
-                lastTvFocusTab == TvPlayerOptionTab.ASPECT -> tvThirdBottomFocusRequester
                 else -> playPauseFocusRequester
             }
             lastTvFocusTab = null
@@ -2066,8 +2065,16 @@ fun PlayerScreen(
                             interactionNonce += 1
                         },
                         onOpenEpisodes = {
-                            wasEpisodesPanelOpen = true
-                            showEpisodesPanel = true
+                            if (isSeries) {
+                                wasEpisodesPanelOpen = true
+                                showEpisodesPanel = true
+                            } else {
+                                hasUserOverriddenAspect = true
+                                val entries = PlayerAspectMode.entries
+                                val next = entries[(aspectMode.ordinal + 1) % entries.size]
+                                aspectMode = next
+                                toastMessage = "Aspect: ${next.label}"
+                            }
                             interactionNonce += 1
                         },
                         modifier = Modifier.align(Alignment.BottomCenter),
