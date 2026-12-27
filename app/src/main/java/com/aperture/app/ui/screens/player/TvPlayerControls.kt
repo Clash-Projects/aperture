@@ -67,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -147,7 +148,7 @@ fun TvPlayerTopHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(tvSmoothVerticalScrim(fromTop = true, maxAlpha = 0.68f))
+            .background(tvSmoothVerticalScrim(fromTop = true, maxAlpha = 0.78f))
             .statusBarsPadding()
             .padding(horizontal = 36.dp, vertical = 22.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -371,12 +372,14 @@ fun TvPlayerBottomDock(
     activeOptionTab: TvPlayerOptionTab?,
     episodesPanelOpen: Boolean,
     playPauseFocusRequester: FocusRequester,
+    seekBarFocusRequester: FocusRequester,
     subtitleFocusRequester: FocusRequester,
     audioFocusRequester: FocusRequester,
     qualityFocusRequester: FocusRequester,
     infoFocusRequester: FocusRequester,
     playbackFocusRequester: FocusRequester,
     thirdBottomFocusRequester: FocusRequester,
+    onUserInteraction: () -> Unit = {},
     onToggleRemainingTime: () -> Unit,
     onSeekToLiveEdge: () -> Unit,
     onSeekBy: (deltaMs: Long) -> Unit,
@@ -419,10 +422,10 @@ fun TvPlayerBottomDock(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(tvSmoothVerticalScrim(fromTop = false, maxAlpha = 0.88f))
+            .background(tvSmoothVerticalScrim(fromTop = false, maxAlpha = 0.94f))
             .navigationBarsPadding()
             .padding(horizontal = 36.dp)
-            .padding(top = 28.dp, bottom = 18.dp),
+            .padding(top = 34.dp, bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         // Above seek bar: compact Play/Pause + timestamp on left, focused option preview + 3 small circle boxes on right
@@ -445,9 +448,15 @@ fun TvPlayerBottomDock(
                     size = 34.dp,
                     iconSize = 19.dp,
                     focusedScale = 1.18f,
-                    restingContainerAlpha = 0.22f,
+                    restingContainerAlpha = 0.28f,
                     focusRequester = playPauseFocusRequester,
-                    modifier = Modifier.testTag("player_play_pause_button"),
+                    onFocusChanged = { if (it) onUserInteraction() },
+                    modifier = Modifier
+                        .focusProperties {
+                            down = seekBarFocusRequester
+                            right = subtitleFocusRequester
+                        }
+                        .testTag("player_play_pause_button"),
                 )
 
                 if (isLive) {
@@ -514,9 +523,15 @@ fun TvPlayerBottomDock(
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum",
+                            shadow = Shadow(
+                                color = Color.Black.copy(alpha = 0.72f),
+                                offset = Offset(0f, 1f),
+                                blurRadius = 6f,
+                            ),
                         ),
-                        color = if (timeFocused) Color.White else Color.White.copy(alpha = 0.88f),
+                        color = if (timeFocused) Color.White else Color.White.copy(alpha = 0.90f),
                         modifier = Modifier
+                            .focusProperties { canFocus = false }
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (timeFocused) Color.White.copy(alpha = 0.16f) else Color.Transparent)
                             .clickable(
@@ -555,6 +570,7 @@ fun TvPlayerBottomDock(
                         active = subtitleActive || activeOptionTab == TvPlayerOptionTab.SUBTITLES,
                         focusRequester = subtitleFocusRequester,
                         onFocusChanged = { focused ->
+                            if (focused) onUserInteraction()
                             focusedAbovePreview = if (focused) {
                                 "Subtitles" to subtitleSummary
                             } else if (focusedAbovePreview?.first == "Subtitles") {
@@ -564,7 +580,13 @@ fun TvPlayerBottomDock(
                             }
                         },
                         onClick = { onOpenTab(TvPlayerOptionTab.SUBTITLES) },
-                        modifier = Modifier.testTag("player_subtitle_button"),
+                        modifier = Modifier
+                            .focusProperties {
+                                left = playPauseFocusRequester
+                                right = audioFocusRequester
+                                down = seekBarFocusRequester
+                            }
+                            .testTag("player_subtitle_button"),
                     )
 
                     TvGlowCircleButton(
@@ -573,6 +595,7 @@ fun TvPlayerBottomDock(
                         active = activeOptionTab == TvPlayerOptionTab.AUDIO,
                         focusRequester = audioFocusRequester,
                         onFocusChanged = { focused ->
+                            if (focused) onUserInteraction()
                             focusedAbovePreview = if (focused) {
                                 "Audio" to audioSummary
                             } else if (focusedAbovePreview?.first == "Audio") {
@@ -582,7 +605,13 @@ fun TvPlayerBottomDock(
                             }
                         },
                         onClick = { onOpenTab(TvPlayerOptionTab.AUDIO) },
-                        modifier = Modifier.testTag("player_audio_button"),
+                        modifier = Modifier
+                            .focusProperties {
+                                left = subtitleFocusRequester
+                                right = qualityFocusRequester
+                                down = seekBarFocusRequester
+                            }
+                            .testTag("player_audio_button"),
                     )
 
                     TvGlowCircleButton(
@@ -591,6 +620,7 @@ fun TvPlayerBottomDock(
                         active = activeOptionTab == TvPlayerOptionTab.QUALITY,
                         focusRequester = qualityFocusRequester,
                         onFocusChanged = { focused ->
+                            if (focused) onUserInteraction()
                             focusedAbovePreview = if (focused) {
                                 qualityLabel to qualitySummary
                             } else if (focusedAbovePreview?.first == qualityLabel) {
@@ -600,7 +630,12 @@ fun TvPlayerBottomDock(
                             }
                         },
                         onClick = { onOpenTab(TvPlayerOptionTab.QUALITY) },
-                        modifier = Modifier.testTag("player_quality_chip"),
+                        modifier = Modifier
+                            .focusProperties {
+                                left = audioFocusRequester
+                                down = seekBarFocusRequester
+                            }
+                            .testTag("player_quality_chip"),
                     )
                 }
             }
@@ -628,7 +663,15 @@ fun TvPlayerBottomDock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(22.dp)
-                    .onFocusChanged { seekFocused = it.isFocused }
+                    .focusRequester(seekBarFocusRequester)
+                    .focusProperties {
+                        up = playPauseFocusRequester
+                        down = infoFocusRequester
+                    }
+                    .onFocusChanged {
+                        seekFocused = it.isFocused
+                        if (it.isFocused) onUserInteraction()
+                    }
                     .focusable()
                     .onPreviewKeyEvent { ev ->
                         val code = ev.nativeKeyEvent.keyCode
@@ -781,6 +824,7 @@ fun TvPlayerBottomDock(
                         active = activeOptionTab == TvPlayerOptionTab.INFO,
                         focusRequester = infoFocusRequester,
                         onFocusChanged = { focused ->
+                            if (focused) onUserInteraction()
                             focusedBelowPreview = if (focused) {
                                 "Info" to infoSummary
                             } else if (focusedBelowPreview?.first == "Info") {
@@ -790,7 +834,12 @@ fun TvPlayerBottomDock(
                             }
                         },
                         onClick = { onOpenTab(TvPlayerOptionTab.INFO) },
-                        modifier = Modifier.testTag("player_info_button"),
+                        modifier = Modifier
+                            .focusProperties {
+                                up = seekBarFocusRequester
+                                right = playbackFocusRequester
+                            }
+                            .testTag("player_info_button"),
                     )
 
                     TvGlowCircleButton(
@@ -799,6 +848,7 @@ fun TvPlayerBottomDock(
                         active = playbackModified || activeOptionTab == TvPlayerOptionTab.PLAYBACK,
                         focusRequester = playbackFocusRequester,
                         onFocusChanged = { focused ->
+                            if (focused) onUserInteraction()
                             focusedBelowPreview = if (focused) {
                                 "Controls" to playbackSummary
                             } else if (focusedBelowPreview?.first == "Controls") {
@@ -808,7 +858,13 @@ fun TvPlayerBottomDock(
                             }
                         },
                         onClick = { onOpenTab(TvPlayerOptionTab.PLAYBACK) },
-                        modifier = Modifier.testTag("player_speed_chip"),
+                        modifier = Modifier
+                            .focusProperties {
+                                up = seekBarFocusRequester
+                                left = infoFocusRequester
+                                right = thirdBottomFocusRequester
+                            }
+                            .testTag("player_speed_chip"),
                     )
 
                     TvGlowCircleButton(
@@ -817,6 +873,7 @@ fun TvPlayerBottomDock(
                         active = if (isSeries) episodesPanelOpen else aspectActive,
                         focusRequester = thirdBottomFocusRequester,
                         onFocusChanged = { focused ->
+                            if (focused) onUserInteraction()
                             focusedBelowPreview = if (focused) {
                                 thirdBottomLabel to episodesOrAspectSummary
                             } else if (focusedBelowPreview?.first == thirdBottomLabel) {
@@ -826,7 +883,12 @@ fun TvPlayerBottomDock(
                             }
                         },
                         onClick = { onOpenEpisodes() },
-                        modifier = Modifier.testTag(if (isSeries) "player_episodes_button" else "player_aspect_button"),
+                        modifier = Modifier
+                            .focusProperties {
+                                up = seekBarFocusRequester
+                                left = playbackFocusRequester
+                            }
+                            .testTag(if (isSeries) "player_episodes_button" else "player_aspect_button"),
                     )
                 }
 

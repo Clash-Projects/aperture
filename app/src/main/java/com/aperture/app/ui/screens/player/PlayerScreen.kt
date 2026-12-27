@@ -279,6 +279,7 @@ fun PlayerScreen(
     var lastTvFocusTab by remember { mutableStateOf<TvPlayerOptionTab?>(null) }
     var wasEpisodesPanelOpen by remember { mutableStateOf(false) }
     val tvSubtitleFocusRequester = remember { FocusRequester() }
+    val tvSeekBarFocusRequester = remember { FocusRequester() }
     val tvAudioFocusRequester = remember { FocusRequester() }
     val tvQualityFocusRequester = remember { FocusRequester() }
     val tvInfoFocusRequester = remember { FocusRequester() }
@@ -2014,12 +2015,14 @@ fun PlayerScreen(
                         activeOptionTab = activeTvOptionTab,
                         episodesPanelOpen = showEpisodesPanel,
                         playPauseFocusRequester = playPauseFocusRequester,
+                        seekBarFocusRequester = tvSeekBarFocusRequester,
                         subtitleFocusRequester = tvSubtitleFocusRequester,
                         audioFocusRequester = tvAudioFocusRequester,
                         qualityFocusRequester = tvQualityFocusRequester,
                         infoFocusRequester = tvInfoFocusRequester,
                         playbackFocusRequester = tvPlaybackFocusRequester,
                         thirdBottomFocusRequester = tvThirdBottomFocusRequester,
+                        onUserInteraction = { interactionNonce += 1 },
                         onToggleRemainingTime = { showRemainingTime = !showRemainingTime },
                         onSeekToLiveEdge = {
                             exoPlayer.seekToDefaultPosition()
