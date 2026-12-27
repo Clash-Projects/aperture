@@ -2685,17 +2685,22 @@ private fun buildPipParams(
 
 internal fun resolvePlaybackMimeType(stream: StreamSource): String? {
     val container = stream.container.trim()
-    val mime = stream.mimeType.trim()
+    val baseMime = stream.mimeType.trim().substringBefore(';').trim()
     val format = stream.format.trim()
     val urlPath = stream.url.trim().substringBefore('?').substringBefore('#')
+    if (baseMime.equals(MimeTypes.APPLICATION_M3U8, ignoreCase = true) ||
+        baseMime.equals("application/vnd.apple.mpegurl", ignoreCase = true) ||
+        baseMime.equals("video/x-mpegurl", ignoreCase = true) ||
+        baseMime.equals("video/mpegurl", ignoreCase = true)
+    ) {
+        return MimeTypes.APPLICATION_M3U8
+    }
+    if (baseMime.equals(MimeTypes.APPLICATION_MPD, ignoreCase = true)) {
+        return MimeTypes.APPLICATION_MPD
+    }
     // Addons often label HLS as video/mp4, so a plain video type must not hide what the container or URL says.
-    if (mime.isNotBlank() && !mime.startsWith("video/", ignoreCase = true)) {
-        return when {
-            mime.equals(MimeTypes.APPLICATION_M3U8, ignoreCase = true) ||
-                mime.equals("application/vnd.apple.mpegurl", ignoreCase = true) -> MimeTypes.APPLICATION_M3U8
-            mime.equals(MimeTypes.APPLICATION_MPD, ignoreCase = true) -> MimeTypes.APPLICATION_MPD
-            else -> mime
-        }
+    if (baseMime.isNotBlank() && !baseMime.startsWith("video/", ignoreCase = true)) {
+        return baseMime
     }
     return when {
         container.equals("dash", ignoreCase = true) ||

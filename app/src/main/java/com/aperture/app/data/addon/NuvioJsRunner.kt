@@ -2137,7 +2137,7 @@ class NuvioJsRunner @Inject constructor(
         private const val MAX_SCRIPT_CACHE_ENTRIES = 32
 
         private val KNOWN_CONTAINERS = setOf(
-            "hls", "m3u8", "mp4", "dash", "mpd", "mkv", "webm", "ts", "avi", "flv", "smooth", "ism",
+            "hls", "m3u8", "mp4", "dash", "mpd", "mkv", "webm", "ts", "avi", "flv", "smooth", "ism", "embed", "iframe",
         )
 
         private val HEX_32_REGEX = Regex("^[0-9a-fA-F]{32}$")
@@ -2308,27 +2308,31 @@ class NuvioJsRunner @Inject constructor(
                     SkipSegmentParser.parseFromJsonObject(obj),
                     rootSkipSegments,
                 )
-                val lowerMime = mimeType.lowercase(Locale.ROOT)
+                val lowerBaseMime = mimeType.lowercase(Locale.ROOT).substringBefore(';').trim()
                 val format = when {
                     safeUrl.startsWith("magnet:", ignoreCase = true) -> "MAGNET"
+                    container == "embed" || container == "iframe" ||
+                        kind.equals("embed", ignoreCase = true) || kind.equals("iframe", ignoreCase = true) ||
+                        lowerBaseMime == "text/html" -> "EMBED"
                     container == "hls" || container == "m3u8" ||
-                        lowerMime == "application/x-mpegurl" || lowerMime == "application/vnd.apple.mpegurl" ||
+                        lowerBaseMime == "application/x-mpegurl" || lowerBaseMime == "application/vnd.apple.mpegurl" ||
+                        lowerBaseMime == "video/x-mpegurl" || lowerBaseMime == "video/mpegurl" ||
                         safeUrl.contains(".m3u8", ignoreCase = true) -> "HLS"
                     container == "dash" || container == "mpd" ||
-                        lowerMime == "application/dash+xml" ||
+                        lowerBaseMime == "application/dash+xml" ||
                         safeUrl.contains(".mpd", ignoreCase = true) -> "DASH"
                     container == "smooth" || container == "ism" ||
-                        lowerMime == "application/vnd.ms-sstr+xml" ||
+                        lowerBaseMime == "application/vnd.ms-sstr+xml" ||
                         safeUrl.contains(".ism", ignoreCase = true) -> "SMOOTH"
-                    container == "mkv" || lowerMime == "video/x-matroska" ||
+                    container == "mkv" || lowerBaseMime == "video/x-matroska" ||
                         safeUrl.contains(".mkv", ignoreCase = true) -> "MKV"
-                    container == "webm" || lowerMime == "video/webm" ||
+                    container == "webm" || lowerBaseMime == "video/webm" ||
                         safeUrl.contains(".webm", ignoreCase = true) -> "WEBM"
-                    container == "ts" || lowerMime == "video/mp2t" ||
+                    container == "ts" || lowerBaseMime == "video/mp2t" ||
                         safeUrl.contains(".ts", ignoreCase = true) -> "TS"
                     container == "avi" || safeUrl.contains(".avi", ignoreCase = true) -> "AVI"
                     container == "flv" || safeUrl.contains(".flv", ignoreCase = true) -> "FLV"
-                    container == "mp4" || lowerMime == "video/mp4" -> "MP4"
+                    container == "mp4" || lowerBaseMime == "video/mp4" -> "MP4"
                     else -> "MP4"
                 }
                 val displayQualityLabel = when {
