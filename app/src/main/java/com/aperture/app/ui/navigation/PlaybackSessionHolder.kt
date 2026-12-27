@@ -53,4 +53,7 @@ class PlaybackSessionHolder @Inject constructor() {
 
     @Volatile
     var pendingAddonItem: PendingAddonItemPayload? = null
+
+    @Volatile
+    var debugDisableAudio: Boolean = false
 }

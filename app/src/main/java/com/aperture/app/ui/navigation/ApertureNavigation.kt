@@ -512,7 +512,11 @@ fun ApertureNavHost(
                         if (payload != null) {
                             PlayerScreen(
                                 payload = payload,
-                                onBack = { navController.popBackStack() },
+                                onBack = {
+                                    playbackSessionHolder.debugDisableAudio = false
+                                    navController.popBackStack()
+                                },
+                                debugDisableAudio = BuildConfig.DEBUG && playbackSessionHolder.debugDisableAudio,
                             )
                         }
                     }

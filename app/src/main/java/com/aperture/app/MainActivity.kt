@@ -208,6 +208,7 @@ class MainActivity : ComponentActivity() {
                     seasons = seasons,
                     episodeMetadataBySeason = epMeta,
                 )
+                playbackSessionHolder.debugDisableAudio = data.getQueryParameter("noAudio") == "1"
                 pendingDebugPlayerLaunch.value = true
             }
             return

@@ -40,6 +40,7 @@ params = {
     "episode": "1",
     "episodes": str(meta.get("episodes", 12)),
     "epTitle": "Official Trailer Preview",
+    "noAudio": "1",
 }
 if os.environ.get("SUB_DEVICE_URL"):
     params["subtitle"] = os.environ["SUB_DEVICE_URL"]

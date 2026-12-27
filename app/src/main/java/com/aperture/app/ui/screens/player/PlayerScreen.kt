@@ -117,6 +117,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import com.aperture.app.BuildConfig
 import com.aperture.app.R
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.PlaybackPreferenceResolver
@@ -146,6 +147,7 @@ fun PlayerScreen(
     payload: PlaybackLaunchPayload,
     onBack: () -> Unit,
     viewModel: PlayerViewModel = hiltViewModel(),
+    debugDisableAudio: Boolean = false,
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -471,6 +473,14 @@ fun PlayerScreen(
             )
             .setHandleAudioBecomingNoisy(true)
             .build()
+            .also { player ->
+                if (BuildConfig.DEBUG && debugDisableAudio) {
+                    player.trackSelectionParameters = player.trackSelectionParameters
+                        .buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                        .build()
+                }
+            }
     }
 
     // Lets headsets, watches, Bluetooth remotes and the TV system bar control playback.
