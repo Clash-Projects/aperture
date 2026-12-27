@@ -1,8 +1,20 @@
 package com.aperture.app.ui.screens.library
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +49,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -70,14 +83,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -134,6 +154,7 @@ fun LibraryScreen(
     val sourceLiked by viewModel.sourceLiked.collectAsStateWithLifecycle()
     val sourceHistory by viewModel.sourceHistory.collectAsStateWithLifecycle()
     var showSourceMenu by remember { mutableStateOf(false) }
+    var infoDownloadItem by remember { mutableStateOf<DownloadItemUi?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -588,6 +609,7 @@ fun LibraryScreen(
                                 onPause = { viewModel.pauseDownload(item) },
                                 onResume = { viewModel.resumeDownload(item) },
                                 onDelete = { viewModel.deleteDownload(item) },
+                                onShowInfo = { infoDownloadItem = item },
                             )
                         }
                     }
@@ -602,6 +624,21 @@ fun LibraryScreen(
                 style = MaterialTheme.typography.bodyLarge,
                 color = ApertureColors.TextSecondary,
                 modifier = Modifier.align(Alignment.Center).padding(horizontal = 32.dp),
+            )
+        }
+
+        infoDownloadItem?.let { infoItem ->
+            TvDownloadInfoDialog(
+                item = infoItem,
+                onPlay = {
+                    infoDownloadItem = null
+                    viewModel.playDownloadInApp(infoItem, onPlayDownload)
+                },
+                onDelete = {
+                    infoDownloadItem = null
+                    viewModel.deleteDownload(infoItem)
+                },
+                onDismiss = { infoDownloadItem = null },
             )
         }
 
@@ -647,10 +684,22 @@ private fun DownloadCompactCard(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onDelete: () -> Unit,
+    onShowInfo: () -> Unit = {},
 ) {
     val allowNsfw = LocalAllowNsfw.current
+    val isTv = LocalIsTv.current
     val entity = item.entity
     if (!allowNsfw && !ContentSafetyFilter.isSafeMetadata(entity.title, entity.detailPath)) return
+
+    if (isTv && item.status == DownloadStatus.SUCCESSFUL) {
+        TvDownloadedVideoCard(
+            item = item,
+            onPlay = onPlayInApp,
+            onDelete = onDelete,
+            onInfo = onShowInfo,
+        )
+        return
+    }
 
     val statusText = when (item.status) {
         DownloadStatus.PENDING -> "Queued…"
@@ -937,6 +986,340 @@ private fun DownloadCompactCard(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TvDownloadedVideoCard(
+    item: DownloadItemUi,
+    onPlay: () -> Unit,
+    onDelete: () -> Unit,
+    onInfo: () -> Unit,
+) {
+    val entity = item.entity
+    val size = MediaDownloadManager.formatBytes(item.totalBytes)
+    val statusText = if (size.isNotBlank()) "Ready • $size" else "Ready"
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val cardShape = RoundedCornerShape(if (isExpressive) 20.dp else 14.dp)
+
+    var isCardFocused by remember { mutableStateOf(false) }
+    var actionsExpanded by remember { mutableStateOf(false) }
+    val cardRequester = remember { FocusRequester() }
+    val playActionRequester = remember { FocusRequester() }
+
+    LaunchedEffect(actionsExpanded) {
+        if (actionsExpanded) {
+            kotlinx.coroutines.delay(40L)
+            runCatching { playActionRequester.requestFocus() }
+        }
+    }
+
+    BackHandler(enabled = actionsExpanded) {
+        actionsExpanded = false
+        runCatching { cardRequester.requestFocus() }
+    }
+
+    val cardScale by animateFloatAsState(
+        targetValue = if (isCardFocused || actionsExpanded) 1.04f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        label = "tv_dl_card_scale",
+    )
+    val cardBgAlpha by animateFloatAsState(
+        targetValue = if (isCardFocused || actionsExpanded) 0.16f else 0.08f,
+        animationSpec = tween(140),
+        label = "tv_dl_card_bg",
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .zIndex(if (isCardFocused || actionsExpanded) 2f else 0f)
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            },
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(cardRequester)
+                .onFocusChanged { state ->
+                    isCardFocused = state.isFocused
+                }
+                .clip(cardShape)
+                .background(Color.White.copy(alpha = cardBgAlpha))
+                .clickable(
+                    role = Role.Button,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { actionsExpanded = !actionsExpanded },
+                )
+                .padding(12.dp)
+                .testTag("saved_download_card_${entity.downloadId}"),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AsyncImage(
+                    model = entity.posterUrl,
+                    contentDescription = entity.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(width = 52.dp, height = 74.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ApertureColors.Charcoal),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = entity.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isCardFocused || actionsExpanded) Color.White else ApertureColors.TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (entity.season > 0 && entity.episode > 0) {
+                            DownloadBadge("S${entity.season} E${entity.episode}")
+                        }
+                        if (entity.qualityLabel.isNotBlank()) {
+                            DownloadBadge(entity.qualityLabel)
+                        }
+                    }
+                    Text(
+                        text = if (isCardFocused && !actionsExpanded) "$statusText • OK for options" else statusText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isCardFocused || actionsExpanded) Color.White.copy(alpha = 0.80f) else ApertureColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        // Small floating action box near the card when remote focuses or opens it — no outline, just bigger + brighter.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = actionsExpanded,
+            enter = fadeIn(tween(130)) + scaleIn(initialScale = 0.92f),
+            exit = fadeOut(tween(110)) + scaleOut(targetScale = 0.92f),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(8.dp)
+                .onFocusChanged { state ->
+                    if (!state.hasFocus && actionsExpanded && !isCardFocused) {
+                        actionsExpanded = false
+                    }
+                },
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xF0101218))
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .testTag("saved_download_tv_box_${entity.downloadId}"),
+            ) {
+                TvDownloadQuickAction(
+                    icon = Icons.Rounded.PlayArrow,
+                    label = "Play",
+                    focusRequester = playActionRequester,
+                    onClick = {
+                        actionsExpanded = false
+                        onPlay()
+                    },
+                    modifier = Modifier.testTag("saved_download_play_${entity.downloadId}"),
+                )
+                TvDownloadQuickAction(
+                    icon = Icons.Rounded.DeleteOutline,
+                    label = "Delete",
+                    accentTint = Color(0xFFFF6B6B),
+                    onClick = {
+                        actionsExpanded = false
+                        onDelete()
+                    },
+                    modifier = Modifier.testTag("saved_download_delete_${entity.downloadId}"),
+                )
+                TvDownloadQuickAction(
+                    icon = Icons.Rounded.Info,
+                    label = "Info",
+                    onClick = {
+                        actionsExpanded = false
+                        onInfo()
+                    },
+                    modifier = Modifier.testTag("saved_download_info_${entity.downloadId}"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvDownloadQuickAction(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    accentTint: Color = Color.White,
+    focusRequester: FocusRequester? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val isFocused by interaction.collectIsFocusedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.14f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        label = "tv_dl_action_scale",
+    )
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (isFocused) Color.White.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.14f),
+            )
+            .clickable(
+                role = Role.Button,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (isFocused) Color(0xFF0C0D10) else accentTint,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (isFocused) Color(0xFF0C0D10) else Color.White,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun TvDownloadInfoDialog(
+    item: DownloadItemUi,
+    onPlay: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val entity = item.entity
+    val closeRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(40L)
+        runCatching { closeRequester.requestFocus() }
+    }
+    val size = MediaDownloadManager.formatBytes(item.totalBytes).ifBlank { "Unknown" }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xF2101218))
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = entity.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (entity.season > 0 && entity.episode > 0) {
+                    TvDownloadInfoRow("Episode", "Season ${entity.season} · Episode ${entity.episode}")
+                }
+                if (entity.qualityLabel.isNotBlank()) TvDownloadInfoRow("Quality", entity.qualityLabel)
+                if (entity.audioLabel.isNotBlank()) TvDownloadInfoRow("Audio", entity.audioLabel)
+                if (entity.subtitleLabel.isNotBlank()) TvDownloadInfoRow("Subtitles", entity.subtitleLabel)
+                TvDownloadInfoRow("Size", size)
+                if (entity.fileName.isNotBlank()) TvDownloadInfoRow("File", entity.fileName)
+                if (entity.relativePath.isNotBlank()) TvDownloadInfoRow("Folder", entity.relativePath)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                TvDownloadQuickAction(
+                    icon = Icons.Rounded.PlayArrow,
+                    label = "Play",
+                    onClick = onPlay,
+                )
+                TvDownloadQuickAction(
+                    icon = Icons.Rounded.DeleteOutline,
+                    label = "Delete",
+                    accentTint = Color(0xFFFF6B6B),
+                    onClick = onDelete,
+                )
+                TvDownloadQuickAction(
+                    icon = Icons.Rounded.Close,
+                    label = "Close",
+                    focusRequester = closeRequester,
+                    onClick = onDismiss,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvDownloadInfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.58f),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 16.dp),
+        )
     }
 }
 
