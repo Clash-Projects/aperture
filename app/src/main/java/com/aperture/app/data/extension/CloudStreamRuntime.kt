@@ -505,6 +505,10 @@ internal class LoadedCloudStreamPlugin(
                                 clearKeys = clearKeysMap,
                             ),
                         )
+                    } else if (cleanUrl.isNotEmpty()) {
+                        val host = runCatching { java.net.URI(cleanUrl).host.orEmpty() }.getOrDefault("")
+                        val scheme = cleanUrl.substringBefore("://", "").lowercase(Locale.ROOT)
+                        appLogger.w(TAG, "Dropped blocked stream URL from $name (scheme=$scheme, restrictedHost=${NativeExtensionSecurityGuard.isPrivateOrRestrictedHost(host)})")
                     }
                 }
 

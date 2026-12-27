@@ -145,6 +145,7 @@ dependencies {
     implementation(libs.okhttp.core)
     // implementation(libs.okhttp.logging) // Unused
     implementation(libs.jsoup)
+    implementation(libs.gson)
     implementation(libs.jackson.databind)
     implementation(libs.jackson.module.kotlin)
 

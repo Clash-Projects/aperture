@@ -84,6 +84,17 @@ class CloudStreamHomePageExecutorTest {
     }
 
     @Test
+    fun `M3u8Helper exposes Companion generateM3u8 default bridge and Gson is bundled`() {
+        val companionClass = Class.forName("com.lagradost.cloudstream3.utils.M3u8Helper\$Companion")
+        assertTrue(companionClass.methods.any { it.name == "generateM3u8\$default" })
+        assertTrue(companionClass.methods.any { it.name == "generateM3u8" })
+
+        val gson = com.google.gson.Gson()
+        val parsed = gson.fromJson("""{"ok":true}""", com.google.gson.JsonObject::class.java)
+        assertTrue(parsed.get("ok").asBoolean)
+    }
+
+    @Test
     fun `mapper supports multi-section HomePageResponse and pagination`() {
         val movie = MovieSearchResponse(
             name = "Test Movie",

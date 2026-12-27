@@ -199,54 +199,48 @@ class JsUnpacker(private val packedJS: String?) {
 }
 
 /**
- * Minimal CloudStream `M3u8Helper` compatibility helper backed by the guarded `app` client.
+ * CloudStream `M3u8Helper` compatibility class backed by the guarded `app` client.
+ * Must remain a `class` with a `companion object` (not an `object`) so dynamically loaded
+ * `.cs3` plugins compiled against official CloudStream can resolve `M3u8Helper$Companion`
+ * and `generateM3u8$default`.
  */
-object M3u8Helper {
-    suspend fun generateM3u8(
-        source: String,
-        streamUrl: String,
-        referer: String,
-        quality: Int? = null,
-        headers: Map<String, String> = emptyMap(),
-        name: String = source,
-    ): List<ExtractorLink> {
-        val mergedHeaders = headers.toMutableMap()
-        if (referer.isNotBlank() && mergedHeaders.keys.none { it.equals("Referer", true) }) {
-            mergedHeaders["Referer"] = referer
-        }
+class M3u8Helper {
+    data class M3u8Stream(
+        val streamUrl: String,
+        val quality: Int? = null,
+        val headers: Map<String, String> = mapOf(),
+    )
+
+    suspend fun m3u8Generation(m3u8: M3u8Stream, returnThis: Boolean? = true): List<M3u8Stream> {
         val text = runCatching {
-            app.get(streamUrl, headers = mergedHeaders).text
+            app.get(m3u8.streamUrl, headers = m3u8.headers).text
         }.getOrNull().orEmpty()
-        val results = mutableListOf<ExtractorLink>()
+        val results = mutableListOf<M3u8Stream>()
         if (text.contains("#EXT-X-STREAM-INF")) {
             val lines = text.lines()
-            val base = streamUrl.substringBeforeLast('/') + "/"
+            val base = m3u8.streamUrl.substringBeforeLast('/') + "/"
             var i = 0
             while (i < lines.size) {
                 val line = lines[i].trim()
                 if (line.startsWith("#EXT-X-STREAM-INF")) {
                     val res = Regex("""RESOLUTION=\d+x(\d+)""").find(line)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                        ?: quality ?: Qualities.Unknown.value
+                        ?: m3u8.quality
                     val nextLine = lines.getOrNull(i + 1)?.trim().orEmpty()
                     if (nextLine.isNotBlank() && !nextLine.startsWith("#")) {
                         val variantUrl = when {
                             nextLine.startsWith("http://", true) || nextLine.startsWith("https://", true) -> nextLine
                             nextLine.startsWith("/") -> {
-                                val origin = streamUrl.substringBefore("://") + "://" +
-                                    streamUrl.substringAfter("://").substringBefore('/')
+                                val origin = m3u8.streamUrl.substringBefore("://") + "://" +
+                                    m3u8.streamUrl.substringAfter("://").substringBefore('/')
                                 origin + nextLine
                             }
                             else -> base + nextLine
                         }
                         results.add(
-                            ExtractorLink(
-                                source = source,
-                                name = "$name ${res}p",
-                                url = variantUrl,
-                                referer = referer,
+                            M3u8Stream(
+                                streamUrl = variantUrl,
                                 quality = res,
-                                type = ExtractorLinkType.M3U8,
-                                headers = mergedHeaders,
+                                headers = m3u8.headers,
                             ),
                         )
                     }
@@ -256,20 +250,47 @@ object M3u8Helper {
                 }
             }
         }
-        if (results.isEmpty()) {
-            results.add(
-                ExtractorLink(
-                    source = source,
-                    name = name,
-                    url = streamUrl,
-                    referer = referer,
-                    quality = quality ?: Qualities.Unknown.value,
-                    type = ExtractorLinkType.M3U8,
-                    headers = mergedHeaders,
-                ),
-            )
+        if (results.isEmpty() && returnThis != false) {
+            results.add(m3u8)
         }
         return results
+    }
+
+    companion object {
+        suspend fun generateM3u8(
+            source: String,
+            streamUrl: String,
+            referer: String,
+            quality: Int? = null,
+            headers: Map<String, String> = mapOf(),
+            name: String = source,
+        ): List<ExtractorLink> {
+            val mergedHeaders = headers.toMutableMap()
+            if (referer.isNotBlank() && mergedHeaders.keys.none { it.equals("Referer", true) }) {
+                mergedHeaders["Referer"] = referer
+            }
+            val generated = M3u8Helper().m3u8Generation(
+                M3u8Stream(
+                    streamUrl = streamUrl,
+                    quality = quality,
+                    headers = mergedHeaders,
+                ),
+                returnThis = true,
+            )
+            return generated.map { stream ->
+                val res = stream.quality ?: quality ?: Qualities.Unknown.value
+                val displayName = if (generated.size > 1 && stream.quality != null) "$name ${stream.quality}p" else name
+                ExtractorLink(
+                    source = source,
+                    name = displayName,
+                    url = stream.streamUrl,
+                    referer = referer,
+                    quality = res,
+                    type = ExtractorLinkType.M3U8,
+                    headers = stream.headers,
+                )
+            }
+        }
     }
 }
 
