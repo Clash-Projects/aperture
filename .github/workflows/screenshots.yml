@@ -159,12 +159,7 @@ jobs:
           profile: ${{ (inputs.mode == 'tv-player' || inputs.device == 'tv') && 'tv_1080p' || inputs.device == 'tablet' && 'pixel_tablet' || 'pixel_7' }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio
-          script: |
-            if [ "${MODE}" = "tv-player" ]; then
-              bash .github/scripts/run_tv_player_check.sh
-            else
-              bash .github/scripts/run_capture.sh
-            fi
+          script: bash .github/scripts/run_capture.sh
 
       - name: Upload screenshots
         if: always()

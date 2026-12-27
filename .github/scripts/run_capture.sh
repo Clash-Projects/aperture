@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [ "${MODE:-app}" = "tv-player" ]; then
+  exec bash .github/scripts/run_tv_player_check.sh
+fi
+
 adb install -r apk-out/app-debug.apk
 
 if [ "${DEVICE:-tv}" = "tv" ]; then
