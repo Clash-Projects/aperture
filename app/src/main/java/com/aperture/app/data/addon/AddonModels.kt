@@ -1036,10 +1036,17 @@ object AddonValidator {
 
     fun normalizeManifestInputUrl(rawUrl: String): String {
         val trimmed = rawUrl.trim()
-        return if (trimmed.startsWith("stremio://", ignoreCase = true)) {
-            "https://${trimmed.substring("stremio://".length)}"
+        val stripped = when {
+            trimmed.startsWith("cloudstreamrepo://", ignoreCase = true) ->
+                trimmed.substring("cloudstreamrepo://".length)
+            trimmed.startsWith("stremio://", ignoreCase = true) ->
+                trimmed.substring("stremio://".length)
+            else -> return trimmed
+        }
+        return if (stripped.startsWith("https://", ignoreCase = true) || stripped.startsWith("http://", ignoreCase = true)) {
+            stripped
         } else {
-            trimmed
+            "https://$stripped"
         }
     }
 

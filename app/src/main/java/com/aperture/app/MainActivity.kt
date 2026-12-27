@@ -30,7 +30,13 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import com.aperture.app.data.addon.AddonEcosystem
+import com.aperture.app.data.addon.AddonRepository
+import com.aperture.app.data.addon.AddonValidator
 import com.aperture.app.data.cloud.AccountRepository
+import com.aperture.app.data.extension.NativeExtensionConsentRequiredException
+import kotlinx.coroutines.launch
 import com.aperture.app.data.tracker.MdblistAccountSync
 import com.aperture.app.data.tracker.MdblistAuthRepository
 import com.aperture.app.data.tracker.SimklAccountSync
@@ -109,6 +115,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var trackerFullSyncManager: TrackerFullSyncManager
+
+    @Inject
+    lateinit var addonRepository: AddonRepository
 
     private val requestedTab = mutableStateOf<TopDestination?>(null)
     private val pendingDebugPlayerLaunch = mutableStateOf(false)
@@ -212,6 +221,32 @@ class MainActivity : ComponentActivity() {
                 playbackSessionHolder.pendingDebugLaunch = true
                 pendingDebugPlayerLaunch.value = true
                 android.util.Log.w("ApertureDebug", "Parsed debug-play: title=$title noAudio=${playbackSessionHolder.debugDisableAudio} streams=${streams.size} subs=${subtitles.size}")
+            }
+            return
+        }
+        if (data.scheme.equals("cloudstreamrepo", ignoreCase = true) ||
+            data.scheme.equals("stremio", ignoreCase = true)
+        ) {
+            val isCloudStream = data.scheme.equals("cloudstreamrepo", ignoreCase = true)
+            val normalizedUrl = AddonValidator.normalizeManifestInputUrl(data.toString())
+            val ecoHint = if (isCloudStream) AddonEcosystem.CLOUDSTREAM.key else AddonEcosystem.STREMIO.key
+            requestedTab.value = TopDestination.SETTINGS
+            lifecycleScope.launch {
+                val res = if (isCloudStream) {
+                    addonRepository.fetchRepositoryFromUrl(normalizedUrl, ecosystemHint = ecoHint, forceNetwork = true)
+                        .map { "Added ${it.name} (${it.providers.size} source(s) in Download)" }
+                } else {
+                    addonRepository.installFromUrl(normalizedUrl, ecosystemHint = ecoHint, forceNetwork = true)
+                        .map { "Installed ${it.manifest.name}" }
+                }
+                val msg = res.getOrElse { err ->
+                    if (err is NativeExtensionConsentRequiredException) {
+                        "Open Addons to review and confirm ${err.inspection.manifest.name}"
+                    } else {
+                        err.message ?: "Failed to add link from browser."
+                    }
+                }
+                android.widget.Toast.makeText(this@MainActivity, msg, android.widget.Toast.LENGTH_LONG).show()
             }
             return
         }

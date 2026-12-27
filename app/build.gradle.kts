@@ -111,6 +111,10 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/DEPENDENCIES"
+            excludes += "/META-INF/LICENSE*"
+            excludes += "/META-INF/NOTICE*"
+            excludes += "/META-INF/INDEX.LIST"
         }
     }
 }
@@ -141,6 +145,8 @@ dependencies {
     implementation(libs.okhttp.core)
     // implementation(libs.okhttp.logging) // Unused
     implementation(libs.jsoup)
+    implementation(libs.jackson.databind)
+    implementation(libs.jackson.module.kotlin)
 
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)

@@ -1,5 +1,8 @@
 package com.lagradost.cloudstream3
 
+import com.fasterxml.jackson.databind.DeserializationFeature
+import com.fasterxml.jackson.databind.json.JsonMapper
+import com.fasterxml.jackson.module.kotlin.KotlinModule
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.SubtitleFile
 
@@ -162,6 +165,11 @@ abstract class MainAPI {
 }
 
 // Top-level convenience helpers compiled directly into com.lagradost.cloudstream3.MainAPIKt
+val mapper: JsonMapper = JsonMapper.builder()
+    .addModule(KotlinModule.Builder().build())
+    .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+    .build()
+
 fun mainPageOf(vararg elements: Pair<String, String>): List<MainPageData> =
     elements.map { MainPageData(name = it.second, data = it.first) }
 

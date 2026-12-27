@@ -101,6 +101,14 @@
                     android:host="simkl"
                     android:pathPrefix="/callback" />
             </intent-filter>
+            <!-- Deep link integration for CloudStream repo websites (cloudstreamrepo://) & Stremio addons (stremio://) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="cloudstreamrepo" />
+                <data android:scheme="stremio" />
+            </intent-filter>
         </activity>
 
         <provider

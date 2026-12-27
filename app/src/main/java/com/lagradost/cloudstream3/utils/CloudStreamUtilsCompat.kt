@@ -1,21 +1,9 @@
 package com.lagradost.cloudstream3.utils
 
 import com.lagradost.cloudstream3.app
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.longOrNull
+import com.lagradost.cloudstream3.mapper
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import java.lang.reflect.Modifier
-import java.lang.reflect.ParameterizedType
-import java.lang.reflect.Type
 import java.util.Locale
 import kotlin.math.pow
 
@@ -142,12 +130,7 @@ abstract class ExtractorApi {
 }
 
 object AppUtils {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-    }
-
-    fun toJson(obj: Any): String = toJsonElement(obj).toString()
+    fun toJson(obj: Any): String = mapper.writeValueAsString(obj)
 
     inline fun <reified T> parseJson(text: String): T = parseJsonClass(text, T::class.java)
 
@@ -156,123 +139,12 @@ object AppUtils {
         return runCatching { parseJsonClass(text, T::class.java) }.getOrNull()
     }
 
+    fun <T> parseJsonClass(text: String, clazz: Class<T>): T =
+        mapper.readValue(text, clazz)
+
     @Suppress("UNCHECKED_CAST")
-    fun <T> parseJsonClass(text: String, clazz: Class<T>): T {
-        val elem = json.parseToJsonElement(text)
-        return convertElement(elem, clazz, null) as T
-    }
-
-    fun parseToMap(text: String): Map<String, Any?> {
-        val elem = json.parseToJsonElement(text)
-        return (toPlainObject(elem) as? Map<*, *>)
-            ?.entries
-            ?.associate { (k, v) -> k.toString() to v }
-            .orEmpty()
-    }
-
-    private fun toJsonElement(value: Any?): JsonElement = when (value) {
-        null -> JsonNull
-        is JsonElement -> value
-        is Boolean -> JsonPrimitive(value)
-        is Number -> JsonPrimitive(value)
-        is String -> JsonPrimitive(value)
-        is Map<*, *> -> JsonObject(value.entries.associate { (k, v) -> k.toString() to toJsonElement(v) })
-        is Iterable<*> -> JsonArray(value.map { toJsonElement(it) })
-        is Array<*> -> JsonArray(value.map { toJsonElement(it) })
-        else -> {
-            val map = linkedMapOf<String, JsonElement>()
-            value.javaClass.declaredFields
-                .filter { !Modifier.isStatic(it.modifiers) && !it.isSynthetic }
-                .forEach { field ->
-                    runCatching {
-                        field.isAccessible = true
-                        map[field.name] = toJsonElement(field.get(value))
-                    }
-                }
-            JsonObject(map)
-        }
-    }
-
-    private fun toPlainObject(elem: JsonElement): Any? = when (elem) {
-        is JsonNull -> null
-        is JsonPrimitive -> when {
-            elem.isString -> elem.content
-            elem.booleanOrNull != null -> elem.booleanOrNull
-            elem.intOrNull != null -> elem.intOrNull
-            elem.longOrNull != null -> elem.longOrNull
-            else -> elem.doubleOrNull ?: elem.content
-        }
-        is JsonArray -> elem.map { toPlainObject(it) }
-        is JsonObject -> elem.entries.associate { (k, v) -> k to toPlainObject(v) }
-    }
-
-    private fun convertElement(elem: JsonElement, rawType: Class<*>, genericType: Type?): Any? {
-        if (elem is JsonNull) return null
-        return when {
-            rawType == String::class.java -> if (elem is JsonPrimitive) elem.content else elem.toString()
-            rawType == Int::class.javaPrimitiveType || rawType == Int::class.javaObjectType ->
-                (elem as? JsonPrimitive)?.intOrNull ?: (elem as? JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() ?: 0
-            rawType == Long::class.javaPrimitiveType || rawType == Long::class.javaObjectType ->
-                (elem as? JsonPrimitive)?.longOrNull ?: (elem as? JsonPrimitive)?.content?.toDoubleOrNull()?.toLong() ?: 0L
-            rawType == Double::class.javaPrimitiveType || rawType == Double::class.javaObjectType ->
-                (elem as? JsonPrimitive)?.doubleOrNull ?: (elem as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0
-            rawType == Float::class.javaPrimitiveType || rawType == Float::class.javaObjectType ->
-                (elem as? JsonPrimitive)?.doubleOrNull?.toFloat() ?: (elem as? JsonPrimitive)?.content?.toFloatOrNull() ?: 0f
-            rawType == Boolean::class.javaPrimitiveType || rawType == Boolean::class.javaObjectType ->
-                (elem as? JsonPrimitive)?.booleanOrNull ?: (elem as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false
-            rawType == Any::class.java -> toPlainObject(elem)
-            Map::class.java.isAssignableFrom(rawType) && elem is JsonObject -> {
-                val valType = (genericType as? ParameterizedType)?.actualTypeArguments?.getOrNull(1)
-                val valClass = (valType as? Class<*>) ?: Any::class.java
-                elem.entries.associate { (k, v) -> k to convertElement(v, valClass, valType) }
-            }
-            List::class.java.isAssignableFrom(rawType) && elem is JsonArray -> {
-                val itemType = (genericType as? ParameterizedType)?.actualTypeArguments?.getOrNull(0)
-                val itemClass = (itemType as? Class<*>) ?: Any::class.java
-                elem.map { convertElement(it, itemClass, itemType) }
-            }
-            elem is JsonObject -> instantiateObject(rawType, elem)
-            else -> toPlainObject(elem)
-        }
-    }
-
-    private fun instantiateObject(clazz: Class<*>, obj: JsonObject): Any {
-        // Prefer constructors matching JSON property names (including @JsonProperty)
-        val ctors = clazz.declaredConstructors.sortedByDescending { it.parameterCount }
-        val chosen = ctors.firstOrNull() ?: throw IllegalStateException("No constructor for ${clazz.name}")
-        chosen.isAccessible = true
-        val params = chosen.parameters
-        val genericParams = chosen.genericParameterTypes
-        val args = Array<Any?>(params.size) { i ->
-            val p = params[i]
-            val jsonPropName = p.annotations
-                .firstOrNull { it.annotationClass.qualifiedName == "com.fasterxml.jackson.annotation.JsonProperty" }
-                ?.let { ann -> runCatching { ann.javaClass.getMethod("value").invoke(ann) as? String }.getOrNull() }
-                ?.takeIf { it.isNotBlank() }
-            val key = jsonPropName ?: p.name
-            val elem = obj[key] ?: obj[p.name]
-            if (elem != null) {
-                convertElement(elem, p.type, genericParams.getOrNull(i))
-            } else {
-                defaultValueFor(p.type)
-            }
-        }
-        return chosen.newInstance(*args)
-    }
-
-    private fun defaultValueFor(type: Class<*>): Any? = when {
-        type == Int::class.javaPrimitiveType -> 0
-        type == Long::class.javaPrimitiveType -> 0L
-        type == Double::class.javaPrimitiveType -> 0.0
-        type == Float::class.javaPrimitiveType -> 0f
-        type == Boolean::class.javaPrimitiveType -> false
-        type == Short::class.javaPrimitiveType -> 0.toShort()
-        type == Byte::class.javaPrimitiveType -> 0.toByte()
-        type == Char::class.javaPrimitiveType -> '\u0000'
-        List::class.java.isAssignableFrom(type) -> emptyList<Any>()
-        Map::class.java.isAssignableFrom(type) -> emptyMap<String, Any>()
-        else -> null
-    }
+    fun parseToMap(text: String): Map<String, Any?> =
+        runCatching { mapper.readValue(text, Map::class.java) as Map<String, Any?> }.getOrDefault(emptyMap())
 }
 
 /**

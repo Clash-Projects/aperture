@@ -119,7 +119,8 @@
 # Keep CloudStream native extension compatibility layer, runtime & standard libraries
 # un-obfuscated under R8 full mode so dynamically loaded .cs3 DEX bytecode can resolve them.
 -keep class com.lagradost.** { *; }
--keep class com.fasterxml.jackson.annotation.** { *; }
+-keep class com.fasterxml.jackson.** { *; }
+-dontwarn com.fasterxml.jackson.**
 -keep class kotlin.** { *; }
 -keep class kotlinx.coroutines.** { *; }
 -keep class kotlinx.serialization.** { *; }
