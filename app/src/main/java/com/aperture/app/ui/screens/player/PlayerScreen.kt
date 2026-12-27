@@ -272,6 +272,17 @@ fun PlayerScreen(
     var showMoreSheet by remember { mutableStateOf(false) }
     var showEpisodesPanel by remember { mutableStateOf(false) }
 
+    // TV-specific floating options state & focus anchors
+    var activeTvOptionTab by remember { mutableStateOf<TvPlayerOptionTab?>(null) }
+    var lastTvFocusTab by remember { mutableStateOf<TvPlayerOptionTab?>(null) }
+    var wasEpisodesPanelOpen by remember { mutableStateOf(false) }
+    val tvSubtitleFocusRequester = remember { FocusRequester() }
+    val tvAudioFocusRequester = remember { FocusRequester() }
+    val tvQualityFocusRequester = remember { FocusRequester() }
+    val tvInfoFocusRequester = remember { FocusRequester() }
+    val tvPlaybackFocusRequester = remember { FocusRequester() }
+    val tvThirdBottomFocusRequester = remember { FocusRequester() }
+
     // Sleep timer
     var sleepTimerOption by remember { mutableStateOf(SleepTimerOption.OFF) }
     var sleepRemainingSeconds by remember { mutableIntStateOf(0) }
@@ -591,6 +602,10 @@ fun PlayerScreen(
     // System Back button handling
     BackHandler {
         when {
+            activeTvOptionTab != null -> {
+                lastTvFocusTab = activeTvOptionTab
+                activeTvOptionTab = null
+            }
             showEpisodesPanel -> showEpisodesPanel = false
             showAudioSheet -> showAudioSheet = false
             showSubtitleSheet -> showSubtitleSheet = false
@@ -1087,7 +1102,7 @@ fun PlayerScreen(
     }
 
     // Auto-hide controls after inactivity
-    val anySheetOpen = showAudioSheet || showSubtitleSheet || showQualitySheet || showSpeedSheet || showMoreSheet || showEpisodesPanel
+    val anySheetOpen = showAudioSheet || showSubtitleSheet || showQualitySheet || showSpeedSheet || showMoreSheet || showEpisodesPanel || activeTvOptionTab != null
     LaunchedEffect(controlsVisible, interactionNonce, isPlaying, anySheetOpen, isLocked, isScrubbing, prefs.controlsAutoHideMs) {
         if (controlsVisible && isPlaying && !anySheetOpen && !isLocked && !isScrubbing) {
             delay(prefs.controlsAutoHideMs.coerceIn(1500L, 10_000L))
@@ -1095,12 +1110,27 @@ fun PlayerScreen(
         }
     }
 
-    // Keep TV remote focus anchored so ANY button wakes playback controls & settings
-    LaunchedEffect(isTv, controlsVisible, anySheetOpen, isLocked) {
+    // Keep TV remote focus anchored and return to the exact circle box after closing a panel
+    LaunchedEffect(isTv, controlsVisible, anySheetOpen, isLocked, showEpisodesPanel) {
         if (!isTv) return@LaunchedEffect
         if (controlsVisible && !anySheetOpen && !isLocked) {
             delay(40L)
-            runCatching { playPauseFocusRequester.requestFocus() }
+            val returningFromEpisodes = wasEpisodesPanelOpen && !showEpisodesPanel
+            wasEpisodesPanelOpen = false
+            val targetRequester = when {
+                returningFromEpisodes -> tvThirdBottomFocusRequester
+                lastTvFocusTab == TvPlayerOptionTab.SUBTITLES -> tvSubtitleFocusRequester
+                lastTvFocusTab == TvPlayerOptionTab.AUDIO -> tvAudioFocusRequester
+                lastTvFocusTab == TvPlayerOptionTab.QUALITY -> tvQualityFocusRequester
+                lastTvFocusTab == TvPlayerOptionTab.INFO -> tvInfoFocusRequester
+                lastTvFocusTab == TvPlayerOptionTab.PLAYBACK -> tvPlaybackFocusRequester
+                lastTvFocusTab == TvPlayerOptionTab.ASPECT -> tvThirdBottomFocusRequester
+                else -> playPauseFocusRequester
+            }
+            lastTvFocusTab = null
+            runCatching { targetRequester.requestFocus() }
+        } else if (showEpisodesPanel) {
+            wasEpisodesPanelOpen = true
         } else if (!controlsVisible && !anySheetOpen) {
             runCatching { rootFocusRequester.requestFocus() }
         }
@@ -1340,7 +1370,15 @@ fun PlayerScreen(
                     if (!isLocked && !anySheetOpen) {
                         controlsVisible = true
                         interactionNonce += 1
-                        showMoreSheet = true
+                        if (isTv) {
+                            activeTvOptionTab = if (code == AndroidKeyEvent.KEYCODE_INFO) {
+                                TvPlayerOptionTab.INFO
+                            } else {
+                                TvPlayerOptionTab.PLAYBACK
+                            }
+                        } else {
+                            showMoreSheet = true
+                        }
                     }
                     return@onPreviewKeyEvent true
                 }
@@ -1818,13 +1856,214 @@ fun PlayerScreen(
             )
         }
 
-        // Main Player Controls (Top Bar + Centre Transport + Bottom Bar)
+        // Main Player Controls (TV: zero top buttons + 3+3 circle glow boxes; Mobile: unchanged)
+        val activeAudioLabel = availableAudioTracks.firstOrNull { it.isSelected }?.label.orEmpty()
+        val currentEpisodeTitle = if (isSeries) {
+            episodeMetadataBySeason[activePayload.season]
+                ?.get(activePayload.episode)
+                ?.title
+                ?.takeIf { it.isNotBlank() }
+                ?: activePayload.episodeTitles[activePayload.episode]?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        val episodeTag = if (isSeries) {
+            val base = "S${activePayload.season} • E${activePayload.episode}"
+            if (currentEpisodeTitle != null) "$base • $currentEpisodeTitle" else base
+        } else {
+            ""
+        }
+        val subInfo = buildList {
+            if (episodeTag.isNotBlank()) add(episodeTag)
+            if (videoWidth > 0 && videoHeight > 0) {
+                add("${videoHeight}p")
+            } else {
+                currentStream?.qualityLabel?.let { add(it) }
+            }
+            if (sleepRemainingSeconds > 0) {
+                val mins = (sleepRemainingSeconds + 59) / 60
+                add("Sleep ${mins}m")
+            } else if (sleepTimerOption == SleepTimerOption.END_OF_EPISODE) {
+                add("Sleep at end")
+            }
+        }.joinToString("  •  ")
+
+        val displayedLiveBehindMs = if (isScrubbing || isHorizontalSeeking) {
+            computeLiveBehindEdgeMs(
+                isLive = isLivePlayback,
+                windowDefaultPosMs = liveWindowDefaultPosMs,
+                currentPosMs = scrubPosMs,
+                durationMs = durationMs,
+                currentLiveOffsetMs = C.TIME_UNSET,
+                timeUnsetMs = C.TIME_UNSET,
+            )
+        } else {
+            liveBehindEdgeMs
+        }
+
+        val handleRewind: () -> Unit = {
+            val target = (exoPlayer.currentPosition - seekStepMs).coerceAtLeast(0L)
+            exoPlayer.seekTo(target)
+            currentPosMs = target
+            liveBehindEdgeMs = computeLiveBehindEdgeMs(
+                isLive = isLivePlayback,
+                windowDefaultPosMs = liveWindowDefaultPosMs,
+                currentPosMs = target,
+                durationMs = durationMs,
+                currentLiveOffsetMs = exoPlayer.currentLiveOffset,
+                timeUnsetMs = C.TIME_UNSET,
+            )
+        }
+        val handleForward: () -> Unit = {
+            val maxDur = durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
+            val target = (exoPlayer.currentPosition + seekStepMs).coerceAtMost(maxDur)
+            exoPlayer.seekTo(target)
+            currentPosMs = target
+            liveBehindEdgeMs = computeLiveBehindEdgeMs(
+                isLive = isLivePlayback,
+                windowDefaultPosMs = liveWindowDefaultPosMs,
+                currentPosMs = target,
+                durationMs = durationMs,
+                currentLiveOffsetMs = exoPlayer.currentLiveOffset,
+                timeUnsetMs = C.TIME_UNSET,
+            )
+        }
+        val handlePlayPause: () -> Unit = {
+            if (!isPlaybackBlocked) {
+                if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+            }
+        }
+
         AnimatedVisibility(
-            visible = controlsVisible && !isLocked && !inPipMode && !showEpisodesPanel,
+            visible = controlsVisible && !isLocked && !inPipMode && !showEpisodesPanel && activeTvOptionTab == null,
             enter = fadeIn(animationSpec = tween(180)),
             exit = fadeOut(animationSpec = tween(220)),
             modifier = Modifier.fillMaxSize(),
         ) {
+            if (isTv) {
+                val activeSubtitleActive = selectedSidecarSubIndex >= 0 || selectedEmbeddedSubTrack != null
+                val subtitleSummary = when {
+                    selectedEmbeddedSubTrack != null -> availableEmbeddedSubs
+                        .firstOrNull { (it.groupIndex to it.trackIndex) == selectedEmbeddedSubTrack }?.label ?: "On"
+                    selectedSidecarSubIndex >= 0 -> activePayload.subtitles
+                        .getOrNull(selectedSidecarSubIndex)?.languageName ?: "On"
+                    else -> "Off"
+                }
+                val audioSummary = activeAudioLabel.ifBlank {
+                    activePayload.dubs.firstOrNull { it.subjectId == activePayload.subjectId }?.languageName ?: "Default"
+                }
+                val infoSummary = buildList {
+                    if (videoHeight > 0) add("${videoHeight}p")
+                    currentStream?.format?.takeIf { it.isNotBlank() }?.let { add(it) }
+                    if (bufferedPercent > 0) add("$bufferedPercent% buf")
+                }.joinToString(" · ").ifBlank { "Stream details" }
+                val playbackSummary = buildList {
+                    if (!isLivePlayback) add(formatSpeedLabel(playbackSpeed))
+                    add(aspectMode.label)
+                    if (sleepRemainingSeconds > 0) add("${(sleepRemainingSeconds + 59) / 60}m sleep")
+                }.joinToString(" · ")
+                val episodesOrAspectSummary = if (isSeries) {
+                    "S${activePayload.season} E${activePayload.episode}"
+                } else {
+                    aspectMode.label
+                }
+                val displayedPos = if (isScrubbing || isHorizontalSeeking) scrubPosMs else currentPosMs
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    TvPlayerTopHeader(
+                        title = activePayload.title,
+                        subtitleInfo = subInfo,
+                        isLive = isLivePlayback,
+                        remainingMs = (durationMs - displayedPos).coerceAtLeast(0L),
+                        playbackSpeed = playbackSpeed,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+
+                    TvPlayerCenterTransport(
+                        isPlaying = isPlaying,
+                        isSeries = isSeries,
+                        hasPrevEpisode = hasPrevEpisode,
+                        hasNextEpisode = hasNextEpisode,
+                        seekStepSeconds = (seekStepMs / 1000L).toInt(),
+                        onPrevEpisode = {
+                            prevEpisodeTarget?.let { (prevS, prevE) -> triggerEpisodeSwitch(prevE, prevS) }
+                        },
+                        onRewind = handleRewind,
+                        onPlayPause = handlePlayPause,
+                        onForward = handleForward,
+                        onNextEpisode = {
+                            nextEpisodeTarget?.let { (nextS, nextE) -> triggerEpisodeSwitch(nextE, nextS) }
+                        },
+                        playPauseFocusRequester = playPauseFocusRequester,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+
+                    TvPlayerBottomDock(
+                        displayPosMs = displayedPos,
+                        bufferedPosMs = bufferedPosMs,
+                        durationMs = durationMs,
+                        showRemainingTime = showRemainingTime,
+                        isScrubbing = isScrubbing,
+                        isLive = isLivePlayback,
+                        liveBehindEdgeMs = displayedLiveBehindMs,
+                        seekStepMs = seekStepMs,
+                        subtitleActive = activeSubtitleActive,
+                        subtitleSummary = subtitleSummary,
+                        audioSummary = audioSummary,
+                        qualitySummary = activeQualityBadge.ifBlank { "Auto" },
+                        infoSummary = infoSummary,
+                        playbackSummary = playbackSummary,
+                        episodesOrAspectSummary = episodesOrAspectSummary,
+                        isSeries = isSeries,
+                        hasSwitchableStreams = activePayload.streams.size > 1,
+                        aspectActive = aspectMode != PlayerAspectMode.FIT,
+                        playbackModified = kotlin.math.abs(playbackSpeed - 1.0f) > 0.01f ||
+                            aspectMode != PlayerAspectMode.FIT ||
+                            sleepTimerOption != SleepTimerOption.OFF,
+                        activeOptionTab = activeTvOptionTab,
+                        episodesPanelOpen = showEpisodesPanel,
+                        subtitleFocusRequester = tvSubtitleFocusRequester,
+                        audioFocusRequester = tvAudioFocusRequester,
+                        qualityFocusRequester = tvQualityFocusRequester,
+                        infoFocusRequester = tvInfoFocusRequester,
+                        playbackFocusRequester = tvPlaybackFocusRequester,
+                        thirdBottomFocusRequester = tvThirdBottomFocusRequester,
+                        onToggleRemainingTime = { showRemainingTime = !showRemainingTime },
+                        onSeekToLiveEdge = {
+                            exoPlayer.seekToDefaultPosition()
+                            exoPlayer.playWhenReady = true
+                            liveBehindEdgeMs = 0L
+                        },
+                        onSeekBy = { deltaMs ->
+                            val maxDur = durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
+                            val target = (exoPlayer.currentPosition.coerceAtLeast(0L) + deltaMs).coerceIn(0L, maxDur)
+                            exoPlayer.seekTo(target)
+                            currentPosMs = target
+                            liveBehindEdgeMs = computeLiveBehindEdgeMs(
+                                isLive = isLivePlayback,
+                                windowDefaultPosMs = liveWindowDefaultPosMs,
+                                currentPosMs = target,
+                                durationMs = durationMs,
+                                currentLiveOffsetMs = exoPlayer.currentLiveOffset,
+                                timeUnsetMs = C.TIME_UNSET,
+                            )
+                            interactionNonce += 1
+                        },
+                        onPlayPause = handlePlayPause,
+                        onOpenTab = { tab ->
+                            lastTvFocusTab = tab
+                            activeTvOptionTab = tab
+                            interactionNonce += 1
+                        },
+                        onOpenEpisodes = {
+                            wasEpisodesPanelOpen = true
+                            showEpisodesPanel = true
+                            interactionNonce += 1
+                        },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            } else {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1837,33 +2076,6 @@ fun PlayerScreen(
                         )
                     ),
             ) {
-                val currentEpisodeTitle = if (isSeries) {
-                    episodeMetadataBySeason[activePayload.season]
-                        ?.get(activePayload.episode)
-                        ?.title
-                        ?.takeIf { it.isNotBlank() }
-                        ?: activePayload.episodeTitles[activePayload.episode]?.takeIf { it.isNotBlank() }
-                } else {
-                    null
-                }
-                val subInfo = buildList {
-                    if (isSeries) {
-                        val epTag = "S${activePayload.season} • E${activePayload.episode}"
-                        add(if (currentEpisodeTitle != null) "$epTag • $currentEpisodeTitle" else epTag)
-                    }
-                    if (videoWidth > 0 && videoHeight > 0) {
-                        add("${videoHeight}p")
-                    } else {
-                        currentStream?.qualityLabel?.let { add(it) }
-                    }
-                    if (sleepRemainingSeconds > 0) {
-                        val mins = (sleepRemainingSeconds + 59) / 60
-                        add("Sleep ${mins}m")
-                    } else if (sleepTimerOption == SleepTimerOption.END_OF_EPISODE) {
-                        add("Sleep at end")
-                    }
-                }.joinToString("  •  ")
-
                 PlayerTopBar(
                     title = activePayload.title,
                     subtitleInfo = subInfo,
@@ -1888,37 +2100,9 @@ fun PlayerScreen(
                     onPrevEpisode = {
                         prevEpisodeTarget?.let { (prevS, prevE) -> triggerEpisodeSwitch(prevE, prevS) }
                     },
-                    onRewind10 = {
-                        val target = (exoPlayer.currentPosition - seekStepMs).coerceAtLeast(0L)
-                        exoPlayer.seekTo(target)
-                        currentPosMs = target
-                        liveBehindEdgeMs = computeLiveBehindEdgeMs(
-                            isLive = isLivePlayback,
-                            windowDefaultPosMs = liveWindowDefaultPosMs,
-                            currentPosMs = target,
-                            durationMs = durationMs,
-                            currentLiveOffsetMs = exoPlayer.currentLiveOffset,
-                            timeUnsetMs = C.TIME_UNSET,
-                        )
-                    },
-                    onPlayPause = {
-                        if (isPlaybackBlocked) return@PlayerCenterControls
-                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                    },
-                    onForward10 = {
-                        val maxDur = durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
-                        val target = (exoPlayer.currentPosition + seekStepMs).coerceAtMost(maxDur)
-                        exoPlayer.seekTo(target)
-                        currentPosMs = target
-                        liveBehindEdgeMs = computeLiveBehindEdgeMs(
-                            isLive = isLivePlayback,
-                            windowDefaultPosMs = liveWindowDefaultPosMs,
-                            currentPosMs = target,
-                            durationMs = durationMs,
-                            currentLiveOffsetMs = exoPlayer.currentLiveOffset,
-                            timeUnsetMs = C.TIME_UNSET,
-                        )
-                    },
+                    onRewind10 = handleRewind,
+                    onPlayPause = handlePlayPause,
+                    onForward10 = handleForward,
                     onNextEpisode = {
                         nextEpisodeTarget?.let { (nextS, nextE) -> triggerEpisodeSwitch(nextE, nextS) }
                     },
@@ -1926,19 +2110,6 @@ fun PlayerScreen(
                     playPauseFocusRequester = playPauseFocusRequester,
                     modifier = Modifier.align(Alignment.Center),
                 )
-
-                val displayedLiveBehindMs = if (isScrubbing || isHorizontalSeeking) {
-                    computeLiveBehindEdgeMs(
-                        isLive = isLivePlayback,
-                        windowDefaultPosMs = liveWindowDefaultPosMs,
-                        currentPosMs = scrubPosMs,
-                        durationMs = durationMs,
-                        currentLiveOffsetMs = C.TIME_UNSET,
-                        timeUnsetMs = C.TIME_UNSET,
-                    )
-                } else {
-                    liveBehindEdgeMs
-                }
 
                 PlayerBottomBar(
                     displayPosMs = if (isScrubbing || isHorizontalSeeking) scrubPosMs else currentPosMs,
@@ -2015,6 +2186,7 @@ fun PlayerScreen(
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
+            }
         }
 
         // Right-side Episodes & Seasons Side Panel
@@ -2046,103 +2218,261 @@ fun PlayerScreen(
         } // end LocalPlayerUiScale provider
     }
 
-    // Bottom Sheets
-    if (showAudioSheet) {
+    // Shared action handlers used by both TV floating panels and mobile bottom sheets
+    val handleSelectAudioTrack: (AudioTrackOption) -> Unit = { track ->
+        showAudioSheet = false
+        hasUserOverriddenAudio = true
+        sessionPreferredAudioLanguage = track.languageCode.ifBlank { track.label }
+        autoAppliedAudioForUrl = currentStream?.url
+        val group = exoPlayer.currentTracks.groups.getOrNull(track.groupIndex)?.mediaTrackGroup
+        if (group != null) {
+            val builder = exoPlayer.trackSelectionParameters
+                .buildUpon()
+                .setOverrideForType(TrackSelectionOverride(group, track.trackIndex))
+            if (track.languageCode.isNotBlank()) {
+                builder.setPreferredAudioLanguage(track.languageCode)
+            }
+            exoPlayer.trackSelectionParameters = builder.build()
+            toastMessage = "Audio: ${track.label}"
+        }
+    }
+
+    val handleSelectDub: (com.aperture.app.domain.model.DubTrack) -> Unit = { dub ->
+        if (dub.subjectId == activePayload.subjectId) {
+            showAudioSheet = false
+            hasUserOverriddenAudio = true
+            val dubLangHint = dub.languageCode.ifBlank { dub.languageName }
+            sessionPreferredAudioLanguage = dubLangHint
+            val matchedTrack = availableAudioTracks.firstOrNull { track ->
+                PlaybackPreferenceResolver.matchesLanguageLabel(track.languageCode, dubLangHint, isAudio = true) ||
+                    PlaybackPreferenceResolver.matchesLanguageLabel(track.label, dubLangHint, isAudio = true) ||
+                    PlaybackPreferenceResolver.matchesLanguageLabel(track.details, dubLangHint, isAudio = true)
+            }
+            if (matchedTrack != null) {
+                val group = exoPlayer.currentTracks.groups.getOrNull(matchedTrack.groupIndex)?.mediaTrackGroup
+                if (group != null) {
+                    val builder = exoPlayer.trackSelectionParameters
+                        .buildUpon()
+                        .setOverrideForType(TrackSelectionOverride(group, matchedTrack.trackIndex))
+                    if (dub.languageCode.isNotBlank()) {
+                        builder.setPreferredAudioLanguage(dub.languageCode)
+                    }
+                    exoPlayer.trackSelectionParameters = builder.build()
+                }
+            }
+            toastMessage = "Audio: ${dub.languageName.ifBlank { dub.languageCode.uppercase() }}"
+        } else {
+            val savedPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+            viewModel.switchDubTrack(
+                current = activePayload,
+                dub = dub,
+                onResolved = { nextPayload ->
+                    showAudioSheet = false
+                    hasUserOverriddenAudio = true
+                    sessionPreferredAudioLanguage = dub.languageCode.ifBlank { dub.languageName }
+                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                        .buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                        .setPreferredAudioLanguage(dub.languageCode.takeIf { it.isNotBlank() })
+                        .build()
+                    pendingSeekMs = savedPos
+                    currentPosMs = savedPos
+                    activePayload = nextPayload
+                    currentStreamIndex = nextPayload.initialStreamIndex.coerceIn(
+                        0,
+                        (nextPayload.streams.size - 1).coerceAtLeast(0),
+                    )
+                    isAutoQuality = prefs.preferredQuality.equals("Auto", ignoreCase = true)
+                    selectedAbrHeight = null
+                    autoAppliedAbrForUrl = null
+                    autoAppliedAudioForUrl = null
+                    autoAppliedSubForUrl = null
+                    if (!hasUserOverriddenSubtitle) {
+                        selectedEmbeddedSubTrack = null
+                        selectedSidecarSubIndex = PlaybackPreferenceResolver.selectPreferredSubtitleIndex(
+                            subtitles = nextPayload.subtitles,
+                            enabled = prefs.subtitleEnabled,
+                            preferredSubtitleLanguage = prefs.subtitleLanguage,
+                        )
+                    }
+                    toastMessage = "Audio: ${dub.languageName.ifBlank { dub.languageCode.uppercase() }}"
+                },
+                onError = { err ->
+                    showAudioSheet = false
+                    toastMessage = err
+                },
+            )
+        }
+    }
+
+    fun applyQualityOption(option: QualityOption) {
+        hasUserOverriddenQuality = true
+        val currentPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        if (option.isAuto) {
+            isAutoQuality = true
+            selectedAbrHeight = null
+            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                .buildUpon()
+                .clearVideoSizeConstraints()
+                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                .build()
+            if (currentStreamIndex != 0) {
+                pendingSeekMs = currentPos
+                currentStreamIndex = 0
+            }
+            toastMessage = "Quality: Auto"
+        } else if (option.abrMaxHeight != null) {
+            isAutoQuality = false
+            selectedAbrHeight = option.abrMaxHeight
+            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                .buildUpon()
+                .setMaxVideoSize(Int.MAX_VALUE, option.abrMaxHeight)
+                .build()
+            toastMessage = "Quality: ${option.abrMaxHeight}p"
+        } else {
+            isAutoQuality = false
+            selectedAbrHeight = null
+            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                .buildUpon()
+                .clearVideoSizeConstraints()
+                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                .build()
+            if (currentStreamIndex != option.streamIndex) {
+                pendingSeekMs = currentPos
+                currentStreamIndex = option.streamIndex
+            }
+            toastMessage = "Quality: ${option.label}"
+        }
+    }
+
+    // TV floating glass options overlay (replaces mobile bottom sheets on TV)
+    if (isTv && !inPipMode && !isLocked) {
+        val tvEpisodeTag = if (isSeries) {
+            val epTitle = episodeMetadataBySeason[activePayload.season]
+                ?.get(activePayload.episode)?.title?.takeIf { it.isNotBlank() }
+                ?: activePayload.episodeTitles[activePayload.episode]?.takeIf { it.isNotBlank() }
+            val base = "Season ${activePayload.season} · Episode ${activePayload.episode}"
+            if (epTitle != null) "$base · $epTitle" else base
+        } else {
+            ""
+        }
+        val activeAudioLabel = availableAudioTracks.firstOrNull { it.isSelected }?.label.orEmpty()
+        TvPlayerOptionsOverlay(
+            activeTab = activeTvOptionTab,
+            title = activePayload.title,
+            episodeTag = tvEpisodeTag,
+            isLive = isLivePlayback,
+            subtitles = activePayload.subtitles,
+            embeddedSubtitles = availableEmbeddedSubs,
+            selectedSidecarIndex = selectedSidecarSubIndex,
+            selectedEmbeddedTrack = selectedEmbeddedSubTrack,
+            subtitleDelayMs = subtitleDelayMs,
+            subtitleFontSizeSp = subtitleFontSizeSp,
+            subtitleBgStyle = subtitleBgStyle,
+            subtitleColorPreset = subtitleColorPreset,
+            delayControlsSupported = selectedSidecarSubIndex >= 0 && selectedEmbeddedSubTrack == null && !useExoFallbackSubtitle,
+            onSelectSubtitleOff = {
+                hasUserOverriddenSubtitle = true
+                selectedSidecarSubIndex = -1
+                selectedEmbeddedSubTrack = null
+                lastTvFocusTab = activeTvOptionTab
+                activeTvOptionTab = null
+            },
+            onSelectSidecarSubtitle = { idx ->
+                hasUserOverriddenSubtitle = true
+                if (useExoFallbackSubtitle) {
+                    pendingSeekMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                }
+                selectedEmbeddedSubTrack = null
+                selectedSidecarSubIndex = idx
+                lastTvFocusTab = activeTvOptionTab
+                activeTvOptionTab = null
+            },
+            onSelectEmbeddedSubtitle = { emb ->
+                hasUserOverriddenSubtitle = true
+                selectedSidecarSubIndex = -1
+                selectedEmbeddedSubTrack = emb.groupIndex to emb.trackIndex
+                lastTvFocusTab = activeTvOptionTab
+                activeTvOptionTab = null
+            },
+            onAdjustSubtitleDelayMs = { delta ->
+                subtitleDelayMs = (subtitleDelayMs + delta).coerceIn(-10_000L, 10_000L)
+            },
+            onResetSubtitleDelay = { subtitleDelayMs = 0L },
+            onFontSizeChange = { size ->
+                subtitleFontSizeSp = size
+                viewModel.updateSubtitleFontSize(size)
+            },
+            onSelectSubtitleBgStyle = { subtitleBgStyle = it },
+            onSelectSubtitleColorPreset = { subtitleColorPreset = it },
+            audioTracks = availableAudioTracks,
+            dubs = activePayload.dubs,
+            activeSubjectId = activePayload.subjectId,
+            isSwitchingDub = isSwitchingDub,
+            onSelectAudioTrack = { track ->
+                handleSelectAudioTrack(track)
+                lastTvFocusTab = activeTvOptionTab
+                activeTvOptionTab = null
+            },
+            onSelectDub = { dub ->
+                handleSelectDub(dub)
+                if (dub.subjectId == activePayload.subjectId) {
+                    lastTvFocusTab = activeTvOptionTab
+                    activeTvOptionTab = null
+                }
+            },
+            qualityOptions = qualityOptions,
+            selectedQualityId = selectedQualityId,
+            onSelectQuality = { opt ->
+                applyQualityOption(opt)
+                lastTvFocusTab = activeTvOptionTab
+                activeTvOptionTab = null
+            },
+            playbackSpeed = playbackSpeed,
+            aspectMode = aspectMode,
+            sleepTimerOption = sleepTimerOption,
+            sleepRemainingSeconds = sleepRemainingSeconds,
+            bufferedPercent = bufferedPercent,
+            videoResolutionText = if (videoWidth > 0 && videoHeight > 0) "${videoWidth}x${videoHeight}" else "",
+            videoFpsText = videoFpsText,
+            currentStream = currentStream,
+            activeAudioLabel = activeAudioLabel,
+            onSelectSpeed = { spd ->
+                hasUserOverriddenSpeed = true
+                playbackSpeed = spd
+                exoPlayer.setPlaybackSpeed(spd)
+            },
+            onSelectAspectMode = { mode ->
+                hasUserOverriddenAspect = true
+                aspectMode = mode
+                toastMessage = "Aspect: ${mode.label}"
+            },
+            onSelectSleepTimer = { opt ->
+                sleepTimerOption = opt
+                sleepRemainingSeconds = if (opt.minutes > 0) opt.minutes * 60 else 0
+                toastMessage = if (opt == SleepTimerOption.OFF) "Sleep timer off" else "Sleep timer: ${opt.label}"
+            },
+            onDismiss = {
+                lastTvFocusTab = activeTvOptionTab
+                activeTvOptionTab = null
+            },
+        )
+    }
+
+    // Bottom Sheets (Mobile)
+    if (!isTv && showAudioSheet) {
         AudioTrackSheet(
             tracks = availableAudioTracks,
             dubs = activePayload.dubs,
             activeSubjectId = activePayload.subjectId,
             isSwitchingDub = isSwitchingDub,
-            onSelectTrack = { track ->
-                showAudioSheet = false
-                hasUserOverriddenAudio = true
-                sessionPreferredAudioLanguage = track.languageCode.ifBlank { track.label }
-                autoAppliedAudioForUrl = currentStream?.url
-                val group = exoPlayer.currentTracks.groups.getOrNull(track.groupIndex)?.mediaTrackGroup
-                if (group != null) {
-                    val builder = exoPlayer.trackSelectionParameters
-                        .buildUpon()
-                        .setOverrideForType(TrackSelectionOverride(group, track.trackIndex))
-                    if (track.languageCode.isNotBlank()) {
-                        builder.setPreferredAudioLanguage(track.languageCode)
-                    }
-                    exoPlayer.trackSelectionParameters = builder.build()
-                    toastMessage = "Audio: ${track.label}"
-                }
-            },
-            onSelectDub = { dub ->
-                if (dub.subjectId == activePayload.subjectId) {
-                    showAudioSheet = false
-                    hasUserOverriddenAudio = true
-                    val dubLangHint = dub.languageCode.ifBlank { dub.languageName }
-                    sessionPreferredAudioLanguage = dubLangHint
-                    val matchedTrack = availableAudioTracks.firstOrNull { track ->
-                        PlaybackPreferenceResolver.matchesLanguageLabel(track.languageCode, dubLangHint, isAudio = true) ||
-                            PlaybackPreferenceResolver.matchesLanguageLabel(track.label, dubLangHint, isAudio = true) ||
-                            PlaybackPreferenceResolver.matchesLanguageLabel(track.details, dubLangHint, isAudio = true)
-                    }
-                    if (matchedTrack != null) {
-                        val group = exoPlayer.currentTracks.groups.getOrNull(matchedTrack.groupIndex)?.mediaTrackGroup
-                        if (group != null) {
-                            val builder = exoPlayer.trackSelectionParameters
-                                .buildUpon()
-                                .setOverrideForType(TrackSelectionOverride(group, matchedTrack.trackIndex))
-                            if (dub.languageCode.isNotBlank()) {
-                                builder.setPreferredAudioLanguage(dub.languageCode)
-                            }
-                            exoPlayer.trackSelectionParameters = builder.build()
-                        }
-                    }
-                    toastMessage = "Audio: ${dub.languageName.ifBlank { dub.languageCode.uppercase() }}"
-                    return@AudioTrackSheet
-                }
-                val savedPos = exoPlayer.currentPosition.coerceAtLeast(0L)
-                viewModel.switchDubTrack(
-                    current = activePayload,
-                    dub = dub,
-                    onResolved = { nextPayload ->
-                        showAudioSheet = false
-                        hasUserOverriddenAudio = true
-                        sessionPreferredAudioLanguage = dub.languageCode.ifBlank { dub.languageName }
-                        // Clear any previous language override (e.g. Settings default English) so the chosen dub plays.
-                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                            .buildUpon()
-                            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                            .setPreferredAudioLanguage(dub.languageCode.takeIf { it.isNotBlank() })
-                            .build()
-                        pendingSeekMs = savedPos
-                        currentPosMs = savedPos
-                        activePayload = nextPayload
-                        currentStreamIndex = nextPayload.initialStreamIndex.coerceIn(
-                            0,
-                            (nextPayload.streams.size - 1).coerceAtLeast(0),
-                        )
-                        isAutoQuality = prefs.preferredQuality.equals("Auto", ignoreCase = true)
-                        selectedAbrHeight = null
-                        autoAppliedAbrForUrl = null
-                        autoAppliedAudioForUrl = null
-                        autoAppliedSubForUrl = null
-                        if (!hasUserOverriddenSubtitle) {
-                            selectedEmbeddedSubTrack = null
-                            selectedSidecarSubIndex = PlaybackPreferenceResolver.selectPreferredSubtitleIndex(
-                                subtitles = nextPayload.subtitles,
-                                enabled = prefs.subtitleEnabled,
-                                preferredSubtitleLanguage = prefs.subtitleLanguage,
-                            )
-                        }
-                        toastMessage = "Audio: ${dub.languageName.ifBlank { dub.languageCode.uppercase() }}"
-                    },
-                    onError = { err ->
-                        showAudioSheet = false
-                        toastMessage = err
-                    },
-                )
-            },
+            onSelectTrack = handleSelectAudioTrack,
+            onSelectDub = handleSelectDub,
             onDismiss = { showAudioSheet = false },
         )
     }
 
-    if (showSubtitleSheet) {
+    if (!isTv && showSubtitleSheet) {
         SubtitleSheet(
             subtitles = activePayload.subtitles,
             embeddedSubtitles = availableEmbeddedSubs,
@@ -2188,47 +2518,7 @@ fun PlayerScreen(
         )
     }
 
-    fun applyQualityOption(option: QualityOption) {
-        hasUserOverriddenQuality = true
-        val currentPos = exoPlayer.currentPosition.coerceAtLeast(0L)
-        if (option.isAuto) {
-            isAutoQuality = true
-            selectedAbrHeight = null
-            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                .buildUpon()
-                .clearVideoSizeConstraints()
-                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-                .build()
-            if (currentStreamIndex != 0) {
-                pendingSeekMs = currentPos
-                currentStreamIndex = 0
-            }
-            toastMessage = "Quality: Auto"
-        } else if (option.abrMaxHeight != null) {
-            isAutoQuality = false
-            selectedAbrHeight = option.abrMaxHeight
-            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                .buildUpon()
-                .setMaxVideoSize(Int.MAX_VALUE, option.abrMaxHeight)
-                .build()
-            toastMessage = "Quality: ${option.abrMaxHeight}p"
-        } else {
-            isAutoQuality = false
-            selectedAbrHeight = null
-            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-                .buildUpon()
-                .clearVideoSizeConstraints()
-                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-                .build()
-            if (currentStreamIndex != option.streamIndex) {
-                pendingSeekMs = currentPos
-                currentStreamIndex = option.streamIndex
-            }
-            toastMessage = "Quality: ${option.label}"
-        }
-    }
-
-    if (showQualitySheet) {
+    if (!isTv && showQualitySheet) {
         QualitySheet(
             options = qualityOptions,
             selectedOptionId = selectedQualityId,
@@ -2240,7 +2530,7 @@ fun PlayerScreen(
         )
     }
 
-    if (showSpeedSheet) {
+    if (!isTv && showSpeedSheet) {
         SpeedSheet(
             currentSpeed = playbackSpeed,
             onSelectSpeed = { spd ->
@@ -2252,7 +2542,7 @@ fun PlayerScreen(
         )
     }
 
-    if (showMoreSheet) {
+    if (!isTv && showMoreSheet) {
         val activeAudioLabel = availableAudioTracks.firstOrNull { it.isSelected }?.label.orEmpty()
         MoreSettingsSheet(
             qualityOptions = qualityOptions,
