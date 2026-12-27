@@ -196,14 +196,45 @@ class AddonRepository @Inject constructor(
         val inspection = pending.inspection
         val manifestFromPkg = inspection.manifest
         val effectiveSource = if (inspection.isLocalImport) "" else inspection.sourceUrl
+        // CloudStream .cs3 internal manifest.json typically omits iconUrl/description/tvTypes/lang.
+        // Fall back to metadata provided by the user's saved repository entry (never hardcoded).
+        val matchingRepoEntry = runCatching {
+            val allRepos = repositories.first()
+            val candidateRepos = if (repositoryId.isNotBlank()) {
+                allRepos.filter { it.id == repositoryId } + allRepos.filter { it.id != repositoryId }
+            } else {
+                allRepos
+            }
+            val normEffectiveUrl = effectiveSource.substringBefore('?').substringBefore('#').trimEnd('/').lowercase(Locale.ROOT)
+            val normPkgName = manifestFromPkg.name.trim().lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+            candidateRepos.firstNotNullOfOrNull { repo ->
+                repo.providers.firstOrNull { prov ->
+                    val normProvUrl = prov.sourceUrl.substringBefore('?').substringBefore('#').trimEnd('/').lowercase(Locale.ROOT)
+                    (normEffectiveUrl.isNotEmpty() && normProvUrl == normEffectiveUrl) ||
+                        (normPkgName.isNotEmpty() && prov.name.trim().lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "") == normPkgName)
+                }?.let { repo to it }
+            }
+        }.getOrNull()
+        val matchedRepo = matchingRepoEntry?.first
+        val matchedProvider = matchingRepoEntry?.second
+        val resolvedRepoId = repositoryId.ifBlank { matchedRepo?.id.orEmpty() }
+        val resolvedIconUrl = manifestFromPkg.iconUrl
+            .ifBlank { matchedProvider?.logoUrl.orEmpty() }
+            .replace("%size%", "128")
+        val resolvedDescription = manifestFromPkg.description
+            .ifBlank { matchedProvider?.description.orEmpty() }
+        val resolvedMaintainer = manifestFromPkg.authors.firstOrNull().orEmpty()
+            .ifBlank { matchedProvider?.maintainer.orEmpty() }
+            .ifBlank { matchedRepo?.manifest?.maintainer.orEmpty() }
         val entryTypes = manifestFromPkg.tvTypes
             .map { it.trim().lowercase(Locale.ROOT) }
             .filter { it.isNotEmpty() }
+            .ifEmpty { matchedProvider?.types.orEmpty() }
             .ifEmpty { listOf("movie") }
         val entryLangs = if (manifestFromPkg.lang.isNotBlank()) {
             listOf(manifestFromPkg.lang.lowercase(Locale.ROOT))
         } else {
-            emptyList()
+            matchedProvider?.languages.orEmpty()
         }
         val cleanLang = preferredLanguage.trim().lowercase(Locale.ROOT)
         val mergedLangs = if (cleanLang.isNotEmpty() && entryLangs.none { it.equals(cleanLang, true) }) {
@@ -219,11 +250,11 @@ class AddonRepository @Inject constructor(
             languages = mergedLangs,
             sourceUrl = effectiveSource,
             format = "cs3",
-            logoUrl = manifestFromPkg.iconUrl,
-            description = manifestFromPkg.description,
+            logoUrl = resolvedIconUrl,
+            description = resolvedDescription,
             isEnabled = true,
-            maintainer = manifestFromPkg.authors.firstOrNull().orEmpty(),
-            isNsfw = manifestFromPkg.isNsfw,
+            maintainer = resolvedMaintainer,
+            isNsfw = manifestFromPkg.isNsfw || (matchedProvider?.isNsfw == true),
             sha256 = inspection.securityReport.sha256,
         )
 
@@ -231,14 +262,14 @@ class AddonRepository @Inject constructor(
             id = manifestFromPkg.id,
             name = manifestFromPkg.name,
             version = manifestFromPkg.version,
-            description = manifestFromPkg.description,
+            description = resolvedDescription,
             type = AddonManifest.TYPE_PROVIDER_REPO,
             ecosystem = pending.ecosystemHint.ifBlank { AddonEcosystem.CLOUDSTREAM.key },
             baseUrl = "https://addons.aperture.local",
             providers = listOf(providerEntry),
-            logoUrl = manifestFromPkg.iconUrl,
-            maintainer = manifestFromPkg.authors.firstOrNull().orEmpty(),
-            isNsfw = manifestFromPkg.isNsfw,
+            logoUrl = resolvedIconUrl,
+            maintainer = resolvedMaintainer,
+            isNsfw = manifestFromPkg.isNsfw || (matchedProvider?.isNsfw == true),
             sha256 = inspection.securityReport.sha256,
         )
 
@@ -257,14 +288,14 @@ class AddonRepository @Inject constructor(
             sourceUrl = effectiveSource,
             overwriteCachedScripts = true,
             preserveExisting = getAddonById(validated.id)?.copy(
-                repositoryId = repositoryId.ifBlank { getAddonById(validated.id)?.repositoryId.orEmpty() },
+                repositoryId = resolvedRepoId.ifBlank { getAddonById(validated.id)?.repositoryId.orEmpty() },
                 preferredLanguage = cleanLang.ifBlank { getAddonById(validated.id)?.preferredLanguage.orEmpty() },
-            ) ?: if (repositoryId.isNotBlank() || cleanLang.isNotBlank()) {
+            ) ?: if (resolvedRepoId.isNotBlank() || cleanLang.isNotBlank()) {
                 InstalledAddon(
                     manifest = validated,
                     sourceUrl = effectiveSource,
                     isEnabled = true,
-                    repositoryId = repositoryId,
+                    repositoryId = resolvedRepoId,
                     preferredLanguage = cleanLang,
                 )
             } else {

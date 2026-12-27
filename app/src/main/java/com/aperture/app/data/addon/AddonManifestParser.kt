@@ -435,6 +435,7 @@ object AddonManifestParser {
             ?: (obj["icon"] as? JsonPrimitive)?.contentOrNull
             ?: (obj["iconUrl"] as? JsonPrimitive)?.contentOrNull)
             ?.trim()
+            ?.replace("%size%", "128")
             .orEmpty()
 
         val websiteUrl = ((obj["homepage"] as? JsonPrimitive)?.contentOrNull
@@ -1156,6 +1157,7 @@ object AddonManifestParser {
                         ?: (entry["iconUrl"] as? JsonPrimitive)?.contentOrNull
                         ?: (entry["icon"] as? JsonPrimitive)?.contentOrNull)
                         ?.trim()
+                        ?.replace("%size%", "128")
                         .orEmpty()
                     val logo = if (rawLogo.isNotEmpty()) {
                         resolveRelativeOrAbsoluteUrl(rawLogo, fallbackBaseUrl).orEmpty()

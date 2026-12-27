@@ -288,7 +288,7 @@ class CloudStreamNativeBackend @Inject constructor(
             authors = strList("authors"),
             tvTypes = tvTypes,
             lang = str("language", "lang"),
-            iconUrl = str("iconUrl", "icon"),
+            iconUrl = str("iconUrl", "icon").replace("%size%", "128"),
             fileSize = obj["fileSize"]?.jsonPrimitive?.longOrNull ?: 0L,
             apiVersion = apiVersion,
             isNsfw = isNsfw,
@@ -356,6 +356,8 @@ internal class LoadedCloudStreamPlugin(
                     }
                 } ?: throw IllegalStateException("$name search timed out.")
                 res.mapNotNull { it.toNativeCatalogItem() }
+            }.onFailure { err ->
+                appLogger.w(TAG, "search failed for $name ('$query'): ${NativeExtensionSecurityGuard.sanitizeForLogging("${err.javaClass.simpleName}: ${err.message.orEmpty()}")}")
             }
         }
 
@@ -366,6 +368,8 @@ internal class LoadedCloudStreamPlugin(
                     mainApi.load(url)
                 } ?: throw IllegalStateException("$name load() timed out or returned null.")
                 resp.toNativeDetail()
+            }.onFailure { err ->
+                appLogger.w(TAG, "loadDetails failed for $name: ${NativeExtensionSecurityGuard.sanitizeForLogging("${err.javaClass.simpleName}: ${err.message.orEmpty()}")}")
             }
         }
 
@@ -434,6 +438,8 @@ internal class LoadedCloudStreamPlugin(
                     subtitles = subtitles.distinctBy { it.url },
                     handled = handled,
                 )
+            }.onFailure { err ->
+                appLogger.w(TAG, "loadLinks failed for $name: ${NativeExtensionSecurityGuard.sanitizeForLogging("${err.javaClass.simpleName}: ${err.message.orEmpty()}")}")
             }
         }
 
