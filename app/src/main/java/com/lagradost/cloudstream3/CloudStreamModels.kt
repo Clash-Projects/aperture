@@ -205,6 +205,24 @@ data class LiveSearchResponse(
     override var score: Score? = null,
 ) : SearchResponse
 
+data class TorrentSearchResponse(
+    override val name: String,
+    override val url: String,
+    override val apiName: String,
+    override var type: TvType? = TvType.Torrent,
+    override var posterUrl: String? = null,
+    override var id: Int? = null,
+    override var quality: SearchQuality? = null,
+    override var posterHeaders: Map<String, String>? = null,
+    override var score: Score? = null,
+) : SearchResponse
+
+data class SeasonData(
+    val season: Int,
+    val name: String? = null,
+    val displaySeason: Int? = null,
+)
+
 data class HomePageList(
     val name: String,
     val list: List<SearchResponse>,
@@ -298,6 +316,7 @@ data class TvSeriesLoadResponse(
     override var posterHeaders: Map<String, String>? = null,
     override var backgroundPosterUrl: String? = null,
     var nextAiring: NextAiring? = null,
+    var seasonNames: List<SeasonData>? = null,
     override var score: Score? = null,
 ) : LoadResponse
 
@@ -325,6 +344,7 @@ data class AnimeLoadResponse(
     override var posterHeaders: Map<String, String>? = null,
     override var backgroundPosterUrl: String? = null,
     var nextAiring: NextAiring? = null,
+    var seasonNames: List<SeasonData>? = null,
     override var score: Score? = null,
 ) : LoadResponse
 
@@ -406,6 +426,71 @@ fun LoadResponse.addMalId(id: Int?) {
 
 fun LoadResponse.addAniListId(id: Int?) {
     if (id != null && id > 0) syncData["anilist"] = id.toString()
+}
+
+fun LoadResponse.addKitsuId(id: String?) {
+    if (!id.isNullOrBlank()) syncData["kitsu"] = id.trim()
+}
+
+fun LoadResponse.addImdbUrl(url: String?) {
+    if (url.isNullOrBlank()) return
+    val id = Regex("""tt\d+""").find(url)?.value ?: return
+    syncData["imdb"] = id
+}
+
+fun LoadResponse.addDuration(input: String?) {
+    if (input.isNullOrBlank()) return
+    val clean = input.trim().lowercase()
+    val hours = Regex("""(\d+)\s*h""").find(clean)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+    val mins = Regex("""(\d+)\s*m""").find(clean)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        ?: if (hours == 0) Regex("""(\d+)""").find(clean)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0 else 0
+    val total = hours * 60 + mins
+    if (total > 0) this.duration = total
+}
+
+fun LoadResponse.addBackgroundPoster(url: String?, headers: Map<String, String>? = null) {
+    this.backgroundPosterUrl = url
+    if (headers != null && this.posterHeaders == null) this.posterHeaders = headers
+}
+
+fun LoadResponse.addRating(text: String?) {
+    val parsed = text.toRatingInt()
+    if (parsed != null) this.rating = parsed
+}
+
+fun LoadResponse.addYear(text: String?) {
+    val y = text?.let { Regex("""\b(19|20)\d{2}\b""").find(it)?.value?.toIntOrNull() }
+    if (y != null) this.year = y
+}
+
+fun LoadResponse.addTags(tags: List<String>?) {
+    if (!tags.isNullOrEmpty()) this.tags = tags.filter { it.isNotBlank() }.distinct()
+}
+
+fun LoadResponse.addPlot(text: String?) {
+    if (!text.isNullOrBlank()) this.plot = text.trim()
+}
+
+fun LoadResponse.addNextAiring(episode: Int, unixTime: Long, season: Int? = null) {
+    val next = NextAiring(episode = episode, unixTime = unixTime, season = season)
+    when (this) {
+        is TvSeriesLoadResponse -> this.nextAiring = next
+        is AnimeLoadResponse -> this.nextAiring = next
+    }
+}
+
+fun TvSeriesLoadResponse.addSeasonNames(names: List<SeasonData>) {
+    this.seasonNames = names
+}
+
+fun AnimeLoadResponse.addSeasonNames(names: List<SeasonData>) {
+    this.seasonNames = names
+}
+
+fun httpsify(url: String): String = when {
+    url.startsWith("//") -> "https:$url"
+    url.startsWith("http://", ignoreCase = true) -> "https://${url.substring(7)}"
+    else -> url
 }
 
 fun AnimeLoadResponse.addEpisodes(status: DubStatus, episodes: List<Episode>) {

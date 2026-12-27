@@ -122,6 +122,7 @@
 -keep class com.fasterxml.jackson.annotation.** { *; }
 -keep class kotlin.** { *; }
 -keep class kotlinx.coroutines.** { *; }
+-keep class kotlinx.serialization.** { *; }
 -keep class okhttp3.** { *; }
 -keep class okio.** { *; }
 -keep class org.jsoup.** { *; }

@@ -14,6 +14,7 @@ import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.MovieSearchResponse
 import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.TorrentSearchResponse
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.TvSeriesSearchResponse
 import com.lagradost.cloudstream3.TvType
@@ -27,6 +28,11 @@ import com.lagradost.cloudstream3.utils.SubtitleFile
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dalvik.system.DexClassLoader
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -322,7 +328,7 @@ internal class LoadedCloudStreamPlugin(
     override suspend fun getHomePage(timeoutMs: Long): Result<List<NativeHomeSection>> =
         withContext(Dispatchers.IO + execContext()) {
             runCatching {
-                val declaredPages = mainApi.mainPage.take(6)
+                val declaredPages = mainApi.mainPage.take(MAX_HOME_PAGES)
                 val pagesToTry = if (declaredPages.isNotEmpty()) {
                     declaredPages
                 } else if (mainApi.hasMainPage) {
@@ -335,13 +341,26 @@ internal class LoadedCloudStreamPlugin(
                     appLogger.i(TAG, "getHomePage skipped for $name: hasMainPage=${mainApi.hasMainPage}, mainPageCount=0")
                     return@runCatching emptyList()
                 }
+
+                // Fetch all declared home sections concurrently (bounded) while preserving original order.
+                val semaphore = Semaphore(4)
+                val fetched = coroutineScope {
+                    pagesToTry.mapIndexed { idx, pageData ->
+                        async {
+                            semaphore.withPermit {
+                                val req = MainPageRequest(pageData.name, pageData.data, pageData.horizontalImages)
+                                val pageRes = withTimeoutOrNull(timeoutMs) {
+                                    runCatching { mainApi.getMainPage(1, req) }
+                                }
+                                Triple(idx, pageData, pageRes)
+                            }
+                        }
+                    }.awaitAll().sortedBy { it.first }
+                }
+
                 val sections = mutableListOf<NativeHomeSection>()
                 var firstError: Throwable? = null
-                for (pageData in pagesToTry) {
-                    val req = MainPageRequest(pageData.name, pageData.data, pageData.horizontalImages)
-                    val pageRes = withTimeoutOrNull(timeoutMs) {
-                        runCatching { mainApi.getMainPage(1, req) }
-                    }
+                for ((_, pageData, pageRes) in fetched) {
                     if (pageRes == null) {
                         val timeoutErr = IllegalStateException("$name getMainPage('${pageData.name}') timed out")
                         if (firstError == null) firstError = timeoutErr
@@ -359,7 +378,14 @@ internal class LoadedCloudStreamPlugin(
                     resp.items.forEach { list: HomePageList ->
                         val mapped = list.list.mapNotNull { it.toNativeCatalogItem() }
                         if (mapped.isNotEmpty()) {
-                            sections.add(NativeHomeSection(name = list.name.ifBlank { pageData.name }, items = mapped))
+                            sections.add(
+                                NativeHomeSection(
+                                    name = list.name.ifBlank { pageData.name },
+                                    items = mapped,
+                                    isHorizontal = list.isHorizontalImages || pageData.horizontalImages,
+                                    hasNext = resp.hasNext,
+                                ),
+                            )
                         }
                     }
                 }
@@ -464,8 +490,8 @@ internal class LoadedCloudStreamPlugin(
                 } ?: false
 
                 NativeLinksResult(
-                    streams = streams.distinctBy { it.url },
-                    subtitles = subtitles.distinctBy { it.url },
+                    streams = streams.distinctBy { "${it.url}|${it.quality}|${it.headers.hashCode()}" },
+                    subtitles = subtitles.distinctBy { "${it.url}|${it.lang}" },
                     handled = handled,
                 )
             }.onFailure { err ->
@@ -515,7 +541,8 @@ internal class LoadedCloudStreamPlugin(
             TvType.Anime, TvType.OVA, TvType.AnimeMovie -> "anime"
             TvType.TvSeries, TvType.Cartoon, TvType.AsianDrama -> "series"
             TvType.Live -> "live"
-            else -> "movie"
+            TvType.Documentaries -> "movie"
+            else -> if (this is TorrentSearchResponse) "torrent" else "movie"
         }
         val yearVal = when (this) {
             is MovieSearchResponse -> year
@@ -524,14 +551,17 @@ internal class LoadedCloudStreamPlugin(
             is LiveSearchResponse -> null
             else -> null
         }
+        val dubs = (this as? AnimeSearchResponse)?.dubStatus?.map { it.name }.orEmpty()
         return NativeCatalogItem(
             title = name.trim(),
             url = url.trim(),
             posterUrl = posterUrl.orEmpty(),
+            posterHeaders = posterHeaders.orEmpty(),
             type = typeStr,
             year = yearVal,
             quality = quality?.name.orEmpty(),
             rating = score?.value?.let { "%.1f".format(Locale.US, it) }.orEmpty(),
+            dubStatus = dubs,
         )
     }
 
@@ -547,26 +577,59 @@ internal class LoadedCloudStreamPlugin(
             is LiveStreamLoadResponse -> dataUrl
             else -> ""
         }
+        val byLanguage = linkedMapOf<String, List<NativeEpisode>>()
         val mappedEpisodes = when (this) {
             is TvSeriesLoadResponse -> episodes.map { it.toNativeEpisode() }
             is AnimeLoadResponse -> {
-                val sub = episodes[DubStatus.Subbed].orEmpty()
-                val dub = episodes[DubStatus.Dubbed].orEmpty()
-                val none = episodes[DubStatus.None].orEmpty()
-                (sub.ifEmpty { none }.ifEmpty { dub }).map { it.toNativeEpisode() }
+                episodes.forEach { (dub, epList) ->
+                    if (epList.isNotEmpty()) {
+                        byLanguage[dub.name] = epList.map { it.toNativeEpisode(dub.name) }
+                    }
+                }
+                val primary = byLanguage[DubStatus.Subbed.name]
+                    ?: byLanguage[DubStatus.None.name]
+                    ?: byLanguage[DubStatus.Dubbed.name]
+                    ?: emptyList()
+                // Preserve all languages; if multiple dubs exist, append secondary language episodes clearly labeled.
+                if (byLanguage.size > 1) {
+                    buildList {
+                        byLanguage.forEach { (langLabel, eps) ->
+                            val tag = if (langLabel.equals("None", true)) "" else " [$langLabel]"
+                            eps.forEach { ep ->
+                                add(if (tag.isNotEmpty() && !ep.name.contains(tag, true)) ep.copy(name = "${ep.name}$tag") else ep)
+                            }
+                        }
+                    }
+                } else {
+                    primary
+                }
             }
             else -> emptyList()
+        }
+        val seasonNamesMap = when (this) {
+            is TvSeriesLoadResponse -> seasonNames.orEmpty().mapNotNull { s -> s.name?.takeIf(String::isNotBlank)?.let { s.season to it } }.toMap()
+            is AnimeLoadResponse -> seasonNames.orEmpty().mapNotNull { s -> s.name?.takeIf(String::isNotBlank)?.let { s.season to it } }.toMap()
+            else -> emptyMap()
         }
         val showStatus = when (this) {
             is TvSeriesLoadResponse -> showStatus?.name.orEmpty()
             is AnimeLoadResponse -> showStatus?.name.orEmpty()
             else -> ""
         }
+        val actorDetails = actors.orEmpty().mapNotNull { ad ->
+            val nm = ad.actor.name.trim()
+            if (nm.isEmpty()) null else NativeActor(
+                name = nm,
+                role = ad.roleString.orEmpty().ifBlank { ad.role?.name.orEmpty() },
+                imageUrl = ad.actor.image.orEmpty(),
+            )
+        }
         return NativeDetailResult(
             title = name.trim(),
             url = url.trim(),
             type = typeStr,
             posterUrl = posterUrl.orEmpty(),
+            posterHeaders = posterHeaders.orEmpty(),
             backgroundPosterUrl = backgroundPosterUrl.orEmpty(),
             plot = plot.orEmpty(),
             year = year,
@@ -576,31 +639,46 @@ internal class LoadedCloudStreamPlugin(
             durationMinutes = duration,
             dataUrl = dataUrl,
             episodes = mappedEpisodes,
+            episodesByLanguage = byLanguage,
+            seasonNames = seasonNamesMap,
             recommendations = recommendations.orEmpty().mapNotNull { it.toNativeCatalogItem() },
-            actors = actors.orEmpty().map { it.actor.name }.filter { it.isNotBlank() },
+            actors = actorDetails.map { it.name },
+            actorDetails = actorDetails,
             imdbId = syncData["imdb"].orEmpty(),
             tmdbId = syncData["tmdb"].orEmpty(),
             malId = syncData["mal"].orEmpty(),
             anilistId = syncData["anilist"].orEmpty(),
+            kitsuId = syncData["kitsu"].orEmpty(),
             status = showStatus,
             trailerUrl = trailers.firstOrNull()?.extractorUrl.orEmpty(),
         )
     }
 
-    private fun Episode.toNativeEpisode(): NativeEpisode = NativeEpisode(
-        name = name.orEmpty().ifBlank {
-            if (episode != null) "Episode $episode" else "Episode"
-        },
-        data = data,
-        season = season,
-        episode = episode,
-        posterUrl = posterUrl.orEmpty(),
-        description = description.orEmpty(),
-        rating = score?.value?.let { "%.1f".format(Locale.US, it) }
-            ?: rating?.let { if (it > 100) "%.1f".format(Locale.US, it / 1000.0) else it.toString() }.orEmpty(),
-    )
+    private fun Episode.toNativeEpisode(language: String = ""): NativeEpisode {
+        val dateStr = date?.takeIf { it > 0L }?.let { ms ->
+            runCatching {
+                java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(ms))
+            }.getOrDefault("")
+        }.orEmpty()
+        return NativeEpisode(
+            name = name.orEmpty().ifBlank {
+                if (episode != null) "Episode $episode" else "Episode"
+            },
+            data = data,
+            season = season,
+            episode = episode,
+            posterUrl = posterUrl.orEmpty(),
+            description = description.orEmpty(),
+            rating = score?.value?.let { "%.1f".format(Locale.US, it) }
+                ?: rating?.let { if (it > 100) "%.1f".format(Locale.US, it / 1000.0) else it.toString() }.orEmpty(),
+            airDate = dateStr,
+            runtimeMinutes = runTime,
+            language = language,
+        )
+    }
 
     companion object {
         private const val TAG = "CloudStreamPlugin"
+        private const val MAX_HOME_PAGES = 20
     }
 }

@@ -2536,6 +2536,14 @@ class AddonBrowserViewModel @Inject constructor(
                                     genres = d.tags,
                                     type = d.type,
                                     episodes = mappedEps,
+                                    cast = d.actorDetails.mapIndexed { idx, actor ->
+                                        CastMember(
+                                            id = "cs3_actor_${idx}_${actor.name.lowercase().replace(Regex("[^a-z0-9]"), "_")}",
+                                            name = actor.name,
+                                            character = actor.role,
+                                            avatarUrl = actor.imageUrl.ifBlank { null },
+                                        )
+                                    },
                                     releaseYear = d.year?.toString().orEmpty(),
                                     rating = d.rating,
                                     runtimeMinutes = d.durationMinutes ?: 0,

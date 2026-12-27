@@ -352,27 +352,41 @@ class NativeExtensionManager @Inject constructor(
         }
 
         val mappedStreams = linksRes.streams.mapIndexed { idx, s ->
-            val qLabel = if (s.quality > 0) "${s.quality}p" else "Auto"
+            val qLabel = when {
+                s.quality >= 2160 -> "4K (${s.quality}p)"
+                s.quality > 0 -> "${s.quality}p"
+                else -> "Auto"
+            }
+            val displayLabel = buildString {
+                append(s.name)
+                if (!s.name.contains("${s.quality}p", ignoreCase = true) &&
+                    !(s.quality == 0 && s.name.contains("auto", ignoreCase = true))
+                ) {
+                    append(" • ")
+                    append(qLabel)
+                }
+            }
             StreamSource(
                 id = "${providerKey}_cs3_$idx",
                 url = s.url,
-                qualityLabel = "${s.name} ($qLabel)",
+                qualityLabel = displayLabel,
                 resolution = s.quality,
                 format = s.format,
                 providerId = providerKey,
                 providerName = providerLabel,
                 headers = s.headers,
             )
-        }.sortedByDescending { it.resolution }
+        }.distinctBy { "${it.url}|${it.resolution}|${it.headers.hashCode()}" }
+            .sortedWith(compareByDescending<StreamSource> { it.resolution }.thenBy { it.format })
 
         val mappedSubs = linksRes.subtitles.mapIndexed { idx, sub ->
             SubtitleTrack(
                 id = "${providerKey}_sub_$idx",
-                languageCode = sub.lang.take(8).lowercase(Locale.ROOT),
-                languageName = sub.lang,
+                languageCode = normalizeLanguageCode(sub.lang),
+                languageName = sub.lang.ifBlank { "Unknown" },
                 url = sub.url,
             )
-        }
+        }.distinctBy { "${it.url}|${it.languageName.lowercase(Locale.ROOT)}" }
 
         return ProviderResolutionResult(
             providerId = providerKey,
@@ -382,6 +396,35 @@ class NativeExtensionManager @Inject constructor(
             error = if (mappedStreams.isEmpty()) "No playable streams returned by ${provider.name}" else null,
             failureReason = if (mappedStreams.isNotEmpty()) ProviderFailureReason.NONE else ProviderFailureReason.NO_STREAMS,
         )
+    }
+
+    private fun normalizeLanguageCode(rawLang: String): String {
+        val clean = rawLang.trim().lowercase(Locale.ROOT)
+        if (clean.length in 2..3 && clean.all { it.isLetter() }) return clean
+        return when {
+            clean.contains("english") -> "en"
+            clean.contains("spanish") || clean.contains("español") || clean.contains("latino") -> "es"
+            clean.contains("hindi") -> "hi"
+            clean.contains("japanese") || clean.contains("jpn") -> "ja"
+            clean.contains("french") || clean.contains("français") -> "fr"
+            clean.contains("german") || clean.contains("deutsch") -> "de"
+            clean.contains("italian") || clean.contains("italiano") -> "it"
+            clean.contains("portuguese") || clean.contains("português") -> "pt"
+            clean.contains("arabic") -> "ar"
+            clean.contains("korean") -> "ko"
+            clean.contains("chinese") || clean.contains("mandarin") -> "zh"
+            clean.contains("russian") -> "ru"
+            clean.contains("indonesian") || clean.contains("bahasa") -> "id"
+            clean.contains("turkish") -> "tr"
+            clean.contains("tamil") -> "ta"
+            clean.contains("telugu") -> "te"
+            clean.contains("thai") -> "th"
+            clean.contains("vietnamese") -> "vi"
+            clean.contains("polish") -> "pl"
+            clean.contains("dutch") -> "nl"
+            clean.contains("malay") -> "ms"
+            else -> clean.take(8).ifBlank { "und" }
+        }
     }
 
     suspend fun testExtension(

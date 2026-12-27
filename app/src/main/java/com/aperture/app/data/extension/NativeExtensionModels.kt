@@ -184,15 +184,19 @@ data class NativeCatalogItem(
     val title: String,
     val url: String,
     val posterUrl: String = "",
+    val posterHeaders: Map<String, String> = emptyMap(),
     val type: String = "movie",
     val year: Int? = null,
     val quality: String = "",
     val rating: String = "",
+    val dubStatus: List<String> = emptyList(),
 )
 
 data class NativeHomeSection(
     val name: String,
     val items: List<NativeCatalogItem>,
+    val isHorizontal: Boolean = false,
+    val hasNext: Boolean = false,
 )
 
 data class NativeEpisode(
@@ -204,6 +208,14 @@ data class NativeEpisode(
     val description: String = "",
     val rating: String = "",
     val airDate: String = "",
+    val runtimeMinutes: Int? = null,
+    val language: String = "",
+)
+
+data class NativeActor(
+    val name: String,
+    val role: String = "",
+    val imageUrl: String = "",
 )
 
 data class NativeDetailResult(
@@ -211,6 +223,7 @@ data class NativeDetailResult(
     val url: String,
     val type: String = "movie",
     val posterUrl: String = "",
+    val posterHeaders: Map<String, String> = emptyMap(),
     val backgroundPosterUrl: String = "",
     val plot: String = "",
     val year: Int? = null,
@@ -219,12 +232,16 @@ data class NativeDetailResult(
     val durationMinutes: Int? = null,
     val dataUrl: String = "",
     val episodes: List<NativeEpisode> = emptyList(),
+    val episodesByLanguage: Map<String, List<NativeEpisode>> = emptyMap(),
+    val seasonNames: Map<Int, String> = emptyMap(),
     val recommendations: List<NativeCatalogItem> = emptyList(),
     val actors: List<String> = emptyList(),
+    val actorDetails: List<NativeActor> = emptyList(),
     val imdbId: String = "",
     val tmdbId: String = "",
     val malId: String = "",
     val anilistId: String = "",
+    val kitsuId: String = "",
     val status: String = "",
     val trailerUrl: String = "",
 )

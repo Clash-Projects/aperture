@@ -5,6 +5,7 @@ import com.lagradost.cloudstream3.plugins.ExtensionRuntimeContextHolder
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -27,6 +28,7 @@ enum class Qualities(val value: Int) {
     P240(240),
     P360(360),
     P480(480),
+    P576(576),
     P720(720),
     P1080(1080),
     P1440(1440),
@@ -159,16 +161,20 @@ fun getQualityFromName(qualityName: String?): Int {
             digits >= 1440 -> Qualities.P1440.value
             digits >= 1080 -> Qualities.P1080.value
             digits >= 720 -> Qualities.P720.value
+            digits >= 576 -> Qualities.P576.value
             digits >= 480 -> Qualities.P480.value
             digits >= 360 -> Qualities.P360.value
             digits >= 240 -> Qualities.P240.value
+            digits >= 144 -> Qualities.P144.value
             else -> Qualities.Unknown.value
         }
     }
     return when {
         qualityName.contains("4k", true) || qualityName.contains("uhd", true) -> Qualities.P2160.value
-        qualityName.contains("fhd", true) || qualityName.contains("full", true) -> Qualities.P1080.value
+        qualityName.contains("2k", true) || qualityName.contains("qhd", true) -> Qualities.P1440.value
+        qualityName.contains("fhd", true) || qualityName.contains("full", true) || qualityName.contains("hdr", true) -> Qualities.P1080.value
         qualityName.contains("hd", true) -> Qualities.P720.value
+        qualityName.contains("sd", true) -> Qualities.P480.value
         else -> Qualities.Unknown.value
     }
 }
@@ -492,3 +498,28 @@ suspend fun <A, B> Iterable<A>.amapIndexed(f: suspend (Int, A) -> B): List<B> = 
 }
 
 fun getQualityFromString(str: String?): Int = getQualityFromName(str)
+
+fun base64Decode(str: String): String =
+    String(android.util.Base64.decode(str, android.util.Base64.DEFAULT), Charsets.UTF_8)
+
+fun base64DecodeArray(str: String): ByteArray =
+    android.util.Base64.decode(str, android.util.Base64.DEFAULT)
+
+fun base64Encode(array: ByteArray): String =
+    android.util.Base64.encodeToString(array, android.util.Base64.NO_WRAP)
+
+fun base64Encode(str: String): String =
+    base64Encode(str.toByteArray(Charsets.UTF_8))
+
+fun extractHostname(url: String): String =
+    runCatching { java.net.URI(url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
+
+fun shortLinkFixer(url: String): String = url.trim()
+
+object Coroutines {
+    fun ioSafe(work: suspend kotlinx.coroutines.CoroutineScope.() -> Unit): kotlinx.coroutines.Job =
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch(block = work)
+
+    fun <T> ioWork(work: suspend kotlinx.coroutines.CoroutineScope.() -> T): kotlinx.coroutines.Deferred<T> =
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).async(block = work)
+}
