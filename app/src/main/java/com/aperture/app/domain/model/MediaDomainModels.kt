@@ -159,6 +159,14 @@ data class StreamSource(
     val isLive: Boolean
         get() = kind.equals("live", ignoreCase = true)
 
+    val isEmbed: Boolean
+        get() = container.equals("embed", ignoreCase = true) ||
+            container.equals("iframe", ignoreCase = true) ||
+            kind.equals("embed", ignoreCase = true) ||
+            kind.equals("iframe", ignoreCase = true) ||
+            format.equals("EMBED", ignoreCase = true) ||
+            mimeType.trim().substringBefore(';').trim().equals("text/html", ignoreCase = true)
+
     val resolvedClearKeys: Map<String, String>
         get() = when {
             clearKeys.isNotEmpty() -> clearKeys

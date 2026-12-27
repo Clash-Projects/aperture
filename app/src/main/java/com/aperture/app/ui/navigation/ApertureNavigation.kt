@@ -111,7 +111,9 @@ import com.aperture.app.ui.screens.details.DetailsScreen
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.screens.home.HomeScreen
 import com.aperture.app.ui.screens.library.LibraryScreen
+import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
 import com.aperture.app.ui.screens.player.EmbedPlayerScreen
+import com.aperture.app.ui.screens.player.PlaybackHttpDiagnostics
 import com.aperture.app.ui.screens.player.ExternalQualityPickerDialog
 import com.aperture.app.ui.screens.player.PlayerScreen
 import com.aperture.app.ui.screens.player.launchExternalPlayer
@@ -238,7 +240,40 @@ fun ApertureNavHost(
         navController.navigate("player")
     }
 
+    fun openEmbedStream(payload: PlaybackLaunchPayload, stream: com.aperture.app.domain.model.StreamSource, popPlayer: Boolean = false) {
+        val embedHost = PlaybackHttpDiagnostics.extractSafeHost(stream.url)
+            .takeIf { it != "unknown" }
+        val episodeNum = payload.episode.coerceAtLeast(1)
+        playbackSessionHolder.currentEmbedPayload = EmbedPlaybackPayload(
+            addonId = payload.addonId.ifBlank { stream.providerId },
+            addonName = stream.providerName.ifBlank { "Embed" },
+            animeId = payload.subjectId,
+            title = payload.title,
+            episode = episodeNum,
+            totalEpisodes = payload.totalEpisodesInSeason.coerceAtLeast(episodeNum),
+            embedPageTemplate = stream.url,
+            allowedEmbedHosts = listOfNotNull(embedHost),
+            posterUrl = payload.posterUrl,
+            backdropUrl = payload.backdropUrl,
+            sourceItemId = payload.sourceItemId.ifBlank { payload.subjectId },
+            requestHeaders = PlaybackHttpDiagnostics.sanitizePlaybackHeaders(stream.headers),
+        )
+        navController.navigate("embed_player") {
+            if (popPlayer) {
+                popUpTo("player") { inclusive = true }
+            }
+        }
+    }
+
     fun launchVideoPayload(payload: PlaybackLaunchPayload) {
+        val initialStream = payload.streams.getOrNull(
+            payload.initialStreamIndex.coerceIn(0, (payload.streams.size - 1).coerceAtLeast(0)),
+        )
+        val allEmbedOnly = payload.streams.isNotEmpty() && payload.streams.all { it.isEmbed }
+        if (!PlayerTarget.isExternal(playerTarget) && initialStream != null && (initialStream.isEmbed || allEmbedOnly)) {
+            openEmbedStream(payload, initialStream, popPlayer = false)
+            return
+        }
         val allExternalOnly = payload.streams.isNotEmpty() &&
             payload.streams.all {
                 it.format.equals("MAGNET", ignoreCase = true) ||
@@ -518,6 +553,10 @@ fun ApertureNavHost(
                                     navController.popBackStack()
                                 },
                                 debugDisableAudio = BuildConfig.DEBUG && playbackSessionHolder.debugDisableAudio,
+                                onOpenEmbed = { embedStream ->
+                                    playbackSessionHolder.debugDisableAudio = false
+                                    openEmbedStream(payload, embedStream, popPlayer = true)
+                                },
                             )
                         }
                     }

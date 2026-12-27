@@ -138,6 +138,7 @@ data class EmbedPlaybackPayload(
     val posterUrl: String = "",
     val backdropUrl: String = "",
     val sourceItemId: String = "",
+    val requestHeaders: Map<String, String> = emptyMap(),
 )
 
 val DEFAULT_EMBED_QUALITIES: List<String> = listOf("auto", "1080p", "720p", "480p", "360p")
@@ -433,7 +434,12 @@ fun EmbedPlayerScreen(
                 wv.loadDataWithBaseURL(origin, embedHtml, "text/html", "UTF-8", null)
             }
             safePageUrl != null -> {
-                wv.loadUrl(safePageUrl)
+                val safeHeaders = PlaybackHttpDiagnostics.sanitizePlaybackHeaders(payload.requestHeaders)
+                if (safeHeaders.isNotEmpty()) {
+                    wv.loadUrl(safePageUrl, safeHeaders)
+                } else {
+                    wv.loadUrl(safePageUrl)
+                }
             }
             else -> {
                 isLoading = false

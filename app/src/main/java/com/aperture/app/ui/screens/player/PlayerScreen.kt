@@ -148,6 +148,7 @@ fun PlayerScreen(
     onBack: () -> Unit,
     viewModel: PlayerViewModel = hiltViewModel(),
     debugDisableAudio: Boolean = false,
+    onOpenEmbed: ((StreamSource) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -725,6 +726,14 @@ fun PlayerScreen(
         }
         if (!resumeLoaded) return@LaunchedEffect
         val stream = currentStream ?: return@LaunchedEffect
+        if (stream.isEmbed && onOpenEmbed != null) {
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+            isPlaying = false
+            isBuffering = false
+            onOpenEmbed(stream)
+            return@LaunchedEffect
+        }
         playbackError = null
         val sanitizedHeaders = PlaybackHttpDiagnostics.sanitizePlaybackHeaders(stream.headers)
         val explicitUserAgent = sanitizedHeaders.entries
@@ -1021,7 +1030,7 @@ fun PlayerScreen(
                 val hardLiveHttpError = liveNow && httpStatus in setOf(401, 403, 451)
                 val fallbackIdx = if (!hardLiveHttpError && failedStreamIndices.size <= 3) {
                     activePayload.streams.indices
-                        .filter { it !in failedStreamIndices }
+                        .filter { it !in failedStreamIndices && !activePayload.streams[it].isEmbed }
                         .maxByOrNull { idx -> activePayload.streams[idx].resolution }
                 } else {
                     null
