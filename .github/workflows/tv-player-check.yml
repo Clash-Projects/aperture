@@ -100,6 +100,20 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Pick emulator system image
+        id: sysimg
+        run: |
+          echo "path=$ANDROID_HOME/system-images/android-34/android-tv/x86" >> "$GITHUB_OUTPUT"
+          echo "prefix=emulator-sysimg-android-34-android-tv-x86-" >> "$GITHUB_OUTPUT"
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache emulator system image
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.sysimg.outputs.path }}
+          key: ${{ steps.sysimg.outputs.prefix }}${{ steps.sysimg.outputs.week }}
+          restore-keys: ${{ steps.sysimg.outputs.prefix }}
+
       - name: Run TV player check on Android TV emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
