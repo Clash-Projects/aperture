@@ -1,5 +1,6 @@
 package com.aperture.app.ui.navigation
 
+import com.aperture.app.BuildConfig
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -152,6 +153,8 @@ fun ApertureNavHost(
     playerTargetName: String = "Aperture Player",
     requestedTab: TopDestination? = null,
     onRequestedTabOpened: () -> Unit = {},
+    debugLaunchPlayer: Boolean = false,
+    onDebugPlayerLaunched: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -210,6 +213,15 @@ fun ApertureNavHost(
         if (requestedTab != null) {
             navigateToTopDestination(requestedTab)
             onRequestedTabOpened()
+        }
+    }
+
+    LaunchedEffect(debugLaunchPlayer) {
+        if (BuildConfig.DEBUG && debugLaunchPlayer && playbackSessionHolder.currentPayload != null) {
+            onDebugPlayerLaunched()
+            navController.navigate("player") {
+                launchSingleTop = true
+            }
         }
     }
 

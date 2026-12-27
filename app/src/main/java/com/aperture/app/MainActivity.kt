@@ -41,7 +41,15 @@ import com.aperture.app.data.tracker.TraktAuthRepository
 import com.aperture.app.data.tracker.TraktHistorySync
 import com.aperture.app.data.update.AppUpdateChecker
 import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.domain.model.EpisodeMetadata
 import com.aperture.app.domain.model.ExpressiveColorTheme
+import com.aperture.app.domain.model.MediaCategory
+import com.aperture.app.domain.model.SeasonInfo
+import com.aperture.app.domain.model.SkipSegment
+import com.aperture.app.domain.model.SkipSegmentType
+import com.aperture.app.domain.model.StreamSource
+import com.aperture.app.domain.model.SubtitleTrack
+import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.components.ApertureBrandMark
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.LocalAllowNsfw
@@ -103,9 +111,107 @@ class MainActivity : ComponentActivity() {
     lateinit var trackerFullSyncManager: TrackerFullSyncManager
 
     private val requestedTab = mutableStateOf<TopDestination?>(null)
+    private val pendingDebugPlayerLaunch = mutableStateOf(false)
 
     private fun handleLink(intent: Intent?) {
         val data = intent?.data ?: return
+        if (BuildConfig.DEBUG && data.scheme == "aperture" && data.host == "debug-play") {
+            val url = data.getQueryParameter("url").orEmpty().trim()
+            if (url.isNotBlank()) {
+                val title = data.getQueryParameter("title")?.ifBlank { null } ?: "AniList Preview"
+                val poster = data.getQueryParameter("poster").orEmpty()
+                val backdrop = data.getQueryParameter("backdrop").orEmpty()
+                val season = data.getQueryParameter("season")?.toIntOrNull()?.coerceAtLeast(0) ?: 1
+                val episode = data.getQueryParameter("episode")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                val totalEpisodes = data.getQueryParameter("episodes")?.toIntOrNull()?.coerceAtLeast(0) ?: 3
+                val epTitle = data.getQueryParameter("epTitle")?.ifBlank { null } ?: "Official Trailer"
+                val subtitleUrl = data.getQueryParameter("subtitle").orEmpty().trim()
+                val altUrl = data.getQueryParameter("altUrl").orEmpty().trim()
+                val isHls = url.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
+                val streams = buildList {
+                    add(
+                        StreamSource(
+                            id = "debug_primary",
+                            url = url,
+                            qualityLabel = if (isHls) "1080p" else "1080p",
+                            resolution = 1080,
+                            format = if (isHls) "HLS" else "MP4",
+                            codec = "H.264",
+                            providerId = "anilist_debug",
+                            providerName = "AniList Trailer",
+                        )
+                    )
+                    if (altUrl.isNotBlank()) {
+                        add(
+                            StreamSource(
+                                id = "debug_alt",
+                                url = altUrl,
+                                qualityLabel = "720p",
+                                resolution = 720,
+                                format = if (altUrl.substringBefore('?').endsWith(".m3u8", ignoreCase = true)) "HLS" else "MP4",
+                                codec = "H.264",
+                                providerId = "anilist_debug",
+                                providerName = "AniList Backup",
+                            )
+                        )
+                    }
+                }
+                val subtitles = if (subtitleUrl.isNotBlank()) {
+                    listOf(
+                        SubtitleTrack(
+                            id = "debug_en",
+                            languageCode = "en",
+                            languageName = "English",
+                            url = subtitleUrl,
+                        )
+                    )
+                } else {
+                    emptyList()
+                }
+                val seasons = if (season > 0 && totalEpisodes > 0) {
+                    listOf(SeasonInfo(seasonNumber = season, totalEpisodes = totalEpisodes, resolutions = listOf(1080, 720)))
+                } else {
+                    emptyList()
+                }
+                val epMeta = if (season > 0 && totalEpisodes > 0) {
+                    mapOf(
+                        season to (1..totalEpisodes).associateWith { ep ->
+                            EpisodeMetadata(
+                                seasonNumber = season,
+                                episodeNumber = ep,
+                                title = if (ep == episode) epTitle else "Episode $ep",
+                                overview = "Preview episode for Aperture TV player verification.",
+                                durationMinutes = 2,
+                                thumbnailUrl = backdrop.ifBlank { poster },
+                            )
+                        }
+                    )
+                } else {
+                    emptyMap()
+                }
+                playbackSessionHolder.currentPayload = PlaybackLaunchPayload(
+                    subjectId = "debug_anilist_${title.hashCode()}",
+                    detailPath = "anilist:debug",
+                    title = title,
+                    posterUrl = poster,
+                    backdropUrl = backdrop.ifBlank { poster },
+                    categoryValue = MediaCategory.ANIME.subjectTypeValue,
+                    season = season,
+                    episode = episode,
+                    totalEpisodesInSeason = totalEpisodes,
+                    streams = streams,
+                    subtitles = subtitles,
+                    skipSegments = listOf(
+                        SkipSegment(type = SkipSegmentType.INTRO, startMs = 4_000L, endMs = 20_000L),
+                    ),
+                    episodeTitles = mapOf(episode to epTitle),
+                    seasons = seasons,
+                    episodeMetadataBySeason = epMeta,
+                )
+                pendingDebugPlayerLaunch.value = true
+            }
+            return
+        }
         if (data.scheme == "aperture" && data.host == "open") {
             requestedTab.value = TopDestination.entries.firstOrNull { it.name.equals(data.lastPathSegment, ignoreCase = true) }
         } else if (data.scheme == "aperture" && data.host == MdblistAuthRepository.REDIRECT_HOST) {
@@ -232,6 +338,8 @@ class MainActivity : ComponentActivity() {
                                     playerTargetName = prefs.playerTargetName,
                                     requestedTab = requestedTab.value,
                                     onRequestedTabOpened = { requestedTab.value = null },
+                                    debugLaunchPlayer = pendingDebugPlayerLaunch.value,
+                                    onDebugPlayerLaunched = { pendingDebugPlayerLaunch.value = false },
                                 )
                             }
 
