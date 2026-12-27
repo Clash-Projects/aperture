@@ -517,14 +517,16 @@ fun TvPlayerBottomDock(
             .background(tvSmoothVerticalScrim(fromTop = false, maxAlpha = 0.88f))
             .navigationBarsPadding()
             .padding(horizontal = 48.dp)
-            .padding(top = 40.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(top = 34.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         // Above seek bar: timestamp on left, focused option preview + 3 circular glow boxes on right
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Bottom,
         ) {
             // Left: Time or LIVE badge
             if (isLive) {
@@ -601,7 +603,7 @@ fun TvPlayerBottomDock(
                             indication = null,
                             onClick = onToggleRemainingTime,
                         )
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
                         .testTag("player_time_display"),
                 )
             }
@@ -703,22 +705,33 @@ fun TvPlayerBottomDock(
                 contentAlignment = Alignment.CenterStart,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(30.dp)
+                    .height(22.dp)
                     .onFocusChanged { seekFocused = it.isFocused }
                     .focusable()
                     .onPreviewKeyEvent { ev ->
+                        val code = ev.nativeKeyEvent.keyCode
+                        val isHorizontal = code == AndroidKeyEvent.KEYCODE_DPAD_LEFT ||
+                            code == AndroidKeyEvent.KEYCODE_DPAD_RIGHT
+                        val isConfirm = code == AndroidKeyEvent.KEYCODE_DPAD_CENTER ||
+                            code == AndroidKeyEvent.KEYCODE_ENTER ||
+                            code == AndroidKeyEvent.KEYCODE_NUMPAD_ENTER
+                        if (ev.type == KeyEventType.KeyUp) {
+                            return@onPreviewKeyEvent isHorizontal || isConfirm
+                        }
                         if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (ev.nativeKeyEvent.keyCode) {
-                            AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
-                                onSeekBy(-seekStepMs)
+                        when {
+                            isHorizontal -> {
+                                val repeat = ev.nativeKeyEvent.repeatCount
+                                val mult = when {
+                                    repeat >= 12 -> 4L
+                                    repeat >= 5 -> 2L
+                                    else -> 1L
+                                }
+                                val dir = if (code == AndroidKeyEvent.KEYCODE_DPAD_LEFT) -1L else 1L
+                                onSeekBy(dir * seekStepMs * mult)
                                 true
                             }
-                            AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                onSeekBy(seekStepMs)
-                                true
-                            }
-                            AndroidKeyEvent.KEYCODE_DPAD_CENTER,
-                            AndroidKeyEvent.KEYCODE_ENTER -> {
+                            isConfirm -> {
                                 onPlayPause()
                                 true
                             }
@@ -730,6 +743,41 @@ fun TvPlayerBottomDock(
                     }
                     .testTag("player_seek_slider"),
             ) {
+                // Floating scrub time preview above the focused thumb
+                if ((seekFocused || isScrubbing) && durationMs > 0L) {
+                    androidx.compose.foundation.layout.BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .offset(y = (-28).dp),
+                    ) {
+                        val density = androidx.compose.ui.platform.LocalDensity.current
+                        val pillApproxPx = with(density) { 84.dp.toPx() }
+                        val maxX = with(density) { (maxWidth.toPx() - pillApproxPx).coerceAtLeast(0f) }
+                        val bubbleX = (with(density) { maxWidth.toPx() } * posFraction - pillApproxPx / 2f)
+                            .coerceIn(0f, maxX)
+                            .toInt()
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .offset { IntOffset(x = bubbleX, y = 0) }
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.94f))
+                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                text = "‹ ${formatPlayerTime(displayPosMs)} ›",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = Color(0xFF0C0D10),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
                 // Track container
                 Box(
                     modifier = Modifier
@@ -791,7 +839,9 @@ fun TvPlayerBottomDock(
 
         // Below seek bar: 3 circular glow boxes on left + focused option preview, remote hint on right
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
