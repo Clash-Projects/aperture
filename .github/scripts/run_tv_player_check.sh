@@ -84,7 +84,11 @@ record_video = os.environ.get("RECORD_VIDEO", "1").lower() in ("1", "true", "yes
 focus_lines = []
 
 rec_proc, rec_path = (None, "/sdcard/aperture-walkthrough.mp4")
-if record_video:
+
+def start_delayed_screenrecord():
+    global rec_proc
+    if not record_video or rec_proc is not None:
+        return
     try:
         cap.adb("shell", "rm", "-f", rec_path)
         rec_proc = subprocess.Popen(
@@ -96,9 +100,12 @@ if record_video:
         print(f"::warning::screenrecord failed to start: {exc}", flush=True)
 
 try:
-    for step in steps:
+    for idx, step in enumerate(steps):
         print("step", step, flush=True)
         cap.run_step(step, out_dir, True, focus_lines)
+        if idx == 0:
+            # Start recording only after the player activity has settled so SurfaceFlinger layer stack is valid.
+            start_delayed_screenrecord()
         if step.startswith("shot:"):
             png = out_dir / f"{step.split(':', 1)[1]}.png"
             size = png.stat().st_size if png.exists() else 0

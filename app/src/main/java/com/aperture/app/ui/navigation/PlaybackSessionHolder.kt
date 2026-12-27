@@ -56,4 +56,7 @@ class PlaybackSessionHolder @Inject constructor() {
 
     @Volatile
     var debugDisableAudio: Boolean = false
+
+    @Volatile
+    var pendingDebugLaunch: Boolean = false
 }

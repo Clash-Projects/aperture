@@ -209,7 +209,9 @@ class MainActivity : ComponentActivity() {
                     episodeMetadataBySeason = epMeta,
                 )
                 playbackSessionHolder.debugDisableAudio = data.getQueryParameter("noAudio") == "1"
+                playbackSessionHolder.pendingDebugLaunch = true
                 pendingDebugPlayerLaunch.value = true
+                android.util.Log.w("ApertureDebug", "Parsed debug-play: title=$title noAudio=${playbackSessionHolder.debugDisableAudio} streams=${streams.size} subs=${subtitles.size}")
             }
             return
         }
@@ -339,8 +341,11 @@ class MainActivity : ComponentActivity() {
                                     playerTargetName = prefs.playerTargetName,
                                     requestedTab = requestedTab.value,
                                     onRequestedTabOpened = { requestedTab.value = null },
-                                    debugLaunchPlayer = pendingDebugPlayerLaunch.value,
-                                    onDebugPlayerLaunched = { pendingDebugPlayerLaunch.value = false },
+                                    debugLaunchPlayer = pendingDebugPlayerLaunch.value || playbackSessionHolder.pendingDebugLaunch,
+                                    onDebugPlayerLaunched = {
+                                        pendingDebugPlayerLaunch.value = false
+                                        playbackSessionHolder.pendingDebugLaunch = false
+                                    },
                                 )
                             }
 

@@ -217,7 +217,8 @@ fun ApertureNavHost(
     }
 
     LaunchedEffect(debugLaunchPlayer) {
-        if (BuildConfig.DEBUG && debugLaunchPlayer && playbackSessionHolder.currentPayload != null) {
+        if (BuildConfig.DEBUG && (debugLaunchPlayer || playbackSessionHolder.pendingDebugLaunch) && playbackSessionHolder.currentPayload != null) {
+            android.util.Log.w("ApertureDebug", "Navigating to player for: ${playbackSessionHolder.currentPayload?.title}")
             onDebugPlayerLaunched()
             navController.navigate("player") {
                 launchSingleTop = true
