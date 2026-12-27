@@ -377,7 +377,7 @@ class CloudStreamHomePageExecutor(
             ?: throw NoSuchMethodError("No compatible getMainPage bridge found on ${mainApi::class.java.name}")
 
         return try {
-            kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn { cont ->
+            kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn<Any?> { cont ->
                 if (target === direct) {
                     target.invoke(mainApi, page, request, cont)
                 } else {
