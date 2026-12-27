@@ -140,9 +140,12 @@ object NativeExtensionSecurityGuard {
 
     fun normalizeDeclaredSha256(raw: String?): String {
         val clean = raw?.trim().orEmpty()
+            .removePrefix("sha256-")
+            .removePrefix("SHA256-")
             .removePrefix("sha256:")
             .removePrefix("SHA256:")
             .removePrefix("sha-256:")
+            .removePrefix("sha-256-")
             .trim()
             .lowercase(Locale.ROOT)
         return if (HEX_SHA256_REGEX.matches(clean)) clean else ""

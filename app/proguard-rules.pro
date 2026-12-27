@@ -122,6 +122,7 @@
 -keep class com.fasterxml.jackson.** { *; }
 -dontwarn com.fasterxml.jackson.**
 -keep class kotlin.** { *; }
+-keep class kotlin.reflect.** { *; }
 -keep class kotlinx.coroutines.** { *; }
 -keep class kotlinx.serialization.** { *; }
 -keep class okhttp3.** { *; }

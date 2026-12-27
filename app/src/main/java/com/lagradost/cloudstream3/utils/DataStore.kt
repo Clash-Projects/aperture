@@ -73,6 +73,8 @@ data class Editor(
  * read or mutate Aperture's private preferences, tokens, or account settings.
  */
 object DataStore {
+    val mapper = com.lagradost.cloudstream3.mapper
+
     private fun resolveIsolatedContext(context: Context): Context = when {
         context is ExtensionContextWrapper -> context
         else -> ExtensionRuntimeContextHolder.currentContext()

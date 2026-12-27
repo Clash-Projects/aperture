@@ -11,6 +11,7 @@ import com.lagradost.cloudstream3.LiveSearchResponse
 import com.lagradost.cloudstream3.LiveStreamLoadResponse
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.MovieLoadResponse
 import com.lagradost.cloudstream3.MovieSearchResponse
@@ -22,6 +23,8 @@ import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.AnimeSearchResponse
 import com.lagradost.cloudstream3.plugins.BasePlugin
 import com.lagradost.cloudstream3.plugins.ExtensionRuntimeContextHolder
+import com.lagradost.cloudstream3.plugins.Plugin
+import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.plugins.PluginRegistrationSink
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorLink
@@ -166,10 +169,27 @@ class CloudStreamNativeBackend @Inject constructor(
                 appContext.classLoader,
             )
 
-            val pluginClass = classLoader.loadClass(record.pluginClassName)
+            // Fallback to reading manifest.json via the classloader just like official PluginManager.
+            val resolvedClassName = record.pluginClassName.ifBlank {
+                runCatching {
+                    classLoader.getResourceAsStream("manifest.json")?.use { stream ->
+                        val text = stream.bufferedReader(Charsets.UTF_8).readText()
+                        parseManifestJson(text, record.sourceUrl).pluginClassName
+                    }
+                }.getOrNull().orEmpty()
+            }
+            if (resolvedClassName.isBlank() ||
+                !NativeExtensionSecurityGuard.isValidPluginClassName(resolvedClassName)
+            ) {
+                return@withContext Result.failure(
+                    IllegalStateException("Missing or invalid pluginClassName in manifest.json."),
+                )
+            }
+
+            val pluginClass = classLoader.loadClass(resolvedClassName)
             if (!BasePlugin::class.java.isAssignableFrom(pluginClass)) {
                 return@withContext Result.failure(
-                    IllegalStateException("Entry class ${record.pluginClassName} does not extend CloudStream BasePlugin."),
+                    IllegalStateException("Entry class $resolvedClassName does not extend CloudStream BasePlugin."),
                 )
             }
 
@@ -181,17 +201,43 @@ class CloudStreamNativeBackend @Inject constructor(
             val sink = PluginRegistrationSink(record.extensionId)
             val extContext = ExtensionContextWrapper(appContext, record.extensionId)
 
-            ExtensionRuntimeContextHolder.withLoadingSink(sink, extContext) {
-                instance.load(extContext)
+            // Follow official CloudStream PluginManager lifecycle: register before calling load().
+            PluginManager.currentlyLoading = record.name
+            PluginManager.registerLoaded(verifiedPackageFile.absolutePath, record.sourceUrl, instance)
+            try {
+                ExtensionRuntimeContextHolder.withLoadingSink(sink, extContext) {
+                    if (instance is Plugin) {
+                        instance.load(extContext)
+                    } else {
+                        instance.load()
+                    }
+                }
+            } finally {
+                PluginManager.currentlyLoading = null
             }
 
-            val primaryApi = sink.mainApis.firstOrNull()
-                ?: return@withContext Result.failure(
-                    IllegalStateException("Plugin ${record.name} loaded but registered no MainAPI providers."),
-                )
+            // When a plugin registers multiple MainAPIs, prefer one that actually implements getMainPage().
+            val primaryApi = sink.mainApis.firstOrNull { api ->
+                api.hasMainPage && runCatching {
+                    val m = api::class.java.methods.firstOrNull { cand ->
+                        cand.name == "getMainPage" &&
+                            cand.parameterTypes.size == 3 &&
+                            cand.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                            cand.parameterTypes[1] == MainPageRequest::class.java
+                    }
+                    m != null && m.declaringClass != MainAPI::class.java
+                }.getOrDefault(false)
+            } ?: sink.mainApis.firstOrNull()
+                ?: run {
+                    PluginManager.unregisterLoaded(verifiedPackageFile.absolutePath, instance)
+                    return@withContext Result.failure(
+                        IllegalStateException("Plugin ${record.name} loaded but registered no MainAPI providers."),
+                    )
+                }
 
             val loaded = LoadedCloudStreamPlugin(
                 extensionId = record.extensionId,
+                filePath = verifiedPackageFile.absolutePath,
                 plugin = instance,
                 pluginContext = extContext,
                 sink = sink,
@@ -200,6 +246,7 @@ class CloudStreamNativeBackend @Inject constructor(
                 appLogger = appLogger,
             )
             loadedPlugins[record.extensionId] = loaded
+            runCatching { MainActivity.afterPluginsLoadedEvent(false) }
             appLogger.i(TAG, "Loaded CloudStream extension '${record.name}' (${primaryApi.name}, apis=${sink.mainApis.size}, extractors=${sink.extractorApis.size})")
             Result.success(loaded)
         } catch (t: Throwable) {
@@ -310,6 +357,7 @@ class CloudStreamNativeBackend @Inject constructor(
 
 internal class LoadedCloudStreamPlugin(
     override val extensionId: String,
+    private val filePath: String,
     private val plugin: BasePlugin,
     private val pluginContext: Context,
     private val sink: PluginRegistrationSink,
@@ -561,6 +609,7 @@ internal class LoadedCloudStreamPlugin(
         ExtensionRuntimeContextHolder.withLoadingSink(sink, pluginContext) {
             runCatching { plugin.beforeUnload(pluginContext) }
         }
+        PluginManager.unregisterLoaded(filePath, plugin)
         CloudStreamApp.clearExtensionStore(extensionId)
         liveDataUrls.clear()
         sink.clear()

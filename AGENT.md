@@ -8,7 +8,7 @@ This document describes the architecture, file layout, data flow, Firebase integ
 
 - **Language & UI**: Kotlin `2.1.20`, Jetpack Compose (`BOM 2025.05.00`), Material 3 (pure-black `#000000` / `#0A0A0A` / charcoal surfaces with translucent glass panels), Haze `1.6.10`
 - **DI**: Hilt `2.56.1` (`@HiltAndroidApp`, `@AndroidEntryPoint`, `@HiltViewModel`) with KSP `2.1.20-2.0.0`
-- **Networking & Parsing**: OkHttp `4.12.0`, `kotlinx.serialization` `1.8.1`, Jsoup `1.18.3`, ZXing core `3.5.3`
+- **Networking & Parsing**: OkHttp `4.12.0`, `kotlinx.serialization` `1.8.1`, Jackson `2.18.2` (`jackson-databind` + `jackson-module-kotlin`), Jsoup `1.18.3`, ZXing core `3.5.3`
 - **Local Persistence**: Room `2.7.1` (`ApertureDatabase`, version `5`, `MIGRATION_2_3`, `MIGRATION_3_4`, `MIGRATION_4_5` with per-profile isolation and resumable download metadata) + isolated DataStores (`UserPreferencesRepository`, `AddonRepository`, `HiddenCategoriesRepository`, `AddonWatchHistoryRepository`, `ReadingProgressRepository`, `DefaultPlaybackAddonStore`, `RememberedStreamStore`) + read-only native extension storage (`NativeExtensionStore` under `filesDir/native_ext/`)
 - **Cloud Auth & Sync (Optional)**: Firebase BoM `34.0.0`, Firebase Auth (`Google Sign-In` via Jetpack Credential Manager `GetSignInWithGoogleOption`), Cloud Firestore (named database via `R.string.firestore_database_id` in `app/src/main/res/values/firebase_applet_config.xml`)
 - **Media Playback & Downloads**: AndroidX Media3 `1.7.1` (`ExoPlayer`, HLS, DASH, SmoothStreaming, `DefaultDataSource` + `OkHttpDataSource`, `media3-session`) + Jellyfin FFmpeg decoder (`1.6.1+2`), playable PiP with `RemoteAction`s, `MediaDownloadManager` (resumable HTTP downloads + headers/cookies persistence)
@@ -21,7 +21,7 @@ This document describes the architecture, file layout, data flow, Firebase integ
 - **R8 & Signing**:
   - `android.enableR8.fullMode=true` in `gradle.properties`
   - `isMinifyEnabled = true`, `isShrinkResources = true` for `release` in `app/build.gradle.kts`
-  - Keep rules in `app/proguard-rules.pro` cover `kotlinx.serialization`, `com.aperture.app.data.cloud.**`, `com.aperture.app.data.extension.**`, `com.lagradost.**`, `com.fasterxml.jackson.annotation.**`, `@Keep`, `@DocumentId`/`@ServerTimestamp`, WebView `@JavascriptInterface` bridges (`NuvioJsRunner`), Media3 FFmpeg JNI bindings, `androidx.credentials.**`, and `com.google.android.libraries.identity.googleid.**`
+  - Keep rules in `app/proguard-rules.pro` cover `kotlinx.serialization`, `com.aperture.app.data.cloud.**`, `com.aperture.app.data.extension.**`, `com.lagradost.**`, `com.fasterxml.jackson.**`, `kotlin.**`, `kotlin.reflect.**`, `kotlinx.coroutines.**`, `kotlinx.serialization.**`, `okhttp3.**`, `okio.**`, `org.jsoup.**`, `@Keep`, `@DocumentId`/`@ServerTimestamp`, WebView `@JavascriptInterface` bridges (`NuvioJsRunner`), Media3 FFmpeg JNI bindings, `androidx.credentials.**`, and `com.google.android.libraries.identity.googleid.**`
   - Release signing reads `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
 
 ---
@@ -143,6 +143,7 @@ app/src/main/java/
 │           │   ├── EmbedPlayerScreen.kt, EmbedPlayerSheets.kt & EmbedPlayerViewModel.kt
 │           │   ├── PlayerEpisodesPanel.kt, PlayerSeriesNavigation.kt, PlayerSheets.kt
 │           │   ├── PlayerScreen.kt, PlayerUiComponents.kt, PlayerViewModel.kt, SubtitleParser.kt
+│           │   ├── ScopedHttpStreamDataSource.kt # SSRF-guarded HTTP/1.1 IPTV DataSource (keeps usesCleartextTraffic="false")
 │           │   └── TvPlayerControls.kt & TvPlayerOptionsOverlay.kt
 │           ├── reader/MangaReaderScreen.kt & NovelReaderScreen.kt
 │           ├── library/LibraryScreen.kt & LibraryViewModel.kt
@@ -150,16 +151,32 @@ app/src/main/java/
 │               ├── AccountSection.kt, AddonsDialogs.kt, AddonsSection.kt
 │               ├── MdblistDialog.kt, SimklDialog.kt, TraktDialog.kt, TvQrTransferDialog.kt
 │               └── SettingsScreen.kt, SettingsSubMenus.kt & SettingsViewModel.kt
-├── com/fasterxml/jackson/annotation/
-│   └── JacksonAnnotationsCompat.kt           # Minimal @JsonProperty / @JsonIgnoreProperties / @JsonIgnore / @JsonAlias shims
 └── com/lagradost/                            # CloudStream 3 & NiceHttp compatibility layer (routed via ExtensionNetworkClient)
+    ├── api/Log.kt                            # Sanitized logcat bridge (NativeExtensionSecurityGuard.sanitizeForLogging)
     ├── cloudstream3/
-    │   ├── CloudStreamModels.kt              # TvType, SearchResponse, LoadResponse, Episode, HomePageResponse, builders
-    │   ├── MainAPI.kt                        # Core MainAPI base class for CloudStream .cs3 plugins
-    │   ├── plugins/CloudStreamPluginCompat.kt # @CloudstreamPlugin, BasePlugin, Plugin, PluginRegistrationSink, runtime holder
-    │   └── utils/CloudStreamUtilsCompat.kt   # ExtractorLink, SubtitleFile, ExtractorApi, loadExtractor, AppUtils, JsUnpacker, M3u8Helper
+    │   ├── APIHolder.kt                      # Provider registry scoped to loaded extension APIs
+    │   ├── CloudStreamApp.kt                 # Isolated per-extension Application facade delegating to DataStore
+    │   ├── CloudStreamModels.kt              # TvType, SearchResponse, LoadResponse, SubtitleFile, AudioFile, Episode, Score
+    │   ├── CommonActivity.kt                 # Safe no-op CommonActivity facade (never leaks real Activity)
+    │   ├── MainAPI.kt                        # Core MainAPI + MainAPIKt (mapper, json, fixUrl, new*Response, newEpisode)
+    │   ├── MainActivity.kt                   # MainActivityKt.app backed by isolated ExtensionNetworkClient
+    │   ├── MainActivityClass.kt              # MainActivity class stub (afterPluginsLoadedEvent, reloadHomeEvent)
+    │   ├── ParCollections.kt                 # ParCollectionsKt (List/Map amap, apmap, amapIndexed, argamap, runAllAsync, cmap)
+    │   ├── extractors/CommonExtractors.kt    # Open compatibility base extractors & packed/direct stream helpers
+    │   ├── mvvm/ArchComponentExt.kt          # safe, safeAsync, safeApiCall, launchSafe, Resource, logError
+    │   ├── network/CloudflareKiller.kt       # Safe Interceptor stubs for CloudflareKiller, DdosGuardKiller, WebViewResolver
+    │   ├── plugins/CloudStreamPluginCompat.kt # @CloudstreamPlugin, BasePlugin, Plugin, PluginManager, registration sink
+    │   ├── syncproviders/SyncProvidersCompat.kt # Isolated SyncIdName, AccountManager, AuthUser, SyncAPI, SyncRepo stubs
+    │   └── utils/
+    │       ├── CloudStreamUtilsCompat.kt     # ExtractorLink, ExtractorApi, AppUtils, JsUnpacker, M3u8Helper, Coroutines
+    │       ├── DataStore.kt                  # Isolated SharedPreferences DataStore (getSharedPrefs, getKey, setKey, Editor)
+    │       ├── DrmExtractorLink.kt           # ClearKey DrmExtractorLink + UUIDs + newDrmExtractorLink
+    │       ├── EventAndUiText.kt             # Thread-safe Event<T> and UiText
+    │       ├── ExtractorApi.kt               # ExtractorApiKt (extractorApis, loadExtractor, newExtractorLink, getQualityFromName)
+    │       ├── StringUtils.kt                # encodeUrl / decodeUrl helpers
+    │       └── SubtitleHelper.kt             # Locale-backed language code/tag helpers
     └── nicehttp/
-        └── NiceHttpCompat.kt                 # Requests, NiceResponse, Session backed by isolated ExtensionNetworkClient
+        └── NiceHttpCompat.kt                 # Official Blatzar/NiceHttp Requests, NiceResponse (parser), ResponseParser, NiceFile
 ```
 
 Documentation: [docs/native-extensions.md](docs/native-extensions.md) covers the native extension security model, audit notes, and unsupported CloudStream features.
@@ -176,7 +193,7 @@ Documentation: [docs/native-extensions.md](docs/native-extensions.md) covers the
    - Deduplicate cast/crew entries by normalized name so each person appears once.
 3. **Keep Playback Providers Independent of Metadata & Support Offline Files**:
    - `PlaybackProviderManager` resolves streams and subtitles independently of `MediaRepository` across REST, Stremio, JS (`NuvioJsRunner`), native `.cs3` (`NativeExtensionManager`), and custom providers.
-   - `PlayerScreen` uses `DefaultDataSource.Factory(context, okHttpDataSourceFactory)` so both remote HTTP streams (with headers/cookies) and local `content://`/`file://` downloads play inside the app.
+   - `PlayerScreen` uses `DefaultDataSource.Factory(context, okHttpDataSourceFactory)` for HTTPS/local sources and routes explicit `http://` media/IPTV streams through `ScopedHttpStreamDataSource` (SSRF- & DNS-rebinding-blocked, headers/cookies/chunked/redirects + HTTPS redirect handoff) while keeping `android:usesCleartextTraffic="false"` globally in `AndroidManifest.xml`.
    - `PlayerViewModel` supports reading local subtitle files alongside remote captions.
 4. **Strict Content Safety (NSFW / 18+)**:
    - When `allowNsfwContent` is `false` (or `BuildConfig.SAFE_ONLY == true`), `ContentSafetyFilter` must prevent adult entries from displaying posters (`AperturePosterCard` checks `LocalAllowNsfw`), appearing in lists/search, or starting playback.
@@ -201,7 +218,16 @@ Documentation: [docs/native-extensions.md](docs/native-extensions.md) covers the
    - Native extensions (starting with CloudStream `.cs3`) live **directly inside the existing Addons section** (no separate boxes/sections) and reuse `DirectAddAddonDialog`, `InstalledAddonRowCard`, `AddonSettingsAndDetailsDialog`, and `ExtensionTestingWorkspaceContent`.
    - Always require **explicit user consent** (`NativeExtensionConsentRequiredException`) before saving or loading native `.cs3` bytecode; display SHA-256, trust tier, entry class, DEX count, `.so` status, scan flags, and disclose honestly that in-process `DexClassLoader` is **not** an OS-level security sandbox.
    - Enforce archive limits (16 MB compressed / 32 MB uncompressed / 512 entries), Zip-Slip rejection, `.so` blocking (`nativeLibraryDir = null`), read-only storage (`setReadOnly()`), SHA-256 verification on every load, update downgrade/hijack/class-swap checks, and per-extension isolated `ExtensionNetworkClient` (SSRF guard, tracker block, isolated cookies, zero Aperture credentials).
-   - Keep `com.lagradost.**`, `com.fasterxml.jackson.annotation.**`, and `com.aperture.app.data.extension.**` kept in `app/proguard-rules.pro`.
+   - Keep `com.lagradost.**`, `com.fasterxml.jackson.**`, `kotlin.**`, `kotlin.reflect.**`, `kotlinx.coroutines.**`, `kotlinx.serialization.**`, `okhttp3.**`, `okio.**`, `org.jsoup.**`, and `com.aperture.app.data.extension.**` kept in `app/proguard-rules.pro`.
+   - **CloudStream Loading Lifecycle (aligned with official `recloudstream/cloudstream`)**:
+     - Deep links handle `cloudstreamrepo://` (opens repo in Download tab) and `stremio://` (installs addon directly); grouped repo installs create standalone `InstalledAddon` entries.
+     - `NativeExtensionSecurityGuard` accepts both `sha256-` (official CloudStream `RepositoryManager` format) and `sha256:` prefixes.
+     - `CloudStreamNativeBackend.loadPlugin()` creates a read-only `DexClassLoader` (`nativeLibraryDir = null`), falls back to `classLoader.getResourceAsStream("manifest.json")` if `pluginClassName` is blank, validates the class name, sets `instance.filename`, registers into `PluginManager` **before** calling `Plugin.load(extContext)` / `BasePlugin.load()`, runs `element.init()`, registers `MainAPI` / `ExtractorApi` into both the per-extension sink and `APIHolder` / `extractorApis`, prefers a `MainAPI` with an overridden `getMainPage()` when a plugin registers multiple APIs, and unregisters cleanly by `sourcePlugin` on unload.
+     - `DataStore.getSharedPrefs()` and `CloudStreamApp` share the active extension's isolated `ExtensionContextWrapper` preferences (`ext_<safeId>_rebuild_preference`).
+     - `NiceHttpCompat` matches official `Blatzar/NiceHttp` `ResponseParser` (`KClass<T>`), `NiceResponse.parser`, `NiceFile`, and `Requests` `$default` parameter signatures (`files: List<NiceFile>?`).
+     - Unimplemented `MainAPI.getMainPage()` (detected via reflection or catching `NotImplementedError`) is skipped once with an `INFO` log while `search`, `load`, and `loadLinks` remain active.
+     - `AddonContentCategory.LIVE` separates live TV/IPTV/M3U/channel addons from `SPORTS` and `MOVIES_TV` (TV series/multi-type addons remain in `Movie`).
+     - Do **not** add Jio sign-in, hardcoded content APIs, or global cleartext flags.
    - Preserve existing JS (`NuvioJsRunner`), Nuvio, Zangetsu, Sora, Seanime, Stremio, REST bridge, M3U, LNReader, and Legado compatibility.
    - **Per-Addon Attribution (`AddonWatchHistoryRepository`)**: `PlayerViewModel` and `EmbedPlayerViewModel` tag watched `subjectId`s with their originating `addonId` so Continue Watching and Recently Watched stay scoped per addon.
    - **Hidden Categories (`HiddenCategoriesRepository`)**: Hidden Home rows and filter chips persist per profile / locally and sync to Firestore when signed in.

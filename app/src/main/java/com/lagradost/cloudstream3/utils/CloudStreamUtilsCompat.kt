@@ -124,6 +124,7 @@ abstract class ExtractorApi {
     abstract val name: String
     abstract val mainUrl: String
     abstract val requiresReferer: Boolean
+    var sourcePlugin: String? = null
 
     open suspend fun getUrl(
         url: String,

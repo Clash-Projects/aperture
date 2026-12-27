@@ -12,6 +12,22 @@ import java.util.Locale
 
 val INFER_TYPE: ExtractorLinkType? = null
 
+val extractorApis: MutableList<ExtractorApi> = java.util.concurrent.CopyOnWriteArrayList()
+
+fun getExtractorApiFromName(name: String): ExtractorApi =
+    extractorApis.firstOrNull { it.name.equals(name, ignoreCase = true) }
+        ?: com.lagradost.cloudstream3.extractors.builtInCompatExtractors.firstOrNull {
+            it.name.equals(name, ignoreCase = true)
+        }
+        ?: object : ExtractorApi() {
+            override val name: String = name
+            override val mainUrl: String = ""
+            override val requiresReferer: Boolean = false
+        }
+
+fun requireReferer(name: String): Boolean =
+    getExtractorApiFromName(name).requiresReferer
+
 suspend fun newExtractorLink(
     source: String,
     name: String,
@@ -94,7 +110,7 @@ suspend fun loadExtractor(
     if (cleanUrl.isEmpty()) return false
     val compareUrl = cleanUrl.lowercase(Locale.ROOT).replace(schemaStripRegex, "")
 
-    val registered = ExtensionRuntimeContextHolder.currentSink()?.extractorApis.orEmpty()
+    val registered = (ExtensionRuntimeContextHolder.currentSink()?.extractorApis.orEmpty()) + extractorApis
     // Iterate in reverse order so newly registered ExtractorApis take priority.
     val candidates = com.lagradost.cloudstream3.extractors.builtInCompatExtractors + registered
     for (index in candidates.lastIndex downTo 0) {

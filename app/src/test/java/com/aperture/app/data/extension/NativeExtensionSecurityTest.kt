@@ -322,6 +322,22 @@ class NativeExtensionSecurityTest {
         assertNotNull(Class.forName("com.lagradost.cloudstream3.extractors.StreamSB"))
         assertNotNull(Class.forName("com.lagradost.cloudstream3.extractors.ByseSX"))
         assertNotNull(Class.forName("com.lagradost.cloudstream3.extractors.GDMirrorbot"))
+        assertNotNull(Class.forName("com.lagradost.cloudstream3.plugins.PluginManager"))
+        assertNotNull(Class.forName("com.lagradost.cloudstream3.plugins.BasePlugin\$Manifest"))
+        assertNotNull(Class.forName("com.lagradost.cloudstream3.utils.ExtractorApiKt").getMethod("getExtractorApis"))
+        assertNotNull(
+            Class.forName("com.lagradost.cloudstream3.utils.ExtractorApiKt")
+                .getMethod("getExtractorApiFromName", String::class.java),
+        )
+        assertNotNull(Class.forName("com.lagradost.cloudstream3.utils.DataStore").getMethod("getMapper"))
         assertNotNull(Class.forName("com.lagradost.api.Log"))
+    }
+
+    @Test
+    fun `normalizes official CloudStream sha256 hyphen hash format`() {
+        val hex = "b70462c264cb7f90fc2860a8e58d7544ce747ff347d1d11fa093623901853573"
+        assertEquals(hex, NativeExtensionSecurityGuard.normalizeDeclaredSha256("sha256-$hex"))
+        assertEquals(hex, NativeExtensionSecurityGuard.normalizeDeclaredSha256("sha256:$hex"))
+        assertEquals(hex, NativeExtensionSecurityGuard.normalizeDeclaredSha256("SHA256-$hex"))
     }
 }

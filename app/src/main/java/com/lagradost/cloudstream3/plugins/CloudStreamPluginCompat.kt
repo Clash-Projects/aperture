@@ -3,12 +3,21 @@ package com.lagradost.cloudstream3.plugins
 import android.content.Context
 import android.content.res.Resources
 import com.aperture.app.data.extension.ExtensionNetworkClient
+import com.fasterxml.jackson.annotation.JsonProperty
+import com.lagradost.api.Log
+import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.utils.ExtractorApi
+import com.lagradost.cloudstream3.utils.extractorApis
 import kotlinx.coroutines.ThreadContextElement
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
+
+const val PLUGIN_TAG = "PluginInstance"
 
 @Target(AnnotationTarget.CLASS)
 @Retention(AnnotationRetention.RUNTIME)
@@ -96,9 +105,63 @@ object ExtensionRuntimeContextHolder {
     }
 }
 
+/**
+ * Compatibility mirror of official CloudStream's `PluginManager` registry,
+ * populated as Aperture loads/unloads verified `.cs3` extensions.
+ */
+object PluginManager {
+    const val TAG = "PluginManager"
+
+    @Volatile
+    var currentlyLoading: String? = null
+
+    val plugins: MutableMap<String, BasePlugin> = ConcurrentHashMap()
+    val urlPlugins: MutableMap<String, BasePlugin> = ConcurrentHashMap()
+
+    @Volatile
+    var loadedLocalPlugins: Boolean = true
+
+    @Volatile
+    var loadedOnlinePlugins: Boolean = true
+
+    fun isSafeMode(): Boolean = false
+
+    fun getPluginsOnline(): Array<PluginData> = emptyArray()
+
+    fun getPluginsLocal(): Array<PluginData> = emptyArray()
+
+    internal fun registerLoaded(filePath: String, sourceUrl: String?, plugin: BasePlugin) {
+        plugins[filePath] = plugin
+        urlPlugins[sourceUrl?.takeIf { it.isNotBlank() } ?: filePath] = plugin
+    }
+
+    internal fun unregisterLoaded(filePath: String, plugin: BasePlugin) {
+        plugins.remove(filePath)
+        urlPlugins.entries.removeIf { it.value === plugin }
+        val key = plugin.filename ?: filePath
+        APIHolder.allProviders.removeAll { it.sourcePlugin == key }
+        APIHolder.apis.removeAll { it.sourcePlugin == key }
+        extractorApis.removeAll { it.sourcePlugin == key }
+    }
+}
+
+@Serializable
+data class PluginData(
+    @JsonProperty("internalName") @SerialName("internalName") val internalName: String = "",
+    @JsonProperty("url") @SerialName("url") val url: String? = null,
+    @JsonProperty("isOnline") @SerialName("isOnline") val isOnline: Boolean = true,
+    @JsonProperty("filePath") @SerialName("filePath") val filePath: String = "",
+    @JsonProperty("version") @SerialName("version") val version: Int = 1,
+)
+
 abstract class BasePlugin {
-    var resources: Resources? = null
-    var openSettings: ((context: Context) -> Unit)? = null
+    @Suppress("unused")
+    var __filename: String?
+        get() = filename
+        set(value) {
+            filename = value
+        }
+
     var filename: String? = null
 
     open fun load() {}
@@ -112,15 +175,45 @@ abstract class BasePlugin {
     }
 
     fun registerMainAPI(element: MainAPI) {
+        Log.i(PLUGIN_TAG, "Adding ${element.name} (${element.mainUrl}) MainAPI")
+        element.sourcePlugin = this.filename
+        runCatching { element.init() }
         ExtensionRuntimeContextHolder.currentSink()?.mainApis?.add(element)
+        APIHolder.allProviders.add(element)
+        APIHolder.addPluginMapping(element)
     }
 
     fun registerExtractorAPI(element: ExtractorApi) {
+        Log.i(PLUGIN_TAG, "Adding ${element.name} (${element.mainUrl}) ExtractorApi")
+        element.sourcePlugin = this.filename
         ExtensionRuntimeContextHolder.currentSink()?.extractorApis?.add(element)
+        extractorApis.add(element)
+    }
+
+    @Serializable
+    class Manifest {
+        @JsonProperty("name") @SerialName("name")
+        var name: String? = null
+
+        @JsonProperty("pluginClassName") @SerialName("pluginClassName")
+        var pluginClassName: String? = null
+
+        @JsonProperty("requiresResources") @SerialName("requiresResources")
+        var requiresResources: Boolean = false
+
+        @JsonProperty("version") @SerialName("version")
+        var version: Int? = null
     }
 }
 
 /**
- * Legacy CloudStream alias extending [BasePlugin] for older `.cs3` plugins.
+ * Legacy CloudStream alias extending [BasePlugin] for `.cs3` plugins.
  */
-abstract class Plugin : BasePlugin()
+abstract class Plugin : BasePlugin() {
+    var resources: Resources? = null
+    var openSettings: ((context: Context) -> Unit)? = null
+
+    fun registerVideoClickAction(element: Any) {
+        Log.i(PLUGIN_TAG, "VideoClickAction ignored in headless extension runtime")
+    }
+}
