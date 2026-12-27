@@ -19,6 +19,8 @@ import com.aperture.app.data.addon.isStreamCategoryCompatible
 import com.aperture.app.data.addon.matchesCategories
 import com.aperture.app.data.addon.primaryCategory
 import com.aperture.app.data.addon.supportedCategories
+import com.aperture.app.data.extension.NativeCatalogItem
+import com.aperture.app.data.extension.NativeExtensionManager
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.data.tracker.MdblistClient
@@ -212,6 +214,7 @@ class SearchViewModel @Inject constructor(
     private val simklClient: SimklClient,
     private val restEmbedAddonClient: RestEmbedAddonClient,
     private val nuvioJsRunner: NuvioJsRunner,
+    private val nativeExtensionManager: NativeExtensionManager,
     preferencesRepository: UserPreferencesRepository,
 ) : ViewModel() {
 
@@ -235,6 +238,7 @@ class SearchViewModel @Inject constructor(
     private val aniListMetaCache = HashMap<String, AniListMediaMeta>()
 
     private var jsFallbackUsesAniList: Boolean = false
+    private var jsUsesCs3Pagination: Boolean = false
     private var searchGeneration: Int = 0
     private var trendingGeneration: Int = 0
 
@@ -298,6 +302,7 @@ class SearchViewModel @Inject constructor(
                     searchJob?.cancel()
                     suggestJob?.cancel()
                     jsFallbackUsesAniList = false
+                    jsUsesCs3Pagination = false
                     aniListMetaCache.clear()
                     searchGeneration++
 
@@ -423,6 +428,7 @@ class SearchViewModel @Inject constructor(
         if (newQuery.isBlank()) {
             searchGeneration++
             jsFallbackUsesAniList = false
+            jsUsesCs3Pagination = false
             _uiState.value = _uiState.value.copy(
                 rawResults = emptyList(),
                 displayedResults = emptyList(),
@@ -542,7 +548,7 @@ class SearchViewModel @Inject constructor(
             activeTarget.kind == SearchTargetKind.STREMIO ||
             activeTarget.kind == SearchTargetKind.ANILIST_ANIME ||
             activeTarget.kind == SearchTargetKind.ANILIST_MANGA ||
-            (activeTarget.kind == SearchTargetKind.JS_REPO && jsFallbackUsesAniList)
+            (activeTarget.kind == SearchTargetKind.JS_REPO && (jsFallbackUsesAniList || jsUsesCs3Pagination))
         if (!canPaginate) return
         searchJob = viewModelScope.launch {
             executeSearch(page = state.currentPage + 1, append = true)
@@ -760,8 +766,40 @@ class SearchViewModel @Inject constructor(
                     val manifest = target.addon?.manifest ?: return
                     if (!append) {
                         jsFallbackUsesAniList = false
+                        jsUsesCs3Pagination = false
                     }
+                    val activeCs3Prov = pickActiveCs3Provider(manifest)
                     val activeJsProv = pickActiveJsProvider(manifest)
+                    if (activeJsProv == null && activeCs3Prov != null) {
+                        jsUsesCs3Pagination = true
+                        val cs3SearchRes = nativeExtensionManager.search(manifest.id, activeCs3Prov.id, q, page)
+                        if (myGen != searchGeneration || activeTarget.key != targetKey) return
+                        val cs3Error = cs3SearchRes.exceptionOrNull()?.message
+                        val cs3Items = sanitize(
+                            cs3SearchRes.getOrDefault(emptyList()).map { it.toMediaItem(manifest, activeCs3Prov) },
+                            allowNsfw,
+                        )
+                        val prevResults = _uiState.value.rawResults
+                        val merged = if (append) {
+                            (prevResults + cs3Items).distinctBy { it.id }
+                        } else {
+                            cs3Items
+                        }
+                        val addedNew = !append || merged.size > prevResults.size
+                        val nextState = _uiState.value.copy(
+                            rawResults = merged,
+                            isLoading = false,
+                            isLoadingMore = false,
+                            currentPage = page,
+                            hasMore = cs3Items.isNotEmpty() && cs3Items.size >= 15 && addedNew,
+                            error = if (merged.isEmpty()) {
+                                cs3Error?.let { "${activeCs3Prov.name}: $it" }
+                                    ?: "No results found on ${activeCs3Prov.name} for \"$q\"."
+                            } else null,
+                        )
+                        _uiState.value = nextState.copy(displayedResults = applyFiltersAndSort(nextState))
+                        return
+                    }
                     if (!append && activeJsProv != null && activeJsProv.scriptFormat != "nuvio") {
                         val jsSearchRes = nuvioJsRunner.fetchJsSearch(manifest, activeJsProv, q, page)
                         if (myGen != searchGeneration || activeTarget.key != targetKey) return
@@ -919,6 +957,33 @@ class SearchViewModel @Inject constructor(
                 error = err.message ?: "Search failed",
             )
         }
+    }
+
+    private fun pickActiveCs3Provider(manifest: AddonManifest): AddonProviderEntry? =
+        manifest.resolvedProviders.firstOrNull { entry ->
+            entry.isEnabled &&
+                entry.format.equals("cs3", ignoreCase = true) &&
+                nativeExtensionManager.hasExecutableExtension(manifest.id, entry.id)
+        }
+
+    private fun NativeCatalogItem.toMediaItem(manifest: AddonManifest, provider: AddonProviderEntry): MediaItem {
+        val lowerType = type.lowercase()
+        val category = when {
+            lowerType.contains("anime") -> MediaCategory.ANIME
+            lowerType.contains("live") || lowerType.contains("sport") -> MediaCategory.SPORTS
+            lowerType.contains("movie") -> MediaCategory.MOVIE
+            else -> MediaCategory.TV_SERIES
+        }
+        return MediaItem(
+            id = url,
+            detailPath = "cs3::${manifest.id}::${provider.id}::$url",
+            title = title,
+            posterUrl = posterUrl,
+            backdropUrl = posterUrl,
+            rating = rating,
+            releaseYear = year?.toString().orEmpty(),
+            category = category,
+        )
     }
 
     private fun pickActiveJsProvider(manifest: AddonManifest): AddonProviderEntry? {

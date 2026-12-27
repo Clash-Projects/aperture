@@ -370,7 +370,7 @@ class StremioAddonPlaybackProvider(
     ): ProviderResolutionResult = runCatching {
         val isSeries = season > 0 && episode > 0
         val cleanDetailType = detailPath.trim().lowercase()
-            .takeIf { it.isNotBlank() && !it.startsWith("js::") && !it.startsWith("/") && !it.startsWith("http") }
+            .takeIf { it.isNotBlank() && !it.startsWith("js::") && !it.startsWith("cs3::") && !it.startsWith("m3u::") && !it.startsWith("/") && !it.startsWith("http") }
         val defaultType = when {
             cleanDetailType != null -> cleanDetailType
             isSeries -> "series"

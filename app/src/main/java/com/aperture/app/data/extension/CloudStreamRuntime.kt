@@ -31,6 +31,7 @@ import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dalvik.system.DexClassLoader
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -413,15 +414,26 @@ internal class LoadedCloudStreamPlugin(
     override suspend fun search(query: String, page: Int, timeoutMs: Long): Result<List<NativeCatalogItem>> =
         withContext(Dispatchers.IO + execContext()) {
             runCatching {
-                val res = withTimeoutOrNull(timeoutMs) {
-                    try {
-                        val paged = mainApi.search(query, page)
-                        paged?.items ?: mainApi.search(query).orEmpty()
-                    } catch (_: NotImplementedError) {
-                        mainApi.search(query).orEmpty()
+                val overridesPagedSearch = runCatching {
+                    mainApi.javaClass.methods.any { method ->
+                        method.name == "search" &&
+                            method.parameterTypes.size == 3 &&
+                            method.declaringClass != com.lagradost.cloudstream3.MainAPI::class.java
                     }
+                }.getOrDefault(true)
+                val res = withTimeoutOrNull(timeoutMs) {
+                    executeCloudStreamSearch(
+                        page = page,
+                        overridesPagedSearch = overridesPagedSearch,
+                        hasQuickSearch = mainApi.hasQuickSearch,
+                        searchPaged = { p -> mainApi.search(query, p)?.items },
+                        searchLegacy = { mainApi.search(query) },
+                        quickSearch = { mainApi.quickSearch(query) },
+                    )
                 } ?: throw IllegalStateException("$name search timed out.")
-                res.mapNotNull { it.toNativeCatalogItem() }
+                val mapped = res.mapNotNull { it.toNativeCatalogItem() }.distinctBy { it.url }
+                appLogger.i(TAG, "search done for $name ('$query', page=$page): results=${mapped.size}")
+                mapped
             }.onFailure { err ->
                 appLogger.w(TAG, "search failed for $name ('$query'): ${NativeExtensionSecurityGuard.sanitizeForLogging("${err.javaClass.simpleName}: ${err.message.orEmpty()}")}")
             }
@@ -768,4 +780,63 @@ internal class LoadedCloudStreamPlugin(
         private const val TAG = "CloudStreamPlugin"
         private const val MAX_HOME_PAGES = 20
     }
+}
+
+/**
+ * Executes a CloudStream plugin search across `search(query, page)`, `search(query)`,
+ * and `quickSearch(query)` while preserving real runtime errors and cancellation.
+ */
+internal suspend fun <T> executeCloudStreamSearch(
+    page: Int,
+    overridesPagedSearch: Boolean,
+    hasQuickSearch: Boolean,
+    searchPaged: suspend (Int) -> List<T>?,
+    searchLegacy: suspend () -> List<T>?,
+    quickSearch: suspend () -> List<T>?,
+): List<T> {
+    var items: List<T> = emptyList()
+    var firstRealError: Throwable? = null
+    var pagedNotImplemented = false
+
+    try {
+        val paged = searchPaged(page)
+        if (paged != null) {
+            items = paged
+        }
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (_: NotImplementedError) {
+        pagedNotImplemented = true
+    } catch (err: Throwable) {
+        firstRealError = err
+    }
+
+    if (items.isEmpty() && firstRealError == null && (pagedNotImplemented || (page == 1 && overridesPagedSearch))) {
+        try {
+            items = searchLegacy().orEmpty()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: NotImplementedError) {
+            // Plugin only implements search(query, page) or quickSearch
+        } catch (err: Throwable) {
+            firstRealError = err
+        }
+    }
+
+    if (items.isEmpty() && page == 1 && firstRealError == null && hasQuickSearch) {
+        try {
+            items = quickSearch().orEmpty()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: NotImplementedError) {
+            // quickSearch not implemented
+        } catch (err: Throwable) {
+            firstRealError = err
+        }
+    }
+
+    if (items.isEmpty() && firstRealError != null) {
+        throw firstRealError
+    }
+    return items
 }

@@ -783,12 +783,18 @@ class AddonBrowserViewModel @Inject constructor(
         return Triple(addonId, providerId, rawUrl)
     }
 
-    private fun pickActiveCs3Provider(manifest: AddonManifest): AddonProviderEntry? =
-        manifest.resolvedProviders.firstOrNull { entry ->
+    private fun pickActiveCs3Provider(
+        manifest: AddonManifest,
+        preferredId: String = _uiState.value.activeJsProviderId,
+    ): AddonProviderEntry? {
+        val eligible = manifest.resolvedProviders.filter { entry ->
             entry.isEnabled &&
                 entry.format.equals("cs3", ignoreCase = true) &&
                 nativeExtensionManager.hasExecutableExtension(manifest.id, entry.id)
         }
+        if (eligible.isEmpty()) return null
+        return eligible.firstOrNull { it.id == preferredId } ?: eligible.first()
+    }
 
     private fun NativeCatalogItem.toMediaItem(manifest: AddonManifest, provider: AddonProviderEntry): MediaItem {
         val lowerType = type.lowercase()
@@ -1767,7 +1773,7 @@ class AddonBrowserViewModel @Inject constructor(
     fun loadMoreSearchResults() {
         val state = _uiState.value
         val q = state.searchQuery.trim()
-        if ((!state.useAniListCatalog && !state.isStremioAddon) || !state.searchHasNextPage || state.isSearching || state.isLoadingMoreSearch || q.isEmpty()) return
+        if ((!state.useAniListCatalog && !state.isStremioAddon && !state.isJsCatalog) || !state.searchHasNextPage || state.isSearching || state.isLoadingMoreSearch || q.isEmpty()) return
         runSearchPage(query = q, page = state.searchPage + 1, append = true)
     }
 
@@ -1965,15 +1971,23 @@ class AddonBrowserViewModel @Inject constructor(
                         cs3SearchRes.getOrDefault(emptyList()).map { it.toMediaItem(manifest, activeCs3Prov) },
                         safe,
                     )
+                    val prevResults = _uiState.value.searchResults
+                    val merged = if (page > 1) {
+                        (prevResults + cs3Items).distinctBy { it.id }
+                    } else {
+                        cs3Items
+                    }
+                    val addedNew = page == 1 || merged.size > prevResults.size
                     _uiState.update {
                         it.copy(
                             isSearching = false,
                             isLoadingMoreSearch = false,
                             isJsCatalog = true,
                             activeJsProviderId = activeCs3Prov.id,
-                            searchResults = cs3Items,
-                            searchHasNextPage = false,
-                            searchError = if (cs3Items.isEmpty()) {
+                            searchResults = merged,
+                            searchPage = page,
+                            searchHasNextPage = cs3Items.isNotEmpty() && cs3Items.size >= 15 && addedNew,
+                            searchError = if (merged.isEmpty()) {
                                 cs3SearchRes.exceptionOrNull()?.message
                                     ?: "No results found on ${activeCs3Prov.name} for \"$query\"."
                             } else null,
@@ -3515,7 +3529,7 @@ class AddonBrowserViewModel @Inject constructor(
                 (stateSnap.selectedAniListMeta?.episodes ?: 0) > 1 ||
                 (item.category != MediaCategory.MOVIE && item.category != MediaCategory.SPORTS)
             val cleanDetailType = item.detailPath.trim().lowercase()
-                .takeIf { it.isNotBlank() && !it.startsWith("js::") && !it.startsWith("m3u::") && !it.startsWith("/") && !it.startsWith("http") }
+                .takeIf { it.isNotBlank() && !it.startsWith("js::") && !it.startsWith("cs3::") && !it.startsWith("m3u::") && !it.startsWith("/") && !it.startsWith("http") }
             val rawType = stremioMeta?.type?.ifBlank { null }
                 ?: cleanDetailType
                 ?: if (isSeries) "series" else "movie"
@@ -4726,7 +4740,7 @@ class AddonBrowserViewModel @Inject constructor(
         val hasSeasons = !stremioMeta?.seasons.isNullOrEmpty() || (item.category != MediaCategory.MOVIE && item.category != MediaCategory.SPORTS)
         val targetEpisodeItem: StremioEpisodeItem? = seasonEpisodes.firstOrNull { it.episode == epNumber }
         val cleanDetailType = item.detailPath.trim().lowercase()
-            .takeIf { it.isNotBlank() && !it.startsWith("js::") && !it.startsWith("m3u::") && !it.startsWith("/") && !it.startsWith("http") }
+            .takeIf { it.isNotBlank() && !it.startsWith("js::") && !it.startsWith("cs3::") && !it.startsWith("m3u::") && !it.startsWith("/") && !it.startsWith("http") }
         val rawType = stremioMeta?.type?.ifBlank { null }
             ?: cleanDetailType
             ?: if (hasSeasons) "series" else "movie"
