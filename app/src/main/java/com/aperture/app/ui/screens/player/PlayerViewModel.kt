@@ -79,6 +79,15 @@ class PlayerViewModel @Inject constructor(
     private val appLogger: AppLogger,
 ) : ViewModel() {
 
+    /** Derived from the shared OkHttpClient (reuses pool, cache, and TrackerBlockInterceptor). */
+    val playbackOkHttpClient: OkHttpClient = okHttpClient.newBuilder()
+        .addInterceptor(
+            PlaybackHttpDiagnosticInterceptor { detail ->
+                appLogger.w("PlayerHttp", ClearKeyDrmHelper.redactSensitiveInfo(detail))
+            },
+        )
+        .build()
+
     val preferences: StateFlow<UserPreferences> = preferencesRepository.preferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserPreferences())
 
