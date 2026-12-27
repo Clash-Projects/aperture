@@ -1161,12 +1161,19 @@ class AddonBrowserViewModel @Inject constructor(
                             )
                         }
                         return@launch
-                    } else if (homeRes.isFailure) {
+                    } else {
                         _uiState.update {
                             it.copy(
                                 isLoadingFeed = false,
                                 isRefreshing = false,
-                                feedError = "${activeCs3Prov.name}: ${homeRes.exceptionOrNull()?.message ?: "Could not load catalog."}",
+                                isJsCatalog = true,
+                                useAniListCatalog = false,
+                                activeJsProviderId = activeCs3Prov.id,
+                                feedError = if (homeRes.isFailure) {
+                                    "${activeCs3Prov.name}: ${homeRes.exceptionOrNull()?.message ?: "Could not load catalog."}"
+                                } else {
+                                    "${activeCs3Prov.name} returned no home page items. Try Search."
+                                },
                             )
                         }
                         return@launch

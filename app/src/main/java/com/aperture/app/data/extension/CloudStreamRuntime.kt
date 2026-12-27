@@ -322,23 +322,53 @@ internal class LoadedCloudStreamPlugin(
     override suspend fun getHomePage(timeoutMs: Long): Result<List<NativeHomeSection>> =
         withContext(Dispatchers.IO + execContext()) {
             runCatching {
-                val pages = mainApi.mainPage.take(6)
-                if (pages.isEmpty()) return@runCatching emptyList()
+                val declaredPages = mainApi.mainPage.take(6)
+                val pagesToTry = if (declaredPages.isNotEmpty()) {
+                    declaredPages
+                } else if (mainApi.hasMainPage) {
+                    // Some CloudStream providers override getMainPage directly without populating mainPageOf(...)
+                    listOf(com.lagradost.cloudstream3.MainPageData(name = mainApi.name.ifBlank { "Home" }, data = ""))
+                } else {
+                    emptyList()
+                }
+                if (pagesToTry.isEmpty()) {
+                    appLogger.i(TAG, "getHomePage skipped for $name: hasMainPage=${mainApi.hasMainPage}, mainPageCount=0")
+                    return@runCatching emptyList()
+                }
                 val sections = mutableListOf<NativeHomeSection>()
-                for (pageData in pages) {
-                    val resp = withTimeoutOrNull(timeoutMs) {
-                        runCatching {
-                            mainApi.getMainPage(1, MainPageRequest(pageData.name, pageData.data, pageData.horizontalImages))
-                        }.onFailure { err ->
-                            appLogger.w(TAG, "getMainPage failed for $name (${pageData.name}): ${NativeExtensionSecurityGuard.sanitizeForLogging(err.message.orEmpty())}")
-                        }.getOrNull()
-                    } ?: continue
+                var firstError: Throwable? = null
+                for (pageData in pagesToTry) {
+                    val req = MainPageRequest(pageData.name, pageData.data, pageData.horizontalImages)
+                    val pageRes = withTimeoutOrNull(timeoutMs) {
+                        runCatching { mainApi.getMainPage(1, req) }
+                    }
+                    if (pageRes == null) {
+                        val timeoutErr = IllegalStateException("$name getMainPage('${pageData.name}') timed out")
+                        if (firstError == null) firstError = timeoutErr
+                        appLogger.w(TAG, timeoutErr.message.orEmpty())
+                        continue
+                    }
+                    pageRes.onFailure { err ->
+                        if (firstError == null) firstError = err
+                        val detail = NativeExtensionSecurityGuard.sanitizeForLogging(
+                            "${err.javaClass.simpleName}: ${err.message.orEmpty()}",
+                        )
+                        appLogger.e(TAG, "getMainPage failed for $name (${pageData.name}): $detail", err)
+                    }
+                    val resp = pageRes.getOrNull() ?: continue
                     resp.items.forEach { list: HomePageList ->
                         val mapped = list.list.mapNotNull { it.toNativeCatalogItem() }
                         if (mapped.isNotEmpty()) {
                             sections.add(NativeHomeSection(name = list.name.ifBlank { pageData.name }, items = mapped))
                         }
                     }
+                }
+                appLogger.i(
+                    TAG,
+                    "getHomePage done for $name: hasMainPage=${mainApi.hasMainPage}, pages=${pagesToTry.size}, sections=${sections.size}, items=${sections.sumOf { it.items.size }}",
+                )
+                if (sections.isEmpty() && firstError != null) {
+                    throw firstError!!
                 }
                 sections
             }
