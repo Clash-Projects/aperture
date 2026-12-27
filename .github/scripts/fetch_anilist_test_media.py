@@ -85,16 +85,17 @@ def try_download_trailer(trailer: dict | None, out_mp4: Path) -> bool:
 
     yt_url = f"https://www.youtube.com/watch?v={tid}"
     print(f"Attempting AniList trailer download: {yt_url}", flush=True)
+    cmd = ["yt-dlp", "--no-playlist", "--max-filesize", "60M"]
+    if shutil.which("node"):
+        cmd += ["--js-runtimes", "node"]
+    cmd += [
+        "-f", "best[ext=mp4][vcodec^=avc1][height<=720]/best[ext=mp4][height<=720]/best[ext=mp4]",
+        "-o", str(out_mp4),
+        yt_url,
+    ]
     try:
         result = subprocess.run(
-            [
-                "yt-dlp",
-                "--no-playlist",
-                "--max-filesize", "60M",
-                "-f", "best[ext=mp4][vcodec^=avc1][height<=720]/best[ext=mp4][height<=720]/best[ext=mp4]",
-                "-o", str(out_mp4),
-                yt_url,
-            ],
+            cmd,
             capture_output=True,
             text=True,
             timeout=45,

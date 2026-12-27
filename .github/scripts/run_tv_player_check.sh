@@ -52,9 +52,10 @@ echo "Launching TV player with AniList media: ${DEEP_LINK}"
 mkdir -p "${OUT_DIR}"
 cp "${MEDIA_DIR}/meta.json" "${OUT_DIR}/media-meta.json" || true
 
-# Launch directly into PlayerScreen via debug-only deep link
+# Launch directly into PlayerScreen via debug-only deep link.
+# Quote the URI inside the remote shell string so '&' query separators are NOT interpreted by /system/bin/sh.
 adb logcat -c
-adb shell am start -W -n "${PKG}/.MainActivity" -a android.intent.action.VIEW -d "${DEEP_LINK}"
+adb shell "am start -W -n '${PKG}/.MainActivity' -a android.intent.action.VIEW -d '${DEEP_LINK}'"
 
 export TV_MODE=1
 export RECORD_VIDEO="${RECORD_VIDEO:-1}"
@@ -87,6 +88,12 @@ try:
     for step in steps:
         print("step", step, flush=True)
         cap.run_step(step, out_dir, True, focus_lines)
+        if step.startswith("shot:"):
+            png = out_dir / f"{step.split(':', 1)[1]}.png"
+            size = png.stat().st_size if png.exists() else 0
+            print(f"  saved {png.name} ({size} bytes)", flush=True)
+            if size == 0:
+                print(f"::warning::{png.name} is 0 bytes!", flush=True)
 finally:
     if record_video:
         cap.stop_screenrecord(rec_proc, rec_path, out_dir)
@@ -94,10 +101,18 @@ finally:
 if focus_lines:
     (out_dir / "focus-report.txt").write_text("\n".join(focus_lines) + "\n", encoding="utf-8")
 
-(out_dir / "logcat.txt").write_text(cap.adb("logcat", "-d", "-v", "time", "*:W"), encoding="utf-8")
-crash_log = cap.adb("logcat", "-d", "-b", "crash")
-if crash_log.strip():
-    (out_dir / "crash.txt").write_text(crash_log, encoding="utf-8")
-if "FATAL EXCEPTION" in crash_log:
-    raise SystemExit("the app crashed during TV player check, see crash.txt and logcat.txt")
+try:
+    (out_dir / "logcat.txt").write_text(cap.adb("logcat", "-d", "-v", "time", "*:W", timeout=30), encoding="utf-8")
+except Exception as exc:
+    print(f"::warning::logcat capture failed: {exc}", flush=True)
+try:
+    crash_log = cap.adb("logcat", "-d", "-b", "crash", timeout=20)
+    if crash_log.strip():
+        (out_dir / "crash.txt").write_text(crash_log, encoding="utf-8")
+    if "FATAL EXCEPTION" in crash_log:
+        raise SystemExit("the app crashed during TV player check, see crash.txt and logcat.txt")
+except SystemExit:
+    raise
+except Exception as exc:
+    print(f"::warning::crash log capture failed: {exc}", flush=True)
 PY
