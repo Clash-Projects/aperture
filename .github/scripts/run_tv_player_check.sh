@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+MEDIA_DIR="${MEDIA_DIR:-tv-player-media}"
+OUT_DIR="${OUT_DIR:-screenshots}"
+PKG="com.aperture.app"
+APP_FILES_DIR="/sdcard/Android/data/${PKG}/files"
+
+adb install -r apk-out/app-debug.apk
+
+# Prepare app-scoped directory for sidecar subtitles and optional downloaded AniList trailer.
+adb shell "mkdir -p ${APP_FILES_DIR}"
+
+# Push sample WebVTT subtitle file
+SUB_DEVICE_URL=""
+if [ -f "${MEDIA_DIR}/test_subs.vtt" ]; then
+  adb push "${MEDIA_DIR}/test_subs.vtt" "${APP_FILES_DIR}/aperture_test_subs.vtt" >/dev/null
+  SUB_DEVICE_URL="file://${APP_FILES_DIR}/aperture_test_subs.vtt"
+fi
+
+# Push downloaded AniList trailer if available
+LOCAL_TRAILER=$(python3 -c "import json; m=json.load(open('${MEDIA_DIR}/meta.json')); print('1' if m.get('local_trailer_used') else '0')")
+if [ "${LOCAL_TRAILER}" = "1" ] && [ -f "${MEDIA_DIR}/trailer.mp4" ]; then
+  adb push "${MEDIA_DIR}/trailer.mp4" "${APP_FILES_DIR}/aperture_trailer.mp4" >/dev/null
+  VIDEO_DEVICE_URL="file://${APP_FILES_DIR}/aperture_trailer.mp4"
+else
+  VIDEO_DEVICE_URL=$(python3 -c "import json; print(json.load(open('${MEDIA_DIR}/meta.json'))['video_url'])")
+fi
+
+DEEP_LINK=$(VIDEO_DEVICE_URL="${VIDEO_DEVICE_URL}" SUB_DEVICE_URL="${SUB_DEVICE_URL}" MEDIA_DIR="${MEDIA_DIR}" python3 - <<'PY'
+import json, os, urllib.parse
+meta = json.load(open(os.path.join(os.environ["MEDIA_DIR"], "meta.json")))
+params = {
+    "url": os.environ["VIDEO_DEVICE_URL"],
+    "altUrl": meta.get("alt_url", ""),
+    "title": meta.get("title", "AniList Preview"),
+    "poster": meta.get("poster", ""),
+    "backdrop": meta.get("backdrop", ""),
+    "season": "1",
+    "episode": "1",
+    "episodes": str(meta.get("episodes", 12)),
+    "epTitle": "Official Trailer Preview",
+}
+if os.environ.get("SUB_DEVICE_URL"):
+    params["subtitle"] = os.environ["SUB_DEVICE_URL"]
+print("aperture://debug-play?" + urllib.parse.urlencode(params))
+PY
+)
+
+echo "Launching TV player with AniList media: ${DEEP_LINK}"
+
+mkdir -p "${OUT_DIR}"
+cp "${MEDIA_DIR}/meta.json" "${OUT_DIR}/media-meta.json" || true
+
+# Launch directly into PlayerScreen via debug-only deep link
+adb logcat -c
+adb shell am start -W -n "${PKG}/.MainActivity" -a android.intent.action.VIEW -d "${DEEP_LINK}"
+
+export TV_MODE=1
+export RECORD_VIDEO="${RECORD_VIDEO:-1}"
+
+DEFAULT_PLAYER_STEPS="wait:7|shot:01-player-open|wait:5|shot:02-player-clean-playback|dpad:up|wait:1|shot:03-wake-center-focus|dpad:down|wait:1|shot:04-after-down-1|dpad:down|wait:1|shot:05-after-down-2|dpad:right|wait:1|shot:06-after-right|dpad:up|wait:1|shot:07-after-up|dpad:right|wait:1|shot:08-after-up-right|dpad:center|wait:1|shot:09-panel-opened|dpad:back|wait:1|key:165|wait:1|shot:10-info-panel|dpad:back|wait:1|key:82|wait:1|shot:11-controls-panel|dpad:back|wait:1|shot:12-final-state"
+STEPS="${USER_STEPS:-$DEFAULT_PLAYER_STEPS}"
+
+python3 - "${OUT_DIR}" "${STEPS}" <<'PY'
+import importlib.util, os, sys, time
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("cap", ".github/scripts/capture_screens.py")
+cap = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cap)
+
+out_dir = Path(sys.argv[1])
+out_dir.mkdir(parents=True, exist_ok=True)
+steps = cap.expand_steps(sys.argv[2])
+record_video = os.environ.get("RECORD_VIDEO", "1").lower() in ("1", "true", "yes")
+focus_lines = []
+
+rec_proc, rec_path = (None, "")
+if record_video:
+    try:
+        rec_proc, rec_path = cap.start_screenrecord()
+    except Exception as exc:
+        print(f"::warning::screenrecord failed to start: {exc}", flush=True)
+
+try:
+    for step in steps:
+        print("step", step, flush=True)
+        cap.run_step(step, out_dir, True, focus_lines)
+finally:
+    if record_video:
+        cap.stop_screenrecord(rec_proc, rec_path, out_dir)
+
+if focus_lines:
+    (out_dir / "focus-report.txt").write_text("\n".join(focus_lines) + "\n", encoding="utf-8")
+
+(out_dir / "logcat.txt").write_text(cap.adb("logcat", "-d", "-v", "time", "*:W"), encoding="utf-8")
+crash_log = cap.adb("logcat", "-d", "-b", "crash")
+if crash_log.strip():
+    (out_dir / "crash.txt").write_text(crash_log, encoding="utf-8")
+if "FATAL EXCEPTION" in crash_log:
+    raise SystemExit("the app crashed during TV player check, see crash.txt and logcat.txt")
+PY

@@ -1,0 +1,125 @@
+name: TV Player Check (AniList Trailer)
+
+# Fetches AniList anime metadata/trailer, installs TV debug APK on an Android TV 1080p emulator,
+# launches the real Aperture player, exercises D-pad focus & floating option panels, and uploads
+# PNG screenshots, focus XML dumps, walkthrough.mp4 video, and logcat.
+on:
+  workflow_dispatch:
+    inputs:
+      anilist_id:
+        description: AniList anime ID for metadata/trailer (default 154587 = Frieren)
+        required: false
+        default: "154587"
+      use_anilist_trailer:
+        description: Try downloading the AniList YouTube trailer via yt-dlp (falls back to HTTPS sample)
+        type: boolean
+        default: true
+      video_url:
+        description: Optional direct HTTPS MP4/HLS URL override
+        required: false
+        default: ""
+      steps:
+        description: Optional custom capture steps separated by "|"
+        required: false
+        default: ""
+      record_video:
+        description: Record walkthrough.mp4 via adb screenrecord
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tv-player-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-tv-player:
+    name: Check TV Player Playback & UI
+    runs-on: blacksmith-16vcpu-ubuntu-2404
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: useblacksmith/checkout@v1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Fetch AniList anime metadata & trailer
+        env:
+          ANILIST_ID: ${{ inputs.anilist_id }}
+          USE_ANILIST_TRAILER: ${{ inputs.use_anilist_trailer && '1' || '0' }}
+          VIDEO_URL: ${{ inputs.video_url }}
+        run: |
+          if [ "${USE_ANILIST_TRAILER}" = "1" ]; then
+            python3 -m pip install --quiet --break-system-packages yt-dlp || true
+          fi
+          python3 .github/scripts/fetch_anilist_test_media.py tv-player-media
+
+      - name: Restore google-services.json
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+              echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+            elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            else
+              echo "::error::Missing app/google-services.json."
+              exit 1
+            fi
+          fi
+
+      - name: Generate temporary debug.keystore
+        run: |
+          [ -f debug.keystore ] || keytool -genkeypair -keystore debug.keystore \
+            -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Build TV debug APK & run unit tests
+        env:
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+        run: |
+          chmod +x gradlew .github/scripts/run_tv_player_check.sh
+          bash ./gradlew :app:testTvDebugUnitTest assembleTvDebug --console=plain
+          mkdir -p apk-out && cp app/build/outputs/apk/tv/debug/*.apk apk-out/app-debug.apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run TV player check on Android TV emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          USER_STEPS: ${{ inputs.steps }}
+          RECORD_VIDEO: ${{ inputs.record_video && '1' || '0' }}
+          MEDIA_DIR: tv-player-media
+          OUT_DIR: screenshots
+        with:
+          api-level: 34
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio
+          script: bash .github/scripts/run_tv_player_check.sh
+
+      - name: Upload TV player screenshots, video & logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tv-player-check
+          path: screenshots/
+          if-no-files-found: warn
