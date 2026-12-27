@@ -158,7 +158,7 @@ jobs:
           arch: ${{ steps.sysimg.outputs.arch }}
           profile: ${{ (inputs.mode == 'tv-player' || inputs.device == 'tv') && 'tv_1080p' || inputs.device == 'tablet' && 'pixel_tablet' || 'pixel_7' }}
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio
+          emulator-options: -no-window -gpu swiftshader_indirect -memory 3072 -no-snapshot -no-boot-anim -noaudio
           script: bash .github/scripts/run_capture.sh
 
       - name: Upload screenshots

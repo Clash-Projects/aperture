@@ -15,8 +15,9 @@ from pathlib import Path
 
 ANILIST_GQL_URL = "https://graphql.anilist.co"
 DEFAULT_ANILIST_ID = 154587  # Frieren: Beyond Journey's End
-FALLBACK_MP4_URL = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
-FALLBACK_HLS_URL = "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"
+# Use baseline 512x288 & 848x480 HLS variants so headless SwiftShader TV emulator decodes cleanly without OOM/crashes.
+FALLBACK_MP4_URL = "https://test-streams.mux.dev/x36xhzz/url_4/193039199_mp4_h264_aac_7.m3u8"
+FALLBACK_HLS_URL = "https://test-streams.mux.dev/x36xhzz/url_6/193039199_mp4_h264_aac_hq_7.m3u8"
 
 QUERY = """
 query ($id: Int) {

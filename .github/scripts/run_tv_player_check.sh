@@ -60,7 +60,7 @@ adb shell "am start -W -n '${PKG}/.MainActivity' -a android.intent.action.VIEW -
 export TV_MODE=1
 export RECORD_VIDEO="${RECORD_VIDEO:-1}"
 
-DEFAULT_PLAYER_STEPS="wait:7|shot:01-player-playing|dpad:center|wait:0.5|dpad:center|wait:1|shot:02-paused-center-focus|dpad:down|wait:0.8|shot:03-after-down-1|dpad:right|wait:0.8|shot:04-after-right|dpad:right|wait:0.8|shot:05-after-right-2|dpad:center|wait:0.8|shot:06-top-right-panel|dpad:back|wait:0.8|dpad:down|wait:0.8|shot:07-seekbar-focus|dpad:down|wait:0.8|shot:08-bottom-left-1|dpad:right|wait:0.8|shot:09-bottom-left-2|dpad:right|wait:0.8|shot:10-bottom-left-3|dpad:center|wait:1|shot:11-episodes-panel|dpad:back|wait:0.8|key:165|wait:0.8|shot:12-info-panel|dpad:back|wait:0.8|key:82|wait:0.8|shot:13-controls-panel|dpad:back|wait:0.8|shot:14-back-to-controls"
+DEFAULT_PLAYER_STEPS="wait:4|shot:01-player-controls-open|dpad:center|wait:0.8|shot:02-paused-center-glow|dpad:down|wait:0.8|shot:03-after-down-1|dpad:right|wait:0.8|shot:04-after-right|dpad:right|wait:0.8|shot:05-after-right-2|dpad:center|wait:0.8|shot:06-top-right-panel|dpad:back|wait:0.8|dpad:down|wait:0.8|shot:07-seekbar-glow|dpad:down|wait:0.8|shot:08-bottom-left-1|dpad:right|wait:0.8|shot:09-bottom-left-2|dpad:right|wait:0.8|shot:10-bottom-left-3|dpad:center|wait:1|shot:11-episodes-panel|dpad:back|wait:0.8|key:165|wait:0.8|shot:12-info-panel|dpad:back|wait:0.8|key:82|wait:0.8|shot:13-controls-panel|dpad:back|wait:0.8|dpad:up|wait:0.5|dpad:center|wait:2|shot:14-resume-playback"
 STEPS="${USER_STEPS:-$DEFAULT_PLAYER_STEPS}"
 
 python3 - "${OUT_DIR}" "${STEPS}" <<'PY'
