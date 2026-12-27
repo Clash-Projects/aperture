@@ -52,9 +52,14 @@ echo "Launching TV player with AniList media: ${DEEP_LINK}"
 mkdir -p "${OUT_DIR}"
 cp "${MEDIA_DIR}/meta.json" "${OUT_DIR}/media-meta.json" || true
 
+# Stream logcat live to disk so we keep every line even if the emulator crashes mid-run.
+adb logcat -c
+adb logcat -v time "*:W" > "${OUT_DIR}/logcat-live.txt" 2>&1 &
+LOGCAT_PID=$!
+trap 'kill "${LOGCAT_PID}" 2>/dev/null || true' EXIT
+
 # Launch directly into PlayerScreen via debug-only deep link.
 # Quote the URI inside the remote shell string so '&' query separators are NOT interpreted by /system/bin/sh.
-adb logcat -c
 adb shell "am start -W -n '${PKG}/.MainActivity' -a android.intent.action.VIEW -d '${DEEP_LINK}'"
 
 export TV_MODE=1
