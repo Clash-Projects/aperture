@@ -173,7 +173,7 @@ fun TvPlayerOptionsOverlay(
                             .fillMaxHeight()
                             .padding(18.dp)
                             .clip(RoundedCornerShape(20.dp))
-                            .background(Color(0xE6101218))
+                            .background(Color(0xF20D0F15))
                             .padding(18.dp)
                             .testTag("tv_options_panel_${tab.name.lowercase()}"),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
