@@ -872,6 +872,9 @@ fun addonContentCategoriesFor(category: com.aperture.app.domain.model.MediaCateg
  */
 fun Set<AddonContentCategory>.primaryCategory(): AddonContentCategory? {
     if (isEmpty()) return null
+    if (AddonContentCategory.SPORTS in this) {
+        return AddonContentCategory.SPORTS
+    }
     if (AddonContentCategory.MOVIES_TV in this) {
         return AddonContentCategory.MOVIES_TV
     }
