@@ -1292,6 +1292,9 @@ class AddonRepository @Inject constructor(
         }
 
         val cleanLang = preferredLanguage.trim().lowercase(Locale.ROOT)
+        var lastInstalled: InstalledAddon? = null
+        var lastError: Throwable? = null
+
         val (cs3Entries, remainingChosen) = chosenProviders.partition { prov ->
             val cleanUrl = prov.sourceUrl.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
             (cleanUrl.endsWith(".cs3") || prov.format.equals("cs3", ignoreCase = true)) && prov.sourceUrl.isNotBlank()
@@ -1313,9 +1316,6 @@ class AddonRepository @Inject constructor(
             val cleanUrl = prov.sourceUrl.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
             cleanUrl.endsWith(".json") && prov.sourceUrl.isNotBlank()
         }
-
-        var lastInstalled: InstalledAddon? = null
-        var lastError: Throwable? = null
 
         for (entry in manifestEntries) {
             val installRes = installFromUrl(
