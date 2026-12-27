@@ -254,6 +254,9 @@ data class NativeStream(
     val format: String = "MP4",
     val referer: String = "",
     val headers: Map<String, String> = emptyMap(),
+    val mimeType: String = "",
+    val container: String = "",
+    val isLive: Boolean = false,
 )
 
 data class NativeSubtitle(

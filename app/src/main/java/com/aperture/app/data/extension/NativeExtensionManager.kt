@@ -375,6 +375,9 @@ class NativeExtensionManager @Inject constructor(
                 providerId = providerKey,
                 providerName = providerLabel,
                 headers = s.headers,
+                container = s.container,
+                mimeType = s.mimeType,
+                kind = if (s.isLive) "live" else "",
             )
         }.distinctBy { "${it.url}|${it.resolution}|${it.headers.hashCode()}" }
             .sortedWith(compareByDescending<StreamSource> { it.resolution }.thenBy { it.format })
@@ -492,7 +495,7 @@ class NativeExtensionManager @Inject constructor(
 
     companion object {
         private const val TAG = "NativeExtensionManager"
-        const val DEFAULT_TIMEOUT_MS = 18_000L
+        const val DEFAULT_TIMEOUT_MS = 25_000L
 
         fun buildExtensionId(addonId: String, providerId: String): String =
             if (providerId.isBlank() || providerId == addonId) {

@@ -1316,7 +1316,7 @@ class AddonBrowserViewModel @Inject constructor(
                     ?: categories.primaryCategory()
                 val targetCategories = targetPrimary?.let(::setOf) ?: categories
                 val isMangaTarget = targetPrimary == AddonContentCategory.MANGA
-                val isSportsOnly = targetPrimary == AddonContentCategory.SPORTS
+                val isSportsOnly = targetPrimary == AddonContentCategory.SPORTS || targetPrimary == AddonContentCategory.LIVE
 
                 // Strict isolation: when the active JS provider has its own catalog, never fall back
                 // to a different provider or another addon if it fails or returns empty.
@@ -1387,7 +1387,7 @@ class AddonBrowserViewModel @Inject constructor(
                     fmt in setOf("cs3", "apk", "mangayomi", "legado")
                 }
                 val isAnimeFocused = targetPrimary == AddonContentCategory.ANIME
-                if (isAnimeFocused || (targetPrimary != AddonContentCategory.SPORTS && targetPrimary != AddonContentCategory.MOVIES_TV && hasAnyNonJsDescriptors && jsHomeError == null)) {
+                if (isAnimeFocused || (targetPrimary != AddonContentCategory.SPORTS && targetPrimary != AddonContentCategory.LIVE && targetPrimary != AddonContentCategory.MOVIES_TV && hasAnyNonJsDescriptors && jsHomeError == null)) {
                     val fallbackType = if (isMangaTarget) AniListMediaType.MANGA else AniListMediaType.ANIME
                     val feed = aniListMetadataClient.fetchHomeFeed(
                         mediaType = fallbackType,
@@ -3555,7 +3555,7 @@ class AddonBrowserViewModel @Inject constructor(
                 null
             }
             val targetCategories = strictTargetCategoriesFor(activeManifest, item.category, activeJsProvForSources)
-            val isSportsItem = AddonContentCategory.SPORTS in targetCategories
+            val isSportsItem = AddonContentCategory.SPORTS in targetCategories || AddonContentCategory.LIVE in targetCategories
             val results = mutableListOf<ProviderResolutionResult>()
 
             // 0. Active JS or native CS3 provider episode stream: strictly isolated, never falls back to other addons/providers.

@@ -153,13 +153,23 @@ enum class AddonContentCategory(
         key = "sports",
         label = "Sports",
         shortLabel = "Sports",
-        description = "Live matches, highlights, replays & sports channels",
+        description = "Matches, highlights, replays & sports channels",
+    ),
+    LIVE(
+        key = "live",
+        label = "Live",
+        shortLabel = "Live",
+        description = "Live TV, streams, channels & broadcasts",
     );
 
     companion object {
+        private val LIVE_TOKENS = setOf(
+            "live", "livetv", "live_tv", "live-tv", "livestream", "live_stream",
+            "iptv", "m3u", "m3u8", "channel", "channels", "tvchannel", "broadcast", "stream",
+        )
+
         private val SPORTS_TOKENS = setOf(
-            "sport", "sports", "live", "livetv", "live_tv", "live-tv",
-            "iptv", "m3u", "m3u8", "channel", "channels",
+            "sport", "sports",
             "match", "matches", "highlight", "highlights", "replay", "replays",
             "football", "soccer", "cricket", "basketball", "nba", "nfl",
             "mlb", "f1", "formula1", "ufc", "mma", "boxing", "tennis", "wwe",
@@ -176,6 +186,8 @@ enum class AddonContentCategory(
             types.forEach { raw ->
                 val t = raw.trim().lowercase(Locale.ROOT)
                 when {
+                    t in LIVE_TOKENS ->
+                        result.add(LIVE)
                     t in SPORTS_TOKENS ->
                         result.add(SPORTS)
                     t in setOf("movie", "movies", "series", "tv", "tvseries", "tvshow", "tvshows", "show", "kdrama", "asian", "asiandrama", "documentary", "documentaries", "cartoon", "torrent", "others") ->
@@ -190,14 +202,18 @@ enum class AddonContentCategory(
             }
             if (result.isEmpty()) {
                 val combined = "$id $name $description".lowercase(Locale.ROOT)
-                if (combined.contains("sport") || combined.contains("iptv") ||
-                    combined.contains("highlight") || combined.contains("replay") ||
-                    combined.contains("football") || combined.contains("soccer") ||
-                    combined.contains("cricket") || combined.contains("nba") ||
-                    combined.contains("nfl") || combined.contains("f1") ||
-                    combined.contains("ufc") || combined.contains("boxing") ||
-                    combined.contains("live tv") || combined.contains("live stream") ||
-                    combined.contains(".m3u")
+                if (combined.contains("live tv") || combined.contains("live stream") ||
+                    combined.contains("livestream") || combined.contains("iptv") ||
+                    combined.contains(".m3u") || Regex("\\blive\\b").containsMatchIn(combined)
+                ) {
+                    result.add(LIVE)
+                }
+                if (combined.contains("sport") || combined.contains("highlight") ||
+                    combined.contains("replay") || combined.contains("football") ||
+                    combined.contains("soccer") || combined.contains("cricket") ||
+                    combined.contains("nba") || combined.contains("nfl") ||
+                    combined.contains("f1") || combined.contains("ufc") ||
+                    combined.contains("boxing")
                 ) {
                     result.add(SPORTS)
                 }
@@ -872,6 +888,9 @@ fun addonContentCategoriesFor(category: com.aperture.app.domain.model.MediaCateg
  */
 fun Set<AddonContentCategory>.primaryCategory(): AddonContentCategory? {
     if (isEmpty()) return null
+    if (AddonContentCategory.LIVE in this) {
+        return AddonContentCategory.LIVE
+    }
     if (AddonContentCategory.SPORTS in this) {
         return AddonContentCategory.SPORTS
     }
@@ -985,6 +1004,7 @@ object AddonCapabilityValidator {
             AddonContentCategory.MANGA -> ct != "manga"
             AddonContentCategory.NOVELS -> ct != "novel"
             AddonContentCategory.SPORTS -> ct != "sports" && AddonContentCategory.SPORTS !in manifest.supportedCategories()
+            AddonContentCategory.LIVE -> ct != "live" && ct != "sports" && AddonContentCategory.LIVE !in manifest.supportedCategories()
             AddonContentCategory.ANIME,
             AddonContentCategory.MOVIES_TV,
             -> ct == "manga" || ct == "novel"

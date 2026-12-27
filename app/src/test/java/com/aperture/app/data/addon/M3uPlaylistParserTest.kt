@@ -131,16 +131,20 @@ class M3uPlaylistParserTest {
     @Test
     fun addonContentCategory_classifiesSportsAndPreservesOtherCategories() {
         assertEquals(
-            setOf(AddonContentCategory.SPORTS),
+            setOf(AddonContentCategory.SPORTS, AddonContentCategory.LIVE),
             AddonContentCategory.fromRawTypes(listOf("sports", "live", "highlights")),
         )
         assertEquals(
-            setOf(AddonContentCategory.MOVIES_TV, AddonContentCategory.SPORTS),
+            setOf(AddonContentCategory.MOVIES_TV, AddonContentCategory.LIVE),
             AddonContentCategory.fromRawTypes(listOf("movie", "series", "iptv")),
         )
         assertEquals(
-            setOf(AddonContentCategory.SPORTS),
+            setOf(AddonContentCategory.LIVE, AddonContentCategory.SPORTS),
             AddonContentCategory.fromRawTypes(emptyList(), name = "Global Football IPTV"),
+        )
+        assertEquals(
+            AddonContentCategory.LIVE,
+            AddonContentCategory.fromRawTypes(listOf("live")).primaryCategory(),
         )
         assertEquals(
             setOf(AddonContentCategory.ANIME),

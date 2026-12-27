@@ -38,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -730,7 +731,8 @@ private fun EmptyCategoryCard(category: AddonContentCategory) {
                 AddonContentCategory.ANIME -> "Pick AniList above or connect your own anime addon below."
                 AddonContentCategory.MANGA -> "Pick AniList above or connect a manga extension below."
                 AddonContentCategory.NOVELS -> "Connect a novel addon by URL or import a file below."
-                AddonContentCategory.SPORTS -> "Add an M3U/M3U8 playlist, Stremio, or JS sports addon to watch live matches."
+                AddonContentCategory.SPORTS -> "Add an M3U/M3U8 playlist, Stremio, or JS sports addon to watch matches."
+                AddonContentCategory.LIVE -> "Add a CloudStream, M3U/M3U8, IPTV, or Stremio live addon to watch live streams."
             },
             style = MaterialTheme.typography.bodySmall,
             color = ApertureColors.TextSecondary,
@@ -1244,8 +1246,9 @@ internal fun HomeQuickAddAddonSheet(
 
 private fun iconForCategory(category: AddonContentCategory): ImageVector = when (category) {
     AddonContentCategory.MOVIES_TV -> Icons.Rounded.Movie
-    AddonContentCategory.ANIME -> Icons.Rounded.LiveTv
+    AddonContentCategory.ANIME -> Icons.Rounded.AutoAwesome
     AddonContentCategory.MANGA -> Icons.AutoMirrored.Rounded.MenuBook
     AddonContentCategory.NOVELS -> Icons.Rounded.Book
     AddonContentCategory.SPORTS -> Icons.Rounded.SportsSoccer
+    AddonContentCategory.LIVE -> Icons.Rounded.LiveTv
 }

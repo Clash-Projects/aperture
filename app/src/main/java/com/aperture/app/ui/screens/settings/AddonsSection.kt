@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -577,8 +578,8 @@ private fun CategorySelectorBar(
     onSelectCategory: (AddonContentCategory) -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val showIcons = maxWidth >= 520.dp
-        val useScroll = maxWidth < 420.dp
+        val showIcons = maxWidth >= 560.dp
+        val useScroll = maxWidth < 480.dp
         GlassPanel(shape = RoundedCornerShape(16.dp)) {
             Row(
                 modifier = Modifier
@@ -639,6 +640,7 @@ private fun categoryTabLabel(category: AddonContentCategory): String = when (cat
     AddonContentCategory.MANGA -> "Manga"
     AddonContentCategory.NOVELS -> "Novel"
     AddonContentCategory.SPORTS -> "Sports"
+    AddonContentCategory.LIVE -> "Live"
 }
 
 @Composable
@@ -1436,6 +1438,7 @@ private fun ExtensionTestingWorkspaceContent(
                 AddonContentCategory.MANGA -> "Chainsaw Man"
                 AddonContentCategory.NOVELS -> "Solo Leveling"
                 AddonContentCategory.SPORTS -> "Live"
+                AddonContentCategory.LIVE -> "Live"
             },
         )
     }
@@ -2485,6 +2488,7 @@ private fun categoryIcon(category: AddonContentCategory): ImageVector = when (ca
     AddonContentCategory.MANGA -> Icons.Rounded.MenuBook
     AddonContentCategory.NOVELS -> Icons.Rounded.Book
     AddonContentCategory.SPORTS -> Icons.Rounded.SportsSoccer
+    AddonContentCategory.LIVE -> Icons.Rounded.LiveTv
 }
 
 private fun languageChipText(rawCode: String): String {

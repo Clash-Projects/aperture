@@ -324,6 +324,8 @@ internal class LoadedCloudStreamPlugin(
     override val hasMainPage: Boolean get() = mainApi.hasMainPage
     override val supportedTypes: Set<String> get() = mainApi.supportedTypes.map { it.name.lowercase(Locale.ROOT) }.toSet()
 
+    private val liveDataUrls = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
     private fun execContext() = ExtensionRuntimeContextHolder.asCoroutineContext(networkClient, sink, pluginContext)
 
     override suspend fun getHomePage(timeoutMs: Long): Result<List<NativeHomeSection>> =
@@ -435,60 +437,78 @@ internal class LoadedCloudStreamPlugin(
             runCatching {
                 val streams = java.util.Collections.synchronizedList(mutableListOf<NativeStream>())
                 val subtitles = java.util.Collections.synchronizedList(mutableListOf<NativeSubtitle>())
+                val isLiveLink = liveDataUrls.contains(data) ||
+                    (mainApi.supportedTypes.size == 1 && TvType.Live in mainApi.supportedTypes)
 
-                val handled = withTimeoutOrNull(timeoutMs) {
+                val subCollector: (SubtitleFile) -> Unit = { sub: SubtitleFile ->
+                    val cleanUrl = normalizeStreamUrl(sub.url)
+                    if (cleanUrl.isNotEmpty() && !isBlockedUrl(cleanUrl)) {
+                        val mergedHeaders = mergeHeadersWithCookies(cleanUrl, "", sub.headers.orEmpty())
+                        subtitles.add(
+                            NativeSubtitle(
+                                lang = sub.lang.ifBlank { "Unknown" },
+                                url = cleanUrl,
+                                headers = mergedHeaders,
+                            ),
+                        )
+                    }
+                }
+                val linkCollector: (ExtractorLink) -> Unit = { link: ExtractorLink ->
+                    val cleanUrl = normalizeStreamUrl(link.url)
+                    if (cleanUrl.isNotEmpty() && !isBlockedUrl(cleanUrl)) {
+                        val (format, mimeType, container) = classifyStream(cleanUrl, link.type)
+                        val mergedHeaders = mergeHeadersWithCookies(
+                            url = cleanUrl,
+                            referer = link.referer,
+                            explicitHeaders = link.headers,
+                        )
+                        streams.add(
+                            NativeStream(
+                                source = link.source.ifBlank { name },
+                                name = link.name.ifBlank { link.source.ifBlank { name } },
+                                url = cleanUrl,
+                                quality = link.quality,
+                                format = format,
+                                referer = link.referer,
+                                headers = mergedHeaders,
+                                mimeType = mimeType,
+                                container = container,
+                                isLive = isLiveLink,
+                            ),
+                        )
+                    }
+                }
+
+                var handled = withTimeoutOrNull(timeoutMs) {
                     mainApi.loadLinks(
                         data = data,
                         isCasting = false,
-                        subtitleCallback = { sub: SubtitleFile ->
-                            val cleanUrl = sub.url.trim()
-                            if (cleanUrl.isNotEmpty() && !isBlockedUrl(cleanUrl)) {
-                                val mergedHeaders = mergeHeadersWithCookies(cleanUrl, "", sub.headers.orEmpty())
-                                subtitles.add(
-                                    NativeSubtitle(
-                                        lang = sub.lang.ifBlank { "Unknown" },
-                                        url = cleanUrl,
-                                        headers = mergedHeaders,
-                                    ),
-                                )
-                            }
-                        },
-                        callback = { link: ExtractorLink ->
-                            val cleanUrl = link.url.trim()
-                            if (cleanUrl.isNotEmpty() && !isBlockedUrl(cleanUrl)) {
-                                val format = when (link.type) {
-                                    ExtractorLinkType.M3U8 -> "HLS"
-                                    ExtractorLinkType.DASH -> "DASH"
-                                    ExtractorLinkType.MAGNET -> "MAGNET"
-                                    ExtractorLinkType.TORRENT -> "TORRENT"
-                                    ExtractorLinkType.VIDEO -> when {
-                                        cleanUrl.contains(".m3u8", true) -> "HLS"
-                                        cleanUrl.contains(".mpd", true) -> "DASH"
-                                        cleanUrl.contains(".mkv", true) -> "MKV"
-                                        cleanUrl.contains(".webm", true) -> "WEBM"
-                                        else -> "MP4"
-                                    }
-                                }
-                                val mergedHeaders = mergeHeadersWithCookies(
-                                    url = cleanUrl,
-                                    referer = link.referer,
-                                    explicitHeaders = link.headers,
-                                )
-                                streams.add(
-                                    NativeStream(
-                                        source = link.source.ifBlank { name },
-                                        name = link.name.ifBlank { link.source.ifBlank { name } },
-                                        url = cleanUrl,
-                                        quality = link.quality,
-                                        format = format,
-                                        referer = link.referer,
-                                        headers = mergedHeaders,
-                                    ),
-                                )
-                            }
-                        },
+                        subtitleCallback = subCollector,
+                        callback = linkCollector,
                     )
                 } ?: false
+
+                if (streams.isEmpty()) {
+                    val normalizedData = normalizeStreamUrl(data)
+                    if (normalizedData.isNotEmpty() && !isBlockedUrl(normalizedData)) {
+                        val extracted = withTimeoutOrNull(timeoutMs / 2) {
+                            runCatching {
+                                com.lagradost.cloudstream3.utils.loadExtractor(
+                                    url = normalizedData,
+                                    referer = mainApi.mainUrl.takeIf { it.startsWith("http", true) },
+                                    subtitleCallback = subCollector,
+                                    callback = linkCollector,
+                                )
+                            }.getOrDefault(false)
+                        } ?: false
+                        if (extracted) handled = true
+                    }
+                }
+
+                appLogger.i(
+                    TAG,
+                    "loadLinks done for $name: handled=$handled, streams=${streams.size}, subtitles=${subtitles.size}, live=$isLiveLink",
+                )
 
                 NativeLinksResult(
                     streams = streams.distinctBy { "${it.url}|${it.quality}|${it.headers.hashCode()}" },
@@ -505,15 +525,57 @@ internal class LoadedCloudStreamPlugin(
             runCatching { plugin.beforeUnload(pluginContext) }
         }
         CloudStreamApp.clearExtensionStore(extensionId)
+        liveDataUrls.clear()
         sink.clear()
         networkClient.clearCookies()
     }
 
-    private fun isBlockedUrl(rawUrl: String): Boolean {
-        if (!rawUrl.startsWith("http://", true) && !rawUrl.startsWith("https://", true) && !rawUrl.startsWith("magnet:", true)) {
-            return true
+    private fun normalizeStreamUrl(rawUrl: String): String {
+        val clean = rawUrl.trim()
+        return if (clean.startsWith("//")) "https:$clean" else clean
+    }
+
+    private fun classifyStream(url: String, type: ExtractorLinkType): Triple<String, String, String> {
+        val lower = url.lowercase(Locale.ROOT)
+        return when {
+            type == ExtractorLinkType.MAGNET || lower.startsWith("magnet:") ->
+                Triple("MAGNET", "", "magnet")
+            type == ExtractorLinkType.TORRENT || lower.substringBefore('?').endsWith(".torrent") ->
+                Triple("TORRENT", "application/x-bittorrent", "torrent")
+            type == ExtractorLinkType.M3U8 || lower.contains(".m3u8") ||
+                lower.contains("/hls/") || lower.contains("format=m3u8") ->
+                Triple("HLS", "application/x-mpegURL", "hls")
+            type == ExtractorLinkType.DASH || lower.contains(".mpd") ||
+                lower.contains("/dash/") || lower.contains("format=mpd") ->
+                Triple("DASH", "application/dash+xml", "dash")
+            lower.substringBefore('?').endsWith(".mkv") ->
+                Triple("MKV", "video/x-matroska", "mkv")
+            lower.substringBefore('?').endsWith(".webm") ->
+                Triple("WEBM", "video/webm", "webm")
+            lower.substringBefore('?').endsWith(".ts") ->
+                Triple("TS", "video/mp2t", "ts")
+            lower.substringBefore('?').endsWith(".flv") ->
+                Triple("FLV", "video/x-flv", "flv")
+            lower.substringBefore('?').endsWith(".mov") ->
+                Triple("MOV", "video/quicktime", "mov")
+            lower.startsWith("rtsp://") ->
+                Triple("RTSP", "application/x-rtsp", "rtsp")
+            lower.startsWith("rtmp://") ->
+                Triple("RTMP", "", "rtmp")
+            else ->
+                Triple("MP4", "video/mp4", "mp4")
         }
-        if (rawUrl.startsWith("http", true)) {
+    }
+
+    private fun isBlockedUrl(rawUrl: String): Boolean {
+        val lower = rawUrl.lowercase(Locale.ROOT)
+        val allowedScheme = lower.startsWith("http://") ||
+            lower.startsWith("https://") ||
+            lower.startsWith("magnet:") ||
+            lower.startsWith("rtsp://") ||
+            lower.startsWith("rtmp://")
+        if (!allowedScheme) return true
+        if (!lower.startsWith("magnet:")) {
             val host = runCatching { java.net.URI(rawUrl).host.orEmpty() }.getOrDefault("")
             if (NativeExtensionSecurityGuard.isPrivateOrRestrictedHost(host)) return true
         }
@@ -578,7 +640,10 @@ internal class LoadedCloudStreamPlugin(
         }
         val dataUrl = when (this) {
             is MovieLoadResponse -> dataUrl
-            is LiveStreamLoadResponse -> dataUrl
+            is LiveStreamLoadResponse -> {
+                if (dataUrl.isNotBlank()) liveDataUrls.add(dataUrl)
+                dataUrl
+            }
             else -> ""
         }
         val byLanguage = linkedMapOf<String, List<NativeEpisode>>()
