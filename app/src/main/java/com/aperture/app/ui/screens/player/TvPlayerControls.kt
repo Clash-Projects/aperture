@@ -763,7 +763,6 @@ fun TvPlayerBottomDock(
                         ((maxWidth.toPx() - thumbSize.toPx()).coerceAtLeast(0f) * posFraction).toInt()
                     }
                     Box(
-                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .offset { IntOffset(x = thumbOffsetPx, y = 0) }
                             .size(thumbSize)
