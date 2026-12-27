@@ -102,6 +102,7 @@ import com.aperture.app.data.addon.AddonEcosystem
 import com.aperture.app.data.addon.AddonHubConfig
 import com.aperture.app.data.addon.AddonProviderEntry
 import com.aperture.app.data.addon.InstalledAddon
+import com.aperture.app.data.addon.primaryCategory
 import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.ui.components.ApertureChip
 import com.aperture.app.ui.components.LocalIsTv
@@ -151,7 +152,7 @@ internal fun CatalogSwitcherSheet(
 
     val addonsByCategory = remember(installedAddons) {
         AddonContentCategory.entries.associateWith { cat ->
-            installedAddons.filter { cat in it.manifest.supportedCategories() }
+            installedAddons.filter { it.manifest.primaryCategory() == cat }
         }
     }
     val activeSubtitle = remember(homeCatalogMode, activeHomeAddonId, installedAddons) {

@@ -132,6 +132,7 @@ import com.aperture.app.data.addon.AddonTestResult
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.SavedAddonRepository
 import com.aperture.app.data.addon.TvTransferState
+import com.aperture.app.data.addon.primaryCategory
 import com.aperture.app.data.addon.resolvedContentType
 import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.addon.supportedLanguages
@@ -687,7 +688,7 @@ private fun ExtensionsWorkspaceContent(
     }
 
     val categoryAddons = remember(allAddons, category) {
-        allAddons.filter { category in it.manifest.supportedCategories() }
+        allAddons.filter { it.manifest.primaryCategory() == category }
     }
 
     val installedKeys = remember(allAddons) {
@@ -722,7 +723,7 @@ private fun ExtensionsWorkspaceContent(
                     val urlMatch = prov.sourceUrl.isNotBlank() && normUrl(prov.sourceUrl) in installedUrls
                     val nameMatch = normName(prov.name).let { it.isNotEmpty() && it in installedNames }
                     !idMatch && !urlMatch && !nameMatch &&
-                        category in prov.supportedCategories(repo.manifest)
+                        prov.primaryCategory(repo.manifest) == category
                 }
                 .map { prov -> AvailableRepoProvider(repo = repo, provider = prov) }
         }

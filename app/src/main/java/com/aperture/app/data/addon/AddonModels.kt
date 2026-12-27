@@ -178,7 +178,7 @@ enum class AddonContentCategory(
                 when {
                     t in SPORTS_TOKENS ->
                         result.add(SPORTS)
-                    t in setOf("movie", "movies", "series", "tv", "tvseries", "tvshow", "tvshows", "show", "kdrama", "asian", "documentary") ->
+                    t in setOf("movie", "movies", "series", "tv", "tvseries", "tvshow", "tvshows", "show", "kdrama", "asian", "asiandrama", "documentary", "documentaries", "cartoon", "torrent", "others") ->
                         result.add(MOVIES_TV)
                     t in setOf("anime", "ova", "ona", "donghua") ->
                         result.add(ANIME)
@@ -872,7 +872,7 @@ fun addonContentCategoriesFor(category: com.aperture.app.domain.model.MediaCateg
  */
 fun Set<AddonContentCategory>.primaryCategory(): AddonContentCategory? {
     if (isEmpty()) return null
-    if (AddonContentCategory.MOVIES_TV in this && AddonContentCategory.ANIME in this) {
+    if (AddonContentCategory.MOVIES_TV in this) {
         return AddonContentCategory.MOVIES_TV
     }
     return first()
