@@ -378,6 +378,7 @@ class NativeExtensionManager @Inject constructor(
                 container = s.container,
                 mimeType = s.mimeType,
                 kind = if (s.isLive) "live" else "",
+                clearKeys = s.clearKeys,
             )
         }.distinctBy { "${it.url}|${it.resolution}|${it.headers.hashCode()}" }
             .sortedWith(compareByDescending<StreamSource> { it.resolution }.thenBy { it.format })

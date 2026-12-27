@@ -96,8 +96,9 @@ suspend fun loadExtractor(
 
     val registered = ExtensionRuntimeContextHolder.currentSink()?.extractorApis.orEmpty()
     // Iterate in reverse order so newly registered ExtractorApis take priority.
-    for (index in registered.lastIndex downTo 0) {
-        val extractor = registered[index]
+    val candidates = com.lagradost.cloudstream3.extractors.builtInCompatExtractors + registered
+    for (index in candidates.lastIndex downTo 0) {
+        val extractor = candidates[index]
         val host = extractor.mainUrl.lowercase(Locale.ROOT).replace(schemaStripRegex, "").trimEnd('/')
         if (host.isNotEmpty() && compareUrl.startsWith(host)) {
             try {

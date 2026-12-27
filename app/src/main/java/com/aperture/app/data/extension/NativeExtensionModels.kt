@@ -257,6 +257,7 @@ data class NativeStream(
     val mimeType: String = "",
     val container: String = "",
     val isLive: Boolean = false,
+    val clearKeys: Map<String, String> = emptyMap(),
 )
 
 data class NativeSubtitle(

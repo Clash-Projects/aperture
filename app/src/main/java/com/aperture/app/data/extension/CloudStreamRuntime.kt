@@ -462,6 +462,15 @@ internal class LoadedCloudStreamPlugin(
                             referer = link.referer,
                             explicitHeaders = link.headers,
                         )
+                        val clearKeysMap = if (link is com.lagradost.cloudstream3.utils.DrmExtractorLink &&
+                            link.uuid == com.lagradost.cloudstream3.utils.CLEARKEY_UUID &&
+                            !link.kid.isNullOrBlank() &&
+                            !link.key.isNullOrBlank()
+                        ) {
+                            mapOf(link.kid!!.trim() to link.key!!.trim())
+                        } else {
+                            emptyMap()
+                        }
                         streams.add(
                             NativeStream(
                                 source = link.source.ifBlank { name },
@@ -474,6 +483,7 @@ internal class LoadedCloudStreamPlugin(
                                 mimeType = mimeType,
                                 container = container,
                                 isLive = isLiveLink,
+                                clearKeys = clearKeysMap,
                             ),
                         )
                     }
