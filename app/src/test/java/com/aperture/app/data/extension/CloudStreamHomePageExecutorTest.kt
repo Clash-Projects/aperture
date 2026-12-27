@@ -92,6 +92,13 @@ class CloudStreamHomePageExecutorTest {
         val gson = com.google.gson.Gson()
         val parsed = gson.fromJson("""{"ok":true}""", com.google.gson.JsonObject::class.java)
         assertTrue(parsed.get("ok").asBoolean)
+
+        val ktorUrl = io.ktor.http.Url("https://example.com/path/master.m3u8?a=1")
+        assertEquals("example.com", ktorUrl.host)
+        assertEquals("/path/master.m3u8", ktorUrl.encodedPath)
+        assertTrue(Class.forName("io.ktor.http.URLUtilsKt").methods.isNotEmpty())
+        assertTrue(Class.forName("io.ktor.http.CodecsKt").methods.isNotEmpty())
+        assertTrue(Class.forName("io.ktor.http.URLProtocol").declaredFields.isNotEmpty())
     }
 
     @Test

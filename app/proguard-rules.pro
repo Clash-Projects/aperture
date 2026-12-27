@@ -121,6 +121,9 @@
 -keep class com.lagradost.** { *; }
 -keep class com.google.gson.** { *; }
 -dontwarn com.google.gson.**
+-keep class io.ktor.** { *; }
+-dontwarn io.ktor.**
+-dontwarn org.slf4j.**
 -keep class com.fasterxml.jackson.** { *; }
 -dontwarn com.fasterxml.jackson.**
 -keep class kotlin.** { *; }
