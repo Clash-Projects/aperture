@@ -117,8 +117,6 @@ class WebViewResolver(
     companion object {
         const val DEFAULT_TIMEOUT: Long = 60_000L
         var webViewUserAgent: String? = USER_AGENT
-
-        fun getWebViewUserAgent(): String? = webViewUserAgent
     }
 
     override fun intercept(chain: Interceptor.Chain): Response = chain.proceed(chain.request())

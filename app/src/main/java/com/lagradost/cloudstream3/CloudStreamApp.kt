@@ -91,7 +91,7 @@ open class CloudStreamApp : Application() {
             val extId = currentExtensionKey()
             val map = storeFor(extId)
             runCatching {
-                map[path] = AppUtils.toJson(value)
+                map[path] = AppUtils.writeJson(value)
                 persist(extId, map)
             }
         }
@@ -102,7 +102,7 @@ open class CloudStreamApp : Application() {
             if (value == null) {
                 map.remove(path)
             } else {
-                runCatching { map[path] = AppUtils.toJson(value) }
+                runCatching { map[path] = AppUtils.writeJson(value) }
             }
             persist(extId, map)
         }

@@ -84,7 +84,7 @@ object DefaultResponseParser : ResponseParser {
     override fun <T> parse(text: String, clazz: Class<T>): T = AppUtils.parseJsonClass(text, clazz)
     override fun <T> parseSafe(text: String, clazz: Class<T>): T? =
         runCatching { AppUtils.parseJsonClass(text, clazz) }.getOrNull()
-    override fun writeValueAsString(obj: Any): String = AppUtils.toJson(obj)
+    override fun writeValueAsString(obj: Any): String = AppUtils.writeJson(obj)
 }
 
 /**
@@ -167,7 +167,7 @@ open class Requests(
         val builtBody: RequestBody = when {
             requestBody != null -> requestBody
             json != null -> {
-                val jsonText = if (json is String) json else AppUtils.toJson(json)
+                val jsonText = if (json is String) json else AppUtils.writeJson(json)
                 jsonText.toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
             }
             data.isNotEmpty() -> {
@@ -227,7 +227,7 @@ open class Requests(
         val builtBody: RequestBody = when {
             requestBody != null -> requestBody
             json != null -> {
-                val jsonText = if (json is String) json else AppUtils.toJson(json)
+                val jsonText = if (json is String) json else AppUtils.writeJson(json)
                 jsonText.toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
             }
             data.isNotEmpty() -> FormBody.Builder().apply { data.forEach { (k, v) -> add(k, v) } }.build()

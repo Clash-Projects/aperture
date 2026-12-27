@@ -385,12 +385,14 @@ fun AnimeLoadResponse.addEpisodes(status: DubStatus, episodes: List<Episode>?) {
     this.episodes[status] = (this.episodes[status] ?: emptyList()) + episodes
 }
 
+@JvmName("addSeasonNamesString")
 fun EpisodeResponse.addSeasonNames(names: List<String>) {
-    this.seasonNames = names.mapIndexed { idx, name -> SeasonData(season = idx + 1, name = name) }
+    this.seasonNames = if (names.isEmpty()) null else names.mapIndexed { idx, name -> SeasonData(season = idx + 1, name = name) }
 }
 
+@JvmName("addSeasonNamesSeasonData")
 fun EpisodeResponse.addSeasonNames(names: List<SeasonData>) {
-    this.seasonNames = names
+    this.seasonNames = names.ifEmpty { null }
 }
 
 suspend fun MainAPI.newTorrentLoadResponse(
