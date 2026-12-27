@@ -89,6 +89,28 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Pick emulator system image
+        id: sysimg
+        env:
+          TARGET: ${{ inputs.device == 'tv' && 'android-tv' || 'google_apis' }}
+          ARCH: ${{ inputs.device == 'tv' && 'x86' || 'x86_64' }}
+        run: |
+          echo "target=$TARGET" >> "$GITHUB_OUTPUT"
+          echo "arch=$ARCH" >> "$GITHUB_OUTPUT"
+          echo "path=$ANDROID_HOME/system-images/android-34/$TARGET/$ARCH" >> "$GITHUB_OUTPUT"
+          echo "prefix=emulator-sysimg-android-34-$TARGET-$ARCH-" >> "$GITHUB_OUTPUT"
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      # sdkmanager downloaded and unzipped the system image (0.7-1.6 GB) on every
+      # run; restored, the emulator runner finds it installed. A new key each ISO
+      # week saves whatever newer revision sdkmanager installed over last week's.
+      - name: Cache emulator system image
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.sysimg.outputs.path }}
+          key: ${{ steps.sysimg.outputs.prefix }}${{ steps.sysimg.outputs.week }}
+          restore-keys: ${{ steps.sysimg.outputs.prefix }}
+
       - name: Capture screens
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -97,8 +119,8 @@ jobs:
           RECORD_VIDEO: ${{ inputs.record_video && '1' || '0' }}
         with:
           api-level: 34
-          target: ${{ inputs.device == 'tv' && 'android-tv' || 'google_apis' }}
-          arch: ${{ inputs.device == 'tv' && 'x86' || 'x86_64' }}
+          target: ${{ steps.sysimg.outputs.target }}
+          arch: ${{ steps.sysimg.outputs.arch }}
           profile: ${{ inputs.device == 'tv' && 'tv_1080p' || inputs.device == 'tablet' && 'pixel_tablet' || 'pixel_7' }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio
