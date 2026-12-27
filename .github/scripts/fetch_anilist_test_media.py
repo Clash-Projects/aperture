@@ -15,8 +15,8 @@ from pathlib import Path
 
 ANILIST_GQL_URL = "https://graphql.anilist.co"
 DEFAULT_ANILIST_ID = 154587  # Frieren: Beyond Journey's End
-FALLBACK_MP4_URL = "https://storage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4"
-FALLBACK_HLS_URL = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
+FALLBACK_MP4_URL = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
+FALLBACK_HLS_URL = "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"
 
 QUERY = """
 query ($id: Int) {

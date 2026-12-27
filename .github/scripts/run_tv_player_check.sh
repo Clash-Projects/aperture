@@ -60,11 +60,11 @@ adb shell "am start -W -n '${PKG}/.MainActivity' -a android.intent.action.VIEW -
 export TV_MODE=1
 export RECORD_VIDEO="${RECORD_VIDEO:-1}"
 
-DEFAULT_PLAYER_STEPS="wait:7|shot:01-player-open|wait:5|shot:02-player-clean-playback|dpad:up|wait:1|shot:03-wake-center-focus|dpad:down|wait:1|shot:04-after-down-1|dpad:down|wait:1|shot:05-after-down-2|dpad:right|wait:1|shot:06-after-right|dpad:up|wait:1|shot:07-after-up|dpad:right|wait:1|shot:08-after-up-right|dpad:center|wait:1|shot:09-panel-opened|dpad:back|wait:1|key:165|wait:1|shot:10-info-panel|dpad:back|wait:1|key:82|wait:1|shot:11-controls-panel|dpad:back|wait:1|shot:12-final-state"
+DEFAULT_PLAYER_STEPS="wait:7|shot:01-player-playing|dpad:center|wait:0.5|dpad:center|wait:1|shot:02-paused-center-focus|dpad:down|wait:0.8|shot:03-after-down-1|dpad:right|wait:0.8|shot:04-after-right|dpad:right|wait:0.8|shot:05-after-right-2|dpad:center|wait:0.8|shot:06-top-right-panel|dpad:back|wait:0.8|dpad:down|wait:0.8|shot:07-seekbar-focus|dpad:down|wait:0.8|shot:08-bottom-left-1|dpad:right|wait:0.8|shot:09-bottom-left-2|dpad:right|wait:0.8|shot:10-bottom-left-3|dpad:center|wait:1|shot:11-episodes-panel|dpad:back|wait:0.8|key:165|wait:0.8|shot:12-info-panel|dpad:back|wait:0.8|key:82|wait:0.8|shot:13-controls-panel|dpad:back|wait:0.8|shot:14-back-to-controls"
 STEPS="${USER_STEPS:-$DEFAULT_PLAYER_STEPS}"
 
 python3 - "${OUT_DIR}" "${STEPS}" <<'PY'
-import importlib.util, os, sys, time
+import importlib.util, os, subprocess, sys, time
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("cap", ".github/scripts/capture_screens.py")
@@ -77,10 +77,15 @@ steps = cap.expand_steps(sys.argv[2])
 record_video = os.environ.get("RECORD_VIDEO", "1").lower() in ("1", "true", "yes")
 focus_lines = []
 
-rec_proc, rec_path = (None, "")
+rec_proc, rec_path = (None, "/sdcard/aperture-walkthrough.mp4")
 if record_video:
     try:
-        rec_proc, rec_path = cap.start_screenrecord()
+        cap.adb("shell", "rm", "-f", rec_path)
+        rec_proc = subprocess.Popen(
+            ["adb", "shell", "screenrecord", "--size", "1280x720", "--bit-rate", "1500000", "--time-limit", "90", rec_path],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
     except Exception as exc:
         print(f"::warning::screenrecord failed to start: {exc}", flush=True)
 
@@ -93,7 +98,8 @@ try:
             size = png.stat().st_size if png.exists() else 0
             print(f"  saved {png.name} ({size} bytes)", flush=True)
             if size == 0:
-                print(f"::warning::{png.name} is 0 bytes!", flush=True)
+                print(f"::warning::{png.name} is 0 bytes! Stopping capture (emulator likely disconnected).", flush=True)
+                break
 finally:
     if record_video:
         cap.stop_screenrecord(rec_proc, rec_path, out_dir)
