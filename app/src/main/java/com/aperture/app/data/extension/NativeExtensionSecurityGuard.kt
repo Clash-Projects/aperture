@@ -431,14 +431,15 @@ object NativeExtensionSecurityGuard {
 
     fun sanitizeForLogging(raw: String): String {
         var text = raw
-        // Redact Bearer / Basic / token values
-        text = text.replace(
-            Regex("(?i)(authorization|cookie|set-cookie|x-api-key|trakt-api-key|simkl-api-key)\\s*[:=]\\s*[^\\s,;]+"),
-            "$1=[REDACTED]",
-        )
+        // Redact Bearer tokens FIRST so the following header regex doesn't leave the token behind
         text = text.replace(
             Regex("(?i)bearer\\s+[a-zA-Z0-9._~+/=-]{8,}"),
             "Bearer [REDACTED]",
+        )
+        // Redact Authorization / Cookie / API key header values (including spaces in "Bearer [REDACTED]" / "Basic ...")
+        text = text.replace(
+            Regex("(?i)(authorization|proxy-authorization|cookie|set-cookie|x-api-key|trakt-api-key|simkl-api-key)\\s*[:=]\\s*(?:(?:bearer|basic)\\s+)?[^\\s,;]+"),
+            "$1=[REDACTED]",
         )
         // Redact sensitive URL query params
         SECRET_QUERY_PARAMS.forEach { param ->
