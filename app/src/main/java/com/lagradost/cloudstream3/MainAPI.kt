@@ -354,9 +354,10 @@ fun LoadResponse.addPoster(url: String?, headers: Map<String, String>? = null) {
 }
 
 fun AnimeSearchResponse.addDubStatus(status: DubStatus, episodes: Int? = null) {
-    val set = this.dubStatus ?: mutableSetOf<DubStatus>().also { this.dubStatus = it }
-    set.add(status)
-    if (episodes != null) this.episodes[status] = episodes
+    this.dubStatus = dubStatus?.also { it.add(status) } ?: mutableSetOf(status)
+    if (this.type?.isMovieType() != true && episodes != null && episodes > 0) {
+        this.episodes[status] = episodes
+    }
 }
 
 fun AnimeSearchResponse.addDubStatus(isDub: Boolean, episodes: Int? = null) {
@@ -369,6 +370,20 @@ fun AnimeSearchResponse.addDub(episodes: Int?) {
 
 fun AnimeSearchResponse.addSub(episodes: Int?) {
     if (episodes != null && episodes > 0) addDubStatus(DubStatus.Subbed, episodes)
+}
+
+fun AnimeSearchResponse.addDubStatus(
+    dubExist: Boolean,
+    subExist: Boolean,
+    dubEpisodes: Int? = null,
+    subEpisodes: Int? = null,
+) {
+    if (dubExist) {
+        addDubStatus(DubStatus.Dubbed, dubEpisodes)
+    }
+    if (subExist) {
+        addDubStatus(DubStatus.Subbed, subEpisodes)
+    }
 }
 
 fun AnimeSearchResponse.addDubStatus(status: String, episodes: Int? = null) {

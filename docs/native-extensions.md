@@ -74,7 +74,7 @@ Package: `com.aperture.app.data.extension`
 3. **Interactive WebView / Cloudflare Turnstile Bypass (`WebViewResolver`, `CloudflareKiller`)**: Stubbed safely as non-blocking `Interceptor` classes so plugins load without `NoClassDefFoundError` and non-challenged requests succeed normally; interactive JS/CAPTCHA challenges are intentionally not solved via an unguarded WebView or global `CookieManager`.
 4. **External Third-Party Libraries & Newer Coroutines ABI**:
    - Extensions depending on unbundled libraries such as `NewPipeExtractor` (`org.schabi.newpipe.extractor.ServiceList`, e.g., `YoutubeProvider.cs3`), Rhino, or Ktor client cannot resolve those classes.
-   - Extensions compiled against **`kotlinx-coroutines:1.11.0`** (which emits `BuildersKt.runBlockingK`, e.g., recent builds of `HDhub4u`) fail to load on Aperture's Kotlin `2.1.20` / `kotlinx-coroutines:1.10.1` runtime (`1.11.0` requires `kotlin-stdlib:2.2.20`). Aperture explicitly classifies and reports this dependency mismatch instead of hiding it.
+   - Aperture bundles **Kotlin `2.2.21`** + **`kotlinx-coroutines:1.11.0`**, so extensions emitting `BuildersKt.runBlockingK` (such as recent builds of `HDhub4u`) are supported directly on the runtime classpath.
 
 ### Fallback Homepage Execution (`CloudStreamHomePageExecutor`)
 When loading a CloudStream extension's homepage, Aperture uses a bounded, isolated multi-strategy pipeline (`app/src/main/java/com/aperture/app/data/extension/CloudStreamHomePageExecutor.kt`) without ever inventing generic/fake homepage content:

@@ -1,11 +1,15 @@
 package com.aperture.app.data.extension
 
+import com.lagradost.cloudstream3.AnimeSearchResponse
+import com.lagradost.cloudstream3.DubStatus
 import com.lagradost.cloudstream3.HomePageList
 import com.lagradost.cloudstream3.HomePageResponse
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MainPageData
 import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.MovieSearchResponse
+import com.lagradost.cloudstream3.TvType
+import com.lagradost.cloudstream3.addDubStatus
 import com.lagradost.cloudstream3.SearchResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,7 +55,32 @@ class CloudStreamHomePageExecutorTest {
         )
         assertTrue(msg.contains("1.11.0"))
         assertTrue(msg.contains("runBlockingK"))
-        assertTrue(msg.contains("1.10.1"))
+        assertTrue(msg.contains("2.2.21"))
+    }
+
+    @Test
+    fun `addDubStatus four-arg overload supports HiAnime and AniPm calls`() {
+        val series = AnimeSearchResponse(
+            name = "Test Anime",
+            url = "https://example.com/a/1",
+            apiName = "HiAnime",
+            type = TvType.Anime,
+        )
+        series.addDubStatus(dubExist = true, subExist = true, dubEpisodes = 12, subEpisodes = 24)
+        assertEquals(setOf(DubStatus.Dubbed, DubStatus.Subbed), series.dubStatus)
+        assertEquals(12, series.episodes[DubStatus.Dubbed])
+        assertEquals(24, series.episodes[DubStatus.Subbed])
+
+        // Default-arg overload (AniPm calls addDubStatus$default)
+        val movie = AnimeSearchResponse(
+            name = "Test Anime Movie",
+            url = "https://example.com/a/2",
+            apiName = "AniPm",
+            type = TvType.AnimeMovie,
+        )
+        movie.addDubStatus(dubExist = false, subExist = true)
+        assertEquals(setOf(DubStatus.Subbed), movie.dubStatus)
+        assertTrue(movie.episodes.isEmpty())
     }
 
     @Test

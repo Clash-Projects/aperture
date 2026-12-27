@@ -429,7 +429,7 @@ class CloudStreamHomePageExecutor(
             val raw = "${err.javaClass.simpleName}: ${err.message.orEmpty()}"
             return when {
                 raw.contains("runBlockingK") ->
-                    "Extension requires kotlinx-coroutines 1.11.0 (BuildersKt.runBlockingK); Aperture bundles 1.10.1 (Kotlin 2.1.20)."
+                    "Extension requires BuildersKt.runBlockingK (kotlinx-coroutines 1.11.0+); Aperture bundles 1.11.0 (Kotlin 2.2.21)."
                 else -> NativeExtensionSecurityGuard.sanitizeForLogging(raw)
             }
         }

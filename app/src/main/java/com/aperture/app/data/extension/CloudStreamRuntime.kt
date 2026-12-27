@@ -253,7 +253,7 @@ class CloudStreamNativeBackend @Inject constructor(
         } catch (t: Throwable) {
             val rawMsg = "${t.javaClass.simpleName}: ${t.message ?: "failed to load plugin"}"
             val msg = if (rawMsg.contains("runBlockingK")) {
-                "Dependency mismatch: extension requires kotlinx-coroutines 1.11.0 (BuildersKt.runBlockingK); Aperture bundles 1.10.1 (Kotlin 2.1.20)."
+                "Dependency mismatch: extension requires BuildersKt.runBlockingK (kotlinx-coroutines 1.11.0+); Aperture bundles 1.11.0 (Kotlin 2.2.21)."
             } else {
                 NativeExtensionSecurityGuard.sanitizeForLogging(rawMsg)
             }
