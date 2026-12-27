@@ -35,7 +35,11 @@ class AddonCategoryFallbackTest {
         assertFalse(movieCatalog.matchesCategories(sportsOnly))
         assertFalse(seriesCatalog.matchesCategories(sportsOnly))
         assertTrue(sportsCatalog.matchesCategories(sportsOnly))
-        assertTrue(liveTvCatalog.matchesCategories(sportsOnly))
+        assertFalse(liveTvCatalog.matchesCategories(sportsOnly))
+
+        val liveOnly = setOf(AddonContentCategory.LIVE)
+        assertTrue(liveTvCatalog.matchesCategories(liveOnly))
+        assertFalse(movieCatalog.matchesCategories(liveOnly))
 
         val moviesOnly = setOf(AddonContentCategory.MOVIES_TV)
         assertTrue(movieCatalog.matchesCategories(moviesOnly))
