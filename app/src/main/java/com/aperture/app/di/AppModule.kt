@@ -11,6 +11,7 @@ import com.aperture.app.data.local.LibraryDao
 import com.aperture.app.data.local.ProviderDao
 import com.aperture.app.data.local.RecentSearchDao
 import com.aperture.app.data.local.WatchProgressDao
+import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.network.TrackerBlockInterceptor
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -188,13 +189,21 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideOkHttpClient(@ApplicationContext context: Context): OkHttpClient {
+    fun provideOkHttpClient(
+        @ApplicationContext context: Context,
+        appLogger: AppLogger,
+    ): OkHttpClient {
         val cacheDir = File(context.cacheDir, "http_cache")
         val dispatcher = Dispatcher().apply {
             maxRequests = 64
             maxRequestsPerHost = 16
         }
-        val trackerInterceptor = TrackerBlockInterceptor()
+        val trackerInterceptor = TrackerBlockInterceptor { host, isPathBlock ->
+            appLogger.w(
+                "TrackerBlock",
+                "Blocked request (synthetic HTTP 403, reason=${if (isPathBlock) "path" else "host"}) host=$host",
+            )
+        }
         return OkHttpClient.Builder()
             .cache(Cache(cacheDir, 25L * 1024L * 1024L))
             .dispatcher(dispatcher)

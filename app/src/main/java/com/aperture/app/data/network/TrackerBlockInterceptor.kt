@@ -11,7 +11,9 @@ import okhttp3.ResponseBody.Companion.toResponseBody
  * and privacy opt-out headers (`DNT: 1`, `Sec-GPC: 1`) on every outbound request
  * and redirect hop across API calls, images, subtitles, metadata, and ExoPlayer streams.
  */
-class TrackerBlockInterceptor : Interceptor {
+class TrackerBlockInterceptor(
+    private val onBlocked: ((host: String, isPathBlock: Boolean) -> Unit)? = null,
+) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val originalRequest = chain.request()
@@ -19,6 +21,8 @@ class TrackerBlockInterceptor : Interceptor {
 
         if (TrackerBlocker.isBlocked(originalUrl)) {
             TrackerBlocker.recordBlocked()
+            val isHostBlocked = TrackerBlocker.isBlockedHost(originalUrl.host)
+            onBlocked?.invoke(originalUrl.host, !isHostBlocked)
             return blockedResponse(originalRequest)
         }
 
