@@ -149,6 +149,7 @@ class NuvioJsRunner @Inject constructor(
         season: Int,
         episode: Int,
         title: String,
+        year: String = "",
         timeoutMs: Long = DEFAULT_EXECUTION_TIMEOUT_MS,
         settings: Map<String, String> = emptyMap(),
     ): ProviderResolutionResult {
@@ -180,6 +181,7 @@ class NuvioJsRunner @Inject constructor(
             episode = episode.coerceAtLeast(1),
             title = title,
             subjectId = subjectId,
+            year = year,
         )
 
         val rawResultJson = evaluateInSandbox(
@@ -328,6 +330,8 @@ class NuvioJsRunner @Inject constructor(
         provider: AddonProviderEntry,
         query: String,
         page: Int = 1,
+        type: String = "",
+        year: String = "",
         settings: Map<String, String> = emptyMap(),
         timeoutMs: Long = CATALOG_EXECUTION_TIMEOUT_MS,
     ): Result<List<JsCatalogItem>> {
@@ -340,11 +344,15 @@ class NuvioJsRunner @Inject constructor(
         val effectiveFormat = provider.scriptFormat.ifBlank {
             AddonManifestParser.detectJsScriptFormat(scriptCode, manifest.ecosystem)
         }
+        val normalizedType = StreamCandidateMatcher.normalizeType(type)
+        val parsedYear = StreamCandidateMatcher.extractYear(year)
         val invocationJson = JSONObject().apply {
             put("mode", "search")
             put("format", effectiveFormat)
             put("query", cleanQuery)
             put("page", page.coerceAtLeast(1))
+            if (normalizedType.isNotEmpty()) put("type", normalizedType)
+            if (parsedYear != null) put("year", parsedYear)
         }.toString()
 
         val raw = evaluateInSandbox(
@@ -576,24 +584,7 @@ class NuvioJsRunner @Inject constructor(
         }
     }
 
-    private fun buildStreamInvocationJson(
-        scriptFormat: String,
-        tmdbOrImdbId: String,
-        mediaType: String,
-        season: Int,
-        episode: Int,
-        title: String,
-        subjectId: String,
-    ): String = JSONObject().apply {
-        put("mode", "streams")
-        put("format", scriptFormat)
-        put("id", tmdbOrImdbId)
-        put("subjectId", subjectId)
-        put("mediaType", mediaType)
-        put("season", season)
-        put("episode", episode)
-        put("title", title)
-    }.toString()
+    // Delegated to companion for unit-testability.
 
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun evaluateInSandbox(
@@ -1325,6 +1316,12 @@ class NuvioJsRunner @Inject constructor(
                 if (__inv.mode === "search") {
                   const q = String(__inv.query || "");
                   const pg = __inv.page || 1;
+                  const searchOpts = {};
+                  if (__inv.type) searchOpts.type = String(__inv.type);
+                  if (__inv.year) {
+                    const y = Number(__inv.year);
+                    if (y >= 1900 && y <= 2100) searchOpts.year = y;
+                  }
                   const fnSearch = __pickFn("search");
                   const fnSearchRes = __pickFn("searchResults");
                   const fnSearchNovels = __pickFn("searchNovels");
@@ -1334,7 +1331,7 @@ class NuvioJsRunner @Inject constructor(
                   } else if (fnSearchRes && (__inv.format === "sora" || !fnSearch)) {
                     out = await fnSearchRes(q, pg, []);
                   } else if (fnSearch) {
-                    out = await fnSearch(q, pg, {});
+                    out = await fnSearch(q, pg, searchOpts);
                   } else if (fnSearchRes) {
                     out = await fnSearchRes(q, pg, []);
                   } else if (fnSearchNovels) {
@@ -1563,17 +1560,88 @@ class NuvioJsRunner @Inject constructor(
                       window.ApertureBridge.submitResult(JSON.stringify({ streams: [], subtitles: [] }));
                       return;
                     }
-                    const norm = function(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); };
-                    const targetNorm = norm(queryTitle);
-                    const hits = await fnSearch(queryTitle, 1, {});
+                    const __extractYear = function(val) {
+                      if (val === undefined || val === null) return null;
+                      const m = String(val).match(/\b((?:19|20)\d{2})\b/);
+                      if (!m) return null;
+                      const n = Number(m[1]);
+                      return (n >= 1900 && n <= 2100) ? n : null;
+                    };
+                    const __candYear = function(it) {
+                      if (!it || typeof it !== "object") return null;
+                      return __extractYear(it.year)
+                        || __extractYear(it.releaseYear)
+                        || __extractYear(it.releaseDate)
+                        || __extractYear(it.firstAirDate)
+                        || __extractYear(it.airDate)
+                        || __extractYear(it.title || it.name);
+                    };
+                    const __normType = function(raw, it) {
+                      const t = String(raw || "").toLowerCase().trim();
+                      if (t === "movie" || t === "film" || t === "movies") return "movie";
+                      if (t === "series" || t === "tv" || t === "tv_series" || t === "tv-series" || t === "show" || t === "tvshow" || t === "tv show" || t === "anime" || t === "season") return "series";
+                      if (it && typeof it === "object") {
+                        const st = Number(it.subjectType);
+                        if (st === 1) return "movie";
+                        if (st === 2 || st === 5 || st === 10) return "series";
+                        const u = String(it.url || it.id || "").toLowerCase();
+                        if (/\/(?:movie|movies|film)\//.test(u)) return "movie";
+                        if (/\/(?:series|tv|show|shows)\//.test(u)) return "series";
+                      }
+                      return "";
+                    };
+                    const __normTitle = function(s) {
+                      let out = String(s || "");
+                      out = out.replace(/&/g, " and ");
+                      out = out.replace(/[\[\(][^\]\)]*\b(?:hindi|english|tamil|telugu|malayalam|kannada|bengali|marathi|punjabi|dual\s*audio|sub(?:bed)?|dub(?:bed)?|eng|4k|uhd|hd|cam|ts|rip|webrip|bluray|hdr|hevc|x264|x265|dv|(?:19|20)\d{2})\b[^\]\)]*[\]\)]/gi, " ");
+                      out = out.replace(/[\[\(]\s*s\d{1,2}(?:\s*[-–—to]+\s*s?\d{1,2})?\s*[\]\)]/gi, " ");
+                      out = out.replace(/\bs0?[1-9]\d?\s*[-–—]\s*s?0?[1-9]\d?\b/gi, " ");
+                      out = out.replace(/\bs0?[1-9]\d?\b/gi, " ");
+                      out = out.replace(/[^a-z0-9]+/gi, " ").toLowerCase().trim();
+                      out = out.replace(/^the\s+/, "");
+                      return out;
+                    };
+                    const targetType = __inv.mediaType === "movie" ? "movie" : "series";
+                    const targetYear = __extractYear(__inv.year);
+                    const targetNorm = __normTitle(queryTitle);
+                    const targetMentionsMovie = /\bmovie\b/i.test(queryTitle);
+                    if (!targetNorm) {
+                      window.ApertureBridge.submitResult(JSON.stringify({ streams: [], subtitles: [] }));
+                      return;
+                    }
+                    const searchOpts = { type: targetType };
+                    if (targetYear) searchOpts.year = targetYear;
+                    const hits = await fnSearch(queryTitle, 1, searchOpts);
                     const list = Array.isArray(hits) ? hits : (hits && Array.isArray(hits.items) ? hits.items : []);
                     if (!list.length) {
                       window.ApertureBridge.submitResult(JSON.stringify({ streams: [], subtitles: [] }));
                       return;
                     }
-                    let best = list.find(function(it) { return norm(it && (it.title || it.name)) === targetNorm; })
-                      || list.find(function(it) { return norm(it && (it.title || it.name)).indexOf(targetNorm) !== -1; })
-                      || list[0];
+                    const anyHasType = list.some(function(it) {
+                      return it && __normType(it.type || it.mediaType || it.kind || it.category, it) !== "";
+                    });
+                    const verified = [];
+                    for (let i = 0; i < list.length; i++) {
+                      const it = list[i];
+                      if (!it || typeof it !== "object") continue;
+                      const rawCandTitle = String(it.title || it.name || "");
+                      if (__normTitle(rawCandTitle) !== targetNorm) continue;
+                      const candType = __normType(it.type || it.mediaType || it.kind || it.category, it);
+                      if (candType !== "" && candType !== targetType) continue;
+                      if (anyHasType && candType === "") continue;
+                      if (targetType === "series" && !targetMentionsMovie && /[\[\(\s]movie[\]\)\s]?$/i.test(rawCandTitle)) continue;
+                      const candYear = __candYear(it);
+                      if (targetYear && candYear && Math.abs(candYear - targetYear) > 1) continue;
+                      const rank = (candType === targetType ? 4 : 0)
+                        + (targetYear && candYear === targetYear ? 2 : (targetYear && candYear ? 1 : 0));
+                      verified.push({ it: it, rank: rank });
+                    }
+                    if (!verified.length) {
+                      window.ApertureBridge.submitResult(JSON.stringify({ streams: [], subtitles: [] }));
+                      return;
+                    }
+                    verified.sort(function(a, b) { return b.rank - a.rank; });
+                    const best = verified[0].it;
                     const itemUrl = String((best && (best.url || best.id)) || "");
                     if (!itemUrl) {
                       window.ApertureBridge.submitResult(JSON.stringify({ streams: [], subtitles: [] }));
@@ -1582,7 +1650,19 @@ class NuvioJsRunner @Inject constructor(
                     let eps = [];
                     if (fnGetDetail) {
                       const det = await fnGetDetail(itemUrl, { category: "sub" });
-                      if (det && Array.isArray(det.episodes)) eps = det.episodes;
+                      if (det && typeof det === "object") {
+                        const detType = __normType(det.type || det.mediaType || det.kind || det.category, det);
+                        if (detType !== "" && detType !== targetType) {
+                          window.ApertureBridge.submitResult(JSON.stringify({ streams: [], subtitles: [] }));
+                          return;
+                        }
+                        const detYear = __candYear(det);
+                        if (targetYear && detYear && Math.abs(detYear - targetYear) > 1) {
+                          window.ApertureBridge.submitResult(JSON.stringify({ streams: [], subtitles: [] }));
+                          return;
+                        }
+                        if (Array.isArray(det.episodes)) eps = det.episodes;
+                      }
                     }
                     if (!eps.length && fnGetEpisodes) {
                       const epRes = await fnGetEpisodes(itemUrl, { category: "sub" });
@@ -1592,10 +1672,21 @@ class NuvioJsRunner @Inject constructor(
                       window.ApertureBridge.submitResult(JSON.stringify({ streams: [], subtitles: [] }));
                       return;
                     }
+                    const wantSeason = Number(__inv.season || 1);
                     const wantEp = Number(__inv.episode || 1);
-                    const chosen = (__inv.mediaType === "movie" && eps.length === 1)
+                    const chosen = (targetType === "movie" && eps.length === 1)
                       ? eps[0]
-                      : (eps.find(function(ep) { return Number(ep && (ep.number || ep.episode || ep.id)) === wantEp; }) || eps[0]);
+                      : eps.find(function(ep) {
+                          if (!ep) return false;
+                          const epNum = Number(ep.number || ep.episode || ep.id);
+                          if (epNum !== wantEp) return false;
+                          const epSe = Number(ep.season || ep.seasonNumber || 0);
+                          return epSe <= 0 || epSe === wantSeason;
+                        });
+                    if (!chosen) {
+                      window.ApertureBridge.submitResult(JSON.stringify({ streams: [], subtitles: [] }));
+                      return;
+                    }
                     const epUrl = String((chosen && (chosen.url || chosen.id)) || "");
                     if (!epUrl) {
                       window.ApertureBridge.submitResult(JSON.stringify({ streams: [], subtitles: [] }));
@@ -2050,6 +2141,27 @@ class NuvioJsRunner @Inject constructor(
         )
 
         private val HEX_32_REGEX = Regex("^[0-9a-fA-F]{32}$")
+
+        internal fun buildStreamInvocationJson(
+            scriptFormat: String,
+            tmdbOrImdbId: String,
+            mediaType: String,
+            season: Int,
+            episode: Int,
+            title: String,
+            subjectId: String,
+            year: String = "",
+        ): String = JSONObject().apply {
+            put("mode", "streams")
+            put("format", scriptFormat)
+            put("id", tmdbOrImdbId)
+            put("subjectId", subjectId)
+            put("mediaType", mediaType)
+            put("season", season)
+            put("episode", episode)
+            put("title", title)
+            StreamCandidateMatcher.extractYear(year)?.let { put("year", it) }
+        }.toString()
 
         private fun parseClearKeysObject(obj: JsonObject?): Map<String, String> {
             if (obj == null) return emptyMap()

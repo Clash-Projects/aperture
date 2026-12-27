@@ -1,6 +1,7 @@
 package com.aperture.app.data.provider
 
 import com.aperture.app.data.addon.AddonContentCategory
+import com.aperture.app.data.addon.AddonHubConfig
 import com.aperture.app.data.addon.AddonManifest
 import com.aperture.app.data.addon.AddonProviderEntry
 import com.aperture.app.data.addon.AddonRepository
@@ -590,6 +591,7 @@ class PlaybackProviderManager @Inject constructor(
         season: Int,
         episode: Int,
         title: String,
+        releaseYear: String = "",
         perProviderTimeoutMs: Long = NuvioJsRunner.DEFAULT_EXECUTION_TIMEOUT_MS,
         allowedCategories: Set<AddonContentCategory>? = null,
         restrictedAddonId: String? = null,
@@ -633,7 +635,7 @@ class PlaybackProviderManager @Inject constructor(
                 catalogAddons = stremioCatalogAddons,
                 title = title,
                 isSeries = season > 0 && episode > 0,
-                year = null,
+                year = releaseYear.take(4).ifBlank { null },
                 allowNsfwContent = true,
             )
         } else {
@@ -723,6 +725,7 @@ class PlaybackProviderManager @Inject constructor(
                         season = season,
                         episode = episode,
                         title = title,
+                        releaseYear = releaseYear,
                         perProviderTimeoutMs = perProviderTimeoutMs,
                         allowedCategories = allowedCategories,
                         restrictedAddonId = cleanRestrictedAddonId,
@@ -740,6 +743,7 @@ class PlaybackProviderManager @Inject constructor(
         season: Int,
         episode: Int,
         title: String,
+        releaseYear: String = "",
         allowedCategories: Set<AddonContentCategory>? = null,
         restrictedAddonId: String? = null,
         restrictedProviderId: String? = null,
@@ -751,6 +755,7 @@ class PlaybackProviderManager @Inject constructor(
             season = season,
             episode = episode,
             title = title,
+            releaseYear = releaseYear,
             allowedCategories = allowedCategories,
             restrictedAddonId = restrictedAddonId,
             restrictedProviderId = restrictedProviderId,
@@ -859,6 +864,7 @@ class PlaybackProviderManager @Inject constructor(
         season: Int,
         episode: Int,
         title: String,
+        releaseYear: String = "",
         perProviderTimeoutMs: Long = NuvioJsRunner.DEFAULT_EXECUTION_TIMEOUT_MS,
         allowedCategories: Set<AddonContentCategory>? = null,
         restrictedAddonId: String? = null,
@@ -892,6 +898,20 @@ class PlaybackProviderManager @Inject constructor(
                     candidateCategories = entry.supportedCategories(manifest),
                 )
                 providerOk && categoryOk
+            }.let { list ->
+                if (list.any { AddonHubConfig.isMovieBoxRedesignAddon(it.id, it.name) } &&
+                    list.any { AddonHubConfig.isMovieBoxApertureAddon(it.id, it.name) }
+                ) {
+                    list.sortedBy {
+                        when {
+                            AddonHubConfig.isMovieBoxRedesignAddon(it.id, it.name) -> 0
+                            AddonHubConfig.isMovieBoxApertureAddon(it.id, it.name) -> 2
+                            else -> 1
+                        }
+                    }
+                } else {
+                    list
+                }
             }
 
             for (entry in entriesToRun) {
@@ -915,6 +935,7 @@ class PlaybackProviderManager @Inject constructor(
                                             season = season,
                                             episode = episode,
                                             title = title,
+                                            year = releaseYear,
                                             timeoutMs = perProviderTimeoutMs,
                                         )
                                     }
