@@ -1,4 +1,4 @@
-name: Build Aperture Safe APK (No 18+ — Mobile & TV)
+name: Build Aperture Safe APK (No 18+ — mobile )
 
 on:
   workflow_call:
@@ -12,7 +12,7 @@ on:
 
 jobs:
   build-safe:
-    name: Build Safe Release APK (No 18+ — Mobile & TV)
+    name: Build Safe Release APK (No 18+ - Mobile )
     runs-on: blacksmith-32vcpu-ubuntu-2604
     env:
       KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -45,7 +45,7 @@ jobs:
           grep -q 'SAFE_ONLY' app/build.gradle.kts || { echo "::error::Missing SAFE_ONLY BuildConfig field in app/build.gradle.kts"; exit 1; }
           grep -q 'BuildConfig.SAFE_ONLY' app/src/main/java/com/aperture/app/data/preferences/UserPreferencesRepository.kt || { echo "::error::Missing SAFE_ONLY enforcement in UserPreferencesRepository.kt"; exit 1; }
           grep -q 'if (!BuildConfig.SAFE_ONLY)' app/src/main/java/com/aperture/app/ui/screens/settings/SettingsScreen.kt || { echo "::error::Missing SAFE_ONLY UI guard in SettingsScreen.kt"; exit 1; }
-          echo "Mobile, Android TV / Google TV, and Safe-Only guards verified."
+          echo "Mobile, and Safe-Only guards verified."
 
       - name: Verify release keystore secret
         if: ${{ env.KEYSTORE_BASE64 == '' }}
