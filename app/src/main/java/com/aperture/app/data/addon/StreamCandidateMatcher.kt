@@ -37,7 +37,7 @@ object StreamCandidateMatcher {
         """\bs0?[1-9]\d?\b""",
         RegexOption.IGNORE_CASE,
     )
-    private val NON_ALNUM_REGEX = Regex("""[^a-z0-9]+""")
+    private val NON_ALNUM_REGEX = Regex("""[^a-z0-9]+""", RegexOption.IGNORE_CASE)
     private val LEADING_THE_REGEX = Regex("""^the\s+""")
     private val TRAILING_MOVIE_TAG_REGEX = Regex("""[\[(\s]movie[\])\s]?$""", RegexOption.IGNORE_CASE)
     private val URL_MOVIE_REGEX = Regex("""/(?:movie|movies|film)/""", RegexOption.IGNORE_CASE)
@@ -56,7 +56,7 @@ object StreamCandidateMatcher {
         out = BRACKET_SEASON_REGEX.replace(out, " ")
         out = SEASON_RANGE_REGEX.replace(out, " ")
         out = SEASON_TAG_REGEX.replace(out, " ")
-        out = NON_ALNUM_REGEX.replace(out, " ").lowercase().trim()
+        out = NON_ALNUM_REGEX.replace(out.lowercase(), " ").trim()
         out = LEADING_THE_REGEX.replace(out, "")
         return out
     }
