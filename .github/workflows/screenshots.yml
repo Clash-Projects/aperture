@@ -5,15 +5,32 @@ name: App screenshots
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: Capture mode (app walkthrough or AniList TV player check)
+        type: choice
+        options: [app, tv-player]
+        default: app
       steps:
         description: Steps for capture_screens.py, separated by "|"
         required: false
         default: ""
       device:
-        description: Which device to use
+        description: Which device to use (tv-player mode always uses tv)
         type: choice
         options: [phone, tablet, tv]
         default: tv
+      anilist_id:
+        description: AniList anime ID for tv-player mode (default 154587 = Frieren)
+        required: false
+        default: "154587"
+      use_anilist_trailer:
+        description: Try downloading AniList YouTube trailer via yt-dlp in tv-player mode
+        type: boolean
+        default: true
+      video_url:
+        description: Optional direct HTTPS MP4/HLS URL override for tv-player mode
+        required: false
+        default: ""
       record_video:
         description: Record walkthrough.mp4 via adb screenrecord
         type: boolean
@@ -23,12 +40,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: screenshots-${{ github.ref }}-${{ inputs.device }}
+  group: screenshots-${{ github.ref }}-${{ inputs.mode }}-${{ inputs.device }}
   cancel-in-progress: true
 
 jobs:
   capture:
-    name: Capture (${{ inputs.device }})
+    name: Capture (${{ inputs.mode == 'tv-player' && 'tv-player' || inputs.device }})
     runs-on: blacksmith-16vcpu-ubuntu-2404
     timeout-minutes: 25
     steps:
@@ -46,6 +63,18 @@ jobs:
 
       - name: Test capture_screens.py
         run: python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
+
+      - name: Fetch AniList anime metadata & trailer
+        if: ${{ inputs.mode == 'tv-player' }}
+        env:
+          ANILIST_ID: ${{ inputs.anilist_id }}
+          USE_ANILIST_TRAILER: ${{ inputs.use_anilist_trailer && '1' || '0' }}
+          VIDEO_URL: ${{ inputs.video_url }}
+        run: |
+          if [ "${USE_ANILIST_TRAILER}" = "1" ]; then
+            python3 -m pip install --quiet --break-system-packages yt-dlp || true
+          fi
+          python3 .github/scripts/fetch_anilist_test_media.py tv-player-media
 
       - name: Restore google-services.json
         env:
@@ -70,12 +99,15 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Build debug APK (${{ inputs.device }})
+      - name: Build debug APK (${{ inputs.mode == 'tv-player' && 'tv' || inputs.device }})
         env:
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
         run: |
-          chmod +x gradlew
-          if [ "${{ inputs.device }}" = "tv" ]; then
+          chmod +x gradlew .github/scripts/run_tv_player_check.sh
+          if [ "${{ inputs.mode }}" = "tv-player" ]; then
+            bash ./gradlew :app:testTvDebugUnitTest assembleTvDebug --console=plain
+            mkdir -p apk-out && cp app/build/outputs/apk/tv/debug/*.apk apk-out/app-debug.apk
+          elif [ "${{ inputs.device }}" = "tv" ]; then
             bash ./gradlew assembleTvDebug --console=plain
             mkdir -p apk-out && cp app/build/outputs/apk/tv/debug/*.apk apk-out/app-debug.apk
           else
@@ -92,8 +124,8 @@ jobs:
       - name: Pick emulator system image
         id: sysimg
         env:
-          TARGET: ${{ inputs.device == 'tv' && 'android-tv' || 'google_apis' }}
-          ARCH: ${{ inputs.device == 'tv' && 'x86' || 'x86_64' }}
+          TARGET: ${{ (inputs.mode == 'tv-player' || inputs.device == 'tv') && 'android-tv' || 'google_apis' }}
+          ARCH: ${{ (inputs.mode == 'tv-player' || inputs.device == 'tv') && 'x86' || 'x86_64' }}
         run: |
           echo "target=$TARGET" >> "$GITHUB_OUTPUT"
           echo "arch=$ARCH" >> "$GITHUB_OUTPUT"
@@ -114,22 +146,30 @@ jobs:
       - name: Capture screens
         uses: reactivecircus/android-emulator-runner@v2
         env:
+          MODE: ${{ inputs.mode }}
           USER_STEPS: ${{ inputs.steps }}
-          DEVICE: ${{ inputs.device }}
+          DEVICE: ${{ inputs.mode == 'tv-player' && 'tv' || inputs.device }}
+          MEDIA_DIR: tv-player-media
+          OUT_DIR: screenshots
           RECORD_VIDEO: ${{ inputs.record_video && '1' || '0' }}
         with:
           api-level: 34
           target: ${{ steps.sysimg.outputs.target }}
           arch: ${{ steps.sysimg.outputs.arch }}
-          profile: ${{ inputs.device == 'tv' && 'tv_1080p' || inputs.device == 'tablet' && 'pixel_tablet' || 'pixel_7' }}
+          profile: ${{ (inputs.mode == 'tv-player' || inputs.device == 'tv') && 'tv_1080p' || inputs.device == 'tablet' && 'pixel_tablet' || 'pixel_7' }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -noaudio
-          script: bash .github/scripts/run_capture.sh
+          script: |
+            if [ "${MODE}" = "tv-player" ]; then
+              bash .github/scripts/run_tv_player_check.sh
+            else
+              bash .github/scripts/run_capture.sh
+            fi
 
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: screenshots-${{ inputs.device }}
+          name: screenshots-${{ inputs.mode == 'tv-player' && 'tv-player' || inputs.device }}
           path: screenshots/
           if-no-files-found: warn
