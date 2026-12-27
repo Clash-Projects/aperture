@@ -250,9 +250,12 @@ class CloudStreamNativeBackend @Inject constructor(
             appLogger.i(TAG, "Loaded CloudStream extension '${record.name}' (${primaryApi.name}, apis=${sink.mainApis.size}, extractors=${sink.extractorApis.size})")
             Result.success(loaded)
         } catch (t: Throwable) {
-            val msg = NativeExtensionSecurityGuard.sanitizeForLogging(
-                "${t.javaClass.simpleName}: ${t.message ?: "failed to load plugin"}",
-            )
+            val rawMsg = "${t.javaClass.simpleName}: ${t.message ?: "failed to load plugin"}"
+            val msg = if (rawMsg.contains("runBlockingK")) {
+                "Dependency mismatch: extension requires kotlinx-coroutines 1.11.0 (BuildersKt.runBlockingK); Aperture bundles 1.10.1 (Kotlin 2.1.20)."
+            } else {
+                NativeExtensionSecurityGuard.sanitizeForLogging(rawMsg)
+            }
             appLogger.e(TAG, "Failed loading CloudStream extension '${record.name}': $msg", t)
             Result.failure(IllegalStateException("Failed to load ${record.name}: $msg", t))
         }
@@ -369,112 +372,41 @@ internal class LoadedCloudStreamPlugin(
     override val name: String get() = mainApi.name.ifBlank { extensionId }
     override val mainUrl: String get() = mainApi.mainUrl
     override val lang: String get() = mainApi.lang
-    override val hasMainPage: Boolean
-        get() = mainApi.hasMainPage && !homePageUnsupported.get() && hasOverriddenGetMainPage()
-    override val supportedTypes: Set<String> get() = mainApi.supportedTypes.map { it.name.lowercase(Locale.ROOT) }.toSet()
-
     private val liveDataUrls = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
-    private val homePageUnsupported = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val homePageSkipLogged = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val homePageExecutor = CloudStreamHomePageExecutor(
+        mainApi = mainApi,
+        providerName = name,
+        appLogger = appLogger,
+        maxHomePages = MAX_HOME_PAGES,
+        itemMapper = { it.toNativeCatalogItem() },
+    )
 
-    private fun hasOverriddenGetMainPage(): Boolean = runCatching {
-        val method = mainApi::class.java.methods.firstOrNull { m ->
-            m.name == "getMainPage" &&
-                m.parameterTypes.size == 3 &&
-                m.parameterTypes[0] == Int::class.javaPrimitiveType &&
-                m.parameterTypes[1] == MainPageRequest::class.java
-        }
-        method != null && method.declaringClass != MainAPI::class.java
-    }.getOrDefault(true)
-
-    private fun markHomePageUnsupported(reason: String) {
-        homePageUnsupported.set(true)
-        if (homePageSkipLogged.compareAndSet(false, true)) {
-            appLogger.i(TAG, "Skipping homepage for $name: $reason (search/load/loadLinks remain active)")
-        }
-    }
+    override val hasMainPage: Boolean
+        get() = homePageExecutor.isHomePageAvailable()
+    override val supportedTypes: Set<String> get() = mainApi.supportedTypes.map { it.name.lowercase(Locale.ROOT) }.toSet()
 
     private fun execContext() = ExtensionRuntimeContextHolder.asCoroutineContext(networkClient, sink, pluginContext)
 
     override suspend fun getHomePage(timeoutMs: Long): Result<List<NativeHomeSection>> =
         withContext(Dispatchers.IO + execContext()) {
             runCatching {
-                if (!mainApi.hasMainPage) {
-                    appLogger.i(TAG, "getHomePage skipped for $name: hasMainPage=false")
-                    return@runCatching emptyList()
-                }
-                if (homePageUnsupported.get() || !hasOverriddenGetMainPage()) {
-                    markHomePageUnsupported("getMainPage() is not implemented")
-                    return@runCatching emptyList()
-                }
-
-                val declaredPages = mainApi.mainPage.take(MAX_HOME_PAGES)
-                val pagesToTry = if (declaredPages.isNotEmpty()) {
-                    declaredPages
-                } else {
-                    // Some CloudStream providers override getMainPage directly without populating mainPageOf(...)
-                    listOf(com.lagradost.cloudstream3.MainPageData(name = mainApi.name.ifBlank { "Home" }, data = ""))
-                }
-
-                // Fetch all declared home sections concurrently (bounded) while preserving original order.
-                val semaphore = Semaphore(4)
-                val fetched = coroutineScope {
-                    pagesToTry.mapIndexed { idx, pageData ->
-                        async {
-                            semaphore.withPermit {
-                                val req = MainPageRequest(pageData.name, pageData.data, pageData.horizontalImages)
-                                val pageRes = withTimeoutOrNull(timeoutMs) {
-                                    runCatching { mainApi.getMainPage(1, req) }
-                                }
-                                Triple(idx, pageData, pageRes)
-                            }
-                        }
-                    }.awaitAll().sortedBy { it.first }
-                }
-
-                val sections = mutableListOf<NativeHomeSection>()
-                var firstError: Throwable? = null
-                for ((_, pageData, pageRes) in fetched) {
-                    if (pageRes == null) {
-                        val timeoutErr = IllegalStateException("$name getMainPage('${pageData.name}') timed out")
-                        if (firstError == null) firstError = timeoutErr
-                        appLogger.w(TAG, timeoutErr.message.orEmpty())
-                        continue
-                    }
-                    pageRes.onFailure { err ->
-                        if (err is NotImplementedError) {
-                            markHomePageUnsupported("getMainPage() threw NotImplementedError")
-                            return@onFailure
-                        }
-                        if (firstError == null) firstError = err
-                        val detail = NativeExtensionSecurityGuard.sanitizeForLogging(
-                            "${err.javaClass.simpleName}: ${err.message.orEmpty()}",
-                        )
-                        appLogger.e(TAG, "getMainPage failed for $name (${pageData.name}): $detail", err)
-                    }
-                    val resp = pageRes.getOrNull() ?: continue
-                    resp.items.forEach { list: HomePageList ->
-                        val mapped = list.list.mapNotNull { it.toNativeCatalogItem() }
-                        if (mapped.isNotEmpty()) {
-                            sections.add(
-                                NativeHomeSection(
-                                    name = list.name.ifBlank { pageData.name },
-                                    items = mapped,
-                                    isHorizontal = list.isHorizontalImages || pageData.horizontalImages,
-                                    hasNext = resp.hasNext,
-                                ),
-                            )
-                        }
-                    }
-                }
+                val report = homePageExecutor.execute(page = 1, timeoutMs = timeoutMs)
                 appLogger.i(
                     TAG,
-                    "getHomePage done for $name: hasMainPage=${mainApi.hasMainPage}, pages=${pagesToTry.size}, sections=${sections.size}, items=${sections.sumOf { it.items.size }}",
+                    "getHomePage done for $name: strategy=${report.strategyUsed}, attempted=${report.attemptedStrategies}, failure=${report.failureKind}, sections=${report.sections.size}, items=${report.sections.sumOf { it.items.size }}, hasNext=${report.hasNext}",
                 )
-                if (sections.isEmpty() && firstError != null) {
-                    throw firstError!!
+                if (report.sections.isNotEmpty() || report.failureKind == HomePageFailureKind.UNSUPPORTED_METHOD) {
+                    return@runCatching report.sections
                 }
-                sections
+                if (report.failureKind == HomePageFailureKind.DEPENDENCY_MISSING ||
+                    report.failureKind == HomePageFailureKind.API_MISMATCH
+                ) {
+                    throw IllegalStateException(report.diagnosticMessage, report.primaryError)
+                }
+                if (report.primaryError != null) {
+                    throw report.primaryError
+                }
+                report.sections
             }
         }
 

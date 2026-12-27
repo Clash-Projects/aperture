@@ -72,7 +72,18 @@ Package: `com.aperture.app.data.extension`
 1. **Android Resource-Bearing Plugins (`requiresResources = true`)**: Layouts, drawables, strings, and custom settings UIs from plugin resources are not loaded (`resources` is null).
 2. **Native `.so` / JNI Libraries**: Intentionally blocked for security.
 3. **Interactive WebView / Cloudflare Turnstile Bypass (`WebViewResolver`, `CloudflareKiller`)**: Stubbed safely as non-blocking `Interceptor` classes so plugins load without `NoClassDefFoundError` and non-challenged requests succeed normally; interactive JS/CAPTCHA challenges are intentionally not solved via an unguarded WebView or global `CookieManager`.
-4. **External Third-Party Libraries (e.g., `NewPipeExtractor`)**: Extensions depending on unbundled external libraries such as `org.schabi.newpipe.extractor.ServiceList` (e.g., `YoutubeProvider.cs3`) will fail to resolve those classes.
+4. **External Third-Party Libraries & Newer Coroutines ABI**:
+   - Extensions depending on unbundled libraries such as `NewPipeExtractor` (`org.schabi.newpipe.extractor.ServiceList`, e.g., `YoutubeProvider.cs3`), Rhino, or Ktor client cannot resolve those classes.
+   - Extensions compiled against **`kotlinx-coroutines:1.11.0`** (which emits `BuildersKt.runBlockingK`, e.g., recent builds of `HDhub4u`) fail to load on Aperture's Kotlin `2.1.20` / `kotlinx-coroutines:1.10.1` runtime (`1.11.0` requires `kotlin-stdlib:2.2.20`). Aperture explicitly classifies and reports this dependency mismatch instead of hiding it.
+
+### Fallback Homepage Execution (`CloudStreamHomePageExecutor`)
+When loading a CloudStream extension's homepage, Aperture uses a bounded, isolated multi-strategy pipeline (`app/src/main/java/com/aperture/app/data/extension/CloudStreamHomePageExecutor.kt`) without ever inventing generic/fake homepage content:
+1. **`PRIMARY_DECLARED_PAGES`**: Executes `getMainPage(page, MainPageRequest)` across declared `mainPage` sections (concurrently, bounded, preserving order and `hasNext` pagination).
+2. **`FALLBACK_SINGLE_HOME_REQUEST`**: If `mainPage` is empty or yields no usable items, retries once with a root `MainPageRequest(name, "", false)`.
+3. **`FALLBACK_REFLECTIVE_DISPATCH`**: If direct coroutine dispatch hits an ABI/API mismatch, attempts reflective invocation against a compatible `getMainPage` / `getMainPage$suspendImpl` bridge on the concrete subclass (unwrapping `InvocationTargetException`).
+4. **`SKIPPED_UNSUPPORTED`**: Permanently skips extensions whose `hasMainPage == false`, whose `getMainPage()` is not overridden, or that throw `NotImplementedError` — preventing infinite retries while keeping `search`, `load`, and `loadLinks` fully functional.
+
+Failures are classified distinctly (`UNSUPPORTED_METHOD`, `API_MISMATCH`, `DEPENDENCY_MISSING`, `INCOMPATIBLE_RESPONSE`, `TIMEOUT`, `NETWORK_OR_RUNTIME`) and isolated per section/extension.
 5. **Built-in Third-Party Hoster Extractor Suite**: Common base extractors (`PixelDrain`, `StreamWishExtractor`, `VidHidePro`, `Filesim`, `Vidmoly`, `DoodLaExtractor`, `StreamTape`, `VidStack`, `StreamSB`, `ByseSX`, `GDMirrorbot`, etc.) are provided for plugin inheritance and standard packed/direct extraction; CloudStream's full 100+ hoster suite (and AES/WebView-specific extractors) is not bundled.
 6. **P2P / Torrent / Magnet Streaming**: Torrent-only links are passed through to existing debrid/external behavior where configured; Aperture does not embed a torrent engine.
 7. **Other Native Ecosystems**: SPI (`NativeExtensionBackend`) is ready for future backends (e.g., Aniyomi/Tachiyomi/Mangayomi), but only CloudStream `.cs3` is implemented in this release.

@@ -159,6 +159,24 @@ open class Filemoon : Filesim() {
     override var mainUrl: String = "https://filemoon.sx"
 }
 
+open class FilemoonV2 : Filesim() {
+    override var name: String = "FileMoon"
+    override var mainUrl: String = "https://filemoon.sx"
+}
+
+open class FileMoon : FilemoonV2() {
+    override var name: String = "FileMoon"
+    override var mainUrl: String = "https://filemoon.sx"
+}
+
+open class FileMoonIn : FilemoonV2() {
+    override var mainUrl: String = "https://filemoon.in"
+}
+
+open class FileMoonSx : FilemoonV2() {
+    override var mainUrl: String = "https://filemoon.sx"
+}
+
 open class Vidmoly : ExtractorApi() {
     override var name: String = "Vidmoly"
     override var mainUrl: String = "https://vidmoly.net"
@@ -422,6 +440,10 @@ val builtInCompatExtractors: List<ExtractorApi> = listOf(
     VidHidePro(),
     Filesim(),
     Filemoon(),
+    FilemoonV2(),
+    FileMoon(),
+    FileMoonIn(),
+    FileMoonSx(),
     Vidmoly(),
     DoodLaExtractor(),
     StreamTape(),
