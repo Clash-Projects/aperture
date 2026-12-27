@@ -1654,14 +1654,21 @@ fun PlayerScreen(
         Box(modifier = Modifier.fillMaxSize()) {
 
         // Synced SRT / VTT Subtitle Overlay (no ExoPlayer reload when toggling or shifting delay)
-        if (!inPipMode) {
+        if (!inPipMode && !showEpisodesPanel && (activeTvOptionTab == null || activeTvOptionTab == TvPlayerOptionTab.SUBTITLES)) {
+            val subtitlePreviewPad = if (isTv && activeTvOptionTab == TvPlayerOptionTab.SUBTITLES) {
+                Modifier.padding(end = 360.dp)
+            } else {
+                Modifier
+            }
             SyncedSubtitleOverlay(
                 text = activeSubtitleText,
                 fontSizeSp = subtitleFontSizeSp,
                 backgroundStyle = subtitleBgStyle,
                 textColor = subtitleColorPreset.color,
-                controlsVisible = controlsVisible && !isLocked,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                controlsVisible = controlsVisible && !isLocked && activeTvOptionTab == null,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .then(subtitlePreviewPad),
             )
         }
 
@@ -1811,7 +1818,7 @@ fun PlayerScreen(
         }
 
         // Skip Intro / Recap / Outro / Credits Pill (from addons or IntroDB fallback)
-        if (!inPipMode && !isLocked && !showEpisodesPanel && nextEpisodeCountdown == 0) {
+        if (!inPipMode && !isLocked && !showEpisodesPanel && activeTvOptionTab == null && nextEpisodeCountdown == 0) {
             SkipSegmentOverlay(
                 segment = activeSkipSegment,
                 controlsVisible = controlsVisible,
@@ -1835,7 +1842,7 @@ fun PlayerScreen(
         }
 
         // Next Episode Countdown Card
-        if (nextEpisodeCountdown > 0 && nextEpisodeTarget != null && !inPipMode && !isLocked && !showEpisodesPanel) {
+        if (nextEpisodeCountdown > 0 && nextEpisodeTarget != null && !inPipMode && !isLocked && !showEpisodesPanel && activeTvOptionTab == null) {
             val (nextS, nextE) = nextEpisodeTarget
             val nextTitle = episodeMetadataBySeason[nextS]?.get(nextE)?.title?.takeIf { it.isNotBlank() }
                 ?: if (nextS == activePayload.season) activePayload.episodeTitles[nextE] else null
