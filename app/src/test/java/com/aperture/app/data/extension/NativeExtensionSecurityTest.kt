@@ -196,4 +196,66 @@ class NativeExtensionSecurityTest {
         assertEquals(NativeExtensionTrustLevel.HTTP_INSECURE, report.trustLevel)
         assertTrue(report.warnings.any { it.contains("HTTP") })
     }
+
+    @Test
+    fun `exposes required CloudStream JVM facades for cs3 bytecode`() {
+        val mainApiKt = Class.forName("com.lagradost.cloudstream3.MainAPIKt")
+        val mainApi = Class.forName("com.lagradost.cloudstream3.MainAPI")
+        val tvType = Class.forName("com.lagradost.cloudstream3.TvType")
+        val fn1 = Class.forName("kotlin.jvm.functions.Function1")
+        val marker = Object::class.java
+
+        // TwitchProvider
+        assertNotNull(mainApiKt.getMethod("fixUrl", mainApi, String::class.java))
+        assertNotNull(
+            mainApiKt.getMethod(
+                "newLiveSearchResponse",
+                mainApi,
+                String::class.java,
+                String::class.java,
+                tvType,
+                Boolean::class.javaPrimitiveType,
+                fn1,
+            ),
+        )
+        // DailymotionProvider & MoviesDriveProvider
+        assertNotNull(
+            mainApiKt.getMethod(
+                "newMovieSearchResponse\$default",
+                mainApi,
+                String::class.java,
+                String::class.java,
+                tvType,
+                Boolean::class.javaPrimitiveType,
+                fn1,
+                Int::class.javaPrimitiveType,
+                marker,
+            ),
+        )
+        // VegaMoviesProvider
+        assertNotNull(
+            mainApiKt.getMethod(
+                "newHomePageResponse\$default",
+                String::class.java,
+                List::class.java,
+                java.lang.Boolean::class.java,
+                Int::class.javaPrimitiveType,
+                marker,
+            ),
+        )
+        // Jackson mapper & SubtitleFile package
+        assertNotNull(mainApiKt.getMethod("getMapper"))
+        assertNotNull(Class.forName("com.lagradost.cloudstream3.SubtitleFile"))
+        // Missing classes from device logs
+        assertNotNull(Class.forName("com.lagradost.cloudstream3.mvvm.ArchComponentExtKt"))
+        assertNotNull(Class.forName("com.lagradost.cloudstream3.network.CloudflareKiller"))
+        assertNotNull(Class.forName("com.lagradost.cloudstream3.network.DdosGuardKiller"))
+        assertNotNull(Class.forName("com.lagradost.cloudstream3.network.WebViewResolver"))
+        assertNotNull(Class.forName("com.lagradost.cloudstream3.CloudStreamApp"))
+        assertNotNull(Class.forName("com.lagradost.cloudstream3.MainActivityKt").getMethod("getApp"))
+        assertNotNull(Class.forName("com.lagradost.cloudstream3.ParCollectionsKt"))
+        assertNotNull(Class.forName("com.lagradost.cloudstream3.utils.ExtractorApiKt"))
+        assertNotNull(Class.forName("com.lagradost.cloudstream3.utils.DataStore"))
+        assertNotNull(Class.forName("com.lagradost.api.Log"))
+    }
 }

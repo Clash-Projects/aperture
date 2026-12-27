@@ -17,11 +17,14 @@ Package: `com.aperture.app.data.extension`
 
 ### CloudStream Compatibility Layer
 
-- `com.lagradost.cloudstream3.*` — `MainAPI`, `TvType`, `DubStatus`, `ShowStatus`, `VPNStatus`, `ProviderType`, `SearchQuality`, `Score`, `SearchResponse` variants, `LoadResponse` variants (`Movie`, `TvSeries`, `Anime`, `Live`), `Episode`, `HomePageResponse`, `MainPageData`/`MainPageRequest`, `mainPageOf`, `fixUrl`/`fixUrlNull`, and builder helpers.
-- `com.lagradost.cloudstream3.plugins.*` — `@CloudstreamPlugin`, `BasePlugin`, `Plugin`, `PluginRegistrationSink`, and `ExtensionRuntimeContextHolder` (propagates the active extension's isolated HTTP client across coroutine suspensions).
-- `com.lagradost.cloudstream3.utils.*` — `ExtractorLink`, `ExtractorLinkType`, `Qualities`, `SubtitleFile`, `newExtractorLink`, `newSubtitleFile`, `ExtractorApi`, `loadExtractor`, `AppUtils` (`toJson`/`parseJson`/`tryParseJson`), `JsUnpacker`, `M3u8Helper`, `amap`/`apmap`.
-- `com.lagradost.nicehttp.*` — `Requests`, `NiceResponse`, `Session`, `ResponseParser` routed exclusively through `ExtensionNetworkClient`.
-- `com.fasterxml.jackson.annotation.*` — Minimal `@JsonProperty`, `@JsonIgnoreProperties`, `@JsonIgnore`, `@JsonAlias` shims for DTO verification.
+- `com.lagradost.cloudstream3.*` — `MainAPI`, `MainActivityKt.app`, `MainAPIKt` (`mapper`, `json`, `mainPageOf`, `fixUrl`/`fixUrlNull`, `new*SearchResponse`, `new*LoadResponse`, `newEpisode`, `newHomePageResponse`, `newSearchResponseList`, `newSubtitleFile`, `getQualityFromString`, `add*` helpers), `ParCollectionsKt` (`amap`/`apmap`/`amapIndexed`), `SubtitleFile`, `AudioFile`, `TvType`, `DubStatus`, `ShowStatus`, `VPNStatus`, `ProviderType`, `SearchQuality`, `Score`, `SearchResponse` variants, `LoadResponse` variants (`Movie`, `TvSeries`, `Anime`, `Live`, `Torrent`), `Episode`, `HomePageResponse`, `MainPageData`/`MainPageRequest`, and `CloudStreamApp` (isolated per-extension key-value store backed by `filesDir/ext_sandbox/<extId>/files/cs_kv.json`; never exposes Aperture's real context or preferences).
+- `com.lagradost.cloudstream3.mvvm.*` — `ArchComponentExtKt` (`safe`, `safeAsync`, `normalSafeApiCall`, `suspendSafeApiCall`, `safeApiCall`, `launchSafe`, `Resource`, `logError`, `throwAbleToResource`, debug no-ops).
+- `com.lagradost.cloudstream3.network.*` — Safe `Interceptor` compatibility implementations of `CloudflareKiller`, `DdosGuardKiller`, and `WebViewResolver` (no global `CookieManager` wipe and no unguarded background WebView).
+- `com.lagradost.cloudstream3.plugins.*` — `@CloudstreamPlugin`, `BasePlugin`, `Plugin`, `PluginRegistrationSink`, and `ExtensionRuntimeContextHolder` (propagates the active extension's isolated HTTP client, registration sink, and `ExtensionContextWrapper` across coroutine suspensions).
+- `com.lagradost.cloudstream3.utils.*` — `ExtractorLink`, `ExtractorLinkType`, `Qualities`, `INFER_TYPE`, `newExtractorLink`, `ExtractorApi`, `ExtractorApiKt` (`loadExtractor`, `getQualityFromName`, `getPacked`, `getAndUnpack`, `httpsify`), `AppUtils` (`toJson`/`parseJson`/`tryParseJson`), `DataStore` (delegates to isolated `CloudStreamApp` store), `StringUtils`, `Coroutines`, `JsUnpacker`, and `M3u8Helper`.
+- `com.lagradost.nicehttp.*` — `Requests`, `NiceResponse`, `Session`, `ResponseParser`, and `Request.cookies` routed exclusively through `ExtensionNetworkClient`.
+- `com.lagradost.api.Log` — Sanitized logging bridge forwarding through `NativeExtensionSecurityGuard.sanitizeForLogging`.
+- `com.fasterxml.jackson.*` — Real bundled Jackson `2.18.2` (`jackson-databind` + `jackson-module-kotlin`) exposed via `MainAPIKt.mapper`.
 
 ### Existing Addon Integration (No New UI Boxes)
 
@@ -66,8 +69,8 @@ Package: `com.aperture.app.data.extension`
 
 1. **Android Resource-Bearing Plugins (`requiresResources = true`)**: Layouts, drawables, strings, and custom settings UIs from plugin resources are not loaded (`resources` is null).
 2. **Native `.so` / JNI Libraries**: Intentionally blocked for security.
-3. **Interactive WebView / Cloudflare Bypass (`WebViewResolver`)**: Not provided.
-4. **Full Jackson `ObjectMapper` APIs**: Standard `@JsonProperty` DTO deserialization is supported via a lightweight reflection mapper; custom Jackson deserializers/serializers/tree APIs are not bundled.
+3. **Interactive WebView / Cloudflare Turnstile Bypass (`WebViewResolver`, `CloudflareKiller`)**: Stubbed safely as non-blocking `Interceptor` classes so plugins load without `NoClassDefFoundError` and non-challenged requests succeed normally; interactive JS/CAPTCHA challenges are intentionally not solved via an unguarded WebView or global `CookieManager`.
+4. **External Third-Party Libraries (e.g., `NewPipeExtractor`)**: Extensions depending on unbundled external libraries such as `org.schabi.newpipe.extractor.ServiceList` (e.g., `YoutubeProvider.cs3`) will fail to resolve those classes.
 5. **Built-in Third-Party Hoster Extractor Suite**: `loadExtractor` dispatches to extractors registered by the plugin itself plus direct video/HLS/DASH URLs. CloudStream's full bundled library of 100+ external hoster extractors is not included.
 6. **P2P / Torrent / Magnet Streaming**: Torrent-only links are passed through to existing debrid/external behavior where configured; Aperture does not embed a torrent engine.
 7. **Other Native Ecosystems**: SPI (`NativeExtensionBackend`) is ready for future backends (e.g., Aniyomi/Tachiyomi/Mangayomi), but only CloudStream `.cs3` is implemented in this release.

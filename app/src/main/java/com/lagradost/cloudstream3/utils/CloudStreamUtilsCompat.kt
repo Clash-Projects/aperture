@@ -1,23 +1,34 @@
 package com.lagradost.cloudstream3.utils
 
+import android.os.Handler
+import android.os.Looper
+import com.lagradost.cloudstream3.AudioFile
+import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mapper
+import com.lagradost.cloudstream3.mvvm.launchSafe
+import com.lagradost.cloudstream3.mvvm.logError
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
-import kotlin.math.pow
 
-enum class Qualities(val value: Int) {
-    Unknown(400),
-    P144(144),
-    P240(240),
-    P360(360),
-    P480(480),
-    P576(576),
-    P720(720),
-    P1080(1080),
-    P1440(1440),
-    P2160(2160),
+enum class Qualities(val value: Int, val defaultPriority: Int = value) {
+    Unknown(400, 0),
+    P144(144, 1),
+    P240(240, 2),
+    P360(360, 3),
+    P480(480, 4),
+    P576(576, 5),
+    P720(720, 6),
+    P1080(1080, 7),
+    P1440(1440, 8),
+    P2160(2160, 9),
 }
 
 enum class ExtractorLinkType {
@@ -32,12 +43,34 @@ open class ExtractorLink(
     open val source: String,
     open val name: String,
     open val url: String,
-    open val referer: String,
-    open val quality: Int,
-    open val type: ExtractorLinkType = inferType(url),
-    open val headers: Map<String, String> = mapOf(),
-    open val extractorData: String? = null,
+    open var referer: String,
+    open var quality: Int,
+    open var headers: Map<String, String> = mapOf(),
+    open var extractorData: String? = null,
+    open var type: ExtractorLinkType = inferType(url),
+    open var audioTracks: List<AudioFile> = emptyList(),
 ) {
+    constructor(
+        source: String,
+        name: String,
+        url: String,
+        referer: String,
+        quality: Int,
+        type: ExtractorLinkType = inferType(url),
+        headers: Map<String, String> = mapOf(),
+        extractorData: String? = null,
+    ) : this(
+        source = source,
+        name = name,
+        url = url,
+        referer = referer,
+        quality = quality,
+        headers = headers,
+        extractorData = extractorData,
+        type = type,
+        audioTracks = emptyList(),
+    )
+
     constructor(
         source: String,
         name: String,
@@ -54,22 +87,24 @@ open class ExtractorLink(
         url = url,
         referer = referer,
         quality = quality,
+        headers = headers,
+        extractorData = extractorData,
         type = when {
             isDash -> ExtractorLinkType.DASH
             isM3u8 -> ExtractorLinkType.M3U8
             else -> inferType(url)
         },
-        headers = headers,
-        extractorData = extractorData,
+        audioTracks = emptyList(),
     )
 
     val isM3u8: Boolean get() = type == ExtractorLinkType.M3U8
     val isDash: Boolean get() = type == ExtractorLinkType.DASH
 
-    var mutableReferer: String = referer
-    var mutableQuality: Int = quality
-    var mutableHeaders: Map<String, String> = headers
-    var mutableExtractorData: String? = extractorData
+    fun getAllHeaders(): Map<String, String> = when {
+        referer.isBlank() -> headers
+        headers.keys.none { it.equals("referer", ignoreCase = true) } -> headers + ("referer" to referer)
+        else -> headers
+    }
 
     companion object {
         fun inferType(url: String): ExtractorLinkType {
@@ -83,33 +118,6 @@ open class ExtractorLink(
             }
         }
     }
-}
-
-class ExtractorLinkBuilder(
-    val source: String,
-    val name: String,
-    val url: String,
-    var type: ExtractorLinkType = ExtractorLink.inferType(url),
-) {
-    var referer: String = ""
-    var quality: Int = Qualities.Unknown.value
-    var headers: Map<String, String> = mapOf()
-    var extractorData: String? = null
-
-    fun build(): ExtractorLink = ExtractorLink(
-        source = source,
-        name = name,
-        url = url,
-        referer = referer,
-        quality = quality,
-        type = type,
-        headers = headers,
-        extractorData = extractorData,
-    )
-}
-
-class SubtitleFileBuilder(var lang: String, var url: String) {
-    var headers: Map<String, String>? = null
 }
 
 abstract class ExtractorApi {
@@ -130,6 +138,8 @@ abstract class ExtractorApi {
 }
 
 object AppUtils {
+    fun Any.toJson(): String = if (this is String) this else mapper.writeValueAsString(this)
+
     fun toJson(obj: Any): String = mapper.writeValueAsString(obj)
 
     inline fun <reified T> parseJson(text: String): T = parseJsonClass(text, T::class.java)
@@ -280,9 +290,54 @@ fun extractHostname(url: String): String =
 fun shortLinkFixer(url: String): String = url.trim()
 
 object Coroutines {
-    fun ioSafe(work: suspend kotlinx.coroutines.CoroutineScope.() -> Unit): kotlinx.coroutines.Job =
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch(block = work)
+    fun <T> T.main(work: suspend (T) -> Unit): Job {
+        val value = this
+        return CoroutineScope(Dispatchers.Main).launchSafe { work(value) }
+    }
 
-    fun <T> ioWork(work: suspend kotlinx.coroutines.CoroutineScope.() -> T): kotlinx.coroutines.Deferred<T> =
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).async(block = work)
+    fun <T> T.ioSafe(work: suspend CoroutineScope.(T) -> Unit): Job {
+        val value = this
+        return CoroutineScope(Dispatchers.IO).launchSafe { work(value) }
+    }
+
+    fun ioSafe(work: suspend CoroutineScope.() -> Unit): Job =
+        CoroutineScope(Dispatchers.IO).launchSafe(block = work)
+
+    suspend fun <T, V> V.ioWorkSafe(work: suspend CoroutineScope.(V) -> T): T? {
+        val value = this
+        return withContext(Dispatchers.IO) {
+            try {
+                work(value)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                logError(e)
+                null
+            }
+        }
+    }
+
+    suspend fun <T, V> V.ioWork(work: suspend CoroutineScope.(V) -> T): T {
+        val value = this
+        return withContext(Dispatchers.IO) { work(value) }
+    }
+
+    fun <T> ioWork(work: suspend CoroutineScope.() -> T): Deferred<T> =
+        CoroutineScope(Dispatchers.IO).async(block = work)
+
+    suspend fun <T, V> V.mainWork(work: suspend CoroutineScope.(V) -> T): T {
+        val value = this
+        return withContext(Dispatchers.Main) { work(value) }
+    }
+
+    fun runOnMainThread(work: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            work()
+        } else {
+            Handler(Looper.getMainLooper()).post(work)
+        }
+    }
+
+    fun <T> atomicListOf(vararg items: T): MutableList<T> =
+        java.util.concurrent.CopyOnWriteArrayList(items.toList())
 }

@@ -2,31 +2,34 @@
 
 package com.lagradost.cloudstream3.utils
 
+import com.lagradost.cloudstream3.SubtitleFile
+import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.plugins.ExtensionRuntimeContextHolder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import java.util.Locale
+
+val INFER_TYPE: ExtractorLinkType? = null
 
 suspend fun newExtractorLink(
     source: String,
     name: String,
     url: String,
-    type: ExtractorLinkType = ExtractorLink.inferType(url),
-    initializer: suspend ExtractorLinkBuilder.() -> Unit = {},
-): ExtractorLink = ExtractorLinkBuilder(source, name, url, type).apply { initializer() }.build()
-
-open class SubtitleFile(
-    val lang: String,
-    val url: String,
-    val headers: Map<String, String>? = null,
-)
-
-suspend fun newSubtitleFile(
-    lang: String,
-    url: String,
-    initializer: suspend SubtitleFileBuilder.() -> Unit = {},
-): SubtitleFile {
-    val builder = SubtitleFileBuilder(lang, url)
+    type: ExtractorLinkType? = INFER_TYPE,
+    initializer: suspend ExtractorLink.() -> Unit = {},
+): ExtractorLink {
+    val resolvedType = type ?: ExtractorLink.inferType(url)
+    val builder = ExtractorLink(
+        source = source,
+        name = name,
+        url = url,
+        referer = "",
+        quality = Qualities.Unknown.value,
+        type = resolvedType,
+    )
     builder.initializer()
-    return SubtitleFile(lang = builder.lang, url = builder.url, headers = builder.headers)
+    return builder
 }
 
 fun getQualityFromName(qualityName: String?): Int {
@@ -57,7 +60,28 @@ fun getQualityFromName(qualityName: String?): Int {
     }
 }
 
-fun getQualityFromString(str: String?): Int = getQualityFromName(str)
+private val packedRegex = Regex("""eval\(function\(p,a,c,k,e,.*\)\)""")
+
+fun getPacked(string: String): String? = packedRegex.find(string)?.value
+
+fun getAndUnpack(string: String): String {
+    val packedText = getPacked(string)
+    return JsUnpacker(packedText).unpack() ?: string
+}
+
+suspend fun unshortenLinkSafe(url: String): String = url
+
+fun httpsify(url: String): String = if (url.startsWith("//")) "https:$url" else url
+
+fun ExtractorApi.fixUrl(url: String): String {
+    if (url.startsWith("http") || url.startsWith("{\"")) return url
+    if (url.isEmpty()) return ""
+    if (url.startsWith("//")) return "https:$url"
+    val base = mainUrl.trimEnd('/')
+    return if (url.startsWith('/')) "$base$url" else "$base/$url"
+}
+
+private val schemaStripRegex = Regex("""^(https?:)?//(www\.)?""", RegexOption.IGNORE_CASE)
 
 suspend fun loadExtractor(
     url: String,
@@ -65,18 +89,28 @@ suspend fun loadExtractor(
     subtitleCallback: (SubtitleFile) -> Unit,
     callback: (ExtractorLink) -> Unit,
 ): Boolean {
-    val cleanUrl = url.trim()
+    coroutineScope { ensureActive() }
+    val cleanUrl = unshortenLinkSafe(url.trim())
     if (cleanUrl.isEmpty()) return false
-    val sink = ExtensionRuntimeContextHolder.currentSink()
-    val registered = sink?.extractorApis.orEmpty()
-    val matched = registered.firstOrNull { ext ->
-        val host = ext.mainUrl.removePrefix("https://").removePrefix("http://").substringBefore('/').trimEnd('.')
-        host.isNotEmpty() && cleanUrl.contains(host, ignoreCase = true)
+    val compareUrl = cleanUrl.lowercase(Locale.ROOT).replace(schemaStripRegex, "")
+
+    val registered = ExtensionRuntimeContextHolder.currentSink()?.extractorApis.orEmpty()
+    // Iterate in reverse order so newly registered ExtractorApis take priority.
+    for (index in registered.lastIndex downTo 0) {
+        val extractor = registered[index]
+        val host = extractor.mainUrl.lowercase(Locale.ROOT).replace(schemaStripRegex, "").trimEnd('/')
+        if (host.isNotEmpty() && compareUrl.startsWith(host)) {
+            try {
+                extractor.getUrl(cleanUrl, referer, subtitleCallback, callback)
+                return true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                logError(e)
+            }
+        }
     }
-    if (matched != null) {
-        matched.getUrl(cleanUrl, referer, subtitleCallback, callback)
-        return true
-    }
+
     val lower = cleanUrl.lowercase(Locale.ROOT)
     if (lower.contains(".m3u8") || lower.contains(".mp4") || lower.contains(".mpd") || lower.contains(".mkv") || lower.contains(".webm")) {
         callback(

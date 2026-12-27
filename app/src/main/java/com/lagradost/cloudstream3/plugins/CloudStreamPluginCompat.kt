@@ -29,54 +29,69 @@ class PluginRegistrationSink(val extensionId: String) {
 }
 
 /**
- * Propagates the currently executing extension's isolated [ExtensionNetworkClient]
- * and [PluginRegistrationSink] across both synchronous calls and coroutine suspensions.
+ * Propagates the currently executing extension's isolated [ExtensionNetworkClient],
+ * [PluginRegistrationSink], and sandboxed [Context] across synchronous calls and
+ * coroutine suspensions so extensions never touch Aperture's real context or credentials.
  */
 object ExtensionRuntimeContextHolder {
     private val currentNetworkTL = ThreadLocal<ExtensionNetworkClient?>()
     private val currentSinkTL = ThreadLocal<PluginRegistrationSink?>()
+    private val currentContextTL = ThreadLocal<Context?>()
 
     fun currentNetworkClient(): ExtensionNetworkClient? = currentNetworkTL.get()
     fun currentSink(): PluginRegistrationSink? = currentSinkTL.get()
+    fun currentContext(): Context? = currentContextTL.get()
+    fun currentExtensionId(): String? = currentSinkTL.get()?.extensionId
 
-    fun <T> withLoadingSink(sink: PluginRegistrationSink, block: () -> T): T {
-        val prev = currentSinkTL.get()
+    fun <T> withLoadingSink(
+        sink: PluginRegistrationSink,
+        context: Context? = null,
+        block: () -> T,
+    ): T {
+        val prevSink = currentSinkTL.get()
+        val prevCtx = currentContextTL.get()
         currentSinkTL.set(sink)
+        if (context != null) currentContextTL.set(context)
         return try {
             block()
         } finally {
-            currentSinkTL.set(prev)
+            currentSinkTL.set(prevSink)
+            currentContextTL.set(prevCtx)
         }
     }
 
     fun asCoroutineContext(
         networkClient: ExtensionNetworkClient,
         sink: PluginRegistrationSink,
-    ): CoroutineContext = ExtensionThreadElement(networkClient, sink)
+        context: Context? = null,
+    ): CoroutineContext = ExtensionThreadElement(networkClient, sink, context)
 
     private class ExtensionThreadElement(
         private val networkClient: ExtensionNetworkClient,
         private val sink: PluginRegistrationSink,
+        private val extContext: Context?,
     ) : AbstractCoroutineContextElement(Key),
-        ThreadContextElement<Pair<ExtensionNetworkClient?, PluginRegistrationSink?>> {
+        ThreadContextElement<Triple<ExtensionNetworkClient?, PluginRegistrationSink?, Context?>> {
 
         companion object Key : CoroutineContext.Key<ExtensionThreadElement>
 
         override fun updateThreadContext(
             context: CoroutineContext,
-        ): Pair<ExtensionNetworkClient?, PluginRegistrationSink?> {
-            val prev = currentNetworkTL.get() to currentSinkTL.get()
+        ): Triple<ExtensionNetworkClient?, PluginRegistrationSink?, Context?> {
+            val prev = Triple(currentNetworkTL.get(), currentSinkTL.get(), currentContextTL.get())
             currentNetworkTL.set(networkClient)
             currentSinkTL.set(sink)
+            currentContextTL.set(extContext)
             return prev
         }
 
         override fun restoreThreadContext(
             context: CoroutineContext,
-            oldState: Pair<ExtensionNetworkClient?, PluginRegistrationSink?>,
+            oldState: Triple<ExtensionNetworkClient?, PluginRegistrationSink?, Context?>,
         ) {
             currentNetworkTL.set(oldState.first)
             currentSinkTL.set(oldState.second)
+            currentContextTL.set(oldState.third)
         }
     }
 }

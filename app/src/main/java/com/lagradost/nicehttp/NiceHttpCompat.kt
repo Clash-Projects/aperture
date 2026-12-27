@@ -367,3 +367,17 @@ open class Requests(
 class Session(
     client: OkHttpClient,
 ) : Requests(baseClient = client)
+
+val Request.cookies: Map<String, String>
+    get() {
+        val raw = header("Cookie") ?: return emptyMap()
+        return raw.split(";")
+            .mapNotNull { part ->
+                val eq = part.indexOf('=')
+                if (eq <= 0) return@mapNotNull null
+                val k = part.substring(0, eq).trim()
+                val v = part.substring(eq + 1).trim()
+                if (k.isEmpty()) null else k to v
+            }
+            .toMap()
+    }

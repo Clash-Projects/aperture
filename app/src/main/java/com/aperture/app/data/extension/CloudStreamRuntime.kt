@@ -3,6 +3,7 @@ package com.aperture.app.data.extension
 import android.content.Context
 import com.aperture.app.data.logging.AppLogger
 import com.lagradost.cloudstream3.AnimeLoadResponse
+import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.DubStatus
 import com.lagradost.cloudstream3.Episode
 import com.lagradost.cloudstream3.HomePageList
@@ -22,9 +23,9 @@ import com.lagradost.cloudstream3.AnimeSearchResponse
 import com.lagradost.cloudstream3.plugins.BasePlugin
 import com.lagradost.cloudstream3.plugins.ExtensionRuntimeContextHolder
 import com.lagradost.cloudstream3.plugins.PluginRegistrationSink
+import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
-import com.lagradost.cloudstream3.utils.SubtitleFile
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dalvik.system.DexClassLoader
 import kotlinx.coroutines.Dispatchers
@@ -180,7 +181,7 @@ class CloudStreamNativeBackend @Inject constructor(
             val sink = PluginRegistrationSink(record.extensionId)
             val extContext = ExtensionContextWrapper(appContext, record.extensionId)
 
-            ExtensionRuntimeContextHolder.withLoadingSink(sink) {
+            ExtensionRuntimeContextHolder.withLoadingSink(sink, extContext) {
                 instance.load(extContext)
             }
 
@@ -320,10 +321,10 @@ internal class LoadedCloudStreamPlugin(
     override val name: String get() = mainApi.name.ifBlank { extensionId }
     override val mainUrl: String get() = mainApi.mainUrl
     override val lang: String get() = mainApi.lang
-    override val hasMainPage: Boolean get() = mainApi.hasMainPage && mainApi.mainPage.isNotEmpty()
+    override val hasMainPage: Boolean get() = mainApi.hasMainPage
     override val supportedTypes: Set<String> get() = mainApi.supportedTypes.map { it.name.lowercase(Locale.ROOT) }.toSet()
 
-    private fun execContext() = ExtensionRuntimeContextHolder.asCoroutineContext(networkClient, sink)
+    private fun execContext() = ExtensionRuntimeContextHolder.asCoroutineContext(networkClient, sink, pluginContext)
 
     override suspend fun getHomePage(timeoutMs: Long): Result<List<NativeHomeSection>> =
         withContext(Dispatchers.IO + execContext()) {
@@ -500,7 +501,10 @@ internal class LoadedCloudStreamPlugin(
         }
 
     override fun unload() {
-        runCatching { plugin.beforeUnload(pluginContext) }
+        ExtensionRuntimeContextHolder.withLoadingSink(sink, pluginContext) {
+            runCatching { plugin.beforeUnload(pluginContext) }
+        }
+        CloudStreamApp.clearExtensionStore(extensionId)
         sink.clear()
         networkClient.clearCookies()
     }
