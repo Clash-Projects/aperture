@@ -1,5 +1,7 @@
 package com.aperture.app.ui.screens.player
 
+import android.view.KeyEvent as AndroidKeyEvent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -71,7 +73,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -264,6 +270,9 @@ fun PlayerEpisodesSidePanel(
         }
 
         if (isTv) {
+            BackHandler(enabled = visible) {
+                onDismiss()
+            }
             AnimatedVisibility(
                 visible = visible,
                 enter = slideInVertically(animationSpec = tween(240)) { it } + fadeIn(animationSpec = tween(180)),
@@ -301,11 +310,15 @@ fun PlayerEpisodesSidePanel(
                     shadowElevation = 20.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        )
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_BACK) {
+                                onDismiss()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        .focusProperties { canFocus = false }
                         .testTag("player_episodes_drawer"),
                 ) {
                     Column(
