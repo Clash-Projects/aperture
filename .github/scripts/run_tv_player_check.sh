@@ -11,11 +11,13 @@ adb install -r apk-out/app-debug.apk
 # Prepare app-scoped directory for sidecar subtitles and optional downloaded AniList trailer.
 adb shell "mkdir -p ${APP_FILES_DIR}"
 
-# Push sample WebVTT subtitle file
+# Copy sample WebVTT subtitle file with app ownership so ExoPlayer/SubtitleParser has zero EACCES errors.
 SUB_DEVICE_URL=""
 if [ -f "${MEDIA_DIR}/test_subs.vtt" ]; then
-  adb push "${MEDIA_DIR}/test_subs.vtt" "${APP_FILES_DIR}/aperture_test_subs.vtt" >/dev/null
-  SUB_DEVICE_URL="file://${APP_FILES_DIR}/aperture_test_subs.vtt"
+  adb push "${MEDIA_DIR}/test_subs.vtt" /data/local/tmp/aperture_test_subs.vtt >/dev/null
+  adb shell "chmod 644 /data/local/tmp/aperture_test_subs.vtt && run-as ${PKG} mkdir -p files && run-as ${PKG} cp /data/local/tmp/aperture_test_subs.vtt files/aperture_test_subs.vtt && run-as ${PKG} chmod 644 files/aperture_test_subs.vtt"
+  APP_DATA_DIR=$(adb shell "run-as ${PKG} pwd" | tr -d '\r\n')
+  SUB_DEVICE_URL="file://${APP_DATA_DIR}/files/aperture_test_subs.vtt"
 fi
 
 # Push downloaded AniList trailer if available
@@ -66,7 +68,7 @@ adb shell "am start -W -n '${PKG}/.MainActivity' -a android.intent.action.VIEW -
 export TV_MODE=1
 export RECORD_VIDEO="${RECORD_VIDEO:-1}"
 
-DEFAULT_PLAYER_STEPS="wait:4|shot:01-player-controls-open|dpad:center|wait:0.8|shot:02-paused-center-glow|dpad:down|wait:0.8|shot:03-after-down-1|dpad:right|wait:0.8|shot:04-after-right|dpad:right|wait:0.8|shot:05-after-right-2|dpad:center|wait:0.8|shot:06-top-right-panel|dpad:back|wait:0.8|dpad:down|wait:0.8|shot:07-seekbar-glow|dpad:down|wait:0.8|shot:08-bottom-left-1|dpad:right|wait:0.8|shot:09-bottom-left-2|dpad:right|wait:0.8|shot:10-bottom-left-3|dpad:center|wait:1|shot:11-episodes-panel|dpad:back|wait:0.8|key:165|wait:0.8|shot:12-info-panel|dpad:back|wait:0.8|key:82|wait:0.8|shot:13-controls-panel|dpad:back|wait:0.8|dpad:up|wait:0.5|dpad:center|wait:2|shot:14-resume-playback"
+DEFAULT_PLAYER_STEPS="wait:5|dpad:up|wait:0.5|dpad:center|wait:0.6|shot:01-paused-play-button|dpad:down|wait:0.5|shot:02-seekbar-focused|dpad:right|wait:0.5|shot:03-seekbar-scrubbed|dpad:down|wait:0.5|shot:04-box-info|dpad:center|wait:0.8|shot:05-panel-info|dpad:back|wait:0.5|dpad:right|wait:0.5|shot:06-box-controls|dpad:center|wait:0.8|shot:07-panel-controls|dpad:back|wait:0.5|dpad:right|wait:0.5|shot:08-box-episodes|dpad:center|wait:0.8|shot:09-panel-episodes|dpad:back|wait:0.5|dpad:up|wait:0.5|dpad:up|wait:0.5|dpad:right|wait:0.5|shot:10-box-subtitles|dpad:center|wait:0.8|shot:11-panel-subtitles|dpad:back|wait:0.5|dpad:right|wait:0.5|shot:12-box-audio|dpad:right|wait:0.5|shot:13-box-quality|dpad:center|wait:0.8|shot:14-panel-quality|dpad:back|wait:0.5|dpad:left|dpad:left|dpad:left|dpad:center|wait:2.5|shot:15-playing-with-subs"
 STEPS="${USER_STEPS:-$DEFAULT_PLAYER_STEPS}"
 
 python3 - "${OUT_DIR}" "${STEPS}" <<'PY'
