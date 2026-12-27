@@ -116,6 +116,15 @@
 -keep class com.aperture.app.data.addon.NuvioJsRunner$JsSandboxBridge { *; }
 -keep class com.aperture.app.data.addon.NuvioJsRunner$FetchBuffer { *; }
 
+# Keep Media3 FFmpeg audio decoder extension & JNI bindings intact under R8 full mode
+-keep class androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer { *; }
+-keep class androidx.media3.decoder.ffmpeg.FfmpegLibrary { *; }
+-keep class androidx.media3.decoder.ffmpeg.FfmpegDecoder { *; }
+-keepclasseswithmembernames class androidx.media3.decoder.ffmpeg.FfmpegLibrary {
+    native <methods>;
+}
+-keep class androidx.media3.decoder.** { *; }
+
 # Strip verbose and debug android.util.Log calls in R8 release builds
 # (Does not affect Aperture's local AppLogger diagnostics file.)
 -assumenosideeffects class android.util.Log {

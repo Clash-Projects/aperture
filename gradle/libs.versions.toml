@@ -16,7 +16,8 @@ kotlinxSerialization = "1.8.1"
 room = "2.7.1"
 datastore = "1.1.4"
 coilCompose = "2.7.0"
-media3 = "1.6.1"
+media3 = "1.7.1"
+media3FfmpegDecoder = "1.6.1+2"
 splashscreen = "1.0.1"
 material = "1.12.0"
 junit = "4.13.2"
@@ -79,6 +80,7 @@ media3-session = { group = "androidx.media3", name = "media3-session", version.r
 media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
 media3-common = { group = "androidx.media3", name = "media3-common", version.ref = "media3" }
 media3-datasource-okhttp = { group = "androidx.media3", name = "media3-datasource-okhttp", version.ref = "media3" }
+media3-ffmpeg-decoder = { group = "org.jellyfin.media3", name = "media3-ffmpeg-decoder", version.ref = "media3FfmpegDecoder" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
