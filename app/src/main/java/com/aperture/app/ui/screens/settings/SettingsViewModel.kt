@@ -15,6 +15,8 @@ import com.aperture.app.data.addon.TvTransferState
 import com.aperture.app.data.cloud.AccountRepository
 import com.aperture.app.data.cloud.AccountSessionState
 import com.aperture.app.data.cloud.WatchProfile
+import com.aperture.app.data.extension.InstalledNativeExtension
+import com.aperture.app.data.extension.NativeExtensionManager
 import com.aperture.app.data.local.ProviderEntity
 import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.logging.DiagnosticsLogFilter
@@ -62,6 +64,7 @@ class SettingsViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val accountRepository: AccountRepository,
     private val addonRepository: AddonRepository,
+    private val nativeExtensionManager: NativeExtensionManager,
     private val appUpdateChecker: AppUpdateChecker,
     private val appLogger: AppLogger,
     private val userDataExportRepository: UserDataExportRepository,
@@ -404,6 +407,34 @@ class SettingsViewModel @Inject constructor(
         onResult: (Result<InstalledAddon>) -> Unit = {},
     ) = viewModelScope.launch {
         onResult(addonRepository.installFromUri(uri, ecosystemHint = ecosystemHint))
+    }
+
+    fun confirmNativeExtensionInstall(
+        consentToken: String,
+        consentedSha256: String,
+        repositoryId: String = "",
+        preferredLanguage: String = "",
+        onResult: (Result<InstalledAddon>) -> Unit = {},
+    ) = viewModelScope.launch {
+        onResult(
+            addonRepository.confirmNativeExtensionInstall(
+                consentToken = consentToken,
+                consentedSha256 = consentedSha256,
+                repositoryId = repositoryId,
+                preferredLanguage = preferredLanguage,
+            ),
+        )
+    }
+
+    fun cancelNativeExtensionInstall(consentToken: String) {
+        addonRepository.cancelNativeExtensionInstall(consentToken)
+    }
+
+    fun getNativeExtensionInfo(addonId: String): InstalledNativeExtension? =
+        nativeExtensionManager.getInstalledForAddon(addonId).firstOrNull()
+
+    fun setNativeExecutionEnabled(addonId: String, enabled: Boolean) {
+        nativeExtensionManager.setExecutionEnabled(addonId, enabled)
     }
 
     fun refreshAddon(addonId: String, onResult: (Result<InstalledAddon>) -> Unit = {}) {

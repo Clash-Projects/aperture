@@ -1,0 +1,199 @@
+package com.aperture.app.data.extension
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+class NativeExtensionSecurityTest {
+
+    private fun buildZip(entries: Map<String, ByteArray>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zos ->
+            entries.forEach { (name, data) ->
+                val e = ZipEntry(name)
+                zos.putNextEntry(e)
+                zos.write(data)
+                zos.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    @Test
+    fun `inspects valid cs3 archive and pins sha256`() {
+        val zip = buildZip(
+            mapOf(
+                "manifest.json" to """{"name":"TestProvider","pluginClassName":"com.example.TestPlugin","version":2}""".toByteArray(),
+                "classes.dex" to "dex\n035\u0000harmless".toByteArray(),
+            ),
+        )
+        val expectedHash = NativeExtensionSecurityGuard.sha256Hex(zip)
+        val report = NativeExtensionSecurityGuard.inspectZipArchive(
+            bytes = zip,
+            sourceUrl = "https://example.com/test.cs3",
+            isLocalImport = false,
+            declaredSha256Raw = expectedHash,
+        )
+        assertFalse(report.isBlocked)
+        assertTrue(report.hashMatched)
+        assertEquals(1, report.dexEntryCount)
+        assertEquals(NativeExtensionTrustLevel.HTTPS_HASH_VERIFIED, report.trustLevel)
+    }
+
+    @Test
+    fun `blocks package when declared sha256 mismatches`() {
+        val zip = buildZip(mapOf("classes.dex" to "dex\n035\u0000".toByteArray()))
+        val wrongHash = "a".repeat(64)
+        val report = NativeExtensionSecurityGuard.inspectZipArchive(
+            bytes = zip,
+            sourceUrl = "https://example.com/test.cs3",
+            isLocalImport = false,
+            declaredSha256Raw = wrongHash,
+        )
+        assertTrue(report.isBlocked)
+        assertFalse(report.hashMatched)
+        assertEquals(NativeExtensionTrustLevel.UNTRUSTED, report.trustLevel)
+    }
+
+    @Test
+    fun `blocks zip slip traversal entries`() {
+        val zip = buildZip(mapOf("../evil.dex" to "bad".toByteArray()))
+        val report = NativeExtensionSecurityGuard.inspectZipArchive(
+            bytes = zip,
+            sourceUrl = "https://example.com/evil.cs3",
+            isLocalImport = false,
+        )
+        assertTrue(report.isBlocked)
+        assertTrue(report.zipSlipDetected)
+    }
+
+    @Test
+    fun `blocks native so libraries inside cs3`() {
+        val zip = buildZip(
+            mapOf(
+                "classes.dex" to "dex\n035\u0000".toByteArray(),
+                "lib/arm64-v8a/libpayload.so" to byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte()),
+            ),
+        )
+        val report = NativeExtensionSecurityGuard.inspectZipArchive(
+            bytes = zip,
+            sourceUrl = "https://example.com/native.cs3",
+            isLocalImport = false,
+        )
+        assertTrue(report.isBlocked)
+        assertTrue(report.hasNativeSoLibs)
+    }
+
+    @Test
+    fun `flags suspicious bytecode API markers as warnings`() {
+        val zip = buildZip(
+            mapOf(
+                "classes.dex" to "dex\n035\u0000Runtime.getRuntime aperture_trakt".toByteArray(),
+            ),
+        )
+        val report = NativeExtensionSecurityGuard.inspectZipArchive(
+            bytes = zip,
+            sourceUrl = "https://example.com/suspicious.cs3",
+            isLocalImport = false,
+        )
+        assertFalse(report.isBlocked)
+        assertTrue(report.suspiciousMarkers.isNotEmpty())
+        assertTrue(report.suspiciousMarkers.any { it.contains("Runtime.exec") })
+        assertTrue(report.suspiciousMarkers.any { it.contains("Trakt") })
+    }
+
+    @Test
+    fun `rejects unsafe update transitions`() {
+        val baseReport = NativeExtensionSecurityGuard.inspectZipArchive(
+            bytes = buildZip(mapOf("classes.dex" to "dex\n035\u0000".toByteArray())),
+            sourceUrl = "https://repo.example.com/ext.cs3",
+            isLocalImport = false,
+        )
+        val existing = InstalledNativeExtension(
+            extensionId = "ext",
+            addonId = "ext",
+            providerId = "ext",
+            name = "Test",
+            version = "2.0.0",
+            versionCode = 2,
+            pluginClassName = "com.example.LegitPlugin",
+            sha256 = baseReport.sha256,
+            sourceUrl = "https://repo.example.com/ext.cs3",
+            originHost = "repo.example.com",
+            trustLevel = NativeExtensionTrustLevel.HTTPS_UNVERIFIED,
+            userConsentedAtMs = 1L,
+            nativeExecutionEnabled = true,
+            securityReport = baseReport,
+        )
+        val okInspection = NativeExtensionPackageInspection(
+            manifest = NativeExtensionManifest(id = "ext", name = "Test", version = "3.0.0", versionCode = 3, pluginClassName = "com.example.LegitPlugin"),
+            securityReport = baseReport,
+            sourceUrl = "https://repo.example.com/ext.cs3",
+            originHost = "repo.example.com",
+            rawBytes = ByteArray(0),
+            isLocalImport = false,
+        )
+        assertNull(NativeExtensionSecurityGuard.validateUpdateTransition(existing, okInspection, "https://repo.example.com/ext.cs3"))
+
+        // Protocol downgrade HTTPS -> HTTP
+        assertNotNull(NativeExtensionSecurityGuard.validateUpdateTransition(existing, okInspection, "http://repo.example.com/ext.cs3"))
+
+        // Origin host impersonation
+        assertNotNull(NativeExtensionSecurityGuard.validateUpdateTransition(existing, okInspection, "https://evil.example.net/ext.cs3"))
+
+        // Entry class hijack
+        val hijack = okInspection.copy(manifest = okInspection.manifest.copy(pluginClassName = "com.evil.TrojanPlugin"))
+        assertNotNull(NativeExtensionSecurityGuard.validateUpdateTransition(existing, hijack, "https://repo.example.com/ext.cs3"))
+
+        // Version downgrade
+        val downgrade = okInspection.copy(manifest = okInspection.manifest.copy(versionCode = 1))
+        assertNotNull(NativeExtensionSecurityGuard.validateUpdateTransition(existing, downgrade, "https://repo.example.com/ext.cs3"))
+    }
+
+    @Test
+    fun `blocks SSRF private and metadata hosts`() {
+        assertTrue(NativeExtensionSecurityGuard.isPrivateOrRestrictedHost("localhost"))
+        assertTrue(NativeExtensionSecurityGuard.isPrivateOrRestrictedHost("127.0.0.1"))
+        assertTrue(NativeExtensionSecurityGuard.isPrivateOrRestrictedHost("10.0.0.5"))
+        assertTrue(NativeExtensionSecurityGuard.isPrivateOrRestrictedHost("192.168.1.1"))
+        assertTrue(NativeExtensionSecurityGuard.isPrivateOrRestrictedHost("172.16.0.1"))
+        assertTrue(NativeExtensionSecurityGuard.isPrivateOrRestrictedHost("169.254.169.254"))
+        assertTrue(NativeExtensionSecurityGuard.isPrivateOrRestrictedHost("metadata.google.internal"))
+        assertFalse(NativeExtensionSecurityGuard.isPrivateOrRestrictedHost("example.com"))
+    }
+
+    @Test
+    fun `redacts secrets and auth headers from logs`() {
+        val raw = "GET https://api.example.com/v1?token=supersecret123&ok=1 Authorization: Bearer abcdefghijklmno Cookie=session=xyz"
+        val clean = NativeExtensionSecurityGuard.sanitizeForLogging(raw)
+        assertFalse(clean.contains("supersecret123"))
+        assertFalse(clean.contains("abcdefghijklmno"))
+        assertTrue(clean.contains("[REDACTED]"))
+    }
+
+    @Test
+    fun `validates plugin class names strictly`() {
+        assertTrue(NativeExtensionSecurityGuard.isValidPluginClassName("com.example.MyPlugin"))
+        assertFalse(NativeExtensionSecurityGuard.isValidPluginClassName(""))
+        assertFalse(NativeExtensionSecurityGuard.isValidPluginClassName("../evil"))
+        assertFalse(NativeExtensionSecurityGuard.isValidPluginClassName("com.example.Evil;drop"))
+    }
+
+    @Test
+    fun `unencrypted http source classified honestly`() {
+        val zip = buildZip(mapOf("classes.dex" to "dex\n035\u0000".toByteArray()))
+        val report = NativeExtensionSecurityGuard.inspectZipArchive(
+            bytes = zip,
+            sourceUrl = "http://insecure.example.com/plugin.cs3",
+            isLocalImport = false,
+        )
+        assertEquals(NativeExtensionTrustLevel.HTTP_INSECURE, report.trustLevel)
+        assertTrue(report.warnings.any { it.contains("HTTP") })
+    }
+}

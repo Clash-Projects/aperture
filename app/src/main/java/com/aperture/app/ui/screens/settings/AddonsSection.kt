@@ -135,6 +135,8 @@ import com.aperture.app.data.addon.TvTransferState
 import com.aperture.app.data.addon.resolvedContentType
 import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.addon.supportedLanguages
+import com.aperture.app.data.extension.InstalledNativeExtension
+import com.aperture.app.data.extension.NativeExtensionConsentRequiredException
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
@@ -174,6 +176,10 @@ fun AddonsSection(
     onInstallUrl: (String, String, (Result<InstalledAddon>) -> Unit) -> Unit,
     onInstallJson: (String, String, (Result<InstalledAddon>) -> Unit) -> Unit = { _, _, _ -> },
     onInstallUri: (Uri, String, (Result<InstalledAddon>) -> Unit) -> Unit = { _, _, _ -> },
+    onConfirmNativeInstall: (String, String, String, String, (Result<InstalledAddon>) -> Unit) -> Unit = { _, _, _, _, _ -> },
+    onCancelNativeInstall: (String) -> Unit = {},
+    getNativeExtensionInfo: (String) -> InstalledNativeExtension? = { null },
+    onSetNativeExecutionEnabled: (String, Boolean) -> Unit = { _, _ -> },
     onFetchRepoUrl: (String, String, (Result<SavedAddonRepository>) -> Unit) -> Unit = { _, _, _ -> },
     onFetchRepoJson: (String, String, (Result<SavedAddonRepository>) -> Unit) -> Unit = { _, _, _ -> },
     onFetchRepoUri: (Uri, String, (Result<SavedAddonRepository>) -> Unit) -> Unit = { _, _, _ -> },
@@ -206,6 +212,11 @@ fun AddonsSection(
     var showAddAddonDialog by remember { mutableStateOf(false) }
     var showQrTransferDialog by remember { mutableStateOf(false) }
     var settingsTargetAddonId by remember { mutableStateOf<String?>(null) }
+    var pendingNativeConsent by remember { mutableStateOf<NativeExtensionConsentRequiredException?>(null) }
+    var pendingNativeConsentRepoId by remember { mutableStateOf("") }
+    var pendingNativeConsentLang by remember { mutableStateOf("") }
+    var isConfirmingConsent by remember { mutableStateOf(false) }
+    var consentError by remember { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = workspace != AddonWorkspace.EXTENSIONS) {
         workspace = AddonWorkspace.EXTENSIONS
@@ -263,14 +274,44 @@ fun AddonsSection(
                                 res.onSuccess { installed ->
                                     onStatusMessage("Installed ${AddonHubConfig.displayNameFor(installed.manifest)}")
                                 }.onFailure { err ->
-                                    onStatusMessage(err.message ?: "Failed to import addon file.")
+                                    if (err is NativeExtensionConsentRequiredException) {
+                                        pendingNativeConsent = err
+                                        pendingNativeConsentRepoId = ""
+                                        pendingNativeConsentLang = ""
+                                        consentError = null
+                                    } else {
+                                        onStatusMessage(err.message ?: "Failed to import addon file.")
+                                    }
                                 }
                             }
                         },
-                        onInstallSelectedProviders = onInstallSelectedProviders,
+                        onInstallSelectedProviders = { repoId, provIds, lang, cb ->
+                            onInstallSelectedProviders(repoId, provIds, lang) { res ->
+                                val err = res.exceptionOrNull()
+                                if (err is NativeExtensionConsentRequiredException) {
+                                    pendingNativeConsent = err
+                                    pendingNativeConsentRepoId = repoId
+                                    pendingNativeConsentLang = lang
+                                    consentError = null
+                                }
+                                cb(res)
+                            }
+                        },
+                        getNativeExtensionInfo = getNativeExtensionInfo,
                         updatingAddonIds = updatingAddonIds,
                         isBulkUpdatingAddons = isBulkUpdatingAddons,
-                        onRefresh = onRefresh,
+                        onRefresh = { id, cb ->
+                            onRefresh(id) { res ->
+                                val err = res.exceptionOrNull()
+                                if (err is NativeExtensionConsentRequiredException) {
+                                    pendingNativeConsent = err
+                                    pendingNativeConsentRepoId = ""
+                                    pendingNativeConsentLang = ""
+                                    consentError = null
+                                }
+                                cb(res)
+                            }
+                        },
                         onCheckUpdates = onCheckUpdates,
                         onUpdateAll = onUpdateAll,
                         onToggle = onToggle,
@@ -307,6 +348,10 @@ fun AddonsSection(
             onInstallUrl = onInstallUrl,
             onInstallJson = onInstallJson,
             onInstallUri = onInstallUri,
+            onConfirmNativeInstall = { token, sha256, cb ->
+                onConfirmNativeInstall(token, sha256, "", "", cb)
+            },
+            onCancelNativeInstall = onCancelNativeInstall,
             onInstalled = { installed ->
                 showAddAddonDialog = false
                 onStatusMessage("Installed ${AddonHubConfig.displayNameFor(installed.manifest)}")
@@ -331,6 +376,43 @@ fun AddonsSection(
         )
     }
 
+    val activeConsent = pendingNativeConsent
+    if (activeConsent != null) {
+        NativeExtensionConsentDialog(
+            consent = activeConsent,
+            isInstalling = isConfirmingConsent,
+            errorMessage = consentError,
+            onCancel = {
+                onCancelNativeInstall(activeConsent.consentToken)
+                pendingNativeConsent = null
+                consentError = null
+            },
+            onConfirm = {
+                isConfirmingConsent = true
+                consentError = null
+                onConfirmNativeInstall(
+                    activeConsent.consentToken,
+                    activeConsent.inspection.securityReport.sha256,
+                    pendingNativeConsentRepoId,
+                    pendingNativeConsentLang,
+                ) { res ->
+                    isConfirmingConsent = false
+                    res.onSuccess { installed ->
+                        pendingNativeConsent = null
+                        onStatusMessage("Installed ${AddonHubConfig.displayNameFor(installed.manifest)}")
+                        val supported = installed.manifest.supportedCategories()
+                        if (supported.isNotEmpty() && selectedCategory !in supported) {
+                            selectedCategory = supported.first()
+                        }
+                        activeCategoryTab = CategoryAddonTab.INSTALLED
+                    }.onFailure { err ->
+                        consentError = err.message ?: "Failed to install native extension."
+                    }
+                }
+            },
+        )
+    }
+
     val settingsAddon = settingsTargetAddonId?.let { targetId ->
         addons.firstOrNull { it.manifest.id == targetId }
     }
@@ -338,11 +420,16 @@ fun AddonsSection(
         val idx = addons.indexOfFirst { it.manifest.id == settingsAddon.manifest.id }
         AddonSettingsAndDetailsDialog(
             addon = settingsAddon,
+            nativeExtensionInfo = getNativeExtensionInfo(settingsAddon.manifest.id),
             isUpdating = settingsAddon.manifest.id in updatingAddonIds,
             canMoveUp = idx > 0,
             canMoveDown = idx in 0 until addons.lastIndex,
             onDismiss = { settingsTargetAddonId = null },
             onToggleEnabled = { enabled -> onToggle(settingsAddon.manifest.id, enabled) },
+            onToggleNativeExecution = { enabled ->
+                onSetNativeExecutionEnabled(settingsAddon.manifest.id, enabled)
+                onStatusMessage(if (enabled) "Native execution enabled" else "Native execution disabled")
+            },
             onRefresh = {
                 val name = AddonHubConfig.displayNameFor(settingsAddon.manifest)
                 onStatusMessage("Updating $name…")
@@ -566,6 +653,7 @@ private fun ExtensionsWorkspaceContent(
     onOpenAddAddon: () -> Unit,
     onInstallUri: (Uri) -> Unit,
     onInstallSelectedProviders: (String, Set<String>, String, (Result<InstalledAddon>) -> Unit) -> Unit,
+    getNativeExtensionInfo: (String) -> InstalledNativeExtension? = { null },
     updatingAddonIds: Set<String> = emptySet(),
     isBulkUpdatingAddons: Boolean = false,
     onRefresh: (String, (Result<InstalledAddon>) -> Unit) -> Unit,
@@ -1189,6 +1277,7 @@ private fun ExtensionsWorkspaceContent(
                         addons = filteredInstalled,
                         updatingAddonIds = updatingAddonIds,
                         showRepoCreatorBadge = showRepoCreatorBadge,
+                        getNativeExtensionInfo = getNativeExtensionInfo,
                         onReorder = { reorderedIds ->
                             val fullIds = allAddons.map { it.manifest.id }.toMutableList()
                             val subsetPositions = fullIds.indices.filter { fullIds[it] in reorderedIds }
@@ -1716,6 +1805,7 @@ private fun DraggableInstalledAddonsList(
     addons: List<InstalledAddon>,
     updatingAddonIds: Set<String>,
     showRepoCreatorBadge: Boolean,
+    getNativeExtensionInfo: (String) -> InstalledNativeExtension? = { null },
     onReorder: (List<String>) -> Unit,
     onToggle: (String, Boolean) -> Unit,
     onUpdate: (InstalledAddon) -> Unit,
@@ -1741,6 +1831,7 @@ private fun DraggableInstalledAddonsList(
             ) {
                 InstalledAddonRowCard(
                     addon = addon,
+                    nativeExtensionInfo = getNativeExtensionInfo(id),
                     isUpdating = id in updatingAddonIds,
                     showRepoCreatorBadge = showRepoCreatorBadge,
                     onToggle = { onToggle(id, it) },
@@ -1801,6 +1892,7 @@ private fun DraggableInstalledAddonsList(
 @Composable
 private fun InstalledAddonRowCard(
     addon: InstalledAddon,
+    nativeExtensionInfo: InstalledNativeExtension? = null,
     isUpdating: Boolean,
     showRepoCreatorBadge: Boolean,
     onToggle: (Boolean) -> Unit,
@@ -1879,6 +1971,15 @@ private fun InstalledAddonRowCard(
                         MetadataBadgePill(
                             text = "V${manifest.version}",
                         )
+                        if (nativeExtensionInfo != null) {
+                            MetadataBadgePill(
+                                text = "CS3",
+                            )
+                            MetadataBadgePill(
+                                text = nativeExtensionInfo.trustLevel.badgeText,
+                                isWarning = nativeExtensionInfo.securityReport.isBlocked,
+                            )
+                        }
                         if (hasPendingUpdate) {
                             MetadataBadgePill(
                                 text = if (isUpdating) "UPDATING…" else "UPDATE → V${addon.availableUpdateVersion}",

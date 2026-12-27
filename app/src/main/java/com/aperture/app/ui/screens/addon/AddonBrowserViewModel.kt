@@ -35,6 +35,8 @@ import com.aperture.app.data.addon.resolvedHomeRows
 import com.aperture.app.data.addon.sharesCategoryWith
 import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.download.MediaDownloadManager
+import com.aperture.app.data.extension.NativeCatalogItem
+import com.aperture.app.data.extension.NativeExtensionManager
 import com.aperture.app.data.local.DownloadEntity
 import com.aperture.app.data.local.LibraryItemEntity
 import com.aperture.app.data.local.WatchProgressEntity
@@ -264,6 +266,7 @@ class AddonBrowserViewModel @Inject constructor(
     private val providerManager: PlaybackProviderManager,
     private val mediaDownloadManager: MediaDownloadManager,
     private val nuvioJsRunner: NuvioJsRunner,
+    private val nativeExtensionManager: NativeExtensionManager,
     private val jsReadingBridge: JsReadingBridge,
     private val legadoRuleEngine: LegadoRuleEngine,
     private val okHttpClient: OkHttpClient,
@@ -762,8 +765,12 @@ class AddonBrowserViewModel @Inject constructor(
         "js::$addonId::$providerId::$rawUrl"
 
     private fun decodeJsDetailPath(detailPath: String): Triple<String, String, String>? {
-        if (!detailPath.startsWith("js::")) return null
-        val rest = detailPath.removePrefix("js::")
+        val prefix = when {
+            detailPath.startsWith("js::") -> "js::"
+            detailPath.startsWith("cs3::") -> "cs3::"
+            else -> return null
+        }
+        val rest = detailPath.removePrefix(prefix)
         val firstSep = rest.indexOf("::")
         if (firstSep <= 0) return null
         val addonId = rest.substring(0, firstSep)
@@ -774,6 +781,33 @@ class AddonBrowserViewModel @Inject constructor(
         val rawUrl = afterAddon.substring(secondSep + 2)
         if (rawUrl.isBlank()) return null
         return Triple(addonId, providerId, rawUrl)
+    }
+
+    private fun pickActiveCs3Provider(manifest: AddonManifest): AddonProviderEntry? =
+        manifest.resolvedProviders.firstOrNull { entry ->
+            entry.isEnabled &&
+                entry.format.equals("cs3", ignoreCase = true) &&
+                nativeExtensionManager.hasExecutableExtension(manifest.id, entry.id)
+        }
+
+    private fun NativeCatalogItem.toMediaItem(manifest: AddonManifest, provider: AddonProviderEntry): MediaItem {
+        val lowerType = type.lowercase()
+        val category = when {
+            lowerType.contains("anime") -> MediaCategory.ANIME
+            lowerType.contains("live") || lowerType.contains("sport") -> MediaCategory.SPORTS
+            lowerType.contains("movie") -> MediaCategory.MOVIE
+            else -> MediaCategory.TV_SERIES
+        }
+        return MediaItem(
+            id = url,
+            detailPath = "cs3::${manifest.id}::${provider.id}::$url",
+            title = title,
+            posterUrl = posterUrl,
+            backdropUrl = posterUrl,
+            releaseYear = year?.toString().orEmpty(),
+            rating = rating,
+            category = category,
+        )
     }
 
     private fun JsCatalogItem.toMediaItem(manifest: AddonManifest, provider: AddonProviderEntry): MediaItem {
@@ -1101,7 +1135,43 @@ class AddonBrowserViewModel @Inject constructor(
             }
 
             if (manifest.isProviderRepo) {
+                val activeCs3Prov = pickActiveCs3Provider(manifest)
                 val activeJsProv = pickActiveJsProvider(manifest)
+                if (activeJsProv == null && activeCs3Prov != null) {
+                    val homeRes = nativeExtensionManager.getHomePage(manifest.id, activeCs3Prov.id)
+                    val cs3Sections = homeRes.getOrDefault(emptyList()).mapNotNull { sec ->
+                        val mapped = sanitize(sec.items.map { it.toMediaItem(manifest, activeCs3Prov) }, safe)
+                        if (mapped.isEmpty()) null else HomeSection(sec.name, mapped)
+                    }
+                    if (cs3Sections.isNotEmpty()) {
+                        val banners = cs3Sections.flatMap { it.items }
+                            .distinctBy { it.id }
+                            .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
+                            .take(5)
+                        _uiState.update {
+                            it.copy(
+                                isLoadingFeed = false,
+                                isRefreshing = false,
+                                isJsCatalog = true,
+                                useAniListCatalog = false,
+                                activeJsProviderId = activeCs3Prov.id,
+                                featuredBanners = banners,
+                                sections = cs3Sections,
+                                feedError = null,
+                            )
+                        }
+                        return@launch
+                    } else if (homeRes.isFailure) {
+                        _uiState.update {
+                            it.copy(
+                                isLoadingFeed = false,
+                                isRefreshing = false,
+                                feedError = "${activeCs3Prov.name}: ${homeRes.exceptionOrNull()?.message ?: "Could not load catalog."}",
+                            )
+                        }
+                        return@launch
+                    }
+                }
                 val targetReadingType = (activeJsProv?.resolvedContentType(manifest) ?: manifest.resolvedContentType())
                     .takeIf { it == "manga" || it == "novel" }
                 if (targetReadingType != null) {
@@ -1880,7 +1950,30 @@ class AddonBrowserViewModel @Inject constructor(
                     )
                 }
             } else if (manifest != null && manifest.isProviderRepo) {
+                val activeCs3Prov = pickActiveCs3Provider(manifest)
                 val activeJsProv = pickActiveJsProvider(manifest)
+                if (activeJsProv == null && activeCs3Prov != null) {
+                    val cs3SearchRes = nativeExtensionManager.search(manifest.id, activeCs3Prov.id, query, page)
+                    val cs3Items = sanitize(
+                        cs3SearchRes.getOrDefault(emptyList()).map { it.toMediaItem(manifest, activeCs3Prov) },
+                        safe,
+                    )
+                    _uiState.update {
+                        it.copy(
+                            isSearching = false,
+                            isLoadingMoreSearch = false,
+                            isJsCatalog = true,
+                            activeJsProviderId = activeCs3Prov.id,
+                            searchResults = cs3Items,
+                            searchHasNextPage = false,
+                            searchError = if (cs3Items.isEmpty()) {
+                                cs3SearchRes.exceptionOrNull()?.message
+                                    ?: "No results found on ${activeCs3Prov.name} for \"$query\"."
+                            } else null,
+                        )
+                    }
+                    return@launch
+                }
                 val targetReadingType = (activeJsProv?.resolvedContentType(manifest) ?: manifest.resolvedContentType())
                     .takeIf { it == "manga" || it == "novel" }
                 if (targetReadingType != null) {
@@ -2283,7 +2376,7 @@ class AddonBrowserViewModel @Inject constructor(
         val isNovel = item.category == MediaCategory.NOVEL
         val isM3uItem = M3uPlaylistParser.extractEntryId(item.detailPath) != null
         val mediaType = if (isManga) AniListMediaType.MANGA else AniListMediaType.ANIME
-        val isJsItem = !isM3uItem && item.detailPath.startsWith("js::")
+        val isJsItem = !isM3uItem && (item.detailPath.startsWith("js::") || item.detailPath.startsWith("cs3::"))
         val isCustomStremioType = !isM3uItem && item.detailPath.isNotBlank() &&
             !item.detailPath.startsWith("/") &&
             !item.detailPath.startsWith("http")
@@ -2396,13 +2489,61 @@ class AddonBrowserViewModel @Inject constructor(
                 val rawUrl = decoded?.third ?: item.id
                 if (targetProv != null) {
                     val startMs = System.currentTimeMillis()
-                    val detailRes = nuvioJsRunner.fetchJsDetail(
-                        manifest = manifest,
-                        provider = targetProv,
-                        itemUrl = rawUrl,
-                        fallbackTitle = item.title,
-                        category = _uiState.value.preferredLanguage,
-                    )
+                    val isCs3Detail = item.detailPath.startsWith("cs3::")
+                    val detailRes = if (isCs3Detail) {
+                        nativeExtensionManager.loadDetails(manifest.id, targetProv.id, rawUrl).map { native ->
+                            native?.let { d ->
+                                val mappedEps = if (d.episodes.isNotEmpty()) {
+                                    d.episodes.mapIndexed { idx, ep ->
+                                        com.aperture.app.data.addon.JsEpisodeItem(
+                                            id = "${idx}_${ep.data}",
+                                            title = ep.name,
+                                            number = ep.episode ?: (idx + 1),
+                                            url = ep.data,
+                                            season = ep.season ?: 1,
+                                            thumbnailUrl = ep.posterUrl,
+                                            date = ep.airDate,
+                                        )
+                                    }
+                                } else if (d.dataUrl.isNotBlank()) {
+                                    listOf(
+                                        com.aperture.app.data.addon.JsEpisodeItem(
+                                            id = "movie_1",
+                                            title = d.title.ifBlank { item.title },
+                                            number = 1,
+                                            url = d.dataUrl,
+                                            season = 1,
+                                        ),
+                                    )
+                                } else {
+                                    emptyList()
+                                }
+                                JsMediaDetail(
+                                    id = d.url.ifBlank { item.id },
+                                    title = d.title.ifBlank { item.title },
+                                    url = d.url.ifBlank { rawUrl },
+                                    cover = d.posterUrl.ifBlank { item.posterUrl },
+                                    backdrop = d.backgroundPosterUrl.ifBlank { d.posterUrl.ifBlank { item.backdropUrl } },
+                                    description = d.plot.ifBlank { item.description },
+                                    status = d.status,
+                                    genres = d.tags,
+                                    type = d.type,
+                                    episodes = mappedEps,
+                                    releaseYear = d.year?.toString().orEmpty(),
+                                    rating = d.rating,
+                                    runtimeMinutes = d.durationMinutes ?: 0,
+                                )
+                            } ?: throw IllegalStateException("No details returned by ${targetProv.name}")
+                        }
+                    } else {
+                        nuvioJsRunner.fetchJsDetail(
+                            manifest = manifest,
+                            provider = targetProv,
+                            itemUrl = rawUrl,
+                            fallbackTitle = item.title,
+                            category = _uiState.value.preferredLanguage,
+                        )
+                    }
                     var fetchedJs = detailRes.getOrNull()
                     var readingChapterError: String? = null
                     if (isManga || isNovel) {
@@ -3402,21 +3543,37 @@ class AddonBrowserViewModel @Inject constructor(
             val isSportsItem = AddonContentCategory.SPORTS in targetCategories
             val results = mutableListOf<ProviderResolutionResult>()
 
-            // 0. Active JS provider episode stream: strictly isolated, never falls back to other addons/providers.
+            // 0. Active JS or native CS3 provider episode stream: strictly isolated, never falls back to other addons/providers.
             if (isJsItem && activeManifest != null) {
                 val epJs = jsDetailSrc?.episodes?.firstOrNull { it.season == season && it.number == epNumber }
                     ?: jsDetailSrc?.episodes?.firstOrNull { it.number == epNumber }
                     ?: jsDetailSrc?.episodes?.getOrNull(epNumber - 1)
                 if (activeJsProvForSources != null && epJs != null) {
+                    val isCs3Source = item.detailPath.startsWith("cs3::") ||
+                        (activeJsProvForSources.format.equals("cs3", true) &&
+                            nativeExtensionManager.hasExecutableExtension(activeManifest.id, activeJsProvForSources.id))
                     results.add(
-                        nuvioJsRunner.resolveJsEpisodeStreams(
-                            manifest = activeManifest,
-                            provider = activeJsProvForSources,
-                            episodeUrl = epJs.url,
-                            episodeNumber = epJs.number,
-                            title = jsDetailSrc?.title?.ifBlank { item.title } ?: item.title,
-                            season = season,
-                        ),
+                        if (isCs3Source) {
+                            nativeExtensionManager.resolveStreams(
+                                manifest = activeManifest,
+                                provider = activeJsProvForSources,
+                                subjectId = item.id,
+                                season = season,
+                                episode = epJs.number,
+                                title = jsDetailSrc?.title?.ifBlank { item.title } ?: item.title,
+                                year = jsDetailSrc?.releaseYear.orEmpty(),
+                                directDataUrl = epJs.url,
+                            )
+                        } else {
+                            nuvioJsRunner.resolveJsEpisodeStreams(
+                                manifest = activeManifest,
+                                provider = activeJsProvForSources,
+                                episodeUrl = epJs.url,
+                                episodeNumber = epJs.number,
+                                title = jsDetailSrc?.title?.ifBlank { item.title } ?: item.title,
+                                season = season,
+                            )
+                        },
                     )
                 }
                 if (_uiState.value.selectedItem?.id == item.id) {
@@ -3931,14 +4088,30 @@ class AddonBrowserViewModel @Inject constructor(
                         ?: jsDetailSnap?.episodes?.firstOrNull { it.number == epNumber }
                         ?: jsDetailSnap?.episodes?.getOrNull(epNumber - 1)
                     val jsRes = if (prov != null && epItem != null) {
-                        nuvioJsRunner.resolveJsEpisodeStreams(
-                            manifest = activeManifest,
-                            provider = prov,
-                            episodeUrl = epItem.url,
-                            episodeNumber = epItem.number,
-                            title = jsDetailSnap?.title?.ifBlank { item.title } ?: item.title,
-                            season = activeSeason,
-                        )
+                        val isCs3Source = item.detailPath.startsWith("cs3::") ||
+                            (prov.format.equals("cs3", true) &&
+                                nativeExtensionManager.hasExecutableExtension(activeManifest.id, prov.id))
+                        if (isCs3Source) {
+                            nativeExtensionManager.resolveStreams(
+                                manifest = activeManifest,
+                                provider = prov,
+                                subjectId = item.id,
+                                season = activeSeason,
+                                episode = epItem.number,
+                                title = jsDetailSnap?.title?.ifBlank { item.title } ?: item.title,
+                                year = jsDetailSnap?.releaseYear.orEmpty(),
+                                directDataUrl = epItem.url,
+                            )
+                        } else {
+                            nuvioJsRunner.resolveJsEpisodeStreams(
+                                manifest = activeManifest,
+                                provider = prov,
+                                episodeUrl = epItem.url,
+                                episodeNumber = epItem.number,
+                                title = jsDetailSnap?.title?.ifBlank { item.title } ?: item.title,
+                                season = activeSeason,
+                            )
+                        }
                     } else null
                     if (jsRes != null && jsRes.streams.isNotEmpty()) {
                         Result.success(
@@ -4396,14 +4569,30 @@ class AddonBrowserViewModel @Inject constructor(
                 ?: jsDetailSnap?.episodes?.firstOrNull { it.number == epNumber }
                 ?: jsDetailSnap?.episodes?.getOrNull(epNumber - 1)
             if (prov != null && epItem != null) {
-                val jsRes = nuvioJsRunner.resolveJsEpisodeStreams(
-                    manifest = activeManifest,
-                    provider = prov,
-                    episodeUrl = epItem.url,
-                    episodeNumber = epItem.number,
-                    title = jsDetailSnap?.title?.ifBlank { item.title } ?: item.title,
-                    season = effectiveSeason,
-                )
+                val isCs3Source = item.detailPath.startsWith("cs3::") ||
+                    (prov.format.equals("cs3", true) &&
+                        nativeExtensionManager.hasExecutableExtension(activeManifest.id, prov.id))
+                val jsRes = if (isCs3Source) {
+                    nativeExtensionManager.resolveStreams(
+                        manifest = activeManifest,
+                        provider = prov,
+                        subjectId = item.id,
+                        season = effectiveSeason,
+                        episode = epItem.number,
+                        title = jsDetailSnap?.title?.ifBlank { item.title } ?: item.title,
+                        year = jsDetailSnap?.releaseYear.orEmpty(),
+                        directDataUrl = epItem.url,
+                    )
+                } else {
+                    nuvioJsRunner.resolveJsEpisodeStreams(
+                        manifest = activeManifest,
+                        provider = prov,
+                        episodeUrl = epItem.url,
+                        episodeNumber = epItem.number,
+                        title = jsDetailSnap?.title?.ifBlank { item.title } ?: item.title,
+                        season = effectiveSeason,
+                    )
+                }
                 collectedStreams.addAll(jsRes.streams)
                 collectedSubs.addAll(jsRes.subtitles)
             }

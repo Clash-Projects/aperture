@@ -256,6 +256,7 @@ data class AddonProviderEntry(
     val defaultOrigin: String = "",
     val imageHeaders: Map<String, String> = emptyMap(),
     val requiresReferer: Boolean = false,
+    val sha256: String = "",
 ) {
     fun displayFormatBadge(parentEcosystem: AddonEcosystem = AddonEcosystem.OTHERS): String {
         val clean = format.trim().lowercase(Locale.ROOT)
@@ -372,6 +373,7 @@ data class AddonManifest(
     val defaultOrigin: String = "",
     val imageHeaders: Map<String, String> = emptyMap(),
     val requiresReferer: Boolean = false,
+    val sha256: String = "",
 ) {
     val isEmbedOnly: Boolean
         get() = type.equals(TYPE_REST_EMBED, ignoreCase = true) ||
@@ -1210,6 +1212,14 @@ object AddonValidator {
                         inlineScript = entry.inlineScript,
                         maintainer = entry.maintainer.trim().take(48),
                         isNsfw = entry.isNsfw,
+                        contentType = entry.contentType.trim().take(24),
+                        capabilities = entry.capabilities.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.distinct(),
+                        homeRows = entry.homeRows,
+                        defaultReferer = entry.defaultReferer.trim(),
+                        defaultOrigin = entry.defaultOrigin.trim(),
+                        imageHeaders = entry.imageHeaders,
+                        requiresReferer = entry.requiresReferer,
+                        sha256 = entry.sha256.trim().take(80),
                     )
                 }
             }

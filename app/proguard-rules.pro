@@ -116,6 +116,19 @@
 -keep class com.aperture.app.data.addon.NuvioJsRunner$JsSandboxBridge { *; }
 -keep class com.aperture.app.data.addon.NuvioJsRunner$FetchBuffer { *; }
 
+# Keep CloudStream native extension compatibility layer & extension runtime under R8 full mode
+-keep class com.lagradost.** { *; }
+-keep class com.fasterxml.jackson.annotation.** { *; }
+-keep class com.aperture.app.data.extension.** { *; }
+-keep @kotlinx.serialization.Serializable class com.aperture.app.data.extension.** { *; }
+-keep,includedescriptorclasses class com.aperture.app.data.extension.**$$serializer { *; }
+-keepclassmembers class com.aperture.app.data.extension.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.aperture.app.data.extension.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
 # Keep Media3 FFmpeg audio decoder extension & JNI bindings intact under R8 full mode
 -keep class androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer { *; }
 -keep class androidx.media3.decoder.ffmpeg.FfmpegLibrary { *; }

@@ -88,6 +88,9 @@ import com.aperture.app.data.addon.SavedAddonRepository
 import com.aperture.app.data.addon.resolvedContentType
 import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.addon.supportedLanguages
+import com.aperture.app.data.extension.InstalledNativeExtension
+import com.aperture.app.data.extension.NativeExtensionConsentRequiredException
+import com.aperture.app.data.extension.NativeExtensionTrustLevel
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
@@ -706,11 +709,13 @@ internal fun AddonTestingDialog(
 @Composable
 internal fun AddonSettingsAndDetailsDialog(
     addon: InstalledAddon,
+    nativeExtensionInfo: InstalledNativeExtension? = null,
     isUpdating: Boolean = false,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onDismiss: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
+    onToggleNativeExecution: (Boolean) -> Unit = {},
     onRefresh: () -> Unit,
     onSetPreferredLanguage: (String) -> Unit,
     onToggleProvider: (String, Boolean) -> Unit,
@@ -1040,6 +1045,19 @@ internal fun AddonSettingsAndDetailsDialog(
                         if (addon.sourceUrl.isNotBlank()) {
                             add("Source URL: ${addon.sourceUrl}")
                         }
+                        if (nativeExtensionInfo != null) {
+                            add("Native Runtime: ${nativeExtensionInfo.ecosystem.displayName} (${if (nativeExtensionInfo.nativeExecutionEnabled) "Enabled" else "Disabled"})")
+                            add("Trust: ${nativeExtensionInfo.trustLevel.label}")
+                            add("SHA-256: ${nativeExtensionInfo.sha256}")
+                            if (nativeExtensionInfo.pluginClassName.isNotBlank()) {
+                                add("Entry Class: ${nativeExtensionInfo.pluginClassName}")
+                            }
+                            add("DEX Entries: ${nativeExtensionInfo.securityReport.dexEntryCount}")
+                            add("Integrity: ${nativeExtensionInfo.securityReport.integritySummary}")
+                            if (nativeExtensionInfo.securityReport.suspiciousMarkers.isNotEmpty()) {
+                                add("Scan Flags: ${nativeExtensionInfo.securityReport.suspiciousMarkers.joinToString("; ")}")
+                            }
+                        }
                     }
                     Text(
                         text = details.joinToString("\n"),
@@ -1047,6 +1065,46 @@ internal fun AddonSettingsAndDetailsDialog(
                         color = ApertureColors.TextTertiary,
                         modifier = Modifier.padding(10.dp),
                     )
+                }
+
+                if (nativeExtensionInfo != null) {
+                    var execEnabled by remember(nativeExtensionInfo.nativeExecutionEnabled) {
+                        mutableStateOf(nativeExtensionInfo.nativeExecutionEnabled)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ApertureColors.PureBlack.copy(alpha = 0.45f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Native DEX Execution",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ApertureColors.TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "In-process (not sandboxed). Disable to block loading.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ApertureColors.TextTertiary,
+                            )
+                        }
+                        Switch(
+                            checked = execEnabled,
+                            onCheckedChange = { enabled ->
+                                execEnabled = enabled
+                                onToggleNativeExecution(enabled)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = ApertureColors.OnAccent,
+                                checkedTrackColor = ApertureColors.AccentWhite,
+                            ),
+                        )
+                    }
                 }
             }
         },
@@ -1114,10 +1172,13 @@ internal fun resolveDisplayFileName(context: Context, uri: Uri): String? = runCa
 @Composable
 internal fun DirectAddAddonDialog(
     initialEcosystem: AddonEcosystem?,
+    initialPendingConsent: NativeExtensionConsentRequiredException? = null,
     onDismiss: () -> Unit,
     onInstallUrl: (String, String, (Result<InstalledAddon>) -> Unit) -> Unit,
     onInstallJson: (String, String, (Result<InstalledAddon>) -> Unit) -> Unit,
     onInstallUri: (Uri, String, (Result<InstalledAddon>) -> Unit) -> Unit,
+    onConfirmNativeInstall: (String, String, (Result<InstalledAddon>) -> Unit) -> Unit = { _, _, _ -> },
+    onCancelNativeInstall: (String) -> Unit = {},
     onInstalled: (InstalledAddon) -> Unit,
 ) {
     val context = LocalContext.current
@@ -1129,6 +1190,7 @@ internal fun DirectAddAddonDialog(
     var selectedFileName by remember { mutableStateOf("") }
     var isInstalling by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
+    var pendingConsent by remember(initialPendingConsent) { mutableStateOf(initialPendingConsent) }
 
     val fileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -1147,6 +1209,38 @@ internal fun DirectAddAddonDialog(
         AddonEcosystem.ZANGETSU,
         AddonEcosystem.APERTURE,
     )
+
+    val consent = pendingConsent
+    if (consent != null) {
+        NativeExtensionConsentDialog(
+            consent = consent,
+            isInstalling = isInstalling,
+            errorMessage = feedback,
+            onCancel = {
+                onCancelNativeInstall(consent.consentToken)
+                pendingConsent = null
+                feedback = null
+                if (initialPendingConsent != null) onDismiss()
+            },
+            onConfirm = {
+                isInstalling = true
+                feedback = null
+                onConfirmNativeInstall(
+                    consent.consentToken,
+                    consent.inspection.securityReport.sha256,
+                ) { res ->
+                    isInstalling = false
+                    res.onSuccess { installed ->
+                        pendingConsent = null
+                        onInstalled(installed)
+                    }.onFailure { err ->
+                        feedback = err.message ?: "Failed to install native extension."
+                    }
+                }
+            },
+        )
+        return
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1364,7 +1458,12 @@ internal fun DirectAddAddonDialog(
                             res.onSuccess { installed ->
                                 onInstalled(installed)
                             }.onFailure { err ->
-                                feedback = err.message ?: "Failed to install addon."
+                                if (err is NativeExtensionConsentRequiredException) {
+                                    pendingConsent = err
+                                    feedback = null
+                                } else {
+                                    feedback = err.message ?: "Failed to install addon."
+                                }
                             }
                         }
                         when (mode) {
@@ -1398,5 +1497,197 @@ internal fun DirectAddAddonDialog(
             }
         },
         confirmButton = {},
+    )
+}
+
+@Composable
+internal fun NativeExtensionConsentDialog(
+    consent: NativeExtensionConsentRequiredException,
+    isInstalling: Boolean,
+    errorMessage: String?,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val inspection = consent.inspection
+    val manifest = inspection.manifest
+    val report = inspection.securityReport
+    val trustColor = when (report.trustLevel) {
+        NativeExtensionTrustLevel.HTTPS_HASH_VERIFIED -> Color(0xFF4ADE80)
+        NativeExtensionTrustLevel.LOCAL_FILE,
+        NativeExtensionTrustLevel.HTTPS_UNVERIFIED -> Color(0xFFFBBF24)
+        NativeExtensionTrustLevel.HTTP_INSECURE,
+        NativeExtensionTrustLevel.UNTRUSTED -> ApertureColors.ErrorRed
+    }
+
+    AlertDialog(
+        onDismissRequest = onCancel,
+        containerColor = Color(0xF5101218),
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (consent.isUpdate) "Confirm Native Update" else "Trust Native Extension?",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ApertureColors.TextPrimary,
+                )
+                IconButton(
+                    onClick = onCancel,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = ApertureColors.TextSecondary,
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 500.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "${manifest.name} v${manifest.version}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ApertureColors.TextPrimary,
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = trustColor.copy(alpha = 0.14f),
+                    border = BorderStroke(0.75.dp, trustColor.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = report.trustLevel.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = trustColor,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    )
+                }
+
+                if (consent.updateWarning.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ApertureColors.ErrorRed.copy(alpha = 0.14f),
+                        border = BorderStroke(0.75.dp, ApertureColors.ErrorRed.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = consent.updateWarning,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ApertureColors.TextPrimary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+
+                // Honest security disclosure (no false sandboxing claim)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color.White.copy(alpha = 0.06f),
+                    border = BorderStroke(0.6.dp, ApertureColors.GlassBorderSubtle),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Native .cs3 extensions run compiled DEX code inside Aperture's process. This is NOT a security sandbox — malicious extensions can access app data or make unauthorized requests. Only install packages from sources you trust.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ApertureColors.TextSecondary,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = ApertureColors.PureBlack.copy(alpha = 0.55f),
+                    border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    val details = buildList {
+                        add("Ecosystem: ${manifest.ecosystem.displayName}")
+                        add("Source: ${if (inspection.isLocalImport) "Local file" else inspection.originHost.ifBlank { inspection.sourceUrl }}")
+                        if (manifest.pluginClassName.isNotBlank()) {
+                            add("Entry Class: ${manifest.pluginClassName}")
+                        }
+                        add("Size: ${report.archiveBytes / 1024} KB • DEX files: ${report.dexEntryCount}")
+                        add("Native .so libs: ${if (report.hasNativeSoLibs) "Detected (BLOCKED)" else "None"}")
+                        add("Integrity: ${report.integritySummary}")
+                        add("SHA-256: ${report.sha256}")
+                    }
+                    Text(
+                        text = details.joinToString("\n"),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        color = ApertureColors.TextTertiary,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+
+                if (report.warnings.isNotEmpty() || report.suspiciousMarkers.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFFFBBF24).copy(alpha = 0.12f),
+                        border = BorderStroke(0.6.dp, Color(0xFFFBBF24).copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        val allNotes = buildList {
+                            report.warnings.forEach { add("• $it") }
+                            report.suspiciousMarkers.forEach { add("• Scan flag: $it") }
+                        }
+                        Text(
+                            text = allNotes.joinToString("\n"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ApertureColors.TextPrimary,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ApertureColors.ErrorRed,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !isInstalling && !report.isBlocked,
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ApertureColors.AccentWhite,
+                    contentColor = ApertureColors.OnAccent,
+                ),
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+            ) {
+                if (isInstalling) {
+                    ApertureLoadingIndicator(size = 16.dp, strokeWidth = 2.dp, color = ApertureColors.OnAccent)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Installing…")
+                } else {
+                    Text(
+                        text = if (consent.isUpdate) "Trust & Update" else "Install & Trust",
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !isInstalling, onClick = onCancel) {
+                Text("Cancel", color = ApertureColors.TextSecondary)
+            }
+        },
     )
 }

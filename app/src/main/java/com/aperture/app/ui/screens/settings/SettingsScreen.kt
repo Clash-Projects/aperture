@@ -678,6 +678,12 @@ fun SettingsScreen(
                         onInstallUrl = { url, eco, cb -> viewModel.installAddonFromUrl(url, eco, cb) },
                         onInstallJson = { json, eco, cb -> viewModel.installAddonFromJson(json, eco, cb) },
                         onInstallUri = { uri, eco, cb -> viewModel.installAddonFromUri(uri, eco, cb) },
+                        onConfirmNativeInstall = { token, sha256, repoId, lang, cb ->
+                            viewModel.confirmNativeExtensionInstall(token, sha256, repoId, lang, cb)
+                        },
+                        onCancelNativeInstall = viewModel::cancelNativeExtensionInstall,
+                        getNativeExtensionInfo = viewModel::getNativeExtensionInfo,
+                        onSetNativeExecutionEnabled = viewModel::setNativeExecutionEnabled,
                         onFetchRepoUrl = { url, eco, cb -> viewModel.fetchRepositoryFromUrl(url, eco, cb) },
                         onFetchRepoJson = { json, eco, cb -> viewModel.fetchRepositoryFromJson(json, eco, cb) },
                         onFetchRepoUri = { uri, eco, cb -> viewModel.fetchRepositoryFromUri(uri, eco, cb) },

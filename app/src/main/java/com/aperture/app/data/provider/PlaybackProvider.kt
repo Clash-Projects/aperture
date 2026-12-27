@@ -15,6 +15,7 @@ import com.aperture.app.data.addon.StremioHttpClient
 import com.aperture.app.data.addon.isStreamCategoryCompatible
 import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.data.debrid.DebridResolver
+import com.aperture.app.data.extension.NativeExtensionManager
 import com.aperture.app.data.local.ProviderDao
 import com.aperture.app.data.local.ProviderEntity
 import com.aperture.app.data.remote.MediaApiConfig
@@ -548,6 +549,7 @@ class PlaybackProviderManager @Inject constructor(
     private val stremioHttpClient: StremioHttpClient,
     private val restEmbedAddonClient: RestEmbedAddonClient,
     private val nuvioJsRunner: NuvioJsRunner,
+    private val nativeExtensionManager: NativeExtensionManager,
     private val healthStore: SourceHealthStore,
     private val debridResolver: DebridResolver,
 ) {
@@ -1042,7 +1044,31 @@ class PlaybackProviderManager @Inject constructor(
                             },
                         )
                     }
-                    entry.format.equals("cs3", ignoreCase = true) || entry.format.equals("apk", ignoreCase = true) -> {
+                    entry.format.equals("cs3", ignoreCase = true) -> {
+                        if (nativeExtensionManager.hasExecutableExtension(manifest.id, entry.id)) {
+                            tasks.add(
+                                async {
+                                    jsSemaphore.withPermit {
+                                        runWithHealthAndTimeout(entryKey, entryLabel, perProviderTimeoutMs) {
+                                            nativeExtensionManager.resolveStreams(
+                                                manifest = manifest,
+                                                provider = entry,
+                                                subjectId = subjectId,
+                                                season = season,
+                                                episode = episode,
+                                                title = title,
+                                                year = releaseYear,
+                                                timeoutMs = perProviderTimeoutMs,
+                                            )
+                                        }
+                                    }
+                                },
+                            )
+                        } else {
+                            cs3MetadataOnlyNames.add(entry.name)
+                        }
+                    }
+                    entry.format.equals("apk", ignoreCase = true) -> {
                         cs3MetadataOnlyNames.add(entry.name)
                     }
                 }

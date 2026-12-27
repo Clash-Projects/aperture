@@ -1,0 +1,570 @@
+package com.aperture.app.data.extension
+
+import android.content.Context
+import com.aperture.app.data.logging.AppLogger
+import com.lagradost.cloudstream3.AnimeLoadResponse
+import com.lagradost.cloudstream3.DubStatus
+import com.lagradost.cloudstream3.Episode
+import com.lagradost.cloudstream3.HomePageList
+import com.lagradost.cloudstream3.LiveSearchResponse
+import com.lagradost.cloudstream3.LiveStreamLoadResponse
+import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.MainPageRequest
+import com.lagradost.cloudstream3.MovieLoadResponse
+import com.lagradost.cloudstream3.MovieSearchResponse
+import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.TvSeriesLoadResponse
+import com.lagradost.cloudstream3.TvSeriesSearchResponse
+import com.lagradost.cloudstream3.TvType
+import com.lagradost.cloudstream3.AnimeSearchResponse
+import com.lagradost.cloudstream3.plugins.BasePlugin
+import com.lagradost.cloudstream3.plugins.ExtensionRuntimeContextHolder
+import com.lagradost.cloudstream3.plugins.PluginRegistrationSink
+import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.ExtractorLinkType
+import com.lagradost.cloudstream3.utils.SubtitleFile
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dalvik.system.DexClassLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.ZipInputStream
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Genuine CloudStream `.cs3` backend implementing [NativeExtensionBackend].
+ *
+ * Loads verified, read-only `.cs3` archives with [DexClassLoader], initializes
+ * the plugin's [BasePlugin] subclass with a defense-in-depth [ExtensionContextWrapper],
+ * binds HTTP calls to a per-extension isolated [ExtensionNetworkClient], and executes
+ * `getMainPage`, `search`, `load`, and `loadLinks` with timeouts and crash containment.
+ */
+@Singleton
+class CloudStreamNativeBackend @Inject constructor(
+    @ApplicationContext private val appContext: Context,
+    private val json: Json,
+    private val appLogger: AppLogger,
+) : NativeExtensionBackend {
+
+    override val ecosystem: NativeExtensionEcosystem = NativeExtensionEcosystem.CLOUDSTREAM
+
+    private val loadedPlugins = ConcurrentHashMap<String, LoadedCloudStreamPlugin>()
+
+    override fun canHandle(fileName: String, zipEntryNames: Set<String>): Boolean {
+        if (fileName.substringBefore('?').endsWith(".cs3", ignoreCase = true)) return true
+        val lowerEntries = zipEntryNames.map { it.substringAfterLast('/').lowercase(Locale.ROOT) }.toSet()
+        return ("manifest.json" in lowerEntries || "plugin.json" in lowerEntries) &&
+            lowerEntries.any { it.endsWith(".dex") }
+    }
+
+    override fun inspectPackage(
+        bytes: ByteArray,
+        sourceUrl: String,
+        isLocalImport: Boolean,
+        declaredSha256: String?,
+    ): Result<NativeExtensionPackageInspection> {
+        val rawManifestJson = extractManifestJson(bytes)
+        val parsedManifest = if (!rawManifestJson.isNullOrBlank()) {
+            parseManifestJson(rawManifestJson, sourceUrl)
+        } else {
+            val baseName = sourceUrl.substringAfterLast('/').substringBefore('?').substringBeforeLast('.')
+                .replace('-', ' ').replace('_', ' ').trim().ifBlank { "CloudStream Extension" }
+            val safeId = baseName.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._-]+"), ".").trim('.')
+                .ifBlank { "cs3.extension" }
+            NativeExtensionManifest(
+                id = safeId,
+                name = baseName,
+                version = "1.0.0",
+                versionCode = 1,
+                ecosystemKey = ecosystem.key,
+            )
+        }
+
+        val securityReport = NativeExtensionSecurityGuard.inspectZipArchive(
+            bytes = bytes,
+            sourceUrl = sourceUrl,
+            isLocalImport = isLocalImport,
+            declaredSha256Raw = declaredSha256,
+            requiresResources = parsedManifest.requiresResources,
+        )
+
+        val originHost = NativeExtensionSecurityGuard.extractOriginHost(sourceUrl)
+        return Result.success(
+            NativeExtensionPackageInspection(
+                manifest = parsedManifest,
+                securityReport = securityReport,
+                sourceUrl = sourceUrl,
+                originHost = originHost,
+                rawBytes = bytes,
+                isLocalImport = isLocalImport,
+            ),
+        )
+    }
+
+    override suspend fun loadPlugin(
+        record: InstalledNativeExtension,
+        verifiedPackageFile: File,
+        odexDirectory: File,
+        networkClient: ExtensionNetworkClient,
+    ): Result<LoadedNativePlugin> = withContext(Dispatchers.IO) {
+        loadedPlugins[record.extensionId]?.let { existing ->
+            return@withContext Result.success(existing)
+        }
+
+        if (record.securityReport.isBlocked) {
+            return@withContext Result.failure(
+                SecurityException("Extension is blocked: ${record.securityReport.blockReason}"),
+            )
+        }
+        if (record.securityReport.dexEntryCount == 0) {
+            return@withContext Result.failure(
+                IllegalStateException("Package contains no executable classes.dex."),
+            )
+        }
+        if (record.pluginClassName.isBlank() ||
+            !NativeExtensionSecurityGuard.isValidPluginClassName(record.pluginClassName)
+        ) {
+            return@withContext Result.failure(
+                IllegalStateException("Missing or invalid pluginClassName in manifest.json."),
+            )
+        }
+
+        try {
+            if (!odexDirectory.exists()) odexDirectory.mkdirs()
+            // Android 14+ requires dynamically loaded DEX archives to be read-only.
+            if (verifiedPackageFile.canWrite()) {
+                verifiedPackageFile.setReadOnly()
+            }
+
+            val classLoader = DexClassLoader(
+                verifiedPackageFile.absolutePath,
+                odexDirectory.absolutePath,
+                null, // Block native .so library search path intentionally
+                appContext.classLoader,
+            )
+
+            val pluginClass = classLoader.loadClass(record.pluginClassName)
+            if (!BasePlugin::class.java.isAssignableFrom(pluginClass)) {
+                return@withContext Result.failure(
+                    IllegalStateException("Entry class ${record.pluginClassName} does not extend CloudStream BasePlugin."),
+                )
+            }
+
+            val ctor = pluginClass.getDeclaredConstructor()
+            ctor.isAccessible = true
+            val instance = ctor.newInstance() as BasePlugin
+            instance.filename = verifiedPackageFile.absolutePath
+
+            val sink = PluginRegistrationSink(record.extensionId)
+            val extContext = ExtensionContextWrapper(appContext, record.extensionId)
+
+            ExtensionRuntimeContextHolder.withLoadingSink(sink) {
+                instance.load(extContext)
+            }
+
+            val primaryApi = sink.mainApis.firstOrNull()
+                ?: return@withContext Result.failure(
+                    IllegalStateException("Plugin ${record.name} loaded but registered no MainAPI providers."),
+                )
+
+            val loaded = LoadedCloudStreamPlugin(
+                extensionId = record.extensionId,
+                plugin = instance,
+                pluginContext = extContext,
+                sink = sink,
+                mainApi = primaryApi,
+                networkClient = networkClient,
+                appLogger = appLogger,
+            )
+            loadedPlugins[record.extensionId] = loaded
+            appLogger.i(TAG, "Loaded CloudStream extension '${record.name}' (${primaryApi.name}, apis=${sink.mainApis.size}, extractors=${sink.extractorApis.size})")
+            Result.success(loaded)
+        } catch (t: Throwable) {
+            val msg = NativeExtensionSecurityGuard.sanitizeForLogging(
+                "${t.javaClass.simpleName}: ${t.message ?: "failed to load plugin"}",
+            )
+            appLogger.e(TAG, "Failed loading CloudStream extension '${record.name}': $msg", t)
+            Result.failure(IllegalStateException("Failed to load ${record.name}: $msg", t))
+        }
+    }
+
+    override fun unloadPlugin(extensionId: String) {
+        val removed = loadedPlugins.remove(extensionId) ?: return
+        removed.unload()
+    }
+
+    private fun extractManifestJson(zipBytes: ByteArray): String? = runCatching {
+        ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                val name = entry.name.substringAfterLast('/').lowercase(Locale.ROOT)
+                if (!entry.isDirectory &&
+                    !NativeExtensionSecurityGuard.isUnsafeZipEntryName(entry.name) &&
+                    (name == "manifest.json" || name == "plugin.json")
+                ) {
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(2048)
+                    var total = 0
+                    while (true) {
+                        val read = zis.read(buf)
+                        if (read <= 0) break
+                        total += read
+                        if (total > 128 * 1024) break
+                        out.write(buf, 0, read)
+                    }
+                    val text = out.toString(Charsets.UTF_8.name()).trim()
+                    if (text.startsWith("{")) return@runCatching text
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+            null
+        }
+    }.getOrNull()
+
+    private fun parseManifestJson(rawJson: String, sourceUrl: String): NativeExtensionManifest {
+        val fallbackName = sourceUrl.substringAfterLast('/').substringBefore('?').substringBeforeLast('.')
+            .replace('-', ' ').replace('_', ' ').trim().ifBlank { "CloudStream Extension" }
+        val obj: JsonObject = runCatching { json.parseToJsonElement(rawJson).jsonObject }.getOrNull()
+            ?: return NativeExtensionManifest(
+                id = fallbackName.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._-]+"), "."),
+                name = fallbackName,
+                ecosystemKey = ecosystem.key,
+            )
+
+        fun str(vararg keys: String): String = keys.firstNotNullOfOrNull { k ->
+            obj[k]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        }.orEmpty()
+
+        fun strList(vararg keys: String): List<String> = keys.firstNotNullOfOrNull { k ->
+            (obj[k] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+        }.orEmpty()
+
+        val name = str("name", "pluginName", "internalName").ifBlank { fallbackName }
+        val internalId = str("internalName", "id", "packageName", "pluginClassName")
+            .ifBlank { name }
+            .lowercase(Locale.ROOT)
+            .replace(Regex("[^a-z0-9._-]+"), ".")
+            .trim('.')
+            .ifBlank { "cs3.extension" }
+        val versionCode = obj["version"]?.jsonPrimitive?.intOrNull
+            ?: obj["versionCode"]?.jsonPrimitive?.intOrNull
+            ?: 1
+        val versionName = str("versionName").ifBlank {
+            val rawVer = obj["version"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            rawVer.ifBlank { "1.0.0" }
+        }
+        val pluginClassName = str("pluginClassName")
+        val requiresResources = obj["requiresResources"]?.jsonPrimitive?.booleanOrNull ?: false
+        val apiVersion = obj["apiVersion"]?.jsonPrimitive?.intOrNull ?: 1
+        val tvTypes = strList("tvTypes", "types")
+        val isNsfw = tvTypes.any { it.equals("nsfw", true) } ||
+            (obj["isNsfw"]?.jsonPrimitive?.booleanOrNull == true)
+
+        return NativeExtensionManifest(
+            id = internalId,
+            name = name,
+            version = versionName,
+            versionCode = versionCode,
+            pluginClassName = pluginClassName,
+            requiresResources = requiresResources,
+            description = str("description").take(240),
+            authors = strList("authors"),
+            tvTypes = tvTypes,
+            lang = str("language", "lang"),
+            iconUrl = str("iconUrl", "icon"),
+            fileSize = obj["fileSize"]?.jsonPrimitive?.longOrNull ?: 0L,
+            apiVersion = apiVersion,
+            isNsfw = isNsfw,
+            ecosystemKey = ecosystem.key,
+        )
+    }
+
+    companion object {
+        private const val TAG = "CloudStreamRuntime"
+    }
+}
+
+internal class LoadedCloudStreamPlugin(
+    override val extensionId: String,
+    private val plugin: BasePlugin,
+    private val pluginContext: Context,
+    private val sink: PluginRegistrationSink,
+    private val mainApi: MainAPI,
+    private val networkClient: ExtensionNetworkClient,
+    private val appLogger: AppLogger,
+) : LoadedNativePlugin {
+
+    override val name: String get() = mainApi.name.ifBlank { extensionId }
+    override val mainUrl: String get() = mainApi.mainUrl
+    override val lang: String get() = mainApi.lang
+    override val hasMainPage: Boolean get() = mainApi.hasMainPage && mainApi.mainPage.isNotEmpty()
+    override val supportedTypes: Set<String> get() = mainApi.supportedTypes.map { it.name.lowercase(Locale.ROOT) }.toSet()
+
+    private fun execContext() = ExtensionRuntimeContextHolder.asCoroutineContext(networkClient, sink)
+
+    override suspend fun getHomePage(timeoutMs: Long): Result<List<NativeHomeSection>> =
+        withContext(Dispatchers.IO + execContext()) {
+            runCatching {
+                val pages = mainApi.mainPage.take(6)
+                if (pages.isEmpty()) return@runCatching emptyList()
+                val sections = mutableListOf<NativeHomeSection>()
+                for (pageData in pages) {
+                    val resp = withTimeoutOrNull(timeoutMs) {
+                        runCatching {
+                            mainApi.getMainPage(1, MainPageRequest(pageData.name, pageData.data, pageData.horizontalImages))
+                        }.onFailure { err ->
+                            appLogger.w(TAG, "getMainPage failed for $name (${pageData.name}): ${NativeExtensionSecurityGuard.sanitizeForLogging(err.message.orEmpty())}")
+                        }.getOrNull()
+                    } ?: continue
+                    resp.items.forEach { list: HomePageList ->
+                        val mapped = list.list.mapNotNull { it.toNativeCatalogItem() }
+                        if (mapped.isNotEmpty()) {
+                            sections.add(NativeHomeSection(name = list.name.ifBlank { pageData.name }, items = mapped))
+                        }
+                    }
+                }
+                sections
+            }
+        }
+
+    override suspend fun search(query: String, page: Int, timeoutMs: Long): Result<List<NativeCatalogItem>> =
+        withContext(Dispatchers.IO + execContext()) {
+            runCatching {
+                val res = withTimeoutOrNull(timeoutMs) {
+                    try {
+                        val paged = mainApi.search(query, page)
+                        paged?.items ?: mainApi.search(query).orEmpty()
+                    } catch (_: NotImplementedError) {
+                        mainApi.search(query).orEmpty()
+                    }
+                } ?: throw IllegalStateException("$name search timed out.")
+                res.mapNotNull { it.toNativeCatalogItem() }
+            }
+        }
+
+    override suspend fun loadDetails(url: String, timeoutMs: Long): Result<NativeDetailResult?> =
+        withContext(Dispatchers.IO + execContext()) {
+            runCatching {
+                val resp = withTimeoutOrNull(timeoutMs) {
+                    mainApi.load(url)
+                } ?: throw IllegalStateException("$name load() timed out or returned null.")
+                resp.toNativeDetail()
+            }
+        }
+
+    override suspend fun loadLinks(data: String, timeoutMs: Long): Result<NativeLinksResult> =
+        withContext(Dispatchers.IO + execContext()) {
+            runCatching {
+                val streams = java.util.Collections.synchronizedList(mutableListOf<NativeStream>())
+                val subtitles = java.util.Collections.synchronizedList(mutableListOf<NativeSubtitle>())
+
+                val handled = withTimeoutOrNull(timeoutMs) {
+                    mainApi.loadLinks(
+                        data = data,
+                        isCasting = false,
+                        subtitleCallback = { sub: SubtitleFile ->
+                            val cleanUrl = sub.url.trim()
+                            if (cleanUrl.isNotEmpty() && !isBlockedUrl(cleanUrl)) {
+                                val mergedHeaders = mergeHeadersWithCookies(cleanUrl, "", sub.headers.orEmpty())
+                                subtitles.add(
+                                    NativeSubtitle(
+                                        lang = sub.lang.ifBlank { "Unknown" },
+                                        url = cleanUrl,
+                                        headers = mergedHeaders,
+                                    ),
+                                )
+                            }
+                        },
+                        callback = { link: ExtractorLink ->
+                            val cleanUrl = link.url.trim()
+                            if (cleanUrl.isNotEmpty() && !isBlockedUrl(cleanUrl)) {
+                                val format = when (link.type) {
+                                    ExtractorLinkType.M3U8 -> "HLS"
+                                    ExtractorLinkType.DASH -> "DASH"
+                                    ExtractorLinkType.MAGNET -> "MAGNET"
+                                    ExtractorLinkType.TORRENT -> "TORRENT"
+                                    ExtractorLinkType.VIDEO -> when {
+                                        cleanUrl.contains(".m3u8", true) -> "HLS"
+                                        cleanUrl.contains(".mpd", true) -> "DASH"
+                                        cleanUrl.contains(".mkv", true) -> "MKV"
+                                        cleanUrl.contains(".webm", true) -> "WEBM"
+                                        else -> "MP4"
+                                    }
+                                }
+                                val mergedHeaders = mergeHeadersWithCookies(
+                                    url = cleanUrl,
+                                    referer = link.referer,
+                                    explicitHeaders = link.headers,
+                                )
+                                streams.add(
+                                    NativeStream(
+                                        source = link.source.ifBlank { name },
+                                        name = link.name.ifBlank { link.source.ifBlank { name } },
+                                        url = cleanUrl,
+                                        quality = link.quality,
+                                        format = format,
+                                        referer = link.referer,
+                                        headers = mergedHeaders,
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                } ?: false
+
+                NativeLinksResult(
+                    streams = streams.distinctBy { it.url },
+                    subtitles = subtitles.distinctBy { it.url },
+                    handled = handled,
+                )
+            }
+        }
+
+    override fun unload() {
+        runCatching { plugin.beforeUnload(pluginContext) }
+        sink.clear()
+        networkClient.clearCookies()
+    }
+
+    private fun isBlockedUrl(rawUrl: String): Boolean {
+        if (!rawUrl.startsWith("http://", true) && !rawUrl.startsWith("https://", true) && !rawUrl.startsWith("magnet:", true)) {
+            return true
+        }
+        if (rawUrl.startsWith("http", true)) {
+            val host = runCatching { java.net.URI(rawUrl).host.orEmpty() }.getOrDefault("")
+            if (NativeExtensionSecurityGuard.isPrivateOrRestrictedHost(host)) return true
+        }
+        return false
+    }
+
+    private fun mergeHeadersWithCookies(
+        url: String,
+        referer: String,
+        explicitHeaders: Map<String, String>,
+    ): Map<String, String> {
+        val merged = linkedMapOf<String, String>()
+        explicitHeaders.forEach { (k, v) ->
+            if (k.isNotBlank() && v.isNotBlank()) merged[k.trim()] = v.trim()
+        }
+        if (referer.isNotBlank() && merged.keys.none { it.equals("Referer", true) }) {
+            merged["Referer"] = referer.trim()
+        }
+        val cookieHeader = networkClient.cookieHeaderForUrl(url)
+        if (cookieHeader.isNotBlank() && merged.keys.none { it.equals("Cookie", true) }) {
+            merged["Cookie"] = cookieHeader
+        }
+        return merged
+    }
+
+    private fun SearchResponse.toNativeCatalogItem(): NativeCatalogItem? {
+        if (name.isBlank() || url.isBlank()) return null
+        val typeStr = when (type) {
+            TvType.Anime, TvType.OVA, TvType.AnimeMovie -> "anime"
+            TvType.TvSeries, TvType.Cartoon, TvType.AsianDrama -> "series"
+            TvType.Live -> "live"
+            else -> "movie"
+        }
+        val yearVal = when (this) {
+            is MovieSearchResponse -> year
+            is TvSeriesSearchResponse -> year
+            is AnimeSearchResponse -> year
+            is LiveSearchResponse -> null
+            else -> null
+        }
+        return NativeCatalogItem(
+            title = name.trim(),
+            url = url.trim(),
+            posterUrl = posterUrl.orEmpty(),
+            type = typeStr,
+            year = yearVal,
+            quality = quality?.name.orEmpty(),
+            rating = score?.value?.let { "%.1f".format(Locale.US, it) }.orEmpty(),
+        )
+    }
+
+    private fun LoadResponse.toNativeDetail(): NativeDetailResult {
+        val typeStr = when (type) {
+            TvType.Anime, TvType.OVA, TvType.AnimeMovie -> "anime"
+            TvType.TvSeries, TvType.Cartoon, TvType.AsianDrama -> "series"
+            TvType.Live -> "live"
+            else -> "movie"
+        }
+        val dataUrl = when (this) {
+            is MovieLoadResponse -> dataUrl
+            is LiveStreamLoadResponse -> dataUrl
+            else -> ""
+        }
+        val mappedEpisodes = when (this) {
+            is TvSeriesLoadResponse -> episodes.map { it.toNativeEpisode() }
+            is AnimeLoadResponse -> {
+                val sub = episodes[DubStatus.Subbed].orEmpty()
+                val dub = episodes[DubStatus.Dubbed].orEmpty()
+                val none = episodes[DubStatus.None].orEmpty()
+                (sub.ifEmpty { none }.ifEmpty { dub }).map { it.toNativeEpisode() }
+            }
+            else -> emptyList()
+        }
+        val showStatus = when (this) {
+            is TvSeriesLoadResponse -> showStatus?.name.orEmpty()
+            is AnimeLoadResponse -> showStatus?.name.orEmpty()
+            else -> ""
+        }
+        return NativeDetailResult(
+            title = name.trim(),
+            url = url.trim(),
+            type = typeStr,
+            posterUrl = posterUrl.orEmpty(),
+            backgroundPosterUrl = backgroundPosterUrl.orEmpty(),
+            plot = plot.orEmpty(),
+            year = year,
+            rating = score?.value?.let { "%.1f".format(Locale.US, it) }
+                ?: rating?.let { if (it > 100) "%.1f".format(Locale.US, it / 1000.0) else it.toString() }.orEmpty(),
+            tags = tags.orEmpty(),
+            durationMinutes = duration,
+            dataUrl = dataUrl,
+            episodes = mappedEpisodes,
+            recommendations = recommendations.orEmpty().mapNotNull { it.toNativeCatalogItem() },
+            actors = actors.orEmpty().map { it.actor.name }.filter { it.isNotBlank() },
+            imdbId = syncData["imdb"].orEmpty(),
+            tmdbId = syncData["tmdb"].orEmpty(),
+            malId = syncData["mal"].orEmpty(),
+            anilistId = syncData["anilist"].orEmpty(),
+            status = showStatus,
+            trailerUrl = trailers.firstOrNull()?.extractorUrl.orEmpty(),
+        )
+    }
+
+    private fun Episode.toNativeEpisode(): NativeEpisode = NativeEpisode(
+        name = name.orEmpty().ifBlank {
+            if (episode != null) "Episode $episode" else "Episode"
+        },
+        data = data,
+        season = season,
+        episode = episode,
+        posterUrl = posterUrl.orEmpty(),
+        description = description.orEmpty(),
+        rating = score?.value?.let { "%.1f".format(Locale.US, it) }
+            ?: rating?.let { if (it > 100) "%.1f".format(Locale.US, it / 1000.0) else it.toString() }.orEmpty(),
+    )
+
+    companion object {
+        private const val TAG = "CloudStreamPlugin"
+    }
+}

@@ -3,6 +3,7 @@ package com.aperture.app.data.logging
 import android.content.Context
 import android.os.Build
 import com.aperture.app.BuildConfig
+import com.aperture.app.data.extension.NativeExtensionSecurityGuard
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.PrintWriter
@@ -70,7 +71,8 @@ class AppLogger @Inject constructor(
 
     private fun log(level: String, tag: String, message: String) {
         synchronized(lock) {
-            val line = "${dateFormat.format(Date())} [$level/$tag] $message\n"
+            val safeMessage = NativeExtensionSecurityGuard.sanitizeForLogging(message)
+            val line = "${dateFormat.format(Date())} [$level/$tag] $safeMessage\n"
             runCatching {
                 if (primaryLog.exists() && primaryLog.length() + line.length > maxSingleFileBytes) {
                     if (backupLog.exists()) backupLog.delete()
@@ -117,7 +119,7 @@ class AppLogger @Inject constructor(
                 DiagnosticsLogFilter.CRASHES -> currentHeader.contains("[CRASH/")
                 DiagnosticsLogFilter.ERRORS -> currentHeader.contains("[ERROR/") || currentHeader.contains("[CRASH/")
                 DiagnosticsLogFilter.JS -> currentHeader.contains("NuvioJsRunner") || currentEntry.contains("[JS]")
-                DiagnosticsLogFilter.ADDONS -> currentHeader.contains("Addon") || currentHeader.contains("Stremio") || currentHeader.contains("NuvioJsRunner") || currentHeader.contains("RestEmbed") || currentHeader.contains("Debrid") || currentHeader.contains("Legado")
+                DiagnosticsLogFilter.ADDONS -> currentHeader.contains("Addon") || currentHeader.contains("Stremio") || currentHeader.contains("NuvioJsRunner") || currentHeader.contains("RestEmbed") || currentHeader.contains("Debrid") || currentHeader.contains("Legado") || currentHeader.contains("CloudStream") || currentHeader.contains("NativeExtension")
             }
             if (matches) matched.append(currentEntry)
             currentEntry.setLength(0)
@@ -151,7 +153,7 @@ class AppLogger @Inject constructor(
                 line.contains("[WARN/") -> warnings++
             }
             if (line.contains("NuvioJsRunner") || line.contains("[JS]")) jsEvents++
-            if (line.contains("Addon") || line.contains("Stremio") || line.contains("NuvioJsRunner") || line.contains("RestEmbed")) addonEvents++
+            if (line.contains("Addon") || line.contains("Stremio") || line.contains("NuvioJsRunner") || line.contains("RestEmbed") || line.contains("CloudStream") || line.contains("NativeExtension")) addonEvents++
         }
         DiagnosticsLogSummary(
             crashes = crashes,

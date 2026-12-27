@@ -1198,6 +1198,11 @@ object AddonManifestParser {
                     val entryDefaultOrigin = (entry["defaultOrigin"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
                     val entryImageHeaders = parseStringMap(entry["imageHeaders"])
                     val entryRequiresReferer = (entry["requiresReferer"] as? JsonPrimitive)?.booleanOrNull ?: false
+                    val entrySha256 = ((entry["sha256"] as? JsonPrimitive)?.contentOrNull
+                        ?: (entry["checksum"] as? JsonPrimitive)?.contentOrNull
+                        ?: (entry["hash"] as? JsonPrimitive)?.contentOrNull)
+                        ?.trim()
+                        .orEmpty()
 
                     val routedTypes = buildList {
                         addAll(pTypes)
@@ -1230,6 +1235,7 @@ object AddonManifestParser {
                             defaultOrigin = entryDefaultOrigin,
                             imageHeaders = entryImageHeaders,
                             requiresReferer = entryRequiresReferer,
+                            sha256 = entrySha256,
                         )
                     }
                 }

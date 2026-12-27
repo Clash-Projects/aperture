@@ -7,6 +7,10 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.aperture.app.data.extension.NativeExtensionConsentRequiredException
+import com.aperture.app.data.extension.NativeExtensionManager
+import com.aperture.app.data.extension.NativeExtensionPackageInspection
+import com.aperture.app.data.extension.NativeExtensionSecurityGuard
 import com.aperture.app.data.logging.AppLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +55,7 @@ class AddonRepository @Inject constructor(
     private val json: Json,
     private val appLogger: AppLogger,
     private val scriptStore: AddonScriptStore,
+    private val nativeExtensionManager: NativeExtensionManager,
     private val sourceHealthStore: SourceHealthStore = SourceHealthStore(),
 ) {
     private object Keys {
@@ -112,19 +117,158 @@ class AddonRepository @Inject constructor(
         rawUrl: String,
         ecosystemHint: String = "",
         forceNetwork: Boolean = false,
+        declaredSha256: String? = null,
     ): Result<InstalledAddon> = withContext(Dispatchers.IO) {
-        val (parsedManifest, resolvedUrl) = fetchAndParseManifestFromUrl(
-            rawUrl = rawUrl,
-            ecosystemHint = ecosystemHint,
-            forceNetwork = forceNetwork,
+        val validUrl = AddonValidator.validateAddonEndpointUrl(rawUrl)
+            ?: return@withContext Result.failure(
+                IllegalArgumentException("Enter a valid HTTP, HTTPS, or stremio:// addon URL."),
+            )
+        val candidateUrls = buildCandidateUrls(validUrl)
+        var lastError: Throwable? = null
+        for (targetUrl in candidateUrls) {
+            val fetchRes = fetchAddonPayload(targetUrl, forceNetwork = forceNetwork)
+            val bytes = fetchRes.getOrNull()
+            if (bytes == null) {
+                lastError = fetchRes.exceptionOrNull()
+                continue
+            }
+            if (nativeExtensionManager.isNativeExtensionArchive(targetUrl, bytes)) {
+                val inspection = nativeExtensionManager.inspectPackage(
+                    bytes = bytes,
+                    sourceUrl = targetUrl,
+                    isLocalImport = false,
+                    declaredSha256 = declaredSha256,
+                ).getOrElse { return@withContext Result.failure(it) }
+                if (inspection.securityReport.isBlocked) {
+                    return@withContext Result.failure(
+                        SecurityException(inspection.securityReport.blockReason.ifBlank { "Native extension blocked by security checks." }),
+                    )
+                }
+                val token = nativeExtensionManager.stagePendingConsent(inspection, ecosystemHint)
+                return@withContext Result.failure(
+                    NativeExtensionConsentRequiredException(
+                        inspection = inspection,
+                        consentToken = token,
+                        ecosystemHint = ecosystemHint,
+                    ),
+                )
+            }
+            val parsed = parseManifestFromPayloadBytes(
+                bytes = bytes,
+                sourceUrl = targetUrl,
+                ecosystemHint = ecosystemHint,
+                forceNetwork = forceNetwork,
+            )
+            if (parsed.isSuccess) {
+                return@withContext saveInstalledManifest(
+                    validated = parsed.getOrThrow(),
+                    sourceUrl = targetUrl,
+                    overwriteCachedScripts = forceNetwork,
+                    forceNetwork = forceNetwork,
+                )
+            }
+            lastError = parsed.exceptionOrNull()
+        }
+        Result.failure(lastError ?: IllegalStateException("Could not fetch addon from URL."))
+    }
+
+    /**
+     * Completes installation of a native extension package AFTER explicit user consent.
+     */
+    suspend fun confirmNativeExtensionInstall(
+        consentToken: String,
+        consentedSha256: String,
+        repositoryId: String = "",
+        preferredLanguage: String = "",
+    ): Result<InstalledAddon> = withContext(Dispatchers.IO) {
+        val pending = nativeExtensionManager.getPendingConsent(consentToken)
+            ?: return@withContext Result.failure(
+                IllegalStateException("Consent session expired. Please select the extension again."),
+            )
+        nativeExtensionManager.clearPendingConsent(consentToken)
+
+        val inspection = pending.inspection
+        val manifestFromPkg = inspection.manifest
+        val effectiveSource = if (inspection.isLocalImport) "" else inspection.sourceUrl
+        val entryTypes = manifestFromPkg.tvTypes
+            .map { it.trim().lowercase(Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .ifEmpty { listOf("movie") }
+        val entryLangs = if (manifestFromPkg.lang.isNotBlank()) {
+            listOf(manifestFromPkg.lang.lowercase(Locale.ROOT))
+        } else {
+            emptyList()
+        }
+        val cleanLang = preferredLanguage.trim().lowercase(Locale.ROOT)
+        val mergedLangs = if (cleanLang.isNotEmpty() && entryLangs.none { it.equals(cleanLang, true) }) {
+            (listOf(cleanLang) + entryLangs).distinct()
+        } else {
+            entryLangs
+        }
+
+        val providerEntry = AddonProviderEntry(
+            id = manifestFromPkg.id,
+            name = manifestFromPkg.name,
+            types = entryTypes,
+            languages = mergedLangs,
+            sourceUrl = effectiveSource,
+            format = "cs3",
+            logoUrl = manifestFromPkg.iconUrl,
+            description = manifestFromPkg.description,
+            isEnabled = true,
+            maintainer = manifestFromPkg.authors.firstOrNull().orEmpty(),
+            isNsfw = manifestFromPkg.isNsfw,
+            sha256 = inspection.securityReport.sha256,
+        )
+
+        val builtManifest = AddonManifest(
+            id = manifestFromPkg.id,
+            name = manifestFromPkg.name,
+            version = manifestFromPkg.version,
+            description = manifestFromPkg.description,
+            type = AddonManifest.TYPE_PROVIDER_REPO,
+            ecosystem = pending.ecosystemHint.ifBlank { AddonEcosystem.CLOUDSTREAM.key },
+            baseUrl = "https://addons.aperture.local",
+            providers = listOf(providerEntry),
+            logoUrl = manifestFromPkg.iconUrl,
+            maintainer = manifestFromPkg.authors.firstOrNull().orEmpty(),
+            isNsfw = manifestFromPkg.isNsfw,
+            sha256 = inspection.securityReport.sha256,
+        )
+
+        val validated = AddonValidator.validateManifest(builtManifest)
+            .getOrElse { return@withContext Result.failure(it) }
+
+        nativeExtensionManager.installConsentedPackage(
+            addonId = validated.id,
+            providerId = providerEntry.id,
+            inspection = inspection,
+            consentedSha256 = consentedSha256,
         ).getOrElse { return@withContext Result.failure(it) }
 
         saveInstalledManifest(
-            validated = parsedManifest,
-            sourceUrl = resolvedUrl,
-            overwriteCachedScripts = forceNetwork,
-            forceNetwork = forceNetwork,
+            validated = validated,
+            sourceUrl = effectiveSource,
+            overwriteCachedScripts = true,
+            preserveExisting = getAddonById(validated.id)?.copy(
+                repositoryId = repositoryId.ifBlank { getAddonById(validated.id)?.repositoryId.orEmpty() },
+                preferredLanguage = cleanLang.ifBlank { getAddonById(validated.id)?.preferredLanguage.orEmpty() },
+            ) ?: if (repositoryId.isNotBlank() || cleanLang.isNotBlank()) {
+                InstalledAddon(
+                    manifest = validated,
+                    sourceUrl = effectiveSource,
+                    isEnabled = true,
+                    repositoryId = repositoryId,
+                    preferredLanguage = cleanLang,
+                )
+            } else {
+                null
+            },
         )
+    }
+
+    fun cancelNativeExtensionInstall(consentToken: String) {
+        nativeExtensionManager.clearPendingConsent(consentToken)
     }
 
     private suspend fun fetchAndParseManifestFromUrl(
@@ -283,6 +427,28 @@ class AddonRepository @Inject constructor(
             "https://local.import/${hintName.substringAfterLast('/')}"
         } else {
             ""
+        }
+
+        if (nativeExtensionManager.isNativeExtensionArchive(hintName, bytes)) {
+            val inspection = nativeExtensionManager.inspectPackage(
+                bytes = bytes,
+                sourceUrl = pseudoSource,
+                isLocalImport = true,
+                declaredSha256 = null,
+            ).getOrElse { return@withContext Result.failure(it) }
+            if (inspection.securityReport.isBlocked) {
+                return@withContext Result.failure(
+                    SecurityException(inspection.securityReport.blockReason.ifBlank { "Native extension blocked by security checks." }),
+                )
+            }
+            val token = nativeExtensionManager.stagePendingConsent(inspection, ecosystemHint)
+            return@withContext Result.failure(
+                NativeExtensionConsentRequiredException(
+                    inspection = inspection,
+                    consentToken = token,
+                    ecosystemHint = ecosystemHint,
+                ),
+            )
         }
 
         installFromPayloadBytes(
@@ -564,6 +730,73 @@ class AddonRepository @Inject constructor(
             )
         }
 
+        // Handle native .cs3 extension updates with strict integrity & impersonation checks
+        val installedNative = nativeExtensionManager.getInstalledForAddon(addonId).firstOrNull()
+        if (installedNative != null && effectiveSourceUrl.isNotBlank()) {
+            val bytes = fetchAddonPayload(effectiveSourceUrl, forceNetwork = true)
+                .getOrElse { return@withContext Result.failure(it) }
+            if (nativeExtensionManager.isNativeExtensionArchive(effectiveSourceUrl, bytes)) {
+                val declaredHash = existing.manifest.providers
+                    .firstOrNull { it.id == installedNative.providerId }?.sha256
+                    ?.ifBlank { existing.manifest.sha256 }
+                val newInspection = nativeExtensionManager.inspectPackage(
+                    bytes = bytes,
+                    sourceUrl = effectiveSourceUrl,
+                    isLocalImport = false,
+                    declaredSha256 = declaredHash,
+                ).getOrElse { return@withContext Result.failure(it) }
+                val updateWarning = nativeExtensionManager.validateUpdate(
+                    addonId = addonId,
+                    providerId = installedNative.providerId,
+                    newInspection = newInspection,
+                    newSourceUrl = effectiveSourceUrl,
+                )
+                if (newInspection.securityReport.isBlocked) {
+                    return@withContext Result.failure(
+                        SecurityException(newInspection.securityReport.blockReason.ifBlank { "Update blocked by security checks." }),
+                    )
+                }
+                if (updateWarning != null) {
+                    val token = nativeExtensionManager.stagePendingConsent(newInspection, existing.manifest.ecosystem)
+                    return@withContext Result.failure(
+                        NativeExtensionConsentRequiredException(
+                            inspection = newInspection,
+                            consentToken = token,
+                            ecosystemHint = existing.manifest.ecosystem,
+                            isUpdate = true,
+                            updateWarning = updateWarning,
+                        ),
+                    )
+                }
+                nativeExtensionManager.installConsentedPackage(
+                    addonId = addonId,
+                    providerId = installedNative.providerId,
+                    inspection = newInspection,
+                    consentedSha256 = newInspection.securityReport.sha256,
+                ).getOrElse { return@withContext Result.failure(it) }
+                val updatedManifest = existing.manifest.copy(
+                    version = newInspection.manifest.version,
+                    description = newInspection.manifest.description.ifBlank { existing.manifest.description },
+                    sha256 = newInspection.securityReport.sha256,
+                    providers = existing.manifest.providers.map { p ->
+                        if (p.id == installedNative.providerId) {
+                            p.copy(sha256 = newInspection.securityReport.sha256)
+                        } else {
+                            p
+                        }
+                    },
+                )
+                return@withContext saveInstalledManifest(
+                    validated = updatedManifest,
+                    sourceUrl = effectiveSourceUrl,
+                    overwriteCachedScripts = true,
+                    forceNetwork = true,
+                    replaceTargetAddonId = addonId,
+                    preserveExisting = existing,
+                )
+            }
+        }
+
         val (remoteManifest, resolvedSourceUrl) = fetchAndParseManifestFromUrl(
             rawUrl = effectiveSourceUrl,
             ecosystemHint = existing.manifest.ecosystem,
@@ -665,6 +898,7 @@ class AddonRepository @Inject constructor(
     }
 
     suspend fun setAddonEnabled(addonId: String, enabled: Boolean) {
+        nativeExtensionManager.setExecutionEnabled(addonId, enabled)
         context.addonsDataStore.edit { prefs ->
             val current = decodeAddons(prefs[Keys.INSTALLED_ADDONS_JSON].orEmpty())
             val updated = current.map { addon ->
@@ -784,6 +1018,7 @@ class AddonRepository @Inject constructor(
             )
         }
         scriptStore.deleteScriptsForAddon(addonId)
+        nativeExtensionManager.removeForAddon(addonId)
         context.addonsDataStore.edit { prefs ->
             val current = decodeAddons(prefs[Keys.INSTALLED_ADDONS_JSON].orEmpty())
             val updated = current.filterNot { it.manifest.id == addonId }
@@ -1057,7 +1292,24 @@ class AddonRepository @Inject constructor(
         }
 
         val cleanLang = preferredLanguage.trim().lowercase(Locale.ROOT)
-        val (manifestEntries, directProviderEntries) = chosenProviders.partition { prov ->
+        val (cs3Entries, remainingChosen) = chosenProviders.partition { prov ->
+            val cleanUrl = prov.sourceUrl.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+            (cleanUrl.endsWith(".cs3") || prov.format.equals("cs3", ignoreCase = true)) && prov.sourceUrl.isNotBlank()
+        }
+        for (cs3 in cs3Entries) {
+            val res = installFromUrl(
+                rawUrl = cs3.sourceUrl,
+                ecosystemHint = repo.ecosystem,
+                forceNetwork = true,
+                declaredSha256 = cs3.sha256.takeIf { it.isNotBlank() },
+            )
+            if (res.exceptionOrNull() is NativeExtensionConsentRequiredException) {
+                return@withContext res
+            }
+            res.onSuccess { lastInstalled = it }.onFailure { lastError = it }
+        }
+
+        val (manifestEntries, directProviderEntries) = remainingChosen.partition { prov ->
             val cleanUrl = prov.sourceUrl.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
             cleanUrl.endsWith(".json") && prov.sourceUrl.isNotBlank()
         }
@@ -1313,6 +1565,7 @@ class AddonRepository @Inject constructor(
                     enabledCount = enabledCount,
                     totalCount = providers.size,
                     mode = mode,
+                    cleanQuery = cleanQuery,
                     startNs = startNs,
                 )
                 else -> testRestEmbedAddon(
@@ -1625,6 +1878,7 @@ class AddonRepository @Inject constructor(
         enabledCount: Int,
         totalCount: Int,
         mode: AddonTestMode,
+        cleanQuery: String = "Inception",
         startNs: Long,
     ): AddonTestResult {
         val manifest = addon.manifest
@@ -1648,7 +1902,28 @@ class AddonRepository @Inject constructor(
             messages.add("Local package ($enabledCount/$totalCount active)")
         }
 
-        if (finalOk && mode != AddonTestMode.PING) {
+        if (finalOk) {
+            val nativeTarget = providers.firstOrNull {
+                it.isEnabled && it.format.equals("cs3", true) &&
+                    nativeExtensionManager.hasExecutableExtension(manifest.id, it.id)
+            }
+            if (nativeTarget != null) {
+                val testRes = kotlinx.coroutines.runBlocking {
+                    nativeExtensionManager.testExtension(
+                        addonId = manifest.id,
+                        providerId = nativeTarget.id,
+                        isPingOnly = mode == AddonTestMode.PING,
+                        isFull = mode == AddonTestMode.FULL,
+                        query = cleanQuery,
+                    )
+                }
+                testRes.onSuccess { msg ->
+                    messages.add(msg)
+                }.onFailure { err ->
+                    finalOk = false
+                    messages.add(err.message ?: "Native extension test failed")
+                }
+            } else if (mode != AddonTestMode.PING) {
             val targetJs = providers.firstOrNull {
                 it.isEnabled && (it.format.equals("js", true) || it.scriptFormat in setOf("zangetsu", "nuvio", "sora", "seanime", "lnreader"))
             }
@@ -1688,6 +1963,7 @@ class AddonRepository @Inject constructor(
                 }
             } else {
                 messages.add("$enabledCount/$totalCount descriptors ready")
+            }
             }
         }
 

@@ -1,2 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<full-backup-content />
+<full-backup-content>
+    <!-- Exclude sensitive auth/API-key DataStores, native extension binaries, sandboxes, and logs -->
+    <exclude domain="file" path="datastore/aperture_trakt.preferences_pb" />
+    <exclude domain="file" path="datastore/aperture_mdblist.preferences_pb" />
+    <exclude domain="file" path="datastore/aperture_simkl.preferences_pb" />
+    <exclude domain="file" path="datastore/aperture_debrid.preferences_pb" />
+    <exclude domain="file" path="native_ext/" />
+    <exclude domain="file" path="ext_sandbox/" />
+    <exclude domain="file" path="logs/" />
+</full-backup-content>
