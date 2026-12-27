@@ -255,7 +255,7 @@ open class Requests(
             }
         }
 
-        val effectiveParser = responseParser ?: this.responseParser ?: DefaultResponseParser
+        val effectiveParser = responseParser ?: this@Requests.responseParser ?: DefaultResponseParser
         val upperMethod = method.uppercase()
         val builtBody: RequestBody? = when {
             upperMethod == "GET" || upperMethod == "HEAD" -> null
