@@ -478,10 +478,19 @@ class PlayerViewModel @Inject constructor(
                     val isLocalUri = track.url.startsWith("content://", ignoreCase = true) ||
                         track.url.startsWith("file://", ignoreCase = true)
                     val body = if (isLocalUri) {
-                        context.contentResolver.openInputStream(Uri.parse(track.url))
-                            ?.bufferedReader()
-                            ?.use { it.readText() }
-                            .orEmpty()
+                        val parsedUri = Uri.parse(track.url)
+                        val fromResolver = runCatching {
+                            context.contentResolver.openInputStream(parsedUri)
+                                ?.bufferedReader()
+                                ?.use { it.readText() }
+                        }.getOrNull()
+                        if (!fromResolver.isNullOrBlank()) {
+                            fromResolver
+                        } else if (parsedUri.scheme.equals("file", ignoreCase = true) && !parsedUri.path.isNullOrBlank()) {
+                            java.io.File(parsedUri.path!!).takeIf { it.canRead() }?.readText().orEmpty()
+                        } else {
+                            ""
+                        }
                     } else {
                         val reqBuilder = Request.Builder().url(track.url).get()
                         headers.forEach { (k, v) -> reqBuilder.header(k, v) }
