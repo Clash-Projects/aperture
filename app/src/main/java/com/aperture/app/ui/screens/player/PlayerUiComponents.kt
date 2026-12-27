@@ -1248,11 +1248,13 @@ fun SkipSegmentOverlay(
     onSkip: (SkipSegment) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isTv = LocalIsTv.current
     val uiScale = LocalPlayerUiScale.current.factor
-    val bottomClearance = if (controlsVisible) {
-        (128f * uiScale + if (uiScale > 1f) 24f else 0f).dp
-    } else {
-        (26f * uiScale).dp
+    val bottomClearance = when {
+        controlsVisible && isTv -> 196.dp
+        controlsVisible -> (128f * uiScale + if (uiScale > 1f) 24f else 0f).dp
+        isTv -> 42.dp
+        else -> (26f * uiScale).dp
     }
     AnimatedVisibility(
         visible = segment != null,
@@ -1312,11 +1314,13 @@ fun NextEpisodeCountdownCard(
     modifier: Modifier = Modifier,
     nextEpisodeTitle: String? = null,
 ) {
+    val isTv = LocalIsTv.current
     val uiScale = LocalPlayerUiScale.current.factor
-    val bottomClearance = if (controlsVisible) {
-        (132f * uiScale + if (uiScale > 1f) 24f else 0f).dp
-    } else {
-        (26f * uiScale).dp
+    val bottomClearance = when {
+        controlsVisible && isTv -> 196.dp
+        controlsVisible -> (132f * uiScale + if (uiScale > 1f) 24f else 0f).dp
+        isTv -> 42.dp
+        else -> (26f * uiScale).dp
     }
     AnimatedVisibility(
         visible = countdownSeconds > 0,
@@ -1394,11 +1398,13 @@ fun SyncedSubtitleOverlay(
     modifier: Modifier = Modifier,
 ) {
     if (text.isBlank()) return
+    val isTv = LocalIsTv.current
     val uiScale = LocalPlayerUiScale.current.factor
-    val bottomClearance = if (controlsVisible) {
-        (128f * uiScale + if (uiScale > 1f) 24f else 0f).dp
-    } else {
-        22.dp
+    val bottomClearance = when {
+        controlsVisible && isTv -> 192.dp
+        controlsVisible -> (128f * uiScale + if (uiScale > 1f) 24f else 0f).dp
+        isTv -> 36.dp
+        else -> 22.dp
     }
     Box(
         modifier = modifier
