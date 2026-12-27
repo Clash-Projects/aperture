@@ -708,17 +708,20 @@ fun TvPlayerBottomDock(
                     }
                     .testTag("player_seek_slider"),
             ) {
-                // Floating scrub time preview above the focused thumb
+                // Floating scrub time preview lifted cleanly above the Play/Pause + timestamp row (zero overlap!)
                 if ((seekFocused || isScrubbing) && durationMs > 0L) {
                     androidx.compose.foundation.layout.BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .offset(y = (-28).dp),
+                            .offset(y = (-46).dp),
                     ) {
                         val density = androidx.compose.ui.platform.LocalDensity.current
-                        val pillApproxPx = with(density) { 84.dp.toPx() }
-                        val maxX = with(density) { (maxWidth.toPx() - pillApproxPx).coerceAtLeast(0f) }
-                        val bubbleX = (with(density) { maxWidth.toPx() } * posFraction - pillApproxPx / 2f)
+                        val maxW = with(density) { maxWidth.toPx() }
+                        val thumbPx = with(density) { thumbSize.toPx() }
+                        val pillApproxPx = with(density) { 86.dp.toPx() }
+                        val thumbCenterX = ((maxW - thumbPx).coerceAtLeast(0f) * posFraction) + (thumbPx / 2f)
+                        val maxX = (maxW - pillApproxPx).coerceAtLeast(0f)
+                        val bubbleX = (thumbCenterX - pillApproxPx / 2f)
                             .coerceIn(0f, maxX)
                             .toInt()
                         Row(
@@ -727,7 +730,7 @@ fun TvPlayerBottomDock(
                             modifier = Modifier
                                 .offset { IntOffset(x = bubbleX, y = 0) }
                                 .clip(RoundedCornerShape(50))
-                                .background(Color.White.copy(alpha = 0.94f))
+                                .background(Color.White.copy(alpha = 0.96f))
                                 .padding(horizontal = 10.dp, vertical = 3.dp),
                         ) {
                             Text(
