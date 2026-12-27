@@ -1517,6 +1517,16 @@ class AddonRepository @Inject constructor(
         }
     }
 
+    /**
+     * Clears cached repository listings shown in the Addons Download tab while keeping
+     * all installed addons intact.
+     */
+    suspend fun clearSavedRepositories() {
+        context.addonsDataStore.edit { prefs ->
+            prefs[Keys.SAVED_REPOSITORIES_JSON] = encodeRepositories(emptyList())
+        }
+    }
+
     suspend fun installSelectedProvidersFromRepository(
         repoId: String,
         selectedProviderIds: Set<String>,

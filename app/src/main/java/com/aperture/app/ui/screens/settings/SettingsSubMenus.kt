@@ -1293,7 +1293,7 @@ internal fun StorageSubMenu(
             SettingsValueRow(
                 icon = Icons.Rounded.CleaningServices,
                 title = "Clear cache",
-                subtitle = "Posters and catalogs load again when needed",
+                subtitle = "Posters, catalogs, and downloadable addon listings",
                 value = "Clear",
                 onClick = onClearCache,
                 modifier = Modifier.testTag("settings_clear_cache"),
