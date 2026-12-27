@@ -263,7 +263,45 @@ class NativeExtensionSecurityTest {
         assertNotNull(parCollectionsKt.getMethod("apmap", List::class.java, fn2))
         assertNotNull(parCollectionsKt.getMethod("apmap", Map::class.java, fn2))
         assertNotNull(Class.forName("com.lagradost.cloudstream3.utils.ExtractorApiKt"))
-        assertNotNull(Class.forName("com.lagradost.cloudstream3.utils.DataStore"))
+        val dataStoreClass = Class.forName("com.lagradost.cloudstream3.utils.DataStore")
+        assertNotNull(dataStoreClass.getMethod("getSharedPrefs", android.content.Context::class.java))
+        assertNotNull(dataStoreClass.getMethod("getDefaultSharedPrefs", android.content.Context::class.java))
+        assertNotNull(dataStoreClass.getMethod("containsKey", android.content.Context::class.java, String::class.java))
+        assertNotNull(dataStoreClass.getMethod("getFolderName", String::class.java, String::class.java))
+
+        // NiceHttp signatures verified against device logs (MoviesDrive & MovieBox)
+        val niceResponseClass = Class.forName("com.lagradost.nicehttp.NiceResponse")
+        val responseParserClass = Class.forName("com.lagradost.nicehttp.ResponseParser")
+        assertNotNull(niceResponseClass.getMethod("getParser"))
+        assertNotNull(responseParserClass.getMethod("parse", String::class.java, kotlin.reflect.KClass::class.java))
+        assertNotNull(responseParserClass.getMethod("parseSafe", String::class.java, kotlin.reflect.KClass::class.java))
+
+        val requestsClass = Class.forName("com.lagradost.nicehttp.Requests")
+        assertNotNull(
+            requestsClass.getMethod(
+                "post\$default",
+                requestsClass,
+                String::class.java,
+                Map::class.java,
+                String::class.java,
+                Map::class.java,
+                Map::class.java,
+                Map::class.java,
+                List::class.java,
+                Object::class.java,
+                okhttp3.RequestBody::class.java,
+                Boolean::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                java.util.concurrent.TimeUnit::class.java,
+                Long::class.javaPrimitiveType,
+                okhttp3.Interceptor::class.java,
+                Boolean::class.javaPrimitiveType,
+                responseParserClass,
+                cont,
+                Int::class.javaPrimitiveType,
+                Object::class.java,
+            ),
+        )
         assertNotNull(Class.forName("com.lagradost.cloudstream3.utils.Event"))
         assertNotNull(Class.forName("com.lagradost.cloudstream3.utils.UiText"))
         assertNotNull(Class.forName("com.lagradost.cloudstream3.utils.SubtitleHelper"))

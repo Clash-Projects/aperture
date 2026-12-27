@@ -1172,7 +1172,7 @@ class AddonBrowserViewModel @Inject constructor(
                                 feedError = if (homeRes.isFailure) {
                                     "${activeCs3Prov.name}: ${homeRes.exceptionOrNull()?.message ?: "Could not load catalog."}"
                                 } else {
-                                    "${activeCs3Prov.name} returned no home page items. Try Search."
+                                    "${activeCs3Prov.name} does not provide a homepage catalog. Use Search to browse titles."
                                 },
                             )
                         }

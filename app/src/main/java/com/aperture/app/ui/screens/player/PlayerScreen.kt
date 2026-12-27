@@ -454,6 +454,7 @@ fun PlayerScreen(
     }
     var activeDrmSessionManager by remember { mutableStateOf<DefaultDrmSessionManager?>(null) }
     var streamPreparedAtMs by remember { mutableLongStateOf(0L) }
+    val scopedCookieStore = remember(currentStream?.id) { ScopedPlaybackCookieStore() }
 
     val exoPlayer = remember(context) {
         val renderersFactory = DefaultRenderersFactory(context)
@@ -746,7 +747,18 @@ fun PlayerScreen(
                 setDefaultRequestProperties(sanitizedHeaders)
             }
         }
-        val streamMediaDataSourceFactory = DefaultDataSource.Factory(context, streamOkHttpFactory)
+        val baseDefaultFactory = DefaultDataSource.Factory(context, streamOkHttpFactory)
+        val streamMediaDataSourceFactory = if (stream.url.trim().startsWith("http://", ignoreCase = true)) {
+            // Keep android:usesCleartextTraffic="false" globally; scope HTTP strictly to ExoPlayer playback.
+            ScopedHttpStreamDataSource.Factory(
+                httpsFallbackFactory = baseDefaultFactory,
+                requestHeaders = sanitizedHeaders,
+                explicitUserAgent = explicitUserAgent,
+                cookieStore = scopedCookieStore,
+            )
+        } else {
+            baseDefaultFactory
+        }
         val targetSeek = when {
             stream.isLive -> 0L
             pendingSeekMs >= 0L -> pendingSeekMs
@@ -2721,6 +2733,10 @@ internal fun resolvePlaybackMimeType(stream: StreamSource): String? {
             container.equals("m3u8", ignoreCase = true) ||
             format.equals("HLS", ignoreCase = true) ||
             urlPath.contains(".m3u8", ignoreCase = true) -> MimeTypes.APPLICATION_M3U8
+
+        container.equals("ts", ignoreCase = true) ||
+            format.equals("TS", ignoreCase = true) ||
+            urlPath.endsWith(".ts", ignoreCase = true) -> MimeTypes.VIDEO_MP2T
 
         else -> null
     }

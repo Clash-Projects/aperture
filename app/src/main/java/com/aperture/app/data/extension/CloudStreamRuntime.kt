@@ -321,28 +321,51 @@ internal class LoadedCloudStreamPlugin(
     override val name: String get() = mainApi.name.ifBlank { extensionId }
     override val mainUrl: String get() = mainApi.mainUrl
     override val lang: String get() = mainApi.lang
-    override val hasMainPage: Boolean get() = mainApi.hasMainPage
+    override val hasMainPage: Boolean
+        get() = mainApi.hasMainPage && !homePageUnsupported.get() && hasOverriddenGetMainPage()
     override val supportedTypes: Set<String> get() = mainApi.supportedTypes.map { it.name.lowercase(Locale.ROOT) }.toSet()
 
     private val liveDataUrls = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    private val homePageUnsupported = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val homePageSkipLogged = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun hasOverriddenGetMainPage(): Boolean = runCatching {
+        val method = mainApi::class.java.methods.firstOrNull { m ->
+            m.name == "getMainPage" &&
+                m.parameterTypes.size == 3 &&
+                m.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                m.parameterTypes[1] == MainPageRequest::class.java
+        }
+        method != null && method.declaringClass != MainAPI::class.java
+    }.getOrDefault(true)
+
+    private fun markHomePageUnsupported(reason: String) {
+        homePageUnsupported.set(true)
+        if (homePageSkipLogged.compareAndSet(false, true)) {
+            appLogger.i(TAG, "Skipping homepage for $name: $reason (search/load/loadLinks remain active)")
+        }
+    }
 
     private fun execContext() = ExtensionRuntimeContextHolder.asCoroutineContext(networkClient, sink, pluginContext)
 
     override suspend fun getHomePage(timeoutMs: Long): Result<List<NativeHomeSection>> =
         withContext(Dispatchers.IO + execContext()) {
             runCatching {
+                if (!mainApi.hasMainPage) {
+                    appLogger.i(TAG, "getHomePage skipped for $name: hasMainPage=false")
+                    return@runCatching emptyList()
+                }
+                if (homePageUnsupported.get() || !hasOverriddenGetMainPage()) {
+                    markHomePageUnsupported("getMainPage() is not implemented")
+                    return@runCatching emptyList()
+                }
+
                 val declaredPages = mainApi.mainPage.take(MAX_HOME_PAGES)
                 val pagesToTry = if (declaredPages.isNotEmpty()) {
                     declaredPages
-                } else if (mainApi.hasMainPage) {
+                } else {
                     // Some CloudStream providers override getMainPage directly without populating mainPageOf(...)
                     listOf(com.lagradost.cloudstream3.MainPageData(name = mainApi.name.ifBlank { "Home" }, data = ""))
-                } else {
-                    emptyList()
-                }
-                if (pagesToTry.isEmpty()) {
-                    appLogger.i(TAG, "getHomePage skipped for $name: hasMainPage=${mainApi.hasMainPage}, mainPageCount=0")
-                    return@runCatching emptyList()
                 }
 
                 // Fetch all declared home sections concurrently (bounded) while preserving original order.
@@ -371,6 +394,10 @@ internal class LoadedCloudStreamPlugin(
                         continue
                     }
                     pageRes.onFailure { err ->
+                        if (err is NotImplementedError) {
+                            markHomePageUnsupported("getMainPage() threw NotImplementedError")
+                            return@onFailure
+                        }
                         if (firstError == null) firstError = err
                         val detail = NativeExtensionSecurityGuard.sanitizeForLogging(
                             "${err.javaClass.simpleName}: ${err.message.orEmpty()}",
