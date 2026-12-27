@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/readme/hero_banner.png" width="100%" alt="Aperture: Movies, Anime, Manga, Novels & Live Sports for Android and Android TV" />
   <br />
-  <sub>An open-source media hub for Android phones, tablets, and Android TV. Powered by your addons.</sub>
+  <sub>An open-source media hub for Android phones, tablets, and Android TV.</sub>
   <p>
     <a href="https://github.com/Clash-Projects/aperture/releases/latest">
       <img src="https://shieldcn.dev/github/release/Clash-Projects/aperture.svg?mode=dark&radius=8&font=geist&split=true&height=28&fontSize=13&labelColor=0d1117&labelTextColor=9ca3af&color=1c2128&valueColor=22d3ee&logoColor=22d3ee" alt="Latest Release" />
@@ -34,28 +34,19 @@
   </picture>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/flow-dark.svg" />
-    <img src="assets/readme/flow-light.svg" alt="Connect Addons, Discover & Pick, Stream or Read" width="100%" />
-  </picture>
-</p>
-
 ### Features
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/features-dark.svg" />
-    <img src="assets/readme/features-light.svg" alt="Aperture features: Modular Addons, Video & Live Sports, Manga & Novels, Phone Tablet & TV, Library & Offline, M3 Expressive UI" width="100%" />
+    <img src="assets/readme/features-light.svg" alt="Aperture features: Video & Live Sports, Manga & Novels, Phone Tablet & TV, Library & Offline, M3 Expressive UI" width="100%" />
   </picture>
 </p>
 
 <details>
-<summary>Full specs &amp; addon details</summary>
+<summary>Full specs</summary>
 
-- **Categories:** Movies &amp; TV, Anime, Manga, Novels, and Live Sports — with built-in AniList discovery for anime &amp; manga.
-- **Addon ecosystems:** Connect compatible Stremio, Nuvio, CloudStream, Zangetsu, Aperture, and M3U/M3U8 sources via URL, pasted JSON, file import, or Android TV QR code pairing.
-- **Strict category isolation:** Fallback stays strictly within the matching content category and provider type so anime, movie, and sports addons never bleed into each other.
+- **Categories:** Movies &amp; TV, Anime, Manga, Novels, and Live Sports.
 - **Video playback:** Media3 / ExoPlayer supporting HLS, ClearKey-encrypted DASH, MP4, MKV, RTSP, custom request headers, live DVR behind-live indicator, audio/subtitle pickers, intro/outro skips, sleep timer, Picture-in-Picture, and external player handoff.
 - **Manga &amp; novel readers:** Manifest-driven chapters, page prefetch and retry tiles, saved reading progress, and customizable novel text view.
 - **Library &amp; offline:** Watchlist, Favorites, Continue Watching, History, offline downloads in `Downloads/Aperture/<Title>/`, and one-file JSON backup &amp; restore.
@@ -110,12 +101,9 @@ All three tracker integrations are grouped under **Settings → Accounts &amp; s
 
 ### Download
 
-1. Grab the latest APK from [GitHub Releases](https://github.com/Clash-Projects/aperture/releases/latest) (Android 8.0+, Tablet, and Android TV builds).
-2. Open **Home → Source Switcher** or **Settings → Addons** to connect your preferred addons — or scan the **Connect QR** shortcut directly from the Android TV Home screen.
-3. Optional: enable **Safe-Only** (`-PsafeOnly=true`) if building a family-friendly APK with 18+ filtering permanently locked on.
+Grab the latest APK from [GitHub Releases](https://github.com/Clash-Projects/aperture/releases/latest) (Android 8.0+, Tablet, and Android TV builds).
 
-> [!NOTE]
-> Aperture ships with **no bundled media, streams, or third-party addon manifests**. You control every external source you connect.
+Aperture does not host any copyrighted media.
 
 ### Privacy
 
@@ -137,21 +125,6 @@ Aperture uses Trakt but is not endorsed or certified by Trakt.
 </p>
 
 ### FAQ
-
-<details>
-<summary><strong>Does Aperture include movies, anime, or manga out of the box?</strong></summary>
-No. Aperture is a standalone player and reader client. Built-in AniList browsing provides discovery metadata for anime and manga, while playback and chapter sources come strictly from addons you choose to connect.
-</details>
-
-<details>
-<summary><strong>How do I add addons on Android TV without typing long URLs?</strong></summary>
-Use the <strong>Connect QR</strong> button right on the Android TV Home screen (or inside <strong>Settings → Addons</strong>). Scan the QR code with your phone on the same Wi-Fi network, paste your repository or addon URL, pick your providers, and send them straight to your TV.
-</details>
-
-<details>
-<summary><strong>Why won't my anime addon fall back to a movie addon?</strong></summary>
-By design, Aperture enforces strict category isolation. Providers only resolve within their own matching category and content type so separate anime, movie, manga, novel, and sports addons never mix unexpectedly.
-</details>
 
 <details>
 <summary><strong>Do I need an account to use Aperture?</strong></summary>

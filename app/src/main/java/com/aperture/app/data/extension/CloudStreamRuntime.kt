@@ -474,7 +474,11 @@ internal class LoadedCloudStreamPlugin(
                 }
                 val linkCollector: (ExtractorLink) -> Unit = { link: ExtractorLink ->
                     val cleanUrl = normalizeStreamUrl(link.url)
-                    if (cleanUrl.isNotEmpty() && !isBlockedUrl(cleanUrl)) {
+                    val allowed = cleanUrl.isNotEmpty() && (
+                        !isBlockedUrl(cleanUrl) ||
+                            isAllowedLoopbackStreamProxyUrl(cleanUrl)
+                        )
+                    if (allowed) {
                         val (format, mimeType, container) = classifyStream(cleanUrl, link.type)
                         val mergedHeaders = mergeHeadersWithCookies(
                             url = cleanUrl,
@@ -615,6 +619,13 @@ internal class LoadedCloudStreamPlugin(
         }
         return false
     }
+
+    /**
+     * Allows only literal loopback HTTP proxy URLs on unprivileged ports (`1024..65535`)
+     * created in-process by extensions to serve decoded HLS playlists/segments to ExoPlayer.
+     */
+    private fun isAllowedLoopbackStreamProxyUrl(rawUrl: String): Boolean =
+        com.aperture.app.ui.screens.player.ScopedHttpStreamDataSource.isAllowedLoopbackProxyUrl(rawUrl)
 
     private fun mergeHeadersWithCookies(
         url: String,

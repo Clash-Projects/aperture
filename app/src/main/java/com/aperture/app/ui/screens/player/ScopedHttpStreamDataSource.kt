@@ -75,6 +75,7 @@ class ScopedHttpStreamDataSource(
     private val cookieStore: ScopedPlaybackCookieStore = ScopedPlaybackCookieStore(),
     private val connectTimeoutMs: Int = DEFAULT_CONNECT_TIMEOUT_MS,
     private val readTimeoutMs: Int = DEFAULT_READ_TIMEOUT_MS,
+    private val allowLoopbackProxy: Boolean = false,
 ) : BaseDataSource(/* isNetwork = */ true) {
 
     class Factory(
@@ -82,12 +83,14 @@ class ScopedHttpStreamDataSource(
         private val requestHeaders: Map<String, String> = emptyMap(),
         private val explicitUserAgent: String? = null,
         private val cookieStore: ScopedPlaybackCookieStore = ScopedPlaybackCookieStore(),
+        private val allowLoopbackProxy: Boolean = false,
     ) : DataSource.Factory {
         override fun createDataSource(): DataSource = ScopedHttpStreamDataSource(
             httpsFallbackFactory = httpsFallbackFactory,
             requestHeaders = requestHeaders,
             explicitUserAgent = explicitUserAgent,
             cookieStore = cookieStore,
+            allowLoopbackProxy = allowLoopbackProxy,
         )
     }
 
@@ -109,6 +112,8 @@ class ScopedHttpStreamDataSource(
         transferInitializing(dataSpec)
 
         var targetUri = initialUri
+        val isInitialLoopbackProxy = allowLoopbackProxy &&
+            isAllowedLoopbackProxyComponents(initialUri.scheme, initialUri.host, initialUri.port)
         var redirects = 0
         while (true) {
             if (targetUri.scheme.equals("https", ignoreCase = true)) {
@@ -122,9 +127,17 @@ class ScopedHttpStreamDataSource(
             if (host.isEmpty()) throw IOException("Missing host in stream URL")
             val port = if (targetUri.port in 1..65535) targetUri.port else 80
 
-            validateCleartextTarget(host)
-
-            val resolvedIp = resolvePublicAddress(host)
+            // Only allow literal loopback (127.0.0.1 / ::1) on unprivileged ports when playback
+            // originated from an in-process extension stream proxy — never via redirect from a public host.
+            val useLoopbackProxy = isInitialLoopbackProxy &&
+                isAllowedLoopbackProxyComponents(targetUri.scheme, host, port)
+            val resolvedIp = if (useLoopbackProxy) {
+                val normalized = host.trim('[', ']')
+                InetAddress.getByName(if (normalized == "::1") "::1" else "127.0.0.1")
+            } else {
+                validateCleartextTarget(host)
+                resolvePublicAddress(host)
+            }
             val sock = Socket()
             try {
                 sock.connect(InetSocketAddress(resolvedIp, port), connectTimeoutMs)
@@ -397,6 +410,18 @@ class ScopedHttpStreamDataSource(
             "premiumize.me",
             "anilist.co",
         )
+
+        internal fun isAllowedLoopbackProxyComponents(scheme: String?, rawHost: String?, port: Int): Boolean {
+            if (!scheme.equals("http", ignoreCase = true)) return false
+            if (port !in 1024..65535) return false
+            val host = rawHost?.trim()?.lowercase(Locale.ROOT)?.trim('[', ']') ?: return false
+            return host == "127.0.0.1" || host == "::1"
+        }
+
+        fun isAllowedLoopbackProxyUrl(rawUrl: String): Boolean {
+            val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return false
+            return isAllowedLoopbackProxyComponents(uri.scheme, uri.host, uri.port)
+        }
 
         internal fun validateCleartextTarget(rawHost: String) {
             val host = rawHost.lowercase(Locale.ROOT).trim('[', ']', '.')

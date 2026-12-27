@@ -750,11 +750,13 @@ fun PlayerScreen(
         val baseDefaultFactory = DefaultDataSource.Factory(context, streamOkHttpFactory)
         val streamMediaDataSourceFactory = if (stream.url.trim().startsWith("http://", ignoreCase = true)) {
             // Keep android:usesCleartextTraffic="false" globally; scope HTTP strictly to ExoPlayer playback.
+            // Allow literal loopback HTTP (127.0.0.1/::1, port >= 1024) only for in-process extension stream proxies.
             ScopedHttpStreamDataSource.Factory(
                 httpsFallbackFactory = baseDefaultFactory,
                 requestHeaders = sanitizedHeaders,
                 explicitUserAgent = explicitUserAgent,
                 cookieStore = scopedCookieStore,
+                allowLoopbackProxy = ScopedHttpStreamDataSource.isAllowedLoopbackProxyUrl(stream.url),
             )
         } else {
             baseDefaultFactory

@@ -63,4 +63,25 @@ class ScopedHttpStreamDataSourceTest {
         assertTrue(header.contains("token=xyz"))
         assertEquals("", jar.cookieHeaderFor("other.example.com"))
     }
+
+    @Test
+    fun `allows only literal unprivileged loopback HTTP proxy URLs`() {
+        assertTrue(ScopedHttpStreamDataSource.isAllowedLoopbackProxyUrl("http://127.0.0.1:8080/master.m3u8"))
+        assertTrue(ScopedHttpStreamDataSource.isAllowedLoopbackProxyUrl("http://127.0.0.1:45123/seg.ts"))
+        assertTrue(ScopedHttpStreamDataSource.isAllowedLoopbackProxyUrl("http://[::1]:18080/playlist.m3u8"))
+
+        val rejected = listOf(
+            "http://127.0.0.1:80/master.m3u8",
+            "http://127.0.0.1:22/master.m3u8",
+            "http://127.0.0.1/master.m3u8",
+            "http://localhost:8080/master.m3u8",
+            "https://127.0.0.1:8080/master.m3u8",
+            "http://192.168.1.1:8080/master.m3u8",
+            "http://10.0.0.1:8080/master.m3u8",
+            "http://169.254.169.254:8080/latest/meta-data/",
+        )
+        rejected.forEach { url ->
+            assertFalse("Expected loopback proxy URL to be rejected: $url", ScopedHttpStreamDataSource.isAllowedLoopbackProxyUrl(url))
+        }
+    }
 }
