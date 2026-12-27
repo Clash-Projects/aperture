@@ -743,9 +743,14 @@ class AddonRepository @Inject constructor(
         val lastError = results.lastOrNull { it.isFailure }?.exceptionOrNull()
 
         val installedCount = results.count { it.isSuccess }
+        val pendingConsentCount = results.count { it.exceptionOrNull() is NativeExtensionConsentRequiredException }
         appLogger.i(
             TAG,
-            "Installed $installedCount/${providers.size} standalone addon(s) from '${parentManifest.name}'",
+            if (pendingConsentCount > 0 && installedCount == 0) {
+                "Awaiting consent for $pendingConsentCount native extension(s) from '${parentManifest.name}'"
+            } else {
+                "Installed $installedCount/${providers.size} standalone addon(s) from '${parentManifest.name}'"
+            },
         )
 
         when {

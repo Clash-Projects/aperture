@@ -690,20 +690,38 @@ private fun ExtensionsWorkspaceContent(
         allAddons.filter { category in it.manifest.supportedCategories() }
     }
 
-    val installedProviderIds = remember(allAddons) {
-        buildSet {
-            allAddons.forEach { addon ->
-                add(addon.manifest.id)
-                addon.manifest.resolvedProviders.forEach { add(it.id) }
+    val installedKeys = remember(allAddons) {
+        val ids = mutableSetOf<String>()
+        val urls = mutableSetOf<String>()
+        val names = mutableSetOf<String>()
+        fun normUrl(raw: String): String = raw.trim().substringBefore('?').substringBefore('#').trimEnd('/').lowercase(Locale.ROOT)
+        fun normName(raw: String): String = raw.trim().lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+
+        allAddons.forEach { addon ->
+            ids.add(addon.manifest.id.trim().lowercase(Locale.ROOT))
+            normName(addon.manifest.name).takeIf { it.isNotEmpty() }?.let(names::add)
+            normUrl(addon.sourceUrl).takeIf { it.isNotEmpty() }?.let(urls::add)
+            addon.manifest.resolvedProviders.forEach { prov ->
+                ids.add(prov.id.trim().lowercase(Locale.ROOT))
+                normName(prov.name).takeIf { it.isNotEmpty() }?.let(names::add)
+                normUrl(prov.sourceUrl).takeIf { it.isNotEmpty() }?.let(urls::add)
             }
         }
+        Triple(ids, urls, names)
     }
 
-    val availableFromRepos = remember(repositories, category, installedProviderIds) {
+    val availableFromRepos = remember(repositories, category, installedKeys) {
+        val (installedIds, installedUrls, installedNames) = installedKeys
+        fun normUrl(raw: String): String = raw.trim().substringBefore('?').substringBefore('#').trimEnd('/').lowercase(Locale.ROOT)
+        fun normName(raw: String): String = raw.trim().lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+
         repositories.flatMap { repo ->
             repo.providers
                 .filter { prov ->
-                    prov.id !in installedProviderIds &&
+                    val idMatch = prov.id.trim().lowercase(Locale.ROOT) in installedIds
+                    val urlMatch = prov.sourceUrl.isNotBlank() && normUrl(prov.sourceUrl) in installedUrls
+                    val nameMatch = normName(prov.name).let { it.isNotEmpty() && it in installedNames }
+                    !idMatch && !urlMatch && !nameMatch &&
                         category in prov.supportedCategories(repo.manifest)
                 }
                 .map { prov -> AvailableRepoProvider(repo = repo, provider = prov) }

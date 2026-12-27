@@ -116,9 +116,15 @@
 -keep class com.aperture.app.data.addon.NuvioJsRunner$JsSandboxBridge { *; }
 -keep class com.aperture.app.data.addon.NuvioJsRunner$FetchBuffer { *; }
 
-# Keep CloudStream native extension compatibility layer & extension runtime under R8 full mode
+# Keep CloudStream native extension compatibility layer, runtime & standard libraries
+# un-obfuscated under R8 full mode so dynamically loaded .cs3 DEX bytecode can resolve them.
 -keep class com.lagradost.** { *; }
 -keep class com.fasterxml.jackson.annotation.** { *; }
+-keep class kotlin.** { *; }
+-keep class kotlinx.coroutines.** { *; }
+-keep class okhttp3.** { *; }
+-keep class okio.** { *; }
+-keep class org.jsoup.** { *; }
 -keep class com.aperture.app.data.extension.** { *; }
 -keep @kotlinx.serialization.Serializable class com.aperture.app.data.extension.** { *; }
 -keep,includedescriptorclasses class com.aperture.app.data.extension.**$$serializer { *; }
