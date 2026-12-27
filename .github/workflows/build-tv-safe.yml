@@ -1,0 +1,99 @@
+name: Build Aperture TV Safe APK (Android TV / Google TV, No 18+)
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit SHA or ref to build
+        required: false
+        type: string
+        default: ''
+  workflow_dispatch:
+
+jobs:
+  build-tv-safe:
+    name: Build Android TV / Google TV Safe Release APK (No 18+)
+    runs-on: blacksmith-32vcpu-ubuntu-2604
+    env:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
+    steps:
+      - name: Checkout repository
+        uses: useblacksmith/checkout@v1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify Android TV / Google TV & Safe-Only configuration
+        run: |
+          test -f app/src/main/res/drawable-xhdpi/tv_banner.png || { echo "::error::Missing TV banner app/src/main/res/drawable-xhdpi/tv_banner.png"; exit 1; }
+          test -f app/src/tv/AndroidManifest.xml || { echo "::error::Missing app/src/tv/AndroidManifest.xml"; exit 1; }
+          test -f app/src/tv/res/values/strings.xml || { echo "::error::Missing app/src/tv/res/values/strings.xml"; exit 1; }
+          grep -q 'LEANBACK_LAUNCHER' app/src/main/AndroidManifest.xml || { echo "::error::Missing LEANBACK_LAUNCHER category in AndroidManifest.xml"; exit 1; }
+          grep -q 'android.software.leanback' app/src/tv/AndroidManifest.xml || { echo "::error::Missing android.software.leanback feature in app/src/tv/AndroidManifest.xml"; exit 1; }
+          grep -q 'android:required="true"' app/src/tv/AndroidManifest.xml || { echo "::error::TV flavor must mark leanback required=true"; exit 1; }
+          grep -q 'android.hardware.touchscreen' app/src/tv/AndroidManifest.xml || { echo "::error::Missing android.hardware.touchscreen feature in app/src/tv/AndroidManifest.xml"; exit 1; }
+          grep -q 'android:banner="@drawable/tv_banner"' app/src/tv/AndroidManifest.xml || { echo "::error::Missing android:banner attribute in app/src/tv/AndroidManifest.xml"; exit 1; }
+          grep -q 'SAFE_ONLY' app/build.gradle.kts || { echo "::error::Missing SAFE_ONLY BuildConfig field in app/build.gradle.kts"; exit 1; }
+          grep -q 'BuildConfig.SAFE_ONLY' app/src/main/java/com/aperture/app/data/preferences/UserPreferencesRepository.kt || { echo "::error::Missing SAFE_ONLY enforcement in UserPreferencesRepository.kt"; exit 1; }
+          grep -q 'if (!BuildConfig.SAFE_ONLY)' app/src/main/java/com/aperture/app/ui/screens/settings/SettingsScreen.kt || { echo "::error::Missing SAFE_ONLY UI guard in SettingsScreen.kt"; exit 1; }
+          echo "Dedicated Android TV / Google TV and Safe-Only guards verified."
+
+      - name: Verify release keystore secret
+        if: ${{ env.KEYSTORE_BASE64 == '' }}
+        run: |
+          echo "::error::KEYSTORE_BASE64 secret is not set. Release builds require signing secrets. Run 'Build Aperture Debug APKs' for debug builds."
+          exit 1
+
+      - name: Restore google-services.json
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+              echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+            elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+            else
+              echo "::error::Missing app/google-services.json. Add it to the repo or set the GOOGLE_SERVICES_JSON (raw JSON) or GOOGLE_SERVICES_JSON_BASE64 GitHub Secret."
+              exit 1
+            fi
+          fi
+
+      - name: Decode release keystore
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/release.jks"
+          echo "ANDROID_KEYSTORE_PATH=${{ runner.temp }}/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build TV Safe Release APK
+        env:
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleTvRelease -PsafeOnly=true --console=plain
+          grep -q 'IS_TV_BUILD = true;' app/build/generated/source/buildConfig/tv/release/com/aperture/app/BuildConfig.java || { echo "::error::IS_TV_BUILD was not true in tv safe release BuildConfig"; exit 1; }
+          grep -q 'SAFE_ONLY = true;' app/build/generated/source/buildConfig/tv/release/com/aperture/app/BuildConfig.java || { echo "::error::SAFE_ONLY was not true in tv safe release BuildConfig"; exit 1; }
+          mkdir -p "${{ runner.temp }}/tv-safe-release"
+          cp app/build/outputs/apk/tv/release/*.apk "${{ runner.temp }}/tv-safe-release/aperture-tv-safe-release.apk"
+
+      - name: Upload TV Safe Release APK
+        if: ${{ success() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: aperture-tv-safe-release-apk
+          path: ${{ runner.temp }}/tv-safe-release/*.apk

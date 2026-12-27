@@ -99,3 +99,8 @@ jobs:
     name: Build Safe Release APK
     uses: ./.github/workflows/build-safe.yml
     secrets: inherit
+
+  build-tv-safe:
+    name: Build TV Safe Release APK
+    uses: ./.github/workflows/build-tv-safe.yml
+    secrets: inherit
