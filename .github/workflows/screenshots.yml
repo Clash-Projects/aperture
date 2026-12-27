@@ -124,8 +124,8 @@ jobs:
       - name: Pick emulator system image
         id: sysimg
         env:
-          TARGET: ${{ (inputs.mode == 'tv-player' || inputs.device == 'tv') && 'android-tv' || 'google_apis' }}
-          ARCH: ${{ (inputs.mode == 'tv-player' || inputs.device == 'tv') && 'x86' || 'x86_64' }}
+          TARGET: ${{ inputs.mode != 'tv-player' && inputs.device == 'tv' && 'android-tv' || 'google_apis' }}
+          ARCH: ${{ inputs.mode != 'tv-player' && inputs.device == 'tv' && 'x86' || 'x86_64' }}
         run: |
           echo "target=$TARGET" >> "$GITHUB_OUTPUT"
           echo "arch=$ARCH" >> "$GITHUB_OUTPUT"
