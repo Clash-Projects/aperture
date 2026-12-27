@@ -326,6 +326,7 @@ class DetailsViewModel @Inject constructor(
                 season = effectiveSeason,
                 episode = effectiveEpisode,
                 title = effectiveTitle,
+                releaseYear = detail.item.releaseYear,
                 allowedCategories = allowedCategories,
             )
 
@@ -406,6 +407,7 @@ class DetailsViewModel @Inject constructor(
                         season = effectiveSeason,
                         episode = ep,
                         title = effectiveTitle,
+                        releaseYear = detail.item.releaseYear,
                         allowedCategories = addonContentCategoriesFor(detail.item.category).primaryCategory()?.let(::setOf),
                     )
                     val directStreams = res.flatMap { it.streams }
@@ -560,6 +562,7 @@ class DetailsViewModel @Inject constructor(
                         season = effectiveSeason,
                         episode = effectiveEpisode,
                         title = dubTitle,
+                        releaseYear = dubDetail?.item?.releaseYear?.ifBlank { detail.item.releaseYear } ?: detail.item.releaseYear,
                         allowedCategories = addonContentCategoriesFor(detail.item.category).primaryCategory()?.let(::setOf),
                     )
                     if (dubResults.any { it.streams.isNotEmpty() }) {
@@ -581,6 +584,7 @@ class DetailsViewModel @Inject constructor(
                     season = effectiveSeason,
                     episode = effectiveEpisode,
                     title = detail.item.title,
+                    releaseYear = detail.item.releaseYear,
                     allowedCategories = addonContentCategoriesFor(detail.item.category).primaryCategory()?.let(::setOf),
                 )
             }

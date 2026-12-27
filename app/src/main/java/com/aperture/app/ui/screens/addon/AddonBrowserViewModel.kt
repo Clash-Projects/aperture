@@ -3211,6 +3211,7 @@ class AddonBrowserViewModel @Inject constructor(
                 season = effSeason,
                 episode = effEp,
                 title = resolvedTitle,
+                releaseYear = resolvedYear.orEmpty(),
                 allowedCategories = targetCategories,
             ).filter { it.streams.isNotEmpty() }
             results.addAll(repoResults)
@@ -3616,6 +3617,8 @@ class AddonBrowserViewModel @Inject constructor(
                     season = if (isSeries) season else 0,
                     episode = if (isSeries) epNumber else 0,
                     title = stateSnap.selectedAniListMeta?.title ?: item.title,
+                    releaseYear = stateSnap.selectedAniListMeta?.seasonYear?.toString()
+                        ?: item.releaseYear.takeIf { it.length == 4 }.orEmpty(),
                     allowedCategories = targetCategories,
                 )
             }
@@ -4585,6 +4588,8 @@ class AddonBrowserViewModel @Inject constructor(
                 season = if (hasSeasons) season else 0,
                 episode = if (hasSeasons) epNumber else 0,
                 title = stremioMeta?.title?.ifBlank { item.title } ?: item.title,
+                releaseYear = stremioMeta?.releaseYear?.takeIf { it.length >= 4 }?.take(4)
+                    ?: item.releaseYear.takeIf { it.length == 4 }.orEmpty(),
                 allowedCategories = targetCategories,
             )
         }
@@ -4787,6 +4792,7 @@ class AddonBrowserViewModel @Inject constructor(
                 season = effectiveSeason,
                 episode = effectiveEpisode,
                 title = resolvedTitle,
+                releaseYear = nativeDetail?.item?.releaseYear?.ifBlank { targetYear.orEmpty() } ?: targetYear.orEmpty(),
                 allowedCategories = strictCategories,
                 restrictedAddonId = restrictedAddonId,
             )
@@ -4805,6 +4811,7 @@ class AddonBrowserViewModel @Inject constructor(
                 season = effectiveSeason,
                 episode = effectiveEpisode,
                 title = resolvedTitle,
+                releaseYear = nativeDetail?.item?.releaseYear?.ifBlank { targetYear.orEmpty() } ?: targetYear.orEmpty(),
                 allowedCategories = strictCategories,
                 restrictedAddonId = restrictedAddonId,
             )
