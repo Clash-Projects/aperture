@@ -149,7 +149,7 @@ fun TvPlayerTopHeader(
             .fillMaxWidth()
             .background(tvSmoothVerticalScrim(fromTop = true, maxAlpha = 0.68f))
             .statusBarsPadding()
-            .padding(horizontal = 48.dp, vertical = 28.dp),
+            .padding(horizontal = 36.dp, vertical = 22.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top,
     ) {
@@ -236,9 +236,9 @@ fun TvGlowCircleButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     active: Boolean = false,
-    size: Dp = 44.dp,
-    iconSize: Dp = 22.dp,
-    focusedScale: Float = 1.20f,
+    size: Dp = 34.dp,
+    iconSize: Dp = 17.dp,
+    focusedScale: Float = 1.18f,
     restingContainerAlpha: Float = 0.14f,
     glowColor: Color = Color.White,
     focusRequester: FocusRequester? = null,
@@ -331,8 +331,8 @@ fun TvGlowCircleButton(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 5.dp)
-                    .size(4.dp)
+                    .padding(bottom = 3.dp)
+                    .size(3.dp)
                     .clip(CircleShape)
                     .background(Color.White),
             )
@@ -341,110 +341,14 @@ fun TvGlowCircleButton(
 }
 
 /**
- * Clean centered TV transport controls with glow-only focus (no outlines).
- */
-@Composable
-fun TvPlayerCenterTransport(
-    isPlaying: Boolean,
-    isSeries: Boolean,
-    hasPrevEpisode: Boolean,
-    hasNextEpisode: Boolean,
-    seekStepSeconds: Int,
-    onPrevEpisode: () -> Unit,
-    onRewind: () -> Unit,
-    onPlayPause: () -> Unit,
-    onForward: () -> Unit,
-    onNextEpisode: () -> Unit,
-    playPauseFocusRequester: FocusRequester,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(22.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (isSeries) {
-            TvGlowCircleButton(
-                icon = Icons.Rounded.SkipPrevious,
-                contentDescription = "Previous Episode",
-                enabled = hasPrevEpisode,
-                onClick = onPrevEpisode,
-                size = 48.dp,
-                iconSize = 26.dp,
-                focusedScale = 1.18f,
-                restingContainerAlpha = 0.14f,
-                modifier = Modifier.testTag("player_prev_episode_button"),
-            )
-        }
-
-        TvGlowCircleButton(
-            icon = when (seekStepSeconds) {
-                5 -> Icons.Rounded.Replay5
-                10 -> Icons.Rounded.Replay10
-                30 -> Icons.Rounded.Replay30
-                else -> Icons.Rounded.FastRewind
-            },
-            contentDescription = "Rewind $seekStepSeconds seconds",
-            onClick = onRewind,
-            size = 52.dp,
-            iconSize = 28.dp,
-            focusedScale = 1.18f,
-            restingContainerAlpha = 0.16f,
-            modifier = Modifier.testTag("player_rewind_button"),
-        )
-
-        TvGlowCircleButton(
-            icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-            contentDescription = if (isPlaying) "Pause" else "Play",
-            onClick = onPlayPause,
-            size = 72.dp,
-            iconSize = 40.dp,
-            focusedScale = 1.16f,
-            restingContainerAlpha = 0.24f,
-            focusRequester = playPauseFocusRequester,
-            modifier = Modifier.testTag("player_play_pause_button"),
-        )
-
-        TvGlowCircleButton(
-            icon = when (seekStepSeconds) {
-                5 -> Icons.Rounded.Forward5
-                10 -> Icons.Rounded.Forward10
-                30 -> Icons.Rounded.Forward30
-                else -> Icons.Rounded.FastForward
-            },
-            contentDescription = "Forward $seekStepSeconds seconds",
-            onClick = onForward,
-            size = 52.dp,
-            iconSize = 28.dp,
-            focusedScale = 1.18f,
-            restingContainerAlpha = 0.16f,
-            modifier = Modifier.testTag("player_forward_button"),
-        )
-
-        if (isSeries) {
-            TvGlowCircleButton(
-                icon = Icons.Rounded.SkipNext,
-                contentDescription = "Next Episode",
-                enabled = hasNextEpisode,
-                onClick = onNextEpisode,
-                size = 48.dp,
-                iconSize = 26.dp,
-                focusedScale = 1.18f,
-                restingContainerAlpha = 0.14f,
-                modifier = Modifier.testTag("player_next_episode_button"),
-            )
-        }
-    }
-}
-
-/**
- * TV bottom controls dock arranged cleanly:
- * - Above seek bar: timestamp (left) + 3 circular glow boxes (right): Subtitles, Audio, Quality
- * - Seek bar: slim glowing D-pad scrubber with no rectangle outline
+ * TV bottom controls dock arranged cleanly with compact outline-free glow buttons:
+ * - Above seek bar: compact Play/Pause + timestamp (left) + 3 circular glow boxes (right): Subtitles, Audio, Quality
+ * - Seek bar: slim glowing D-pad scrubber with live preview bubble and no rectangle outline
  * - Below seek bar: 3 circular glow boxes (left): Info, Controls, Episodes/Aspect + remote hint (right)
  */
 @Composable
 fun TvPlayerBottomDock(
+    isPlaying: Boolean,
     displayPosMs: Long,
     bufferedPosMs: Long,
     durationMs: Long,
@@ -466,6 +370,7 @@ fun TvPlayerBottomDock(
     playbackModified: Boolean,
     activeOptionTab: TvPlayerOptionTab?,
     episodesPanelOpen: Boolean,
+    playPauseFocusRequester: FocusRequester,
     subtitleFocusRequester: FocusRequester,
     audioFocusRequester: FocusRequester,
     qualityFocusRequester: FocusRequester,
@@ -496,12 +401,12 @@ fun TvPlayerBottomDock(
     val thirdBottomIcon = if (isSeries) Icons.AutoMirrored.Rounded.PlaylistPlay else Icons.Rounded.AspectRatio
 
     val trackHeight by animateDpAsState(
-        targetValue = if (seekFocused || isScrubbing) 8.dp else 4.dp,
+        targetValue = if (seekFocused || isScrubbing) 6.dp else 3.dp,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "tv_seek_track_height",
     )
     val thumbSize by animateDpAsState(
-        targetValue = if (seekFocused || isScrubbing) 22.dp else 12.dp,
+        targetValue = if (seekFocused || isScrubbing) 16.dp else 10.dp,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "tv_seek_thumb_size",
     )
@@ -516,102 +421,119 @@ fun TvPlayerBottomDock(
             .fillMaxWidth()
             .background(tvSmoothVerticalScrim(fromTop = false, maxAlpha = 0.88f))
             .navigationBarsPadding()
-            .padding(horizontal = 48.dp)
-            .padding(top = 34.dp, bottom = 24.dp),
+            .padding(horizontal = 36.dp)
+            .padding(top = 28.dp, bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        // Above seek bar: timestamp on left, focused option preview + 3 circular glow boxes on right
+        // Above seek bar: compact Play/Pause + timestamp on left, focused option preview + 3 small circle boxes on right
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Left: Time or LIVE badge
-            if (isLive) {
-                val isBehindLive = liveBehindEdgeMs > LIVE_EDGE_THRESHOLD_MS
-                val interaction = remember { MutableInteractionSource() }
-                val badgeFocused by interaction.collectIsFocusedAsState()
-                val badgeScale by animateFloatAsState(
-                    targetValue = if (badgeFocused) 1.08f else 1f,
-                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                    label = "tv_live_scale",
+            // Left: compact Play/Pause button + Time or LIVE badge
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TvGlowCircleButton(
+                    icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    onClick = onPlayPause,
+                    size = 34.dp,
+                    iconSize = 19.dp,
+                    focusedScale = 1.18f,
+                    restingContainerAlpha = 0.22f,
+                    focusRequester = playPauseFocusRequester,
+                    modifier = Modifier.testTag("player_play_pause_button"),
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    modifier = Modifier
-                        .graphicsLayer {
-                            scaleX = badgeScale
-                            scaleY = badgeScale
-                        }
-                        .clip(RoundedCornerShape(50))
-                        .background(
-                            when {
-                                badgeFocused -> Color.White
-                                isBehindLive -> Color.White.copy(alpha = 0.16f)
-                                else -> Color(0xFFD32F2F).copy(alpha = 0.90f)
-                            }
-                        )
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = null,
-                            onClick = onSeekToLiveEdge,
-                        )
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
-                        .testTag("player_live_badge"),
-                ) {
-                    Box(
+
+                if (isLive) {
+                    val isBehindLive = liveBehindEdgeMs > LIVE_EDGE_THRESHOLD_MS
+                    val interaction = remember { MutableInteractionSource() }
+                    val badgeFocused by interaction.collectIsFocusedAsState()
+                    val badgeScale by animateFloatAsState(
+                        targetValue = if (badgeFocused) 1.08f else 1f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                        label = "tv_live_scale",
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
+                            .graphicsLayer {
+                                scaleX = badgeScale
+                                scaleY = badgeScale
+                            }
+                            .clip(RoundedCornerShape(50))
                             .background(
                                 when {
-                                    badgeFocused -> Color(0xFFD32F2F)
-                                    isBehindLive -> Color(0xFFFF5252)
-                                    else -> Color.White
+                                    badgeFocused -> Color.White
+                                    isBehindLive -> Color.White.copy(alpha = 0.16f)
+                                    else -> Color(0xFFD32F2F).copy(alpha = 0.90f)
                                 }
-                            ),
-                    )
-                    Text(
-                        text = if (isBehindLive) "-${formatPlayerTime(liveBehindEdgeMs)} • LIVE" else "LIVE",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = if (badgeFocused) Color(0xFF0C0D10) else Color.White,
-                    )
-                }
-            } else {
-                val timeText = if (showRemainingTime && durationMs > 0L) {
-                    "-${formatPlayerTime((durationMs - displayPosMs).coerceAtLeast(0L))}  /  ${formatPlayerTime(durationMs)}"
-                } else {
-                    "${formatPlayerTime(displayPosMs)}  /  ${formatPlayerTime(durationMs)}"
-                }
-                val timeInteraction = remember { MutableInteractionSource() }
-                val timeFocused by timeInteraction.collectIsFocusedAsState()
-                Text(
-                    text = timeText,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = if (timeFocused) Color.White else Color.White.copy(alpha = 0.88f),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (timeFocused) Color.White.copy(alpha = 0.16f) else Color.Transparent)
-                        .clickable(
-                            interactionSource = timeInteraction,
-                            indication = null,
-                            onClick = onToggleRemainingTime,
+                            )
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                onClick = onSeekToLiveEdge,
+                            )
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .testTag("player_live_badge"),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        badgeFocused -> Color(0xFFD32F2F)
+                                        isBehindLive -> Color(0xFFFF5252)
+                                        else -> Color.White
+                                    }
+                                ),
                         )
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                        .testTag("player_time_display"),
-                )
+                        Text(
+                            text = if (isBehindLive) "-${formatPlayerTime(liveBehindEdgeMs)} • LIVE" else "LIVE",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (badgeFocused) Color(0xFF0C0D10) else Color.White,
+                        )
+                    }
+                } else {
+                    val timeText = if (showRemainingTime && durationMs > 0L) {
+                        "-${formatPlayerTime((durationMs - displayPosMs).coerceAtLeast(0L))} / ${formatPlayerTime(durationMs)}"
+                    } else {
+                        "${formatPlayerTime(displayPosMs)} / ${formatPlayerTime(durationMs)}"
+                    }
+                    val timeInteraction = remember { MutableInteractionSource() }
+                    val timeFocused by timeInteraction.collectIsFocusedAsState()
+                    Text(
+                        text = timeText,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = if (timeFocused) Color.White else Color.White.copy(alpha = 0.88f),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (timeFocused) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                            .clickable(
+                                interactionSource = timeInteraction,
+                                indication = null,
+                                onClick = onToggleRemainingTime,
+                            )
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                            .testTag("player_time_display"),
+                    )
+                }
             }
 
             // Right: Option preview pill (shown when any of the 3 top-right boxes is focused) + 3 circular glow boxes
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 AnimatedVisibility(
                     visible = focusedAbovePreview != null,
@@ -624,7 +546,7 @@ fun TvPlayerBottomDock(
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TvGlowCircleButton(
@@ -837,20 +759,20 @@ fun TvPlayerBottomDock(
             }
         }
 
-        // Below seek bar: 3 circular glow boxes on left + focused option preview, remote hint on right
+        // Below seek bar: 3 small circular glow boxes on left + focused option preview, remote hint on right
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 6.dp),
+                .padding(top = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TvGlowCircleButton(
@@ -936,16 +858,16 @@ private fun TvBoxFocusPreviewPill(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
-            .widthIn(max = 360.dp)
+            .widthIn(max = 300.dp)
             .clip(RoundedCornerShape(50))
             .background(Color.Black.copy(alpha = 0.62f))
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = Color.White,
             maxLines = 1,
         )
@@ -956,8 +878,8 @@ private fun TvBoxFocusPreviewPill(
                 label = "tv_preview_detail",
             ) { current ->
                 Text(
-                    text = "·  $current",
-                    style = MaterialTheme.typography.labelMedium,
+                    text = "· $current",
+                    style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.72f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

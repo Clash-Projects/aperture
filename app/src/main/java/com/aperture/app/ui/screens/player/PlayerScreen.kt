@@ -1988,26 +1988,8 @@ fun PlayerScreen(
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
 
-                    TvPlayerCenterTransport(
-                        isPlaying = isPlaying,
-                        isSeries = isSeries,
-                        hasPrevEpisode = hasPrevEpisode,
-                        hasNextEpisode = hasNextEpisode,
-                        seekStepSeconds = (seekStepMs / 1000L).toInt(),
-                        onPrevEpisode = {
-                            prevEpisodeTarget?.let { (prevS, prevE) -> triggerEpisodeSwitch(prevE, prevS) }
-                        },
-                        onRewind = handleRewind,
-                        onPlayPause = handlePlayPause,
-                        onForward = handleForward,
-                        onNextEpisode = {
-                            nextEpisodeTarget?.let { (nextS, nextE) -> triggerEpisodeSwitch(nextE, nextS) }
-                        },
-                        playPauseFocusRequester = playPauseFocusRequester,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-
                     TvPlayerBottomDock(
+                        isPlaying = isPlaying,
                         displayPosMs = displayedPos,
                         bufferedPosMs = bufferedPosMs,
                         durationMs = durationMs,
@@ -2031,6 +2013,7 @@ fun PlayerScreen(
                             sleepTimerOption != SleepTimerOption.OFF,
                         activeOptionTab = activeTvOptionTab,
                         episodesPanelOpen = showEpisodesPanel,
+                        playPauseFocusRequester = playPauseFocusRequester,
                         subtitleFocusRequester = tvSubtitleFocusRequester,
                         audioFocusRequester = tvAudioFocusRequester,
                         qualityFocusRequester = tvQualityFocusRequester,

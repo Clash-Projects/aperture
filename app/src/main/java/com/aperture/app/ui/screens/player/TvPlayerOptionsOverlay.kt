@@ -169,14 +169,14 @@ fun TvPlayerOptionsOverlay(
 
                     Column(
                         modifier = Modifier
-                            .width(380.dp)
+                            .width(340.dp)
                             .fillMaxHeight()
-                            .padding(20.dp)
-                            .clip(RoundedCornerShape(24.dp))
+                            .padding(18.dp)
+                            .clip(RoundedCornerShape(20.dp))
                             .background(Color(0xE6101218))
-                            .padding(22.dp)
+                            .padding(18.dp)
                             .testTag("tv_options_panel_${tab.name.lowercase()}"),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         // Header
                         Row(
@@ -770,7 +770,7 @@ private fun TvGlowOptionRow(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -847,7 +847,7 @@ private fun TvGlowChip(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 11.dp, vertical = 6.dp),
     ) {
         if (leadingDotColor != null) {
             Box(
