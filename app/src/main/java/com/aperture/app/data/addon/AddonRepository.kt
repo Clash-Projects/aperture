@@ -14,9 +14,14 @@ import com.aperture.app.data.extension.NativeExtensionSecurityGuard
 import com.aperture.app.data.logging.AppLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -160,9 +165,10 @@ class AddonRepository @Inject constructor(
                 forceNetwork = forceNetwork,
             )
             if (parsed.isSuccess) {
-                return@withContext saveInstalledManifest(
+                return@withContext installManifestOrSplitGroup(
                     validated = parsed.getOrThrow(),
                     sourceUrl = targetUrl,
+                    ecosystemHint = ecosystemHint,
                     overwriteCachedScripts = forceNetwork,
                     forceNetwork = forceNetwork,
                 )
@@ -574,7 +580,11 @@ class AddonRepository @Inject constructor(
             clearPseudoSource = clearPseudoSource,
         ).getOrElse { return Result.failure(it) }
         val savedUrl = if (clearPseudoSource) "" else sourceUrl
-        return saveInstalledManifest(validated, savedUrl)
+        return installManifestOrSplitGroup(
+            validated = validated,
+            sourceUrl = savedUrl,
+            ecosystemHint = ecosystemHint,
+        )
     }
 
     suspend fun installFromJson(
@@ -589,7 +599,205 @@ class AddonRepository @Inject constructor(
             ecosystemHint = ecosystemHint,
         ).getOrElse { return@withContext Result.failure(it) }
         val savedUrl = if (clearSourceUrl) "" else sourceUrl
-        saveInstalledManifest(validated, savedUrl)
+        installManifestOrSplitGroup(
+            validated = validated,
+            sourceUrl = savedUrl,
+            ecosystemHint = ecosystemHint,
+        )
+    }
+
+    /**
+     * When a repository/group manifest contains multiple providers, downloads and installs
+     * every single provider concurrently as its own standalone [InstalledAddon] instead of
+     * bundling them all inside one group entry.
+     */
+    private suspend fun installManifestOrSplitGroup(
+        validated: AddonManifest,
+        sourceUrl: String,
+        ecosystemHint: String = "",
+        overwriteCachedScripts: Boolean = false,
+        forceNetwork: Boolean = false,
+        repositoryId: String = "",
+        preferredLanguage: String = "",
+    ): Result<InstalledAddon> {
+        val providers = validated.providers
+        if (!validated.isProviderRepo || providers.size <= 1) {
+            return saveInstalledManifest(
+                validated = validated,
+                sourceUrl = sourceUrl,
+                overwriteCachedScripts = overwriteCachedScripts,
+                forceNetwork = forceNetwork,
+            )
+        }
+
+        // Persist the parent repository metadata when available so updates/re-installs still work.
+        if (sourceUrl.isNotBlank() && repositoryId.isBlank()) {
+            val now = System.currentTimeMillis()
+            saveRepositoryEntry(
+                SavedAddonRepository(
+                    id = validated.id,
+                    name = AddonHubConfig.displayNameFor(validated),
+                    url = sourceUrl,
+                    ecosystem = validated.ecosystem,
+                    description = validated.description,
+                    logoUrl = validated.logoUrl,
+                    providers = providers,
+                    manifest = validated,
+                    addedAtMs = now,
+                    lastFetchedAtMs = now,
+                ),
+            )
+        }
+
+        val effectiveRepoId = repositoryId.ifBlank { if (sourceUrl.isNotBlank()) validated.id else "" }
+        val effectiveEco = ecosystemHint.ifBlank { validated.ecosystem }
+        return installProvidersIndividually(
+            parentManifest = validated,
+            providers = providers,
+            repoUrl = sourceUrl,
+            repositoryId = effectiveRepoId,
+            ecosystemHint = effectiveEco,
+            preferredLanguage = preferredLanguage,
+            overwriteCachedScripts = overwriteCachedScripts,
+            forceNetwork = forceNetwork,
+        )
+    }
+
+    private suspend fun installProvidersIndividually(
+        parentManifest: AddonManifest,
+        providers: List<AddonProviderEntry>,
+        repoUrl: String,
+        repositoryId: String,
+        ecosystemHint: String,
+        preferredLanguage: String = "",
+        overwriteCachedScripts: Boolean = true,
+        forceNetwork: Boolean = true,
+    ): Result<InstalledAddon> = coroutineScope {
+        val semaphore = Semaphore(MAX_CONCURRENT_GROUP_INSTALLS)
+        val cleanLang = preferredLanguage.trim().lowercase(Locale.ROOT)
+        val results = providers.map { rawProv ->
+            async {
+                semaphore.withPermit {
+                    val langs = if (cleanLang.isNotEmpty() && rawProv.languages.none { it.equals(cleanLang, true) }) {
+                        (listOf(cleanLang) + rawProv.languages).distinct()
+                    } else {
+                        rawProv.languages
+                    }
+                    val prov = rawProv.copy(isEnabled = true, languages = langs)
+                    val cleanProvUrl = prov.sourceUrl.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+                    val isCs3 = (cleanProvUrl.endsWith(".cs3") || prov.format.equals("cs3", ignoreCase = true)) &&
+                        prov.sourceUrl.isNotBlank()
+                    val isJsonManifest = cleanProvUrl.endsWith(".json") && prov.sourceUrl.isNotBlank()
+
+                    when {
+                        isCs3 -> installFromUrl(
+                            rawUrl = prov.sourceUrl,
+                            ecosystemHint = ecosystemHint,
+                            forceNetwork = forceNetwork,
+                            declaredSha256 = prov.sha256.takeIf { it.isNotBlank() },
+                        )
+                        isJsonManifest -> {
+                            installFromUrl(
+                                rawUrl = prov.sourceUrl,
+                                ecosystemHint = ecosystemHint,
+                                forceNetwork = forceNetwork,
+                            ).onSuccess { addon ->
+                                val enriched = addon.copy(
+                                    repositoryId = repositoryId.ifBlank { addon.repositoryId },
+                                    preferredLanguage = cleanLang.ifBlank { addon.preferredLanguage },
+                                )
+                                upsertAddon(enriched)
+                            }
+                        }
+                        else -> {
+                            val standaloneManifest = buildStandaloneManifest(parentManifest, prov)
+                            val existing = getAddonById(standaloneManifest.id)
+                            val itemSourceUrl = prov.sourceUrl.ifBlank { repoUrl }
+                            saveInstalledManifest(
+                                validated = standaloneManifest,
+                                sourceUrl = itemSourceUrl,
+                                overwriteCachedScripts = overwriteCachedScripts,
+                                forceNetwork = forceNetwork,
+                                replaceTargetAddonId = existing?.manifest?.id,
+                                preserveExisting = existing?.copy(
+                                    repositoryId = repositoryId.ifBlank { existing.repositoryId },
+                                    preferredLanguage = cleanLang.ifBlank { existing.preferredLanguage },
+                                ) ?: InstalledAddon(
+                                    manifest = standaloneManifest,
+                                    sourceUrl = itemSourceUrl,
+                                    isEnabled = true,
+                                    repositoryId = repositoryId,
+                                    preferredLanguage = cleanLang,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }.awaitAll()
+
+        val consentRequired = results.firstNotNullOfOrNull {
+            it.exceptionOrNull() as? NativeExtensionConsentRequiredException
+        }
+        val firstSuccess = results.firstNotNullOfOrNull { it.getOrNull() }
+        val lastError = results.lastOrNull { it.isFailure }?.exceptionOrNull()
+
+        val installedCount = results.count { it.isSuccess }
+        appLogger.i(
+            TAG,
+            "Installed $installedCount/${providers.size} standalone addon(s) from '${parentManifest.name}'",
+        )
+
+        when {
+            firstSuccess != null -> Result.success(firstSuccess)
+            consentRequired != null -> Result.failure(consentRequired)
+            else -> Result.failure(lastError ?: IllegalStateException("Could not install addons from group."))
+        }
+    }
+
+    private fun buildStandaloneManifest(
+        parentManifest: AddonManifest,
+        provider: AddonProviderEntry,
+    ): AddonManifest {
+        val rawId = provider.id.trim().ifBlank {
+            provider.name.trim().lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._-]+"), "-")
+        }
+        val normalizedId = rawId
+            .replace(Regex("[^a-zA-Z0-9._-]"), ".")
+            .trim('.')
+            .let { if (it.length < 3) "${parentManifest.id}.$it" else it }
+            .take(80)
+            .ifBlank { "${parentManifest.id}.item" }
+        val safeName = provider.name.trim().ifBlank { normalizedId }.take(80)
+        val mergedCaps = provider.capabilities.ifEmpty { parentManifest.capabilities }
+        val mergedRows = provider.homeRows.ifEmpty { parentManifest.homeRows }
+        val mergedBase = provider.sourceUrl
+            .takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+            ?.substringBeforeLast('/')
+            ?.takeIf { it.isNotBlank() }
+            ?: parentManifest.baseUrl
+
+        val candidate = parentManifest.copy(
+            id = normalizedId,
+            name = safeName,
+            description = provider.description.ifBlank { parentManifest.description },
+            type = AddonManifest.TYPE_PROVIDER_REPO,
+            baseUrl = mergedBase,
+            capabilities = mergedCaps,
+            providers = listOf(provider),
+            logoUrl = provider.logoUrl.ifBlank { parentManifest.logoUrl },
+            maintainer = provider.maintainer.ifBlank { parentManifest.maintainer },
+            isNsfw = provider.isNsfw,
+            contentType = provider.contentType.ifBlank { parentManifest.contentType },
+            homeRows = mergedRows,
+            defaultReferer = provider.defaultReferer.ifBlank { parentManifest.defaultReferer },
+            defaultOrigin = provider.defaultOrigin.ifBlank { parentManifest.defaultOrigin },
+            imageHeaders = provider.imageHeaders.ifEmpty { parentManifest.imageHeaders },
+            requiresReferer = provider.requiresReferer || parentManifest.requiresReferer,
+            sha256 = provider.sha256.ifBlank { parentManifest.sha256 },
+            pluginLists = emptyList(),
+        )
+        return AddonValidator.validateManifest(candidate).getOrDefault(candidate)
     }
 
     private suspend fun saveInstalledManifest(
@@ -1292,94 +1500,16 @@ class AddonRepository @Inject constructor(
         }
 
         val cleanLang = preferredLanguage.trim().lowercase(Locale.ROOT)
-        var lastInstalled: InstalledAddon? = null
-        var lastError: Throwable? = null
-
-        val (cs3Entries, remainingChosen) = chosenProviders.partition { prov ->
-            val cleanUrl = prov.sourceUrl.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
-            (cleanUrl.endsWith(".cs3") || prov.format.equals("cs3", ignoreCase = true)) && prov.sourceUrl.isNotBlank()
-        }
-        for (cs3 in cs3Entries) {
-            val res = installFromUrl(
-                rawUrl = cs3.sourceUrl,
-                ecosystemHint = repo.ecosystem,
-                forceNetwork = true,
-                declaredSha256 = cs3.sha256.takeIf { it.isNotBlank() },
-            )
-            if (res.exceptionOrNull() is NativeExtensionConsentRequiredException) {
-                return@withContext res
-            }
-            res.onSuccess { lastInstalled = it }.onFailure { lastError = it }
-        }
-
-        val (manifestEntries, directProviderEntries) = remainingChosen.partition { prov ->
-            val cleanUrl = prov.sourceUrl.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
-            cleanUrl.endsWith(".json") && prov.sourceUrl.isNotBlank()
-        }
-
-        for (entry in manifestEntries) {
-            val installRes = installFromUrl(
-                rawUrl = entry.sourceUrl,
-                ecosystemHint = repo.ecosystem,
-                forceNetwork = true,
-            )
-            installRes.onSuccess { addon ->
-                val enriched = addon.copy(
-                    repositoryId = repo.id,
-                    preferredLanguage = cleanLang.ifBlank { addon.preferredLanguage },
-                )
-                upsertAddon(enriched)
-                lastInstalled = enriched
-            }.onFailure { err ->
-                lastError = err
-            }
-        }
-
-        if (directProviderEntries.isNotEmpty()) {
-            val normalizedProviders = directProviderEntries.map { prov ->
-                val langs = if (cleanLang.isNotEmpty() && prov.languages.none { it.equals(cleanLang, true) }) {
-                    (listOf(cleanLang) + prov.languages).distinct()
-                } else {
-                    prov.languages
-                }
-                prov.copy(isEnabled = true, languages = langs)
-            }
-
-            val existingAddon = getAddonById(baseManifest.id)
-            val mergedProviders = if (existingAddon != null) {
-                val existingById = existingAddon.manifest.resolvedProviders.associateBy { it.id }
-                (existingById + normalizedProviders.associateBy { it.id }).values.toList()
-            } else {
-                normalizedProviders
-            }
-
-            val finalManifest = baseManifest.copy(providers = mergedProviders)
-            val savedRes = saveInstalledManifest(
-                validated = finalManifest,
-                sourceUrl = repo.url,
-                overwriteCachedScripts = true,
-                forceNetwork = true,
-                replaceTargetAddonId = existingAddon?.manifest?.id,
-                preserveExisting = existingAddon?.copy(
-                    repositoryId = repo.id,
-                    preferredLanguage = cleanLang.ifBlank { existingAddon.preferredLanguage },
-                ) ?: InstalledAddon(
-                    manifest = finalManifest,
-                    sourceUrl = repo.url,
-                    isEnabled = true,
-                    repositoryId = repo.id,
-                    preferredLanguage = cleanLang,
-                ),
-            )
-            savedRes.onSuccess { lastInstalled = it }.onFailure { lastError = it }
-        }
-
-        val finalEntry = lastInstalled
-        if (finalEntry != null) {
-            Result.success(finalEntry)
-        } else {
-            Result.failure(lastError ?: IllegalStateException("Could not install selected addon."))
-        }
+        installProvidersIndividually(
+            parentManifest = baseManifest,
+            providers = chosenProviders,
+            repoUrl = repo.url,
+            repositoryId = repo.id,
+            ecosystemHint = repo.ecosystem,
+            preferredLanguage = cleanLang,
+            overwriteCachedScripts = true,
+            forceNetwork = true,
+        )
     }
 
     suspend fun setAddonPreferredLanguage(addonId: String, language: String) {
@@ -2167,6 +2297,7 @@ class AddonRepository @Inject constructor(
         private const val MAX_PLUGIN_LISTS = 6
         private const val MAX_PREFETCH_SCRIPTS = 24
         private const val MAX_UPDATE_PREFETCH_SCRIPTS = 64
+        private const val MAX_CONCURRENT_GROUP_INSTALLS = 6
 
         internal fun normalizeVersionToken(raw: String): String =
             raw.trim().removePrefix("v").removePrefix("V").trim()
