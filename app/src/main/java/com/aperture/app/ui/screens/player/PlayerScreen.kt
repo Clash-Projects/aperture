@@ -434,25 +434,23 @@ fun PlayerScreen(
         }
     }
 
-    val okHttpDataSourceFactory = remember(context) {
-        OkHttpDataSource.Factory(viewModel.okHttpClient)
-    }
-
-    val mediaDataSourceFactory = remember(context, okHttpDataSourceFactory) {
-        DefaultDataSource.Factory(context, okHttpDataSourceFactory)
-    }
-
     val mediaExtractorsFactory = remember {
         DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
     }
     var activeDrmSessionManager by remember { mutableStateOf<DefaultDrmSessionManager?>(null) }
+    var streamPreparedAtMs by remember { mutableLongStateOf(0L) }
 
     val exoPlayer = remember(context) {
         val renderersFactory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
         ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(mediaDataSourceFactory, mediaExtractorsFactory))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(
+                    DefaultDataSource.Factory(context, OkHttpDataSource.Factory(viewModel.playbackOkHttpClient)),
+                    mediaExtractorsFactory,
+                ),
+            )
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -702,12 +700,18 @@ fun PlayerScreen(
         if (!resumeLoaded) return@LaunchedEffect
         val stream = currentStream ?: return@LaunchedEffect
         playbackError = null
-        val explicitUserAgent = stream.headers.entries
+        val sanitizedHeaders = PlaybackHttpDiagnostics.sanitizePlaybackHeaders(stream.headers)
+        val explicitUserAgent = sanitizedHeaders.entries
             .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
             ?.value
-            ?.takeIf { it.isNotBlank() }
-        okHttpDataSourceFactory.setUserAgent(explicitUserAgent)
-        okHttpDataSourceFactory.setDefaultRequestProperties(stream.headers)
+        // Build a per-stream DataSource.Factory so stream switches never mutate headers on in-flight requests.
+        val streamOkHttpFactory = OkHttpDataSource.Factory(viewModel.playbackOkHttpClient).apply {
+            setUserAgent(explicitUserAgent)
+            if (sanitizedHeaders.isNotEmpty()) {
+                setDefaultRequestProperties(sanitizedHeaders)
+            }
+        }
+        val streamMediaDataSourceFactory = DefaultDataSource.Factory(context, streamOkHttpFactory)
         val targetSeek = when {
             stream.isLive -> 0L
             pendingSeekMs >= 0L -> pendingSeekMs
@@ -720,20 +724,22 @@ fun PlayerScreen(
         val prevDrm = activeDrmSessionManager
         activeDrmSessionManager = null
         val clearKeys = stream.resolvedClearKeys
+        val mediaSourceFactory = DefaultMediaSourceFactory(streamMediaDataSourceFactory, mediaExtractorsFactory)
         if (clearKeys.isNotEmpty()) {
             val drmManager = ClearKeyDrmHelper.buildClearKeyDrmSessionManager(clearKeys)
             if (drmManager != null) {
                 activeDrmSessionManager = drmManager
-                val drmMediaSourceFactory = DefaultMediaSourceFactory(mediaDataSourceFactory, mediaExtractorsFactory)
-                    .setDrmSessionManagerProvider { drmManager }
-                exoPlayer.setMediaSource(drmMediaSourceFactory.createMediaSource(mediaItem))
+                exoPlayer.setMediaSource(
+                    mediaSourceFactory.setDrmSessionManagerProvider { drmManager }.createMediaSource(mediaItem),
+                )
             } else {
-                exoPlayer.setMediaItem(mediaItem)
+                exoPlayer.setMediaSource(mediaSourceFactory.createMediaSource(mediaItem))
             }
         } else {
-            exoPlayer.setMediaItem(mediaItem)
+            exoPlayer.setMediaSource(mediaSourceFactory.createMediaSource(mediaItem))
         }
         runCatching { prevDrm?.release() }
+        streamPreparedAtMs = android.os.SystemClock.elapsedRealtime()
         exoPlayer.prepare()
         if (targetSeek > 0L) {
             exoPlayer.seekTo(targetSeek)
@@ -974,8 +980,15 @@ fun PlayerScreen(
                 val httpStatus = ClearKeyDrmHelper.findHttpStatusCode(error)
                 val friendlyMsg = ClearKeyDrmHelper.formatFriendlyPlaybackError(error, isLive = liveNow)
                 val rawRedacted = ClearKeyDrmHelper.redactSensitiveInfo(error.localizedMessage ?: "Playback failed")
+                val safeHost = latestStream?.url?.let(PlaybackHttpDiagnostics::extractSafeHost) ?: "unknown"
+                val safeHeaderNames = PlaybackHttpDiagnostics.formatHeaderNames(latestStream?.headers.orEmpty())
+                val elapsedMs = if (streamPreparedAtMs > 0L) {
+                    (android.os.SystemClock.elapsedRealtime() - streamPreparedAtMs).coerceAtLeast(0L)
+                } else {
+                    -1L
+                }
                 viewModel.logPlaybackError(
-                    "ExoPlayer error on stream[$currentStreamIndex] (http=${httpStatus ?: "n/a"}, live=$liveNow): $rawRedacted",
+                    "ExoPlayer error on stream[$currentStreamIndex] (http=${httpStatus ?: "n/a"}, host=$safeHost, elapsedMs=$elapsedMs, live=$liveNow, addonHeaderNames=[$safeHeaderNames]): $rawRedacted",
                     error,
                 )
                 failedStreamIndices.add(currentStreamIndex)
