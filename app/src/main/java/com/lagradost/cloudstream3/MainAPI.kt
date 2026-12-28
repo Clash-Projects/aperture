@@ -238,10 +238,10 @@ fun base64Decode(string: String): String {
 }
 
 fun base64DecodeArray(string: String): ByteArray =
-    android.util.Base64.decode(string, android.util.Base64.DEFAULT)
+    java.util.Base64.getMimeDecoder().decode(string)
 
 fun base64Encode(array: ByteArray): String =
-    android.util.Base64.encodeToString(array, android.util.Base64.NO_WRAP)
+    java.util.Base64.getEncoder().encodeToString(array)
 
 suspend fun newSubtitleFile(
     lang: String,

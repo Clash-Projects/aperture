@@ -449,13 +449,13 @@ class M3u8Helper {
 }
 
 fun base64Decode(str: String): String =
-    String(android.util.Base64.decode(str, android.util.Base64.DEFAULT), Charsets.UTF_8)
+    String(java.util.Base64.getMimeDecoder().decode(str), Charsets.UTF_8)
 
 fun base64DecodeArray(str: String): ByteArray =
-    android.util.Base64.decode(str, android.util.Base64.DEFAULT)
+    java.util.Base64.getMimeDecoder().decode(str)
 
 fun base64Encode(array: ByteArray): String =
-    android.util.Base64.encodeToString(array, android.util.Base64.NO_WRAP)
+    java.util.Base64.getEncoder().encodeToString(array)
 
 fun base64Encode(str: String): String =
     base64Encode(str.toByteArray(Charsets.UTF_8))
