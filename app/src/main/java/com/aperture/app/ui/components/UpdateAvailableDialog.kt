@@ -361,7 +361,11 @@ private val HEADING_REGEX = Regex("""^(#{1,6})\s+(.*)$""")
 private val BULLET_REGEX = Regex("""^\s*[-*+]\s+(.*)$""")
 private val RULE_REGEX = Regex("""^\s*([-*_])\1{2,}\s*$""")
 
-private fun parseInlineMarkdown(raw: String): AnnotatedString = buildAnnotatedString {
+private fun parseInlineMarkdown(
+    raw: String,
+    primaryColor: Color,
+    accentColor: Color,
+): AnnotatedString = buildAnnotatedString {
     var cursor = 0
     for (match in INLINE_MD_REGEX.findAll(raw)) {
         if (match.range.first > cursor) {
@@ -375,7 +379,7 @@ private fun parseInlineMarkdown(raw: String): AnnotatedString = buildAnnotatedSt
             bold.isNotEmpty() -> {
                 val start = length
                 append(bold)
-                addStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = ApertureColors.TextPrimary), start, length)
+                addStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = primaryColor), start, length)
             }
             italic.isNotEmpty() -> {
                 val start = length
@@ -389,7 +393,7 @@ private fun parseInlineMarkdown(raw: String): AnnotatedString = buildAnnotatedSt
                     SpanStyle(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
-                        color = ApertureColors.TextPrimary,
+                        color = primaryColor,
                         background = Color.White.copy(alpha = 0.12f),
                     ),
                     start,
@@ -399,7 +403,7 @@ private fun parseInlineMarkdown(raw: String): AnnotatedString = buildAnnotatedSt
             linkText.isNotEmpty() -> {
                 val start = length
                 append(linkText)
-                addStyle(SpanStyle(color = ApertureColors.AccentWhite, fontWeight = FontWeight.Medium), start, length)
+                addStyle(SpanStyle(color = accentColor, fontWeight = FontWeight.Medium), start, length)
             }
         }
         cursor = match.range.last + 1
@@ -414,51 +418,65 @@ private fun ReleaseNotesMarkdown(
     markdown: String,
     modifier: Modifier = Modifier,
 ) {
+    val primaryColor = ApertureColors.TextPrimary
+    val secondaryColor = ApertureColors.TextSecondary
+    val tertiaryColor = ApertureColors.TextTertiary
+    val accentColor = ApertureColors.AccentWhite
+    val dividerColor = ApertureColors.GlassBorderSubtle
+
     val lines = remember(markdown) {
         markdown.replace("\r\n", "\n").lines()
+    }
+    val parsedLines = remember(lines, primaryColor, accentColor) {
+        lines.map { rawLine ->
+            val trimmed = rawLine.trim()
+            val headingMatch = HEADING_REGEX.matchEntire(trimmed)
+            val bulletMatch = BULLET_REGEX.matchEntire(rawLine)
+            when {
+                trimmed.isEmpty() -> Triple("blank", 0, AnnotatedString(""))
+                RULE_REGEX.matches(trimmed) -> Triple("rule", 0, AnnotatedString(""))
+                headingMatch != null -> Triple(
+                    "heading",
+                    headingMatch.groupValues[1].length,
+                    parseInlineMarkdown(headingMatch.groupValues[2].trim(), primaryColor, accentColor),
+                )
+                trimmed.startsWith(">") -> Triple(
+                    "quote",
+                    0,
+                    parseInlineMarkdown(trimmed.removePrefix(">").trim(), primaryColor, accentColor),
+                )
+                bulletMatch != null -> Triple(
+                    "bullet",
+                    0,
+                    parseInlineMarkdown(bulletMatch.groupValues[1].trim(), primaryColor, accentColor),
+                )
+                else -> Triple("body", 0, parseInlineMarkdown(trimmed, primaryColor, accentColor))
+            }
+        }
     }
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        lines.forEachIndexed { idx, rawLine ->
-            val trimmed = rawLine.trim()
-            if (trimmed.isEmpty()) {
-                if (idx in 1 until lines.lastIndex) {
+        parsedLines.forEachIndexed { idx, (kind, level, text) ->
+            when (kind) {
+                "blank" -> if (idx in 1 until parsedLines.lastIndex) {
                     Spacer(Modifier.height(2.dp))
                 }
-                return@forEachIndexed
-            }
-
-            if (RULE_REGEX.matches(trimmed)) {
-                HorizontalDivider(
-                    color = ApertureColors.GlassBorderSubtle,
+                "rule" -> HorizontalDivider(
+                    color = dividerColor,
                     modifier = Modifier.padding(vertical = 2.dp),
                 )
-                return@forEachIndexed
-            }
-
-            val headingMatch = HEADING_REGEX.matchEntire(trimmed)
-            if (headingMatch != null) {
-                val level = headingMatch.groupValues[1].length
-                val titleText = remember(headingMatch.groupValues[2]) {
-                    parseInlineMarkdown(headingMatch.groupValues[2].trim())
+                "heading" -> {
+                    if (idx > 0) Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = text,
+                        style = if (level <= 2) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = primaryColor,
+                    )
                 }
-                if (idx > 0) Spacer(Modifier.height(2.dp))
-                Text(
-                    text = titleText,
-                    style = if (level <= 2) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = ApertureColors.TextPrimary,
-                )
-                return@forEachIndexed
-            }
-
-            if (trimmed.startsWith(">")) {
-                val quoteText = remember(trimmed) {
-                    parseInlineMarkdown(trimmed.removePrefix(">").trim())
-                }
-                Row(
+                "quote" -> Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 2.dp),
@@ -471,21 +489,13 @@ private fun ReleaseNotesMarkdown(
                             .background(Color.White.copy(alpha = 0.35f), RoundedCornerShape(2.dp)),
                     )
                     Text(
-                        text = quoteText,
+                        text = text,
                         style = MaterialTheme.typography.bodySmall,
-                        color = ApertureColors.TextTertiary,
+                        color = tertiaryColor,
                         modifier = Modifier.weight(1f),
                     )
                 }
-                return@forEachIndexed
-            }
-
-            val bulletMatch = BULLET_REGEX.matchEntire(rawLine)
-            if (bulletMatch != null) {
-                val itemText = remember(bulletMatch.groupValues[1]) {
-                    parseInlineMarkdown(bulletMatch.groupValues[1].trim())
-                }
-                Row(
+                "bullet" -> Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.Top,
@@ -493,25 +503,22 @@ private fun ReleaseNotesMarkdown(
                     Text(
                         text = "•",
                         style = MaterialTheme.typography.bodySmall,
-                        color = ApertureColors.TextSecondary,
+                        color = secondaryColor,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = itemText,
+                        text = text,
                         style = MaterialTheme.typography.bodySmall,
-                        color = ApertureColors.TextSecondary,
+                        color = secondaryColor,
                         modifier = Modifier.weight(1f),
                     )
                 }
-                return@forEachIndexed
+                else -> Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = secondaryColor,
+                )
             }
-
-            val bodyText = remember(trimmed) { parseInlineMarkdown(trimmed) }
-            Text(
-                text = bodyText,
-                style = MaterialTheme.typography.bodySmall,
-                color = ApertureColors.TextSecondary,
-            )
         }
     }
 }
