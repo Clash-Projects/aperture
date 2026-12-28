@@ -67,8 +67,10 @@ class EpisodeMetadataRepository @Inject constructor(
     private val tvMazeCache = ConcurrentHashMap<String, CachedTvMazeShow>()
     private val tvMazeCastCache = ConcurrentHashMap<Int, Pair<List<CastMember>, Long>>()
     private val jikanCache = ConcurrentHashMap<String, CachedJikanShow>()
+    private val hostCooldownUntilMs = ConcurrentHashMap<String, Long>()
     private val cacheTtlMs = 6 * 60 * 60 * 1000L
     private val negativeTtlMs = 15 * 60 * 1000L
+    private val hostCooldownMs = 3 * 60 * 1000L
 
     suspend fun getEpisodeTitlesForSeason(
         detail: MediaDetail,
@@ -499,6 +501,11 @@ class EpisodeMetadataRepository @Inject constructor(
     }
 
     private suspend fun httpGetString(url: String): String? {
+        val host = runCatching { java.net.URI(url).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+        if (host.isNotEmpty()) {
+            val cooldownUntil = hostCooldownUntilMs[host] ?: 0L
+            if (System.currentTimeMillis() < cooldownUntil) return null
+        }
         for (attempt in 0..1) {
             val req = Request.Builder()
                 .url(url)
@@ -506,12 +513,24 @@ class EpisodeMetadataRepository @Inject constructor(
                 .header("User-Agent", "ApertureAndroid/1.0")
                 .get()
                 .build()
-            val result = okHttpClient.newCall(req).execute().use { resp ->
-                when {
-                    resp.isSuccessful -> HttpGetOutcome(resp.body?.string()?.takeIf { it.isNotBlank() }, false)
-                    resp.code == 429 || resp.code == 503 -> HttpGetOutcome(null, true)
-                    else -> HttpGetOutcome(null, false)
+            val result = try {
+                okHttpClient.newCall(req).execute().use { resp ->
+                    when {
+                        resp.isSuccessful -> {
+                            if (host.isNotEmpty()) hostCooldownUntilMs.remove(host)
+                            HttpGetOutcome(resp.body?.string()?.takeIf { it.isNotBlank() }, false)
+                        }
+                        resp.code == 429 || resp.code == 503 -> HttpGetOutcome(null, true)
+                        else -> HttpGetOutcome(null, false)
+                    }
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (io: java.io.IOException) {
+                if (host.isNotEmpty()) {
+                    hostCooldownUntilMs[host] = System.currentTimeMillis() + hostCooldownMs
+                }
+                throw io
             }
             if (result.body != null) return result.body
             if (attempt == 0 && result.retryable) {
