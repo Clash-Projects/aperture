@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -32,13 +34,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aperture.app.BuildConfig
 import com.aperture.app.data.update.AppUpdateInfo
 import com.aperture.app.data.update.UpdateDownloadState
@@ -189,17 +198,15 @@ fun UpdateAvailableDialog(
                 }
 
                 if (info.changelog.isNotBlank()) {
-                    Text(
-                        text = info.changelog,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ApertureColors.TextSecondary,
+                    ReleaseNotesMarkdown(
+                        markdown = info.changelog,
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
                                 Color.Black.copy(alpha = 0.35f),
                                 RoundedCornerShape(12.dp),
                             )
-                            .padding(10.dp),
+                            .padding(12.dp),
                     )
                 } else {
                     Text(
@@ -218,7 +225,7 @@ fun UpdateAvailableDialog(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             LinearProgressIndicator(
                                 progress = { (downloadState.progressPercent / 100f).coerceIn(0f, 1f) },
-                                color = headerAccent,
+                                color = Color.White,
                                 trackColor = Color.White.copy(alpha = 0.14f),
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -262,14 +269,16 @@ fun UpdateAvailableDialog(
                         onClick = if (isReady) onInstallApk else onDownloadHere,
                         enabled = !isDownloading,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = headerAccent,
-                            contentColor = ApertureColors.OnAccent,
+                            containerColor = Color.White,
+                            contentColor = Color.Black,
+                            disabledContainerColor = Color.White.copy(alpha = 0.75f),
+                            disabledContentColor = Color.Black,
                         ),
-                        shape = RoundedCornerShape(if (isExpressive) 50 else 12),
+                        shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
-                            .apertureFocusRing(shape = RoundedCornerShape(if (isExpressive) 50 else 12), borderWidth = 2.dp)
+                            .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
                             .testTag("update_download_here_button"),
                     ) {
                         Icon(
@@ -343,4 +352,166 @@ private fun formatApkSize(bytes: Long): String? {
     if (bytes <= 0L) return null
     val mb = bytes / (1024.0 * 1024.0)
     return String.format(Locale.US, "%.1f MB", mb)
+}
+
+private val INLINE_MD_REGEX = Regex(
+    """\*\*(.+?)\*\*|__(.+?)__|(?<!\*)\*([^*\n]+)\*(?!\*)|`([^`\n]+)`|\[([^\]]+)]\(([^)]+)\)""",
+)
+private val HEADING_REGEX = Regex("""^(#{1,6})\s+(.*)$""")
+private val BULLET_REGEX = Regex("""^\s*[-*+]\s+(.*)$""")
+private val RULE_REGEX = Regex("""^\s*([-*_])\1{2,}\s*$""")
+
+private fun parseInlineMarkdown(raw: String): AnnotatedString = buildAnnotatedString {
+    var cursor = 0
+    for (match in INLINE_MD_REGEX.findAll(raw)) {
+        if (match.range.first > cursor) {
+            append(raw.substring(cursor, match.range.first))
+        }
+        val bold = match.groupValues[1].ifEmpty { match.groupValues[2] }
+        val italic = match.groupValues[3]
+        val code = match.groupValues[4]
+        val linkText = match.groupValues[5]
+        when {
+            bold.isNotEmpty() -> {
+                val start = length
+                append(bold)
+                addStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = ApertureColors.TextPrimary), start, length)
+            }
+            italic.isNotEmpty() -> {
+                val start = length
+                append(italic)
+                addStyle(SpanStyle(fontStyle = FontStyle.Italic), start, length)
+            }
+            code.isNotEmpty() -> {
+                val start = length
+                append(code)
+                addStyle(
+                    SpanStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = ApertureColors.TextPrimary,
+                        background = Color.White.copy(alpha = 0.12f),
+                    ),
+                    start,
+                    length,
+                )
+            }
+            linkText.isNotEmpty() -> {
+                val start = length
+                append(linkText)
+                addStyle(SpanStyle(color = ApertureColors.AccentWhite, fontWeight = FontWeight.Medium), start, length)
+            }
+        }
+        cursor = match.range.last + 1
+    }
+    if (cursor < raw.length) {
+        append(raw.substring(cursor))
+    }
+}
+
+@Composable
+private fun ReleaseNotesMarkdown(
+    markdown: String,
+    modifier: Modifier = Modifier,
+) {
+    val lines = remember(markdown) {
+        markdown.replace("\r\n", "\n").lines()
+    }
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        lines.forEachIndexed { idx, rawLine ->
+            val trimmed = rawLine.trim()
+            if (trimmed.isEmpty()) {
+                if (idx in 1 until lines.lastIndex) {
+                    Spacer(Modifier.height(2.dp))
+                }
+                return@forEachIndexed
+            }
+
+            if (RULE_REGEX.matches(trimmed)) {
+                HorizontalDivider(
+                    color = ApertureColors.GlassBorderSubtle,
+                    modifier = Modifier.padding(vertical = 2.dp),
+                )
+                return@forEachIndexed
+            }
+
+            val headingMatch = HEADING_REGEX.matchEntire(trimmed)
+            if (headingMatch != null) {
+                val level = headingMatch.groupValues[1].length
+                val titleText = remember(headingMatch.groupValues[2]) {
+                    parseInlineMarkdown(headingMatch.groupValues[2].trim())
+                }
+                if (idx > 0) Spacer(Modifier.height(2.dp))
+                Text(
+                    text = titleText,
+                    style = if (level <= 2) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = ApertureColors.TextPrimary,
+                )
+                return@forEachIndexed
+            }
+
+            if (trimmed.startsWith(">")) {
+                val quoteText = remember(trimmed) {
+                    parseInlineMarkdown(trimmed.removePrefix(">").trim())
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Spacer(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(18.dp)
+                            .background(Color.White.copy(alpha = 0.35f), RoundedCornerShape(2.dp)),
+                    )
+                    Text(
+                        text = quoteText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ApertureColors.TextTertiary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                return@forEachIndexed
+            }
+
+            val bulletMatch = BULLET_REGEX.matchEntire(rawLine)
+            if (bulletMatch != null) {
+                val itemText = remember(bulletMatch.groupValues[1]) {
+                    parseInlineMarkdown(bulletMatch.groupValues[1].trim())
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ApertureColors.TextSecondary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = itemText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ApertureColors.TextSecondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                return@forEachIndexed
+            }
+
+            val bodyText = remember(trimmed) { parseInlineMarkdown(trimmed) }
+            Text(
+                text = bodyText,
+                style = MaterialTheme.typography.bodySmall,
+                color = ApertureColors.TextSecondary,
+            )
+        }
+    }
 }
