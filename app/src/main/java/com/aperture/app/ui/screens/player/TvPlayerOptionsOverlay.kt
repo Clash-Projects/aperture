@@ -501,14 +501,43 @@ private fun TvQualityPanelContent(
         )
         return
     }
-    options.forEachIndexed { idx, opt ->
-        TvGlowOptionRow(
-            title = opt.label,
-            subtitle = opt.sublabel.takeIf { it.isNotBlank() },
-            selected = opt.id == selectedOptionId,
-            focusRequester = if (idx == 0) firstFocusRequester else null,
-            onClick = { onSelectOption(opt) },
-        )
+    val distinctGroups = remember(options) {
+        options.mapNotNull { it.groupName.takeIf(String::isNotBlank) }.distinct()
+    }
+    if (distinctGroups.size > 1) {
+        var assignedFocus = false
+        options.filter { it.groupName.isBlank() }.forEach { opt ->
+            TvGlowOptionRow(
+                title = opt.label,
+                subtitle = opt.sublabel.takeIf { it.isNotBlank() },
+                selected = opt.id == selectedOptionId,
+                focusRequester = if (!assignedFocus) { assignedFocus = true; firstFocusRequester } else null,
+                onClick = { onSelectOption(opt) },
+            )
+        }
+        distinctGroups.forEach { group ->
+            val groupOpts = options.filter { it.groupName == group }
+            TvPanelSectionLabel("$group (${groupOpts.size})")
+            groupOpts.forEach { opt ->
+                TvGlowOptionRow(
+                    title = opt.label,
+                    subtitle = opt.sublabel.takeIf { it.isNotBlank() },
+                    selected = opt.id == selectedOptionId,
+                    focusRequester = if (!assignedFocus) { assignedFocus = true; firstFocusRequester } else null,
+                    onClick = { onSelectOption(opt) },
+                )
+            }
+        }
+    } else {
+        options.forEachIndexed { idx, opt ->
+            TvGlowOptionRow(
+                title = opt.label,
+                subtitle = opt.sublabel.takeIf { it.isNotBlank() },
+                selected = opt.id == selectedOptionId,
+                focusRequester = if (idx == 0) firstFocusRequester else null,
+                onClick = { onSelectOption(opt) },
+            )
+        }
     }
 }
 

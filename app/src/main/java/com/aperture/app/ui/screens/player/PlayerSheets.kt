@@ -48,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -119,6 +120,7 @@ data class QualityOption(
     val isAuto: Boolean,
     val streamIndex: Int,
     val abrMaxHeight: Int? = null,
+    val groupName: String = "",
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -439,13 +441,45 @@ fun QualitySheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             SheetHeaderRow(icon = Icons.Rounded.HighQuality, title = "Video Quality")
-            options.forEach { opt ->
-                SheetOptionRow(
-                    title = opt.label,
-                    subtitle = opt.sublabel.takeIf { it.isNotBlank() },
-                    selected = opt.id == selectedOptionId,
-                    onClick = { onSelectOption(opt) },
-                )
+            val distinctGroups = remember(options) {
+                options.mapNotNull { it.groupName.takeIf(String::isNotBlank) }.distinct()
+            }
+            if (distinctGroups.size > 1) {
+                options.filter { it.groupName.isBlank() }.forEach { opt ->
+                    SheetOptionRow(
+                        title = opt.label,
+                        subtitle = opt.sublabel.takeIf { it.isNotBlank() },
+                        selected = opt.id == selectedOptionId,
+                        onClick = { onSelectOption(opt) },
+                    )
+                }
+                distinctGroups.forEach { group ->
+                    val groupOpts = options.filter { it.groupName == group }
+                    Text(
+                        text = "$group (${groupOpts.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ApertureColors.TextSecondary,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    groupOpts.forEach { opt ->
+                        SheetOptionRow(
+                            title = opt.label,
+                            subtitle = opt.sublabel.takeIf { it.isNotBlank() },
+                            selected = opt.id == selectedOptionId,
+                            onClick = { onSelectOption(opt) },
+                        )
+                    }
+                }
+            } else {
+                options.forEach { opt ->
+                    SheetOptionRow(
+                        title = opt.label,
+                        subtitle = opt.sublabel.takeIf { it.isNotBlank() },
+                        selected = opt.id == selectedOptionId,
+                        onClick = { onSelectOption(opt) },
+                    )
+                }
             }
             Spacer(Modifier.height(20.dp))
         }

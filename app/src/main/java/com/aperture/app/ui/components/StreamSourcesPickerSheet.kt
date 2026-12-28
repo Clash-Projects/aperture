@@ -16,15 +16,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -36,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,11 +59,18 @@ import com.aperture.app.domain.model.ProviderResolutionResult
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.ui.theme.ApertureColors
 
+private data class AddonStreamGroup(
+    val groupKey: String,
+    val providerId: String,
+    val providerName: String,
+    val streams: List<StreamSource>,
+)
+
 /**
- * In-app themed bottom sheet listing every actual playable stream across addons.
- * Features a top "Remember this for me" toggle so next time the user presses Play
- * on that exact movie, series, or anime it launches the chosen stream automatically
- * (while still letting them pick any other stream via Sources).
+ * In-app themed bottom sheet listing playable streams grouped by addon/provider.
+ * Features quick addon filter chips when multiple addons respond, collapsible
+ * addon sections, and a top "Remember this for me" toggle so next time the user
+ * presses Play on that exact title it launches their chosen stream automatically.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,12 +86,34 @@ fun StreamSourcesPickerSheet(
 ) {
     val isTv = LocalIsTv.current
     var rememberChoice by remember { mutableStateOf(hasRememberedChoice) }
-    val allEntries = remember(results) {
-        results.flatMap { res ->
-            res.streams.map { stream ->
-                Triple(res.providerId, res.providerName, stream)
+    var selectedGroupKey by remember { mutableStateOf<String?>(null) }
+    val collapsedGroups = remember { mutableStateMapOf<String, Boolean>() }
+
+    val groupedEntries = remember(results) {
+        val buckets = LinkedHashMap<String, Triple<String, String, MutableList<StreamSource>>>()
+        for (res in results) {
+            if (res.streams.isEmpty()) continue
+            val displayName = res.providerName.ifBlank { res.providerId.ifBlank { "Addon" } }
+            val key = res.providerId.ifBlank { displayName }
+            val bucket = buckets.getOrPut(key) {
+                Triple(res.providerId, displayName, mutableListOf())
             }
+            bucket.third.addAll(res.streams)
         }
+        buckets.entries.map { (key, triple) ->
+            AddonStreamGroup(
+                groupKey = key,
+                providerId = triple.first,
+                providerName = triple.second,
+                streams = triple.third,
+            )
+        }
+    }
+
+    val totalStreams = remember(groupedEntries) { groupedEntries.sumOf { it.streams.size } }
+    val activeFilterKey = selectedGroupKey?.takeIf { key -> groupedEntries.any { it.groupKey == key } }
+    val visibleGroups = remember(groupedEntries, activeFilterKey) {
+        if (activeFilterKey == null) groupedEntries else groupedEntries.filter { it.groupKey == activeFilterKey }
     }
 
     ModalBottomSheet(
@@ -112,9 +149,17 @@ fun StreamSourcesPickerSheet(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (subtitle.isNotBlank()) {
+                    val combinedSubtitle = buildList {
+                        if (subtitle.isNotBlank()) add(subtitle)
+                        if (groupedEntries.isNotEmpty()) {
+                            val addonLabel = if (groupedEntries.size == 1) "1 addon" else "${groupedEntries.size} addons"
+                            val streamLabel = if (totalStreams == 1) "1 stream" else "$totalStreams streams"
+                            add("$streamLabel · $addonLabel")
+                        }
+                    }.joinToString(" • ")
+                    if (combinedSubtitle.isNotBlank()) {
                         Text(
-                            text = subtitle,
+                            text = combinedSubtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = ApertureColors.TextSecondary,
                             maxLines = 1,
@@ -193,8 +238,69 @@ fun StreamSourcesPickerSheet(
                 }
             }
 
+            if (groupedEntries.size > 1) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    item(key = "filter_all") {
+                        FilterChip(
+                            selected = activeFilterKey == null,
+                            onClick = { selectedGroupKey = null },
+                            label = { Text("All ($totalStreams)", maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color.White.copy(alpha = 0.20f),
+                                selectedLabelColor = Color.White,
+                                containerColor = Color.White.copy(alpha = 0.06f),
+                                labelColor = ApertureColors.TextSecondary,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = activeFilterKey == null,
+                                borderColor = Color.White.copy(alpha = 0.14f),
+                                selectedBorderColor = Color.White.copy(alpha = 0.36f),
+                            ),
+                            modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(8.dp)),
+                        )
+                    }
+                    items(
+                        items = groupedEntries,
+                        key = { "chip_${it.groupKey}" },
+                    ) { group ->
+                        val selected = activeFilterKey == group.groupKey
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                selectedGroupKey = if (selected) null else group.groupKey
+                                collapsedGroups[group.groupKey] = false
+                            },
+                            label = {
+                                Text(
+                                    text = "${group.providerName} (${group.streams.size})",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color.White.copy(alpha = 0.20f),
+                                selectedLabelColor = Color.White,
+                                containerColor = Color.White.copy(alpha = 0.06f),
+                                labelColor = ApertureColors.TextSecondary,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = Color.White.copy(alpha = 0.14f),
+                                selectedBorderColor = Color.White.copy(alpha = 0.36f),
+                            ),
+                            modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(8.dp)),
+                        )
+                    }
+                }
+            }
+
             when {
-                isLoading && allEntries.isEmpty() -> {
+                isLoading && groupedEntries.isEmpty() -> {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -215,7 +321,7 @@ fun StreamSourcesPickerSheet(
                     }
                 }
 
-                allEntries.isEmpty() -> {
+                groupedEntries.isEmpty() -> {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -236,74 +342,163 @@ fun StreamSourcesPickerSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 340.dp),
+                            .heightIn(max = 380.dp),
                     ) {
-                        items(
-                            items = allEntries,
-                            key = { (provId, _, st) -> "${provId}_${st.id}_${st.url}" },
-                        ) { (provId, provName, stream) ->
-                            val rowShape = RoundedCornerShape(16.dp)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .apertureFocusRing(shape = rowShape)
-                                    .clip(rowShape)
-                                    .background(Color.White.copy(alpha = 0.06f))
-                                    .clickable {
-                                        onSelectStream(provId, provName, stream, rememberChoice)
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                // Quality badge
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (stream.resolution >= 2160) Color(0xFF38BDF8).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.14f),
+                        visibleGroups.forEachIndexed { groupIdx, group ->
+                            val isCollapsed = activeFilterKey == null && (collapsedGroups[group.groupKey] == true)
+                            item(key = "header_${group.groupKey}") {
+                                val headerShape = RoundedCornerShape(12.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = if (groupIdx > 0) 6.dp else 0.dp)
+                                        .apertureFocusRing(shape = headerShape)
+                                        .clip(headerShape)
+                                        .background(Color.White.copy(alpha = 0.09f))
+                                        .clickable(enabled = activeFilterKey == null) {
+                                            collapsedGroups[group.groupKey] = !isCollapsed
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Text(
-                                        text = when {
-                                            stream.resolution >= 2160 -> "4K"
-                                            stream.resolution >= 1080 -> "1080p"
-                                            stream.resolution >= 720 -> "720p"
-                                            stream.resolution > 0 -> "${stream.resolution}p"
-                                            else -> "HD"
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (stream.resolution >= 2160) Color(0xFF7DD3FC) else Color.White,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Extension,
+                                            contentDescription = null,
+                                            tint = Color.White.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = group.providerName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = Color.White.copy(alpha = 0.14f),
+                                        ) {
+                                            Text(
+                                                text = if (group.streams.size == 1) "1 stream" else "${group.streams.size} streams",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = Color.White.copy(alpha = 0.9f),
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                        if (activeFilterKey == null) {
+                                            Icon(
+                                                imageVector = if (isCollapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                                                contentDescription = if (isCollapsed) "Expand" else "Collapse",
+                                                tint = ApertureColors.TextSecondary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
                                 }
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            }
+
+                            if (!isCollapsed) {
+                                itemsIndexed(
+                                    items = group.streams,
+                                    key = { idx, st -> "stream_${group.groupKey}_${st.id}_$idx" },
+                                ) { _, stream ->
+                                    val rowShape = RoundedCornerShape(16.dp)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 6.dp)
+                                            .apertureFocusRing(shape = rowShape)
+                                            .clip(rowShape)
+                                            .background(Color.White.copy(alpha = 0.05f))
+                                            .clickable {
+                                                onSelectStream(group.providerId, group.providerName, stream, rememberChoice)
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (stream.resolution >= 2160) Color(0xFF38BDF8).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.14f),
+                                        ) {
+                                            Text(
+                                                text = when {
+                                                    stream.resolution >= 2160 -> "4K"
+                                                    stream.resolution >= 1080 -> "1080p"
+                                                    stream.resolution >= 720 -> "720p"
+                                                    stream.resolution > 0 -> "${stream.resolution}p"
+                                                    else -> "HD"
+                                                },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (stream.resolution >= 2160) Color(0xFF7DD3FC) else Color.White,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = stream.qualityLabel.ifBlank { stream.label.ifBlank { group.providerName } },
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            val meta = listOf(
+                                                stream.format,
+                                                stream.audioLang.uppercase().takeIf { it.isNotBlank() }.orEmpty(),
+                                                stream.codec.takeIf { it.isNotBlank() }.orEmpty(),
+                                            ).filter { it.isNotBlank() }.joinToString(" · ")
+                                            if (meta.isNotBlank()) {
+                                                Text(
+                                                    text = meta,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ApertureColors.TextTertiary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayArrow,
+                                            contentDescription = "Play stream",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (isLoading) {
+                            item(key = "still_loading") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    ApertureLoadingIndicator(size = 18.dp, color = Color.White, strokeWidth = 2.dp)
                                     Text(
-                                        text = stream.qualityLabel.ifBlank { stream.label.ifBlank { provName } },
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    val meta = listOf(
-                                        provName,
-                                        stream.format,
-                                        stream.audioLang.uppercase().takeIf { it.isNotBlank() }.orEmpty(),
-                                        stream.codec.takeIf { it.isNotBlank() }.orEmpty(),
-                                    ).filter { it.isNotBlank() }.joinToString(" · ")
-                                    Text(
-                                        text = meta,
+                                        text = "  Checking more addons…",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = ApertureColors.TextTertiary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        color = ApertureColors.TextSecondary,
                                     )
                                 }
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = "Play stream",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(22.dp),
-                                )
                             }
                         }
                     }

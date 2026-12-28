@@ -1236,6 +1236,7 @@ fun PlayerScreen(
                         sublabel = sub,
                         isAuto = false,
                         streamIndex = idx,
+                        groupName = stream.providerName.ifBlank { "Streams" },
                     )
                 )
             }
