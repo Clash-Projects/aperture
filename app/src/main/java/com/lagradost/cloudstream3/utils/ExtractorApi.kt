@@ -85,9 +85,48 @@ fun getAndUnpack(string: String): String {
     return JsUnpacker(packedText).unpack() ?: string
 }
 
-suspend fun unshortenLinkSafe(url: String): String = url
+suspend fun unshortenLinkSafe(url: String): String = try {
+    if (ShortLink.isShortLink(url)) ShortLink.unshorten(url) else url
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    logError(e)
+    url
+}
 
 fun httpsify(url: String): String = if (url.startsWith("//")) "https:$url" else url
+
+val schemaStripRegex = Regex("""^(https?:)?//(www\.)?""", RegexOption.IGNORE_CASE)
+
+suspend fun getPostForm(requestUrl: String, html: String): String? {
+    val document = org.jsoup.Jsoup.parse(html)
+    val inputs = document.select("Form > input")
+    if (inputs.size < 4) return null
+    var op: String? = null
+    var id: String? = null
+    var mode: String? = null
+    var hash: String? = null
+    for (input in inputs) {
+        val value = input.attr("value")
+        when (input.attr("name")) {
+            "op" -> op = value
+            "id" -> id = value
+            "mode" -> mode = value
+            "hash" -> hash = value
+        }
+    }
+    if (op == null || id == null || mode == null || hash == null) return null
+    kotlinx.coroutines.delay(5000)
+    return com.lagradost.cloudstream3.app.post(
+        requestUrl,
+        headers = mapOf(
+            "content-type" to "application/x-www-form-urlencoded",
+            "referer" to requestUrl,
+            "user-agent" to com.lagradost.cloudstream3.USER_AGENT,
+        ),
+        data = mapOf("op" to op, "id" to id, "mode" to mode, "hash" to hash),
+    ).text
+}
 
 fun ExtractorApi.fixUrl(url: String): String {
     if (url.startsWith("http") || url.startsWith("{\"")) return url
@@ -96,8 +135,6 @@ fun ExtractorApi.fixUrl(url: String): String {
     val base = mainUrl.trimEnd('/')
     return if (url.startsWith('/')) "$base$url" else "$base/$url"
 }
-
-private val schemaStripRegex = Regex("""^(https?:)?//(www\.)?""", RegexOption.IGNORE_CASE)
 
 suspend fun loadExtractor(
     url: String,
@@ -117,6 +154,21 @@ suspend fun loadExtractor(
         val extractor = candidates[index]
         val host = extractor.mainUrl.lowercase(Locale.ROOT).replace(schemaStripRegex, "").trimEnd('/')
         if (host.isNotEmpty() && compareUrl.startsWith(host)) {
+            try {
+                extractor.getUrl(cleanUrl, referer, subtitleCallback, callback)
+                return true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                logError(e)
+            }
+        }
+    }
+
+    // Mirror-domain fuzzy fallback matching official extractor dispatch behavior.
+    for (index in candidates.lastIndex downTo 0) {
+        val extractor = candidates[index]
+        if (extractor.mainUrl.isNotBlank() && Levenshtein.partialRatio(extractor.mainUrl, cleanUrl) > 80) {
             try {
                 extractor.getUrl(cleanUrl, referer, subtitleCallback, callback)
                 return true
