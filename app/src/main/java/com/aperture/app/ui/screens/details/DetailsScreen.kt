@@ -995,17 +995,14 @@ private fun formatEpisodeDurationLabel(minutes: Int): String? {
     return if (hrs > 0) "${hrs}h ${rem}m" else "${minutes}m"
 }
 
+private val EPISODE_DISPLAY_DATE_FORMATTER: java.time.format.DateTimeFormatter =
+    java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+
 private fun formatEpisodeDateLabel(raw: String): String? {
     val clean = raw.trim().take(10)
     if (clean.isBlank()) return null
     return runCatching {
-        val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-        val date = parser.parse(clean) ?: return@runCatching clean
-        SimpleDateFormat("MMM d, yyyy", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }.format(date)
+        java.time.LocalDate.parse(clean).format(EPISODE_DISPLAY_DATE_FORMATTER)
     }.getOrDefault(clean)
 }
 

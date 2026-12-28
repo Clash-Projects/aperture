@@ -792,7 +792,10 @@ internal class LoadedCloudStreamPlugin(
     private fun Episode.toNativeEpisode(language: String = ""): NativeEpisode {
         val dateStr = date?.takeIf { it > 0L }?.let { ms ->
             runCatching {
-                java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(ms))
+                java.time.Instant.ofEpochMilli(ms)
+                    .atZone(java.time.ZoneOffset.UTC)
+                    .toLocalDate()
+                    .toString()
             }.getOrDefault("")
         }.orEmpty()
         return NativeEpisode(
