@@ -2053,6 +2053,7 @@ fun PlayerScreen(
                             sleepTimerOption != SleepTimerOption.OFF,
                         activeOptionTab = activeTvOptionTab,
                         episodesPanelOpen = showEpisodesPanel,
+                        skipSegments = effectiveSkipSegments,
                         playPauseFocusRequester = playPauseFocusRequester,
                         seekBarFocusRequester = tvSeekBarFocusRequester,
                         subtitleFocusRequester = tvSubtitleFocusRequester,

@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -22,7 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -58,7 +59,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,15 +74,20 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -91,9 +100,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import android.view.KeyEvent as AndroidKeyEvent
-import java.text.SimpleDateFormat
-import java.util.Date
+import com.aperture.app.domain.model.SkipSegment
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
+import kotlinx.coroutines.delay
 
 enum class TvPlayerOptionTab {
     SUBTITLES,
@@ -116,6 +129,24 @@ fun tvSmoothVerticalScrim(fromTop: Boolean, maxAlpha: Float = 0.84f): Brush {
     return Brush.verticalGradient(colorStops = colorStops)
 }
 
+private val TV_CLOCK_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+
+private fun formatTvScrubDelta(deltaMs: Long): String {
+    if (deltaMs == 0L) return ""
+    val sign = if (deltaMs > 0L) "+" else "−"
+    val totalSec = abs(deltaMs) / 1000L
+    val h = totalSec / 3600L
+    val m = (totalSec % 3600L) / 60L
+    val s = totalSec % 60L
+    return when {
+        h > 0L -> "$sign${h}h ${m}m"
+        m > 0L && s > 0L -> "$sign${m}m ${s}s"
+        m > 0L -> "$sign${m}m"
+        else -> "$sign${s}s"
+    }
+}
+
 /**
  * Metadata-only TV top header — intentionally contains zero interactive buttons.
  */
@@ -134,8 +165,10 @@ fun TvPlayerTopHeader(
         } else {
             val safeSpeed = playbackSpeed.coerceAtLeast(0.25f)
             val wallRemaining = (remainingMs / safeSpeed).toLong()
-            val fmt = SimpleDateFormat("h:mm a", Locale.getDefault())
-            "Ends at ${fmt.format(Date(System.currentTimeMillis() + wallRemaining))}"
+            val formatted = Instant.ofEpochMilli(System.currentTimeMillis() + wallRemaining)
+                .atZone(ZoneId.systemDefault())
+                .format(TV_CLOCK_FORMATTER)
+            "Ends at $formatted"
         }
     }
 
@@ -371,6 +404,7 @@ fun TvPlayerBottomDock(
     playbackModified: Boolean,
     activeOptionTab: TvPlayerOptionTab?,
     episodesPanelOpen: Boolean,
+    skipSegments: List<SkipSegment> = emptyList(),
     playPauseFocusRequester: FocusRequester,
     seekBarFocusRequester: FocusRequester,
     subtitleFocusRequester: FocusRequester,
@@ -391,6 +425,24 @@ fun TvPlayerBottomDock(
     var focusedAbovePreview by remember { mutableStateOf<Pair<String, String>?>(null) }
     var focusedBelowPreview by remember { mutableStateOf<Pair<String, String>?>(null) }
     var seekFocused by remember { mutableStateOf(false) }
+    var scrubOriginMs by remember { mutableLongStateOf(-1L) }
+    var activeScrubMultiplier by remember { mutableIntStateOf(1) }
+    var scrubDeltaToken by remember { mutableIntStateOf(0) }
+    var trackWidthPx by remember { mutableIntStateOf(0) }
+    var bubbleWidthPx by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(scrubDeltaToken, seekFocused) {
+        if (!seekFocused) {
+            scrubOriginMs = -1L
+            activeScrubMultiplier = 1
+        } else if (scrubDeltaToken > 0) {
+            delay(1400L)
+            scrubOriginMs = -1L
+            activeScrubMultiplier = 1
+        }
+    }
+
+    val scrubDeltaMs = if (scrubOriginMs >= 0L && durationMs > 0L) displayPosMs - scrubOriginMs else 0L
 
     val bufFraction = if (durationMs > 0L) (bufferedPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
     val posFraction = if (durationMs > 0L) (displayPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
@@ -404,17 +456,17 @@ fun TvPlayerBottomDock(
     val thirdBottomIcon = if (isSeries) Icons.AutoMirrored.Rounded.PlaylistPlay else Icons.Rounded.AspectRatio
 
     val trackHeight by animateDpAsState(
-        targetValue = if (seekFocused || isScrubbing) 6.dp else 3.dp,
+        targetValue = if (seekFocused || isScrubbing) 8.dp else 4.dp,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "tv_seek_track_height",
     )
     val thumbSize by animateDpAsState(
-        targetValue = if (seekFocused || isScrubbing) 16.dp else 10.dp,
+        targetValue = if (seekFocused || isScrubbing) 18.dp else 10.dp,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
         label = "tv_seek_thumb_size",
     )
     val thumbGlowAlpha by animateFloatAsState(
-        targetValue = if (seekFocused || isScrubbing) 0.45f else 0f,
+        targetValue = if (seekFocused || isScrubbing) 0.52f else 0f,
         animationSpec = tween(150),
         label = "tv_seek_thumb_glow",
     )
@@ -641,13 +693,13 @@ fun TvPlayerBottomDock(
             }
         }
 
-        // Seek bar (no outline — soft glowing thumb when focused)
+        // Seek bar (single Canvas with skip-segment ticks, measured preview bubble, and glowing thumb)
         if (isLive && durationMs <= 0L) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(22.dp),
+                    .height(26.dp),
             ) {
                 Box(
                     modifier = Modifier
@@ -658,11 +710,13 @@ fun TvPlayerBottomDock(
                 )
             }
         } else {
+            val density = LocalDensity.current
             Box(
                 contentAlignment = Alignment.CenterStart,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(22.dp)
+                    .height(26.dp)
+                    .onSizeChanged { trackWidthPx = it.width }
                     .focusRequester(seekBarFocusRequester)
                     .focusProperties {
                         up = playPauseFocusRequester
@@ -670,7 +724,12 @@ fun TvPlayerBottomDock(
                     }
                     .onFocusChanged {
                         seekFocused = it.isFocused
-                        if (it.isFocused) onUserInteraction()
+                        if (it.isFocused) {
+                            onUserInteraction()
+                        } else {
+                            scrubOriginMs = -1L
+                            activeScrubMultiplier = 1
+                        }
                     }
                     .focusable()
                     .onPreviewKeyEvent { ev ->
@@ -681,6 +740,7 @@ fun TvPlayerBottomDock(
                             code == AndroidKeyEvent.KEYCODE_ENTER ||
                             code == AndroidKeyEvent.KEYCODE_NUMPAD_ENTER
                         if (ev.type == KeyEventType.KeyUp) {
+                            if (isHorizontal) activeScrubMultiplier = 1
                             return@onPreviewKeyEvent isHorizontal || isConfirm
                         }
                         if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -688,12 +748,15 @@ fun TvPlayerBottomDock(
                             isHorizontal -> {
                                 val repeat = ev.nativeKeyEvent.repeatCount
                                 val mult = when {
-                                    repeat >= 12 -> 4L
-                                    repeat >= 5 -> 2L
-                                    else -> 1L
+                                    repeat >= 12 -> 4
+                                    repeat >= 5 -> 2
+                                    else -> 1
                                 }
+                                if (scrubOriginMs < 0L) scrubOriginMs = displayPosMs
+                                activeScrubMultiplier = mult
+                                scrubDeltaToken += 1
                                 val dir = if (code == AndroidKeyEvent.KEYCODE_DPAD_LEFT) -1L else 1L
-                                onSeekBy(dir * seekStepMs * mult)
+                                onSeekBy(dir * seekStepMs * mult.toLong())
                                 true
                             }
                             isConfirm -> {
@@ -708,99 +771,165 @@ fun TvPlayerBottomDock(
                     }
                     .testTag("player_seek_slider"),
             ) {
-                // Floating scrub time preview lifted cleanly above the Play/Pause + timestamp row (zero overlap!)
-                if ((seekFocused || isScrubbing) && durationMs > 0L) {
-                    androidx.compose.foundation.layout.BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .offset(y = (-46).dp),
+                // Floating scrub preview bubble positioned with exact measured width above Play/Pause row
+                val showBubble = (seekFocused || isScrubbing) && durationMs > 0L
+                val thumbPx = with(density) { thumbSize.toPx() }
+                val thumbCenterX = ((trackWidthPx - thumbPx).coerceAtLeast(0f) * posFraction) + (thumbPx / 2f)
+                val maxBubbleX = (trackWidthPx - bubbleWidthPx).coerceAtLeast(0)
+                val bubbleX = (thumbCenterX - bubbleWidthPx / 2f).toInt().coerceIn(0, maxBubbleX)
+
+                AnimatedVisibility(
+                    visible = showBubble,
+                    enter = fadeIn(tween(130)) + scaleIn(initialScale = 0.92f),
+                    exit = fadeOut(tween(110)) + scaleOut(targetScale = 0.92f),
+                    modifier = Modifier
+                        .zIndex(4f)
+                        .offset { IntOffset(x = bubbleX, y = with(density) { (-50).dp.roundToPx() }) },
+                ) {
+                    val deltaText = remember(scrubDeltaMs) { formatTvScrubDelta(scrubDeltaMs) }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.onSizeChanged { bubbleWidthPx = it.width },
                     ) {
-                        val density = androidx.compose.ui.platform.LocalDensity.current
-                        val maxW = with(density) { maxWidth.toPx() }
-                        val thumbPx = with(density) { thumbSize.toPx() }
-                        val pillApproxPx = with(density) { 86.dp.toPx() }
-                        val thumbCenterX = ((maxW - thumbPx).coerceAtLeast(0f) * posFraction) + (thumbPx / 2f)
-                        val maxX = (maxW - pillApproxPx).coerceAtLeast(0f)
-                        val bubbleX = (thumbCenterX - pillApproxPx / 2f)
-                            .coerceIn(0f, maxX)
-                            .toInt()
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
-                                .offset { IntOffset(x = bubbleX, y = 0) }
                                 .clip(RoundedCornerShape(50))
-                                .background(Color.White.copy(alpha = 0.96f))
-                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                                .background(Color.White.copy(alpha = 0.97f))
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
                         ) {
                             Text(
                                 text = "‹ ${formatPlayerTime(displayPosMs)} ›",
-                                style = MaterialTheme.typography.labelSmall.copy(
+                                style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Bold,
                                     fontFeatureSettings = "tnum",
                                 ),
                                 color = Color(0xFF0C0D10),
                                 maxLines = 1,
                             )
+                            if (deltaText.isNotEmpty()) {
+                                Text(
+                                    text = deltaText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = Color(0xFF454A54),
+                                    maxLines = 1,
+                                )
+                            }
+                            if (activeScrubMultiplier > 1) {
+                                Text(
+                                    text = "${activeScrubMultiplier}×",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                    ),
+                                    color = Color(0xFFD32F2F),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        // Crisp downward pointer caret
+                        Canvas(modifier = Modifier.size(width = 10.dp, height = 5.dp)) {
+                            val caret = Path().apply {
+                                moveTo(0f, 0f)
+                                lineTo(size.width, 0f)
+                                lineTo(size.width / 2f, size.height)
+                                close()
+                            }
+                            drawPath(caret, color = Color.White.copy(alpha = 0.97f))
                         }
                     }
                 }
 
-                // Track container
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(trackHeight)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = if (seekFocused) 0.28f else 0.20f)),
-                ) {
-                    // Buffered progress
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(bufFraction)
-                            .fillMaxHeight()
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.36f)),
-                    )
-                    // Played progress
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(posFraction)
-                            .fillMaxHeight()
-                            .clip(CircleShape)
-                            .background(if (isLive) Color(0xFFE53935) else Color.White),
-                    )
-                }
+                // Single-pass Canvas for track, skip-segment markers, buffer, played fill, and glowing thumb
+                val trackBgColor = Color.White.copy(alpha = if (seekFocused) 0.30f else 0.20f)
+                val bufferColor = Color.White.copy(alpha = if (seekFocused) 0.44f else 0.34f)
+                val playedColor = if (isLive) Color(0xFFE53935) else Color.White
+                val glowColor = if (isLive) Color(0xFFFF5252) else Color.White
 
-                // Glowing thumb (drawn via layout percentage)
-                androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val thumbOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
-                        ((maxWidth.toPx() - thumbSize.toPx()).coerceAtLeast(0f) * posFraction).toInt()
-                    }
-                    Box(
-                        modifier = Modifier
-                            .offset { IntOffset(x = thumbOffsetPx, y = 0) }
-                            .size(thumbSize)
-                            .drawBehind {
-                                if (thumbGlowAlpha > 0.01f) {
-                                    val r = this.size.maxDimension * 1.4f
-                                    val glow = if (isLive) Color(0xFFFF5252) else Color.White
-                                    drawCircle(
-                                        brush = Brush.radialGradient(
-                                            0.0f to glow.copy(alpha = thumbGlowAlpha),
-                                            0.5f to glow.copy(alpha = thumbGlowAlpha * 0.4f),
-                                            1.0f to glow.copy(alpha = 0f),
-                                            center = center,
-                                            radius = r,
-                                        ),
-                                        radius = r,
-                                        center = center,
-                                    )
-                                }
-                            }
-                            .clip(CircleShape)
-                            .background(Color.White),
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cy = size.height / 2f
+                    val th = trackHeight.toPx()
+                    val radius = th / 2f
+                    val corner = CornerRadius(radius, radius)
+                    val trackTop = cy - radius
+                    val w = size.width
+
+                    // 1. Track background
+                    drawRoundRect(
+                        color = trackBgColor,
+                        topLeft = Offset(0f, trackTop),
+                        size = Size(w, th),
+                        cornerRadius = corner,
                     )
+
+                    // 2. Buffered range
+                    if (bufFraction > 0f) {
+                        drawRoundRect(
+                            color = bufferColor,
+                            topLeft = Offset(0f, trackTop),
+                            size = Size(w * bufFraction, th),
+                            cornerRadius = corner,
+                        )
+                    }
+
+                    // 3. Skip segment markers (intro / recap / outro)
+                    if (durationMs > 0L && skipSegments.isNotEmpty()) {
+                        val durF = durationMs.toFloat()
+                        for (seg in skipSegments) {
+                            val sFrac = (seg.startMs.toFloat() / durF).coerceIn(0f, 1f)
+                            val eFrac = (seg.endMs.toFloat() / durF).coerceIn(sFrac, 1f)
+                            val segStart = w * sFrac
+                            val segWidth = ((w * eFrac) - segStart).coerceAtLeast(3.dp.toPx())
+                            val segColor = when {
+                                seg.type.name.contains("OUTRO", ignoreCase = true) ||
+                                    seg.type.name.contains("CREDIT", ignoreCase = true) -> Color(0xFF80DEEA)
+                                else -> Color(0xFFFFD54F)
+                            }.copy(alpha = if (seekFocused) 0.92f else 0.70f)
+                            drawRoundRect(
+                                color = segColor,
+                                topLeft = Offset(segStart, trackTop),
+                                size = Size(segWidth.coerceAtMost(w - segStart), th),
+                                cornerRadius = corner,
+                            )
+                        }
+                    }
+
+                    // 4. Played progress
+                    if (posFraction > 0f) {
+                        drawRoundRect(
+                            color = playedColor,
+                            topLeft = Offset(0f, trackTop),
+                            size = Size(w * posFraction, th),
+                            cornerRadius = corner,
+                        )
+                    }
+
+                    // 5. Glowing thumb
+                    val tSize = thumbSize.toPx()
+                    val tRadius = tSize / 2f
+                    val tCenterX = ((w - tSize).coerceAtLeast(0f) * posFraction) + tRadius
+                    val tCenter = Offset(tCenterX, cy)
+                    if (thumbGlowAlpha > 0.01f) {
+                        val glowR = tSize * 1.45f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                0.0f to glowColor.copy(alpha = thumbGlowAlpha),
+                                0.48f to glowColor.copy(alpha = thumbGlowAlpha * 0.38f),
+                                1.0f to glowColor.copy(alpha = 0f),
+                                center = tCenter,
+                                radius = glowR,
+                            ),
+                            radius = glowR,
+                            center = tCenter,
+                        )
+                    }
+                    drawCircle(color = Color.White, radius = tRadius, center = tCenter)
+                    if (seekFocused || isScrubbing) {
+                        drawCircle(color = Color(0xFF0C0D10), radius = tRadius * 0.32f, center = tCenter)
+                    }
                 }
             }
         }
@@ -907,9 +1036,13 @@ fun TvPlayerBottomDock(
             }
 
             Text(
-                text = "OK for options  ·  Back to exit",
+                text = if (seekFocused) {
+                    "◄ ► Scrub (hold 2×/4×)  ·  OK Play/Pause  ·  Back to exit"
+                } else {
+                    "OK for options  ·  Back to exit"
+                },
                 style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.48f),
+                color = Color.White.copy(alpha = if (seekFocused) 0.72f else 0.48f),
                 maxLines = 1,
             )
         }
