@@ -1998,7 +1998,7 @@ class AddonRepository @Inject constructor(
     suspend fun readSavedProviderContent(addonId: String, providerId: String): String? =
         scriptStore.readScript(addonId, providerId)
 
-    private fun testIptvM3uAddon(
+    private suspend fun testIptvM3uAddon(
         addon: InstalledAddon,
         displayName: String,
         caps: List<String>,
@@ -2022,9 +2022,13 @@ class AddonRepository @Inject constructor(
         }
         val effectiveText = playlistText.ifBlank {
             val provId = manifest.resolvedProviders.firstOrNull()?.id.orEmpty()
-            runCatching {
-                kotlinx.coroutines.runBlocking { scriptStore.readScript(manifest.id, provId).orEmpty() }
-            }.getOrDefault("")
+            try {
+                scriptStore.readScript(manifest.id, provId).orEmpty()
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                ""
+            }
         }
         val entries = M3uPlaylistParser.parseEntries(effectiveText, sourceUrl)
         val latencyMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(1L)
@@ -2047,7 +2051,7 @@ class AddonRepository @Inject constructor(
         )
     }
 
-    private fun testProviderRepoAddon(
+    private suspend fun testProviderRepoAddon(
         addon: InstalledAddon,
         displayName: String,
         caps: List<String>,
@@ -2084,15 +2088,13 @@ class AddonRepository @Inject constructor(
                     nativeExtensionManager.hasExecutableExtension(manifest.id, it.id)
             }
             if (nativeTarget != null) {
-                val testRes = kotlinx.coroutines.runBlocking {
-                    nativeExtensionManager.testExtension(
-                        addonId = manifest.id,
-                        providerId = nativeTarget.id,
-                        isPingOnly = mode == AddonTestMode.PING,
-                        isFull = mode == AddonTestMode.FULL,
-                        query = cleanQuery,
-                    )
-                }
+                val testRes = nativeExtensionManager.testExtension(
+                    addonId = manifest.id,
+                    providerId = nativeTarget.id,
+                    isPingOnly = mode == AddonTestMode.PING,
+                    isFull = mode == AddonTestMode.FULL,
+                    query = cleanQuery,
+                )
                 testRes.onSuccess { msg ->
                     messages.add(msg)
                 }.onFailure { err ->
