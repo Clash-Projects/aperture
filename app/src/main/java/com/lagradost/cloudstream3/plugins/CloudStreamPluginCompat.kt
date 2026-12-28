@@ -55,18 +55,28 @@ object ExtensionRuntimeContextHolder {
     fun <T> withLoadingSink(
         sink: PluginRegistrationSink,
         context: Context? = null,
+        networkClient: ExtensionNetworkClient? = null,
         block: () -> T,
     ): T {
         val prevSink = currentSinkTL.get()
         val prevCtx = currentContextTL.get()
+        val prevNet = currentNetworkTL.get()
         currentSinkTL.set(sink)
         if (context != null) currentContextTL.set(context)
+        if (networkClient != null) currentNetworkTL.set(networkClient)
         return try {
             block()
         } finally {
             currentSinkTL.set(prevSink)
             currentContextTL.set(prevCtx)
+            currentNetworkTL.set(prevNet)
         }
+    }
+
+    fun captureCurrentCoroutineContext(): CoroutineContext {
+        val net = currentNetworkTL.get() ?: return kotlin.coroutines.EmptyCoroutineContext
+        val sink = currentSinkTL.get() ?: return kotlin.coroutines.EmptyCoroutineContext
+        return ExtensionThreadElement(net, sink, currentContextTL.get())
     }
 
     fun asCoroutineContext(

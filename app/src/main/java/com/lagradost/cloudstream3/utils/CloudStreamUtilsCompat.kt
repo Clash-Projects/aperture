@@ -312,22 +312,25 @@ fun extractHostname(url: String): String =
 fun shortLinkFixer(url: String): String = url.trim()
 
 object Coroutines {
+    private fun ioCtx() = Dispatchers.IO + com.lagradost.cloudstream3.plugins.ExtensionRuntimeContextHolder.captureCurrentCoroutineContext()
+    private fun mainCtx() = Dispatchers.Main + com.lagradost.cloudstream3.plugins.ExtensionRuntimeContextHolder.captureCurrentCoroutineContext()
+
     fun <T> T.main(work: suspend (T) -> Unit): Job {
         val value = this
-        return CoroutineScope(Dispatchers.Main).launchSafe { work(value) }
+        return CoroutineScope(mainCtx()).launchSafe { work(value) }
     }
 
     fun <T> T.ioSafe(work: suspend CoroutineScope.(T) -> Unit): Job {
         val value = this
-        return CoroutineScope(Dispatchers.IO).launchSafe { work(value) }
+        return CoroutineScope(ioCtx()).launchSafe { work(value) }
     }
 
     fun ioSafe(work: suspend CoroutineScope.() -> Unit): Job =
-        CoroutineScope(Dispatchers.IO).launchSafe(block = work)
+        CoroutineScope(ioCtx()).launchSafe(block = work)
 
     suspend fun <T, V> V.ioWorkSafe(work: suspend CoroutineScope.(V) -> T): T? {
         val value = this
-        return withContext(Dispatchers.IO) {
+        return withContext(ioCtx()) {
             try {
                 work(value)
             } catch (e: CancellationException) {
@@ -341,15 +344,15 @@ object Coroutines {
 
     suspend fun <T, V> V.ioWork(work: suspend CoroutineScope.(V) -> T): T {
         val value = this
-        return withContext(Dispatchers.IO) { work(value) }
+        return withContext(ioCtx()) { work(value) }
     }
 
     fun <T> ioWork(work: suspend CoroutineScope.() -> T): Deferred<T> =
-        CoroutineScope(Dispatchers.IO).async(block = work)
+        CoroutineScope(ioCtx()).async(block = work)
 
     suspend fun <T, V> V.mainWork(work: suspend CoroutineScope.(V) -> T): T {
         val value = this
-        return withContext(Dispatchers.Main) { work(value) }
+        return withContext(mainCtx()) { work(value) }
     }
 
     fun runOnMainThread(work: () -> Unit) {

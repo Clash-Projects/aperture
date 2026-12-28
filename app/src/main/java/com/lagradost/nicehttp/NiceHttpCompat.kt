@@ -182,16 +182,25 @@ open class Requests(
         networkClientProvider = provider
     }
 
-    private fun resolveClient(allowRedirects: Boolean, timeoutSec: Long): OkHttpClient {
+    private fun resolveClient(
+        allowRedirects: Boolean,
+        timeoutSec: Long,
+        interceptor: Interceptor? = null,
+    ): OkHttpClient {
         val guardedBase = networkClientProvider?.invoke()?.okHttpClient ?: baseClient
         val effectiveTimeout = if (timeoutSec > 0L) timeoutSec.coerceIn(1L, 30L) else 15L
-        return guardedBase.newBuilder()
+        val builder = guardedBase.newBuilder()
             .followRedirects(allowRedirects)
             .followSslRedirects(allowRedirects)
             .connectTimeout(minOf(effectiveTimeout, 15L), TimeUnit.SECONDS)
             .readTimeout(effectiveTimeout, TimeUnit.SECONDS)
             .writeTimeout(minOf(effectiveTimeout, 15L), TimeUnit.SECONDS)
-            .build()
+        if (interceptor != null) {
+            // Add as an application interceptor before the network guard so extension
+            // header/rewrite/cookie interceptors run without bypassing SSRF/tracker guards.
+            builder.addInterceptor(interceptor)
+        }
+        return builder.build()
     }
 
     open suspend fun custom(
@@ -287,26 +296,36 @@ open class Requests(
 
         reqBuilder.method(upperMethod, builtBody)
 
-        val client = resolveClient(allowRedirects = allowRedirects, timeoutSec = timeout)
+        val client = resolveClient(
+            allowRedirects = allowRedirects,
+            timeoutSec = timeout,
+            interceptor = interceptor,
+        )
         client.newCall(reqBuilder.build()).execute().use { resp ->
             val maxRead = NativeExtensionSecurityGuard.MAX_HTTP_RESPONSE_BYTES
-            val text = if (upperMethod == "HEAD") {
-                ""
+            val originalContentType = resp.body?.contentType()
+            val bufferedBytes: ByteArray = if (upperMethod == "HEAD") {
+                ByteArray(0)
             } else {
                 val rb = resp.body
                 if (rb == null) {
-                    ""
+                    ByteArray(0)
                 } else {
                     val src = rb.source()
                     src.request(maxRead + 1L)
                     if (src.buffer.size > maxRead) {
                         throw IOException("Extension response exceeded ${maxRead / (1024 * 1024)} MB safety cap")
                     }
-                    src.buffer.readUtf8()
+                    src.buffer.readByteArray()
                 }
             }
+            val reusableBody = bufferedBytes.toResponseBody(originalContentType)
+            val bufferedResponse = resp.newBuilder().body(reusableBody).build()
+            val text = if (upperMethod == "HEAD") "" else bufferedBytes.toString(
+                originalContentType?.charset(Charsets.UTF_8) ?: Charsets.UTF_8,
+            )
             NiceResponse(
-                okhttpResponse = resp,
+                okhttpResponse = bufferedResponse,
                 parser = effectiveParser,
                 preloadedText = text,
             )

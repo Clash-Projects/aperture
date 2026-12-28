@@ -148,11 +148,11 @@ class CloudStreamNativeBackend @Inject constructor(
                 IllegalStateException("Package contains no executable classes.dex."),
             )
         }
-        if (record.pluginClassName.isBlank() ||
+        if (record.pluginClassName.isNotBlank() &&
             !NativeExtensionSecurityGuard.isValidPluginClassName(record.pluginClassName)
         ) {
             return@withContext Result.failure(
-                IllegalStateException("Missing or invalid pluginClassName in manifest.json."),
+                IllegalStateException("Invalid pluginClassName in manifest.json: ${record.pluginClassName}"),
             )
         }
 
@@ -176,6 +176,9 @@ class CloudStreamNativeBackend @Inject constructor(
                     classLoader.getResourceAsStream("manifest.json")?.use { stream ->
                         val text = stream.bufferedReader(Charsets.UTF_8).readText()
                         parseManifestJson(text, record.sourceUrl).pluginClassName
+                    } ?: classLoader.getResourceAsStream("plugin.json")?.use { stream ->
+                        val text = stream.bufferedReader(Charsets.UTF_8).readText()
+                        parseManifestJson(text, record.sourceUrl).pluginClassName
                     }
                 }.getOrNull().orEmpty()
             }
@@ -190,7 +193,7 @@ class CloudStreamNativeBackend @Inject constructor(
             val pluginClass = classLoader.loadClass(resolvedClassName)
             if (!BasePlugin::class.java.isAssignableFrom(pluginClass)) {
                 return@withContext Result.failure(
-                    IllegalStateException("Entry class $resolvedClassName does not extend CloudStream BasePlugin."),
+                    IllegalStateException("Entry class $resolvedClassName does not extend BasePlugin."),
                 )
             }
 
@@ -202,11 +205,11 @@ class CloudStreamNativeBackend @Inject constructor(
             val sink = PluginRegistrationSink(record.extensionId)
             val extContext = ExtensionContextWrapper(appContext, record.extensionId)
 
-            // Follow official CloudStream PluginManager lifecycle: register before calling load().
+            // Register before calling load() so plugin initialization sees its own entry.
             PluginManager.currentlyLoading = record.name
             PluginManager.registerLoaded(verifiedPackageFile.absolutePath, record.sourceUrl, instance)
             try {
-                ExtensionRuntimeContextHolder.withLoadingSink(sink, extContext) {
+                ExtensionRuntimeContextHolder.withLoadingSink(sink, extContext, networkClient) {
                     if (instance is Plugin) {
                         instance.load(extContext)
                     } else {
@@ -229,10 +232,13 @@ class CloudStreamNativeBackend @Inject constructor(
                     m != null && m.declaringClass != MainAPI::class.java
                 }.getOrDefault(false)
             } ?: sink.mainApis.firstOrNull()
-                ?: run {
+                ?: if (sink.extractorApis.isNotEmpty()) {
+                    // Allow extractor-only plugins to stay loaded so their extractors remain available.
+                    ExtractorOnlyMainApi(record.name)
+                } else {
                     PluginManager.unregisterLoaded(verifiedPackageFile.absolutePath, instance)
                     return@withContext Result.failure(
-                        IllegalStateException("Plugin ${record.name} loaded but registered no MainAPI providers."),
+                        IllegalStateException("Plugin ${record.name} loaded but registered no MainAPI or ExtractorApi providers."),
                     )
                 }
 
@@ -357,6 +363,13 @@ class CloudStreamNativeBackend @Inject constructor(
     companion object {
         private const val TAG = "CloudStreamRuntime"
     }
+}
+
+private class ExtractorOnlyMainApi(pluginName: String) : MainAPI() {
+    override var name: String = pluginName.ifBlank { "Extractor Plugin" }
+    override var mainUrl: String = ""
+    override var hasMainPage: Boolean = false
+    override var supportedTypes: Set<TvType> = emptySet()
 }
 
 internal class LoadedCloudStreamPlugin(

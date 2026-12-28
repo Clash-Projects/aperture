@@ -46,7 +46,7 @@ object NativeExtensionSecurityGuard {
     const val MAX_ZIP_ENTRIES = 512
     const val MAX_HTTP_RESPONSE_BYTES = 10L * 1024L * 1024L // 10 MB per response
 
-    private val SAFE_CLASS_NAME_REGEX = Regex("^[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)*$")
+    private val SAFE_CLASS_NAME_REGEX = Regex("^[a-zA-Z_\$][a-zA-Z0-9_\$]*(\\.[a-zA-Z_\$][a-zA-Z0-9_\$]*)*$")
     private val HEX_SHA256_REGEX = Regex("^[a-fA-F0-9]{64}$")
 
     private val SENSITIVE_STORE_NAMES = setOf(

@@ -20,9 +20,17 @@ object APIHolder {
     fun initAll() {}
 
     fun addPluginMapping(plugin: MainAPI) {
-        if (allProviders.none { it.name == plugin.name && it.mainUrl == plugin.mainUrl }) {
+        if (allProviders.none { it === plugin || (it.name == plugin.name && it.mainUrl == plugin.mainUrl) }) {
             allProviders.add(plugin)
         }
+        if (apis.none { it === plugin || (it.name == plugin.name && it.mainUrl == plugin.mainUrl) }) {
+            apis.add(plugin)
+        }
+    }
+
+    fun removePluginMapping(plugin: MainAPI) {
+        apis.removeAll { it === plugin || (it.sourcePlugin != null && it.sourcePlugin == plugin.sourcePlugin && it.name == plugin.name) }
+        allProviders.removeAll { it === plugin || (it.sourcePlugin != null && it.sourcePlugin == plugin.sourcePlugin && it.name == plugin.name) }
     }
 
     fun getApiFromNameNull(apiName: String?): MainAPI? {
