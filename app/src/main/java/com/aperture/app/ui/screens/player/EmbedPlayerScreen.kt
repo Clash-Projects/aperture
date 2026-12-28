@@ -112,6 +112,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.data.addon.AddonValidator
 import com.aperture.app.data.network.TrackerBlocker
 import com.aperture.app.ui.theme.ApertureColors
@@ -192,7 +193,9 @@ fun EmbedPlayerScreen(
         mutableStateOf(if (candidate in qualities) candidate else qualities.first())
     }
 
-    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+    var hasUserOverriddenSpeed by remember { mutableStateOf(false) }
+    var playbackSpeed by remember { mutableFloatStateOf(prefs.defaultPlaybackSpeed.coerceIn(0.25f, 4.0f)) }
     var aspectMode by remember { mutableStateOf(PlayerAspectMode.FIT) }
     var sleepTimer by remember { mutableStateOf(SleepTimerOption.OFF) }
     var sleepRemainingSeconds by remember { mutableIntStateOf(0) }
@@ -498,7 +501,17 @@ fun EmbedPlayerScreen(
         showToast("Aspect: ${mode.label}")
     }
 
-    val applySpeed: (Float) -> Unit = { spd ->
+    LaunchedEffect(prefs.defaultPlaybackSpeed) {
+        if (!hasUserOverriddenSpeed) {
+            val defaultRate = prefs.defaultPlaybackSpeed.coerceIn(0.25f, 4.0f)
+            playbackSpeed = defaultRate
+            webViewRef?.evaluateJavascript("window.__apSetRate && window.__apSetRate($defaultRate);", null)
+        }
+    }
+
+    val applySpeed: (Float) -> Unit = { rawSpd ->
+        val spd = rawSpd.coerceIn(0.25f, 4.0f)
+        hasUserOverriddenSpeed = true
         playbackSpeed = spd
         webViewRef?.evaluateJavascript("window.__apSetRate && window.__apSetRate($spd);", null)
         showToast("Speed: ${formatSpeedLabel(spd)}")
@@ -1385,6 +1398,7 @@ internal fun buildSdkEmbedHtml(
           <script>
             (function () {
               var player = null;
+              var targetRate = 1;
               function getVideo() {
                 try { return document.querySelector('video'); } catch (e) { return null; }
               }
@@ -1420,6 +1434,7 @@ internal fun buildSdkEmbedHtml(
               window.__apSetRate = function (rate) {
                 try {
                   var r = Number(rate) || 1;
+                  targetRate = r;
                   if (player && typeof player.setPlaybackRate === 'function') { player.setPlaybackRate(r); }
                   var v = getVideo(); if (v) v.playbackRate = r;
                 } catch (e) {}
@@ -1439,6 +1454,10 @@ internal fun buildSdkEmbedHtml(
                 try {
                   var v = getVideo();
                   if (v) {
+                    if (Math.abs((v.playbackRate || 1) - targetRate) > 0.01) {
+                      v.playbackRate = targetRate;
+                      if (player && typeof player.setPlaybackRate === 'function') { player.setPlaybackRate(targetRate); }
+                    }
                     return JSON.stringify({
                       ok: true,
                       t: isFinite(v.currentTime) ? v.currentTime : 0,

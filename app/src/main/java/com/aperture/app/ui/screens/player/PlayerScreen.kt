@@ -187,6 +187,7 @@ fun PlayerScreen(
 
     var hasUserOverriddenQuality by remember { mutableStateOf(false) }
     var hasUserOverriddenSpeed by remember { mutableStateOf(false) }
+    var isHolding2x by remember { mutableStateOf(false) }
     var hasUserOverriddenAudio by remember { mutableStateOf(false) }
     var sessionPreferredAudioLanguage by remember { mutableStateOf<String?>(null) }
     var hasUserOverriddenSubtitle by remember { mutableStateOf(false) }
@@ -232,7 +233,9 @@ fun PlayerScreen(
     var isHorizontalSeeking by remember { mutableStateOf(false) }
     var horizontalSeekOffsetMs by remember { mutableLongStateOf(0L) }
 
-    var playbackSpeed by remember { mutableFloatStateOf(prefs.defaultPlaybackSpeed) }
+    var playbackSpeed by remember { mutableFloatStateOf(prefs.defaultPlaybackSpeed.coerceIn(0.25f, 4.0f)) }
+    val latestPlaybackSpeed by rememberUpdatedState(playbackSpeed)
+    val latestIsHolding2x by rememberUpdatedState(isHolding2x)
     var aspectMode by remember {
         mutableStateOf(
             PlayerAspectMode.entries.firstOrNull {
@@ -491,10 +494,11 @@ fun PlayerScreen(
         MediaSession.Builder(context, exoPlayer).setId(UUID.randomUUID().toString()).build()
     }
 
-    LaunchedEffect(prefs.defaultPlaybackSpeed) {
-        if (!hasUserOverriddenSpeed) {
-            playbackSpeed = prefs.defaultPlaybackSpeed
-            exoPlayer.setPlaybackSpeed(prefs.defaultPlaybackSpeed)
+    LaunchedEffect(prefs.defaultPlaybackSpeed, isLivePlayback) {
+        if (!hasUserOverriddenSpeed && !isLivePlayback) {
+            val defaultRate = prefs.defaultPlaybackSpeed.coerceIn(0.25f, 4.0f)
+            playbackSpeed = defaultRate
+            exoPlayer.setPlaybackSpeed(defaultRate)
         }
     }
 
@@ -828,6 +832,12 @@ fun PlayerScreen(
                 if (playbackState == Player.STATE_READY) {
                     durationMs = exoPlayer.duration.coerceAtLeast(0L)
                     isCurrentTimelineLive = exoPlayer.isCurrentMediaItemLive
+                    if (!latestIsHolding2x && latestStream?.isLive != true && !isCurrentTimelineLive) {
+                        val desiredSpeed = latestPlaybackSpeed.coerceIn(0.25f, 4.0f)
+                        if (kotlin.math.abs(exoPlayer.playbackParameters.speed - desiredSpeed) > 0.01f) {
+                            exoPlayer.setPlaybackSpeed(desiredSpeed)
+                        }
+                    }
                     val fmt = exoPlayer.videoFormat
                     if (fmt != null && fmt.width > 0 && fmt.height > 0) {
                         videoWidth = fmt.width
@@ -1340,7 +1350,6 @@ fun PlayerScreen(
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     var volumeAccumulator by remember { mutableFloatStateOf(0f) }
     val gestureScope = rememberCoroutineScope()
-    var isHolding2x by remember { mutableStateOf(false) }
     var speedBeforeHold2x by remember { mutableFloatStateOf(playbackSpeed) }
     var suppressNextTap by remember { mutableStateOf(false) }
 
@@ -2470,7 +2479,8 @@ fun PlayerScreen(
             videoFpsText = videoFpsText,
             currentStream = currentStream,
             activeAudioLabel = activeAudioLabel,
-            onSelectSpeed = { spd ->
+            onSelectSpeed = { rawSpd ->
+                val spd = rawSpd.coerceIn(0.25f, 4.0f)
                 hasUserOverriddenSpeed = true
                 playbackSpeed = spd
                 exoPlayer.setPlaybackSpeed(spd)
@@ -2566,7 +2576,8 @@ fun PlayerScreen(
     if (!isTv && showSpeedSheet) {
         SpeedSheet(
             currentSpeed = playbackSpeed,
-            onSelectSpeed = { spd ->
+            onSelectSpeed = { rawSpd ->
+                val spd = rawSpd.coerceIn(0.25f, 4.0f)
                 hasUserOverriddenSpeed = true
                 playbackSpeed = spd
                 exoPlayer.setPlaybackSpeed(spd)

@@ -711,14 +711,15 @@ internal fun PlaybackSubMenu(
             SettingsDropdownRow(
                 icon = Icons.Rounded.Speed,
                 title = "Default Playback Speed",
+                subtitle = "Applied automatically when starting playback",
                 value = "${prefs.defaultPlaybackSpeed}x",
                 expanded = showSpeedMenu,
                 onOpen = { showSpeedMenu = true },
                 onDismiss = { showSpeedMenu = false },
-                options = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).map { "${it}x" },
+                options = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).map { "${it}x" },
                 onSelect = { label ->
                     showSpeedMenu = false
-                    label.removeSuffix("x").toFloatOrNull()?.let(viewModel::setPlaybackSpeed)
+                    label.removeSuffix("x").toFloatOrNull()?.coerceIn(0.25f, 4.0f)?.let(viewModel::setPlaybackSpeed)
                 },
                 modifier = Modifier.testTag("settings_playback_speed"),
             )
