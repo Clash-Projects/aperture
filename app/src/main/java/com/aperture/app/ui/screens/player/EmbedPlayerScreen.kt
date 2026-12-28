@@ -1445,7 +1445,7 @@ internal fun buildSdkEmbedHtml(
                   var el = document.getElementById('player');
                   var v = getVideo();
                   var fit = m === 'fill' || m === 'zoom' ? 'cover' : (m === 'stretch' ? 'fill' : 'contain');
-                  var scale = m === 'zoom' ? 'scale(1.18)' : 'scale(1)';
+                  var scale = m === 'zoom' ? 'scale(1.18)' : (m === 'slight_zoom' ? 'scale(1.08)' : 'scale(1)');
                   if (v) { v.style.objectFit = fit; v.style.transform = scale; }
                   if (el) { el.style.transform = v ? 'scale(1)' : scale; }
                 } catch (e) {}

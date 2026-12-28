@@ -68,6 +68,7 @@ import com.aperture.app.ui.theme.ApertureColors
 
 enum class PlayerAspectMode(val label: String, val resizeMode: Int, val extraScale: Float = 1f) {
     FIT("Fit", AspectRatioFrameLayout.RESIZE_MODE_FIT, 1f),
+    SLIGHT_ZOOM("Slight Zoom", AspectRatioFrameLayout.RESIZE_MODE_FIT, 1.08f),
     FILL("Fill", AspectRatioFrameLayout.RESIZE_MODE_ZOOM, 1f),
     ZOOM("Zoom", AspectRatioFrameLayout.RESIZE_MODE_ZOOM, 1.18f),
     STRETCH("Stretch", AspectRatioFrameLayout.RESIZE_MODE_FILL, 1f),

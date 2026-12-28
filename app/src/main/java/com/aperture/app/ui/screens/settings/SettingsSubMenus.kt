@@ -732,7 +732,7 @@ internal fun PlaybackSubMenu(
                 expanded = showAspectMenu,
                 onOpen = { showAspectMenu = true },
                 onDismiss = { showAspectMenu = false },
-                options = listOf("Fit", "Fill", "Zoom", "Stretch"),
+                options = listOf("Fit", "Slight Zoom", "Fill", "Zoom", "Stretch"),
                 onSelect = { mode ->
                     showAspectMenu = false
                     viewModel.setDefaultAspectMode(mode)
