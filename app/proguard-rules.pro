@@ -133,6 +133,7 @@
 -keep class okhttp3.** { *; }
 -keep class okio.** { *; }
 -keep class org.jsoup.** { *; }
+-dontwarn com.google.re2j.**
 -keep class com.fleeksoft.ksoup.** { *; }
 -dontwarn com.fleeksoft.ksoup.**
 -keep class org.mozilla.javascript.** { *; }
