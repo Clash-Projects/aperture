@@ -1265,7 +1265,7 @@ fun SettingsScreen(
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        items(DiagnosticsLogFilter.entries) { f ->
+                        items(items = DiagnosticsLogFilter.entries, key = { it.name }) { f ->
                             val selected = logFilter == f
                             FilterChip(
                                 selected = selected,

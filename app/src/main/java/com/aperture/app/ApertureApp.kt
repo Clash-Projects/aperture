@@ -26,6 +26,22 @@ class ApertureApp : Application(), ImageLoaderFactory {
         appLogger.installCrashHandler()
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW || level >= TRIM_MEMORY_UI_HIDDEN) {
+            runCatching {
+                coil.Coil.imageLoader(this).memoryCache?.trimMemory(level)
+            }
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        runCatching {
+            coil.Coil.imageLoader(this).memoryCache?.clear()
+        }
+    }
+
     override fun newImageLoader(): ImageLoader {
         val isTv = isTelevisionDevice(this)
         val imageHttpClient = okHttpClient.newBuilder()

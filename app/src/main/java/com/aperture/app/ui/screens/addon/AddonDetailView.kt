@@ -1054,6 +1054,13 @@ fun AddonDetailView(
                 }
             }
 
+            val seasonProgressByEp = buildMap {
+                for (p in episodeProgressList) {
+                    if ((p.season == selectedSeason || (!isSeries && p.season <= 1)) && !containsKey(p.episode)) {
+                        put(p.episode, p)
+                    }
+                }
+            }
             if (isTv) {
                 item(key = "addon_episodes_tv_row", contentType = "tv_episode_row") {
                     LazyRow(
@@ -1071,9 +1078,7 @@ fun AddonDetailView(
                             val stremioEp = stremioByEp[epNum]
                             val jsEp = jsByEp[epNum]
                             val epMeta = activeSeasonMetaMap[epNum]
-                            val epProgress = episodeProgressList.firstOrNull {
-                                (it.season == selectedSeason || (!isSeries && it.season <= 1)) && it.episode == epNum
-                            }
+                            val epProgress = seasonProgressByEp[epNum]
                             val epImageUrl = epMeta?.thumbnailUrl?.ifBlank { null }
                                 ?: stremioEp?.thumbnail?.ifBlank { null }
                                 ?: backdrop.ifBlank { poster }
@@ -1105,9 +1110,7 @@ fun AddonDetailView(
                 val stremioEp = stremioByEp[epNum]
                 val jsEp = jsByEp[epNum]
                 val epMeta = activeSeasonMetaMap[epNum]
-                val epProgress = episodeProgressList.firstOrNull {
-                    (it.season == selectedSeason || (!isSeries && it.season <= 1)) && it.episode == epNum
-                }
+                val epProgress = seasonProgressByEp[epNum]
                 val isEpSelected = epNum == selectedEpisode
                 val isEpDownloaded = epNum in downloadedEpisodes
                 val isEpResolving = isResolvingPlayback && resolvingEpisode == epNum

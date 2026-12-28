@@ -285,7 +285,7 @@ fun SearchScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(categories) { cat ->
+                items(items = categories, key = { it.name }) { cat ->
                     val selected = state.selectedCategory == cat
                     ApertureChip(cat.label, selected, onClick = { viewModel.selectCategory(cat) })
                 }
@@ -319,7 +319,10 @@ fun SearchScreen(
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(state.typeaheadSuggestions) { suggestion ->
+                    itemsIndexed(
+                        items = state.typeaheadSuggestions,
+                        key = { idx, suggestion -> "sug_${idx}_$suggestion" },
+                    ) { _, suggestion ->
                         ApertureChip(
                             label = suggestion,
                             selected = false,
@@ -339,7 +342,10 @@ fun SearchScreen(
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(viewModel.availableGenres) { genre ->
+                itemsIndexed(
+                    items = viewModel.availableGenres,
+                    key = { idx, genre -> "genre_${idx}_$genre" },
+                ) { _, genre ->
                     val selected = state.selectedGenre == genre
                     ApertureChip(genre, selected, onClick = { viewModel.selectGenre(genre) })
                 }

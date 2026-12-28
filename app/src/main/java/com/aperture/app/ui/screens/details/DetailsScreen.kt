@@ -702,6 +702,13 @@ fun DetailsScreen(
                             }
                         }
 
+                        val seasonProgressByEp = buildMap {
+                            for (p in episodeProgressList) {
+                                if (p.season == currentSeason.seasonNumber && !containsKey(p.episode)) {
+                                    put(p.episode, p)
+                                }
+                            }
+                        }
                         if (isTv) {
                             item(key = "details_episodes_tv_row", contentType = "tv_episode_row") {
                                 LazyRow(
@@ -719,9 +726,7 @@ fun DetailsScreen(
                                         LaunchedEffect(epNum) {
                                             viewModel.ensureEpisodeMetadataForEpisode(currentSeason.seasonNumber, epNum)
                                         }
-                                        val epProgress = episodeProgressList.firstOrNull {
-                                            it.season == currentSeason.seasonNumber && it.episode == epNum
-                                        }
+                                        val epProgress = seasonProgressByEp[epNum]
                                         val epMeta = seasonEpisodeMeta[epNum]
                                         val epTitle = epMeta?.title?.takeIf {
                                             it.isNotBlank() && !it.equals("Episode $epNum", ignoreCase = true)
@@ -746,9 +751,7 @@ fun DetailsScreen(
                             LaunchedEffect(epNum) {
                                 viewModel.ensureEpisodeMetadataForEpisode(currentSeason.seasonNumber, epNum)
                             }
-                            val epProgress = episodeProgressList.firstOrNull {
-                                it.season == currentSeason.seasonNumber && it.episode == epNum
-                            }
+                            val epProgress = seasonProgressByEp[epNum]
                             val epMeta = seasonEpisodeMeta[epNum]
                             val epTitle = epMeta?.title?.takeIf {
                                 it.isNotBlank() && !it.equals("Episode $epNum", ignoreCase = true)
