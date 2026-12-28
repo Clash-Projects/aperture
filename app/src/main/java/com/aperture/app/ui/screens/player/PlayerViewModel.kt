@@ -86,6 +86,20 @@ class PlayerViewModel @Inject constructor(
                 appLogger.w("PlayerHttp", ClearKeyDrmHelper.redactSensitiveInfo(detail))
             },
         )
+        .addNetworkInterceptor { chain ->
+            val resp = chain.proceed(chain.request())
+            if (resp.code in 301..308 && resp.request.url.isHttps) {
+                val loc = resp.header("Location")?.trim()
+                if (!loc.isNullOrEmpty()) {
+                    val resolved = resp.request.url.resolve(loc)
+                    if (resolved != null && resolved.scheme.equals("http", ignoreCase = true)) {
+                        resp.close()
+                        throw ScopedCleartextRedirectException(resolved.toString())
+                    }
+                }
+            }
+            resp
+        }
         .build()
 
     val preferences: StateFlow<UserPreferences> = preferencesRepository.preferences

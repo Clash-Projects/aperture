@@ -56,6 +56,14 @@ class ScopedPlaybackCookieStore {
 }
 
 /**
+ * Signals that an HTTPS media request responded with a 3xx redirect to an `http://` URL,
+ * allowing [ScopedHttpStreamDataSource] to handle the cleartext hop under strict SSRF/host
+ * guards while keeping `android:usesCleartextTraffic="false"` globally.
+ */
+class ScopedCleartextRedirectException(val locationUrl: String) :
+    IOException("HTTPS media stream redirected to cleartext HTTP: $locationUrl")
+
+/**
  * Strictly-scoped HTTP/1.1 streaming [BaseDataSource] used EXCLUSIVELY by ExoPlayer
  * when playing explicit `http://` media/IPTV URLs while `android:usesCleartextTraffic="false"`
  * remains enforced globally across the rest of Aperture.
@@ -101,6 +109,7 @@ class ScopedHttpStreamDataSource(
     private var bytesRemaining: Long = C.LENGTH_UNSET.toLong()
     private var responseHeaders: Map<String, List<String>> = emptyMap()
     private var delegatedHttpsSource: DataSource? = null
+    private var httpsToHttpHops: Int = 0
 
     override fun open(dataSpec: DataSpec): Long {
         val initialUri = dataSpec.uri
@@ -263,7 +272,30 @@ class ScopedHttpStreamDataSource(
     private fun delegateToHttps(dataSpec: DataSpec): Long {
         val delegate = httpsFallbackFactory.createDataSource()
         delegatedHttpsSource = delegate
-        return delegate.open(dataSpec)
+        return try {
+            delegate.open(dataSpec)
+        } catch (t: Throwable) {
+            val redirectEx = findCleartextRedirect(t)
+            if (redirectEx != null && httpsToHttpHops < MAX_REDIRECTS) {
+                runCatching { delegate.close() }
+                delegatedHttpsSource = null
+                httpsToHttpHops++
+                open(dataSpec.buildUpon().setUri(Uri.parse(redirectEx.locationUrl)).build())
+            } else {
+                throw t
+            }
+        }
+    }
+
+    private fun findCleartextRedirect(err: Throwable): ScopedCleartextRedirectException? {
+        var cur: Throwable? = err
+        var depth = 0
+        while (cur != null && depth < 12) {
+            if (cur is ScopedCleartextRedirectException) return cur
+            cur = cur.cause
+            depth++
+        }
+        return null
     }
 
     private fun closeSocketQuietly() {

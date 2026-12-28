@@ -755,19 +755,16 @@ fun PlayerScreen(
             }
         }
         val baseDefaultFactory = DefaultDataSource.Factory(context, streamOkHttpFactory)
-        val streamMediaDataSourceFactory = if (stream.url.trim().startsWith("http://", ignoreCase = true)) {
-            // Keep android:usesCleartextTraffic="false" globally; scope HTTP strictly to ExoPlayer playback.
-            // Allow literal loopback HTTP (127.0.0.1/::1, port >= 1024) only for in-process extension stream proxies.
-            ScopedHttpStreamDataSource.Factory(
-                httpsFallbackFactory = baseDefaultFactory,
-                requestHeaders = sanitizedHeaders,
-                explicitUserAgent = explicitUserAgent,
-                cookieStore = scopedCookieStore,
-                allowLoopbackProxy = ScopedHttpStreamDataSource.isAllowedLoopbackProxyUrl(stream.url),
-            )
-        } else {
-            baseDefaultFactory
-        }
+        // Always route through ScopedHttpStreamDataSource so HTTP child segments inside HTTPS
+        // playlists and HTTPS->HTTP 3xx redirects stay guarded while keeping usesCleartextTraffic="false".
+        // Allow literal loopback HTTP (127.0.0.1/::1, port >= 1024) only for in-process extension stream proxies.
+        val streamMediaDataSourceFactory = ScopedHttpStreamDataSource.Factory(
+            httpsFallbackFactory = baseDefaultFactory,
+            requestHeaders = sanitizedHeaders,
+            explicitUserAgent = explicitUserAgent,
+            cookieStore = scopedCookieStore,
+            allowLoopbackProxy = ScopedHttpStreamDataSource.isAllowedLoopbackProxyUrl(stream.url),
+        )
         val targetSeek = when {
             stream.isLive -> 0L
             pendingSeekMs >= 0L -> pendingSeekMs
