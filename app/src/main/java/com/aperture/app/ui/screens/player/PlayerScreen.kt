@@ -460,8 +460,11 @@ fun PlayerScreen(
     val scopedCookieStore = remember(currentStream?.id) { ScopedPlaybackCookieStore() }
 
     val exoPlayer = remember(context) {
+        // Prefer extension renderers (Jellyfin FFmpeg audio decoder) so AC3/EAC3/DTS/TrueHD
+        // decode cleanly instead of crashing in broken OEM MediaCodecAudioRenderer implementations.
+        // Video remains hardware-accelerated because media3-ffmpeg-decoder is audio-only.
         val renderersFactory = DefaultRenderersFactory(context)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
         ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(
