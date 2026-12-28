@@ -635,5 +635,72 @@ fun httpsify(url: String): String = when {
 fun String?.toRatingInt(): Int? =
     this?.replace(" ", "")?.trim()?.toDoubleOrNull()?.absoluteValue?.times(1000f)?.toInt()
 
+fun capitalizeString(str: String): String = capitalizeStringNullable(str) ?: str
+
+fun capitalizeStringNullable(str: String?): String? {
+    if (str == null) return null
+    return try {
+        str.replaceFirstChar(Char::titlecase)
+    } catch (_: Exception) {
+        str
+    }
+}
+
+fun fixTitle(str: String): String =
+    str.split(" ").joinToString(" ") {
+        it.lowercase(Locale.ROOT).replaceFirstChar(Char::titlecase)
+    }
+
+fun imdbUrlToId(url: String): String? =
+    Regex("/title/(tt[0-9]*)").find(url)?.groupValues?.get(1)
+        ?: Regex("tt[0-9]{5,}").find(url)?.groupValues?.get(0)
+
+fun imdbUrlToIdNullable(url: String?): String? =
+    if (url == null) null else imdbUrlToId(url)
+
+fun sortUrls(urls: Set<ExtractorLink>): List<ExtractorLink> =
+    urls.sortedBy { t -> -t.quality }
+
+fun splitUrlParameters(url: io.ktor.http.Url): Map<String, String> =
+    url.parameters.entries().associate { (key, values) -> key to values.firstOrNull().orEmpty() }
+
+fun splitUrlParameters(url: String): Map<String, String> =
+    splitUrlParameters(io.ktor.http.Url(url))
+
+fun MainAPI.updateUrl(url: String): String = try {
+    val original = io.ktor.http.Url(url)
+    val updated = io.ktor.http.Url(mainUrl)
+    io.ktor.http.URLBuilder().apply {
+        io.ktor.http.takeFrom(updated)
+        user = original.user
+        password = original.password
+        encodedPath = original.encodedPath
+        fragment = original.fragment
+        parameters.clear()
+        parameters.appendAll(original.parameters)
+    }.buildString()
+} catch (_: Throwable) {
+    url
+}
+
+suspend fun newAudioFile(
+    url: String,
+    initializer: suspend AudioFile.() -> Unit = {},
+): AudioFile {
+    val builder = AudioFile(lang = "", url = url)
+    builder.initializer()
+    return builder
+}
+
+fun isUpcoming(dateString: String?): Boolean {
+    if (dateString.isNullOrBlank()) return false
+    val clean = dateString.trim().take(10)
+    return runCatching {
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val parsed = fmt.parse(clean) ?: return false
+        parsed.time > System.currentTimeMillis()
+    }.getOrDefault(false)
+}
+
 @Suppress("unused")
 internal fun _keepQualityHelper(name: String?): Int = getQualityFromName(name)

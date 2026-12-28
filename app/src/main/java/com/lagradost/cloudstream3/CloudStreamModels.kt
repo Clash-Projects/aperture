@@ -10,6 +10,7 @@ enum class TvType {
     Anime,
     OVA,
     Torrent,
+    Documentary,
     Documentaries,
     AsianDrama,
     Live,
@@ -20,11 +21,61 @@ enum class TvType {
     CustomMedia,
     Audio,
     Podcast,
+    Video,
 }
 
 fun TvType.isMovieType(): Boolean = when (this) {
-    TvType.Movie, TvType.AnimeMovie, TvType.Documentaries, TvType.Torrent, TvType.Others -> true
+    TvType.Movie, TvType.AnimeMovie, TvType.Documentary, TvType.Documentaries,
+    TvType.Torrent, TvType.Live, TvType.Others, TvType.Video -> true
     else -> false
+}
+
+fun TvType.isAudioType(): Boolean = when (this) {
+    TvType.Audio, TvType.AudioBook, TvType.Music, TvType.Podcast -> true
+    else -> false
+}
+
+fun TvType.isLiveStream(): Boolean = this == TvType.Live
+
+fun TvType.isAnimeOp(): Boolean = this == TvType.Anime || this == TvType.OVA
+
+fun TvType.getFolderPrefix(): String = when (this) {
+    TvType.Anime -> "Anime"
+    TvType.AnimeMovie -> "Movies"
+    TvType.AsianDrama -> "AsianDramas"
+    TvType.Audio -> "Audio"
+    TvType.AudioBook -> "AudioBooks"
+    TvType.Cartoon -> "Cartoons"
+    TvType.CustomMedia -> "Media"
+    TvType.Documentary, TvType.Documentaries -> "Documentaries"
+    TvType.Live -> "LiveStreams"
+    TvType.Movie -> "Movies"
+    TvType.Music -> "Music"
+    TvType.NSFW -> "NSFW"
+    TvType.OVA -> "OVAs"
+    TvType.Others -> "Others"
+    TvType.Podcast -> "Podcasts"
+    TvType.Torrent -> "Torrents"
+    TvType.TvSeries -> "TvSeries"
+    TvType.Video -> "Videos"
+}
+
+enum class AutoDownloadMode(val value: Int) {
+    Disable(0),
+    FilterByLang(1),
+    All(2),
+    NsfwOnly(3);
+
+    companion object {
+        infix fun getEnum(value: Int): AutoDownloadMode? =
+            entries.firstOrNull { it.value == value }
+    }
+}
+
+interface IDownloadableMinimum {
+    val url: String
+    val referer: String
+    val headers: Map<String, String>
 }
 
 enum class DubStatus {
@@ -60,12 +111,12 @@ enum class SyncIdName {
     LocalList,
 }
 
-enum class SimklSyncServices {
-    Mal,
-    AniList,
-    Tmdb,
-    Imdb,
-    Simkl,
+enum class SimklSyncServices(val originalName: String) {
+    Mal("mal"),
+    AniList("anilist"),
+    Tmdb("tmdb"),
+    Imdb("imdb"),
+    Simkl("simkl"),
 }
 
 @Suppress("UNUSED_PARAMETER")
@@ -94,18 +145,93 @@ enum class ActorRole {
     Background,
 }
 
-class Score(val value: Double) {
-    fun toDouble(): Double = value
-    fun toInt(): Int = value.toInt()
-    override fun toString(): String = value.toString()
+class Score(private val data: Int) {
+    val value: Double get() = toDouble(10)
+
+    override fun hashCode(): Int = data.hashCode()
+    override fun equals(other: Any?): Boolean = other is Score && this.data == other.data
+
+    fun toOld(): Int = toInt(10000)
+    fun toByte(maxScore: Int): Byte = toLong(maxScore).toByte()
+    fun toInt(maxScore: Int = 10): Int = toLong(maxScore).toInt()
+    fun toLong(maxScore: Int = 10): Long = (data.toLong() * maxScore.toLong()) / MAX.toLong()
+    fun toFloat(maxScore: Int = 10): Float = (data.toDouble() * maxScore.toDouble() / MAX.toDouble()).toFloat()
+    fun toDouble(maxScore: Int = 10): Double = (data.toDouble() * maxScore.toDouble()) / MAX.toDouble()
+
+    fun toDouble(): Double = toDouble(10)
+    fun toInt(): Int = toInt(10)
+
+    override fun toString(): String = toString(10)
+
+    fun toString(
+        maxScore: Int = 10,
+        decimals: Int = 1,
+        removeTrailingZeros: Boolean = true,
+    ): String {
+        val raw = toDouble(maxScore)
+        val formatted = "%.${decimals.coerceIn(0, 6)}f".format(Locale.US, raw)
+        return if (removeTrailingZeros && formatted.contains('.')) {
+            formatted.trimEnd('0').trimEnd('.')
+        } else {
+            formatted
+        }
+    }
+
+    fun toStringNull(
+        maxScore: Int = 10,
+        decimals: Int = 1,
+        minValue: Int = 0,
+        removeTrailingZeros: Boolean = true,
+    ): String? {
+        if (data <= minValue) return null
+        return toString(maxScore, decimals, removeTrailingZeros)
+    }
 
     companion object {
-        fun from10(score: String?): Score? = score?.trim()?.toDoubleOrNull()?.let { Score(it) }
-        fun from10(score: Number?): Score? = score?.toDouble()?.let { Score(it) }
-        fun from100(score: String?): Score? = score?.trim()?.toDoubleOrNull()?.let { Score(it / 10.0) }
-        fun from100(score: Number?): Score? = score?.toDouble()?.let { Score(it / 10.0) }
-        fun from(score: String?, outOf: Int): Score? =
-            if (outOf <= 0) null else score?.trim()?.toDoubleOrNull()?.let { Score((it / outOf) * 10.0) }
+        const val MAX: Int = 1000_000_000
+        const val MIN: Int = 0
+        const val MAX_ZEROS: Int = 9
+
+        fun fromOld(value: Int?): Score? = from(value, 10000)
+
+        fun from(value: Int?, maxScore: Int): Score? {
+            value ?: return null
+            if (maxScore <= 0) return null
+            val scaled = ((value.toLong() * MAX.toLong()) / maxScore.toLong()).coerceIn(MIN.toLong(), MAX.toLong())
+            return Score(scaled.toInt())
+        }
+
+        fun from(value: Double?, maxScore: Int): Score? {
+            value ?: return null
+            if (maxScore <= 0 || value.isNaN()) return null
+            val scaled = ((value * MAX.toDouble()) / maxScore.toDouble()).toLong().coerceIn(MIN.toLong(), MAX.toLong())
+            return Score(scaled.toInt())
+        }
+
+        fun from(value: Float?, maxScore: Int): Score? = from(value?.toDouble(), maxScore)
+
+        fun from(value: String?, maxScore: Int): Score? =
+            from(value?.trim()?.replace(',', '.')?.toDoubleOrNull(), maxScore)
+
+        fun from5(value: Int?): Score? = from(value, 5)
+        fun from10(value: Int?): Score? = from(value, 10)
+        fun from100(value: Int?): Score? = from(value, 100)
+
+        fun from5(value: Double?): Score? = from(value, 5)
+        fun from10(value: Double?): Score? = from(value, 10)
+        fun from100(value: Double?): Score? = from(value, 100)
+
+        fun from5(value: Float?): Score? = from(value, 5)
+        fun from10(value: Float?): Score? = from(value, 10)
+        fun from100(value: Float?): Score? = from(value, 100)
+
+        fun from5(value: String?): Score? = from(value, 5)
+        fun from10(value: String?): Score? = from(value, 10)
+        fun from100(value: String?): Score? = from(value, 100)
+
+        // Backwards compat overloads for Number callers
+        fun from10(score: Number?): Score? = from(score?.toDouble(), 10)
+        fun from100(score: Number?): Score? = from(score?.toDouble(), 100)
     }
 }
 
@@ -329,10 +455,16 @@ interface LoadResponse {
     var syncData: MutableMap<String, String>
 
     companion object {
-        private const val MAL_ID_PREFIX = "mal_id"
-        private const val KITSU_ID_PREFIX = "kitsu_id"
-        private const val ANILIST_ID_PREFIX = "anilist_id"
-        private const val SIMKL_ID_PREFIX = "simkl_id"
+        const val malIdPrefix = "mal_id"
+        const val kitsuIdPrefix = "kitsu_id"
+        const val aniListIdPrefix = "anilist_id"
+        const val simklIdPrefix = "simkl_id"
+        private const val MAL_ID_PREFIX = malIdPrefix
+        private const val KITSU_ID_PREFIX = kitsuIdPrefix
+        private const val ANILIST_ID_PREFIX = aniListIdPrefix
+        private const val SIMKL_ID_PREFIX = simklIdPrefix
+
+        var isTrailersEnabled: Boolean = true
 
         fun LoadResponse.isMovie(): Boolean =
             this.type.isMovieType() || this is MovieLoadResponse
