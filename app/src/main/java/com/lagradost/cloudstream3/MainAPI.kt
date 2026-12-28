@@ -656,7 +656,7 @@ fun fixTitle(str: String): String =
     }
 
 suspend fun getRhinoContext(): org.mozilla.javascript.Context =
-    com.lagradost.cloudstream3.utils.Coroutines.mainWork {
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
         val rhino = org.mozilla.javascript.Context.enter()
         rhino.initSafeStandardObjects()
         rhino.setInterpretedMode(true)
