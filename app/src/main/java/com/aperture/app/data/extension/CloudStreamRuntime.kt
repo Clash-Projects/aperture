@@ -387,6 +387,7 @@ internal class LoadedCloudStreamPlugin(
     override val mainUrl: String get() = mainApi.mainUrl
     override val lang: String get() = mainApi.lang
     private val liveDataUrls = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    private val skippedHomeLogged = java.util.concurrent.atomic.AtomicBoolean(false)
     private val homePageExecutor = CloudStreamHomePageExecutor(
         mainApi = mainApi,
         providerName = name,
@@ -405,10 +406,14 @@ internal class LoadedCloudStreamPlugin(
         withContext(Dispatchers.IO + execContext()) {
             runCatching {
                 val report = homePageExecutor.execute(page = 1, timeoutMs = timeoutMs)
-                appLogger.i(
-                    TAG,
-                    "getHomePage done for $name: strategy=${report.strategyUsed}, attempted=${report.attemptedStrategies}, failure=${report.failureKind}, sections=${report.sections.size}, items=${report.sections.sumOf { it.items.size }}, hasNext=${report.hasNext}",
-                )
+                if (report.strategyUsed != HomePageStrategy.SKIPPED_UNSUPPORTED ||
+                    skippedHomeLogged.compareAndSet(false, true)
+                ) {
+                    appLogger.i(
+                        TAG,
+                        "getHomePage done for $name: strategy=${report.strategyUsed}, attempted=${report.attemptedStrategies}, failure=${report.failureKind}, sections=${report.sections.size}, items=${report.sections.sumOf { it.items.size }}, hasNext=${report.hasNext}",
+                    )
+                }
                 if (report.sections.isNotEmpty() || report.failureKind == HomePageFailureKind.UNSUPPORTED_METHOD) {
                     return@runCatching report.sections
                 }
