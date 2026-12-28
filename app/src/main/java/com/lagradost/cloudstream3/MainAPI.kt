@@ -6,6 +6,10 @@ import com.fasterxml.jackson.module.kotlin.kotlinModule
 import com.lagradost.cloudstream3.utils.AppUtils.toJson
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.getQualityFromName
+import io.ktor.http.URLBuilder
+import io.ktor.http.Url
+import io.ktor.http.encodedPath
+import io.ktor.http.takeFrom
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import okhttp3.Interceptor
@@ -669,17 +673,17 @@ fun imdbUrlToIdNullable(url: String?): String? =
 fun sortUrls(urls: Set<ExtractorLink>): List<ExtractorLink> =
     urls.sortedBy { t -> -t.quality }
 
-fun splitUrlParameters(url: io.ktor.http.Url): Map<String, String> =
+fun splitUrlParameters(url: Url): Map<String, String> =
     url.parameters.entries().associate { (key, values) -> key to values.firstOrNull().orEmpty() }
 
 fun splitUrlParameters(url: String): Map<String, String> =
-    splitUrlParameters(io.ktor.http.Url(url))
+    splitUrlParameters(Url(url))
 
 fun MainAPI.updateUrl(url: String): String = try {
-    val original = io.ktor.http.Url(url)
-    val updated = io.ktor.http.Url(mainUrl)
-    io.ktor.http.URLBuilder().apply {
-        io.ktor.http.takeFrom(updated)
+    val original = Url(url)
+    val updated = Url(mainUrl)
+    URLBuilder().apply {
+        takeFrom(updated)
         user = original.user
         password = original.password
         encodedPath = original.encodedPath

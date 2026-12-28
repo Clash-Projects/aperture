@@ -292,12 +292,13 @@ object AppUtils {
         return runCatching { parseJsonClass(text, T::class.java) }.getOrNull()
     }
 
+    @Suppress("UNCHECKED_CAST")
     fun <T> parseJsonClass(text: String, clazz: Class<T>): T {
-        val serializer = runCatching { clazz.kotlin.serializerOrNull() }.getOrNull()
-            ?: json.serializersModule.getContextual(clazz.kotlin)
+        val kClass = (clazz as Class<Any>).kotlin
+        val serializer = runCatching { kClass.serializerOrNull() }.getOrNull()
+            ?: json.serializersModule.getContextual(kClass)
         if (serializer != null) {
             try {
-                @Suppress("UNCHECKED_CAST")
                 return json.decodeFromString(serializer, text) as T
             } catch (_: Throwable) {
                 // Fall through to Jackson
