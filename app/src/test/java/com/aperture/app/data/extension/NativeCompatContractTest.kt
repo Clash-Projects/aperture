@@ -138,4 +138,15 @@ class NativeCompatContractTest {
         assertTrue(APIHolder.apis.none { it === api })
         assertTrue(APIHolder.allProviders.none { it === api })
     }
+
+    @Test
+    fun drmUuidConstantsAndBuilderLiveOnExtractorApiKt() {
+        val extractorApiKt = Class.forName("com.lagradost.cloudstream3.utils.ExtractorApiKt")
+        assertNotNull(extractorApiKt.getMethod("getCLEARKEY_UUID"))
+        assertNotNull(extractorApiKt.getMethod("getWIDEVINE_UUID"))
+        assertNotNull(extractorApiKt.getMethod("getPLAYREADY_UUID"))
+        assertTrue(
+            extractorApiKt.methods.any { it.name == "newDrmExtractorLink" },
+        )
+    }
 }
