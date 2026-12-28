@@ -102,7 +102,7 @@ class AppUpdateChecker @Inject constructor(
         if (!autoCheckEnabled || hasRunStartupCheck) return
         hasRunStartupCheck = true
         val result = checkForUpdate(
-            isTv = isTv,
+            isTv = BuildConfig.IS_TV_BUILD,
             isSafeOnly = BuildConfig.SAFE_ONLY,
             currentVersion = BuildConfig.VERSION_NAME,
         )
@@ -116,7 +116,7 @@ class AppUpdateChecker @Inject constructor(
 
     suspend fun checkManually(isTv: Boolean): UpdateCheckState {
         val result = checkForUpdate(
-            isTv = isTv,
+            isTv = BuildConfig.IS_TV_BUILD,
             isSafeOnly = BuildConfig.SAFE_ONLY,
             currentVersion = BuildConfig.VERSION_NAME,
         )
@@ -446,19 +446,31 @@ class AppUpdateChecker @Inject constructor(
             }
             if (apkAssets.isEmpty()) return null
 
-            if (isSafeOnly) {
-                apkAssets.firstOrNull { it.name.contains("safe", ignoreCase = true) }?.let { return it }
+            // Prefer release (non-debug) assets; fall back to debug only if no release APK exists.
+            val pool = apkAssets.filterNot { it.name.contains("debug", ignoreCase = true) }
+                .ifEmpty { apkAssets }
+
+            fun hasTv(name: String): Boolean = Regex("""(^|[-_.])tv([-_.]|$)""", RegexOption.IGNORE_CASE).containsMatchIn(name)
+            fun hasSafe(name: String): Boolean = Regex("""(^|[-_.])safe([-_.]|$)""", RegexOption.IGNORE_CASE).containsMatchIn(name)
+
+            return when {
+                isTv && isSafeOnly ->
+                    pool.firstOrNull { hasTv(it.name) && hasSafe(it.name) }
+                        ?: pool.firstOrNull { hasTv(it.name) }
+                        ?: pool.firstOrNull { hasSafe(it.name) }
+                        ?: pool.first()
+                isTv ->
+                    pool.firstOrNull { hasTv(it.name) && !hasSafe(it.name) }
+                        ?: pool.firstOrNull { hasTv(it.name) }
+                        ?: pool.first()
+                isSafeOnly ->
+                    pool.firstOrNull { !hasTv(it.name) && hasSafe(it.name) }
+                        ?: pool.firstOrNull { hasSafe(it.name) }
+                        ?: pool.first()
+                else ->
+                    pool.firstOrNull { !hasTv(it.name) && !hasSafe(it.name) }
+                        ?: pool.first()
             }
-            if (isTv) {
-                apkAssets.firstOrNull { it.name.contains("tv", ignoreCase = true) }?.let { return it }
-            }
-            return apkAssets.firstOrNull { asset ->
-                val lower = asset.name.lowercase(Locale.ROOT)
-                !lower.contains("tv") && !lower.contains("safe") && !lower.contains("debug")
-            } ?: apkAssets.firstOrNull { asset ->
-                val lower = asset.name.lowercase(Locale.ROOT)
-                !lower.contains("tv") && !lower.contains("safe")
-            } ?: apkAssets.first()
         }
 
         internal fun sanitizeGitHubHttpsUrl(raw: String): String? {

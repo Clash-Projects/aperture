@@ -23,21 +23,27 @@ class AppUpdateCheckerTest {
     }
 
     @Test
-    fun `selectBestApkAsset chooses standard tv or safe apk based on build variant`() {
+    fun `selectBestApkAsset chooses exact variant among all four release apks`() {
+        // Put tv-safe first to verify it never steals standard tv or mobile safe matches.
         val assets = listOf(
             GitHubReleaseAssetDto(
+                name = "aperture-tv-safe-release.apk",
+                browserDownloadUrl = "https://github.com/Clash-Projects/aperture/releases/download/v2.3.0/aperture-tv-safe-release.apk",
+                size = 25_500_000L,
+            ),
+            GitHubReleaseAssetDto(
                 name = "aperture-tv-release.apk",
-                browserDownloadUrl = "https://github.com/Clash-Projects/aperture/releases/download/v2.1.0/aperture-tv-release.apk",
+                browserDownloadUrl = "https://github.com/Clash-Projects/aperture/releases/download/v2.3.0/aperture-tv-release.apk",
                 size = 25_000_000L,
             ),
             GitHubReleaseAssetDto(
                 name = "aperture-safe-release.apk",
-                browserDownloadUrl = "https://github.com/Clash-Projects/aperture/releases/download/v2.1.0/aperture-safe-release.apk",
+                browserDownloadUrl = "https://github.com/Clash-Projects/aperture/releases/download/v2.3.0/aperture-safe-release.apk",
                 size = 24_000_000L,
             ),
             GitHubReleaseAssetDto(
-                name = "aperture-release.apk",
-                browserDownloadUrl = "https://github.com/Clash-Projects/aperture/releases/download/v2.1.0/aperture-release.apk",
+                name = "aperture-mobile-release.apk",
+                browserDownloadUrl = "https://github.com/Clash-Projects/aperture/releases/download/v2.3.0/aperture-mobile-release.apk",
                 size = 24_500_000L,
             ),
             GitHubReleaseAssetDto(
@@ -47,14 +53,50 @@ class AppUpdateCheckerTest {
             ),
         )
 
-        val mobile = AppUpdateChecker.selectBestApkAsset(assets, isTv = false, isSafeOnly = false)
-        assertEquals("aperture-release.apk", mobile?.name)
+        assertEquals(
+            "aperture-mobile-release.apk",
+            AppUpdateChecker.selectBestApkAsset(assets, isTv = false, isSafeOnly = false)?.name,
+        )
+        assertEquals(
+            "aperture-safe-release.apk",
+            AppUpdateChecker.selectBestApkAsset(assets, isTv = false, isSafeOnly = true)?.name,
+        )
+        assertEquals(
+            "aperture-tv-release.apk",
+            AppUpdateChecker.selectBestApkAsset(assets, isTv = true, isSafeOnly = false)?.name,
+        )
+        assertEquals(
+            "aperture-tv-safe-release.apk",
+            AppUpdateChecker.selectBestApkAsset(assets, isTv = true, isSafeOnly = true)?.name,
+        )
 
-        val tv = AppUpdateChecker.selectBestApkAsset(assets, isTv = true, isSafeOnly = false)
-        assertEquals("aperture-tv-release.apk", tv?.name)
-
-        val safe = AppUpdateChecker.selectBestApkAsset(assets, isTv = false, isSafeOnly = true)
-        assertEquals("aperture-safe-release.apk", safe?.name)
+        // Legacy V2.0.0 filenames (aperture-release.apk, aperture-safe.apk, aperture-tv.apk)
+        val legacy = listOf(
+            GitHubReleaseAssetDto(
+                name = "aperture-release.apk",
+                browserDownloadUrl = "https://github.com/Clash-Projects/aperture/releases/download/V2.0.0/aperture-release.apk",
+            ),
+            GitHubReleaseAssetDto(
+                name = "aperture-safe.apk",
+                browserDownloadUrl = "https://github.com/Clash-Projects/aperture/releases/download/V2.0.0/aperture-safe.apk",
+            ),
+            GitHubReleaseAssetDto(
+                name = "aperture-tv.apk",
+                browserDownloadUrl = "https://github.com/Clash-Projects/aperture/releases/download/V2.0.0/aperture-tv.apk",
+            ),
+        )
+        assertEquals(
+            "aperture-release.apk",
+            AppUpdateChecker.selectBestApkAsset(legacy, isTv = false, isSafeOnly = false)?.name,
+        )
+        assertEquals(
+            "aperture-safe.apk",
+            AppUpdateChecker.selectBestApkAsset(legacy, isTv = false, isSafeOnly = true)?.name,
+        )
+        assertEquals(
+            "aperture-tv.apk",
+            AppUpdateChecker.selectBestApkAsset(legacy, isTv = true, isSafeOnly = false)?.name,
+        )
     }
 
     @Test
