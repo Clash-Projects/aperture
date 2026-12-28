@@ -156,6 +156,8 @@ class CloudStreamNativeBackend @Inject constructor(
             )
         }
 
+        var registeredInstance: BasePlugin? = null
+        var loadedSuccessfully = false
         try {
             if (!odexDirectory.exists()) odexDirectory.mkdirs()
             // Android 14+ requires dynamically loaded DEX archives to be read-only.
@@ -208,6 +210,7 @@ class CloudStreamNativeBackend @Inject constructor(
             // Register before calling load() so plugin initialization sees its own entry.
             PluginManager.currentlyLoading = record.name
             PluginManager.registerLoaded(verifiedPackageFile.absolutePath, record.sourceUrl, instance)
+            registeredInstance = instance
             try {
                 ExtensionRuntimeContextHolder.withLoadingSink(sink, extContext, networkClient) {
                     if (instance is Plugin) {
@@ -253,10 +256,15 @@ class CloudStreamNativeBackend @Inject constructor(
                 appLogger = appLogger,
             )
             loadedPlugins[record.extensionId] = loaded
+            loadedSuccessfully = true
             runCatching { MainActivity.afterPluginsLoadedEvent(false) }
             appLogger.i(TAG, "Loaded CloudStream extension '${record.name}' (${primaryApi.name}, apis=${sink.mainApis.size}, extractors=${sink.extractorApis.size})")
             Result.success(loaded)
         } catch (t: Throwable) {
+            val failedInstance = registeredInstance
+            if (!loadedSuccessfully && failedInstance != null) {
+                runCatching { PluginManager.unregisterLoaded(verifiedPackageFile.absolutePath, failedInstance) }
+            }
             val rawMsg = "${t.javaClass.simpleName}: ${t.message ?: "failed to load plugin"}"
             val msg = if (rawMsg.contains("runBlockingK")) {
                 "Dependency mismatch: extension requires BuildersKt.runBlockingK (kotlinx-coroutines 1.11.0+); Aperture bundles 1.11.0 (Kotlin 2.2.21)."

@@ -39,6 +39,12 @@ class NativeExtensionManager @Inject constructor(
     private val backends: List<NativeExtensionBackend> = listOf(cloudStreamBackend)
     private val networkClients = ConcurrentHashMap<String, ExtensionNetworkClient>()
     private val pendingConsents = ConcurrentHashMap<String, PendingConsentEntry>()
+    private val failedLoadCooldowns = ConcurrentHashMap<String, FailedLoadEntry>()
+
+    private data class FailedLoadEntry(
+        val error: Throwable,
+        val retryAfterMs: Long,
+    )
 
     data class PendingConsentEntry(
         val token: String,
@@ -200,6 +206,7 @@ class NativeExtensionManager @Inject constructor(
     fun unloadExtension(extensionId: String) {
         backends.forEach { it.unloadPlugin(extensionId) }
         networkClients.remove(extensionId)?.clearCookies()
+        failedLoadCooldowns.remove(extensionId)
     }
 
     suspend fun getOrLoadPlugin(addonId: String, providerId: String): Result<LoadedNativePlugin> =
@@ -229,8 +236,26 @@ class NativeExtensionManager @Inject constructor(
                 )
             }
 
+            val existingCooldown = failedLoadCooldowns[record.extensionId]
+            if (existingCooldown != null) {
+                if (System.currentTimeMillis() < existingCooldown.retryAfterMs) {
+                    return@withContext Result.failure(existingCooldown.error)
+                }
+                failedLoadCooldowns.remove(record.extensionId, existingCooldown)
+            }
+
             backend.loadPlugin(record, verifiedFile, odexDir, netClient).onSuccess {
+                failedLoadCooldowns.remove(record.extensionId)
                 store.markLoaded(record.extensionId)
+            }.onFailure { err ->
+                if (err !is kotlinx.coroutines.CancellationException &&
+                    err.cause !is kotlinx.coroutines.CancellationException
+                ) {
+                    failedLoadCooldowns[record.extensionId] = FailedLoadEntry(
+                        error = err,
+                        retryAfterMs = System.currentTimeMillis() + LOAD_FAILURE_COOLDOWN_MS,
+                    )
+                }
             }
         }
 
@@ -497,6 +522,7 @@ class NativeExtensionManager @Inject constructor(
     companion object {
         private const val TAG = "NativeExtensionManager"
         const val DEFAULT_TIMEOUT_MS = 25_000L
+        private const val LOAD_FAILURE_COOLDOWN_MS = 30_000L
 
         fun buildExtensionId(addonId: String, providerId: String): String =
             if (providerId.isBlank() || providerId == addonId) {
