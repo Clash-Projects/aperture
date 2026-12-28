@@ -16,6 +16,14 @@ import java.util.Locale
 private val STREAM_SRC_REGEX = Regex("""(?:file|src)\s*[:=]\s*["'](https?://[^"']+\.(?:m3u8|mpd|mp4|mkv|webm)[^"']*)["']""", RegexOption.IGNORE_CASE)
 private val TRACK_REGEX = Regex("""file\s*[:=]\s*["'](https?://[^"']+\.(?:vtt|srt)[^"']*)["'][^}]{0,120}(?:label\s*[:=]\s*["']([^"']+)["'])?""", RegexOption.IGNORE_CASE)
 
+internal suspend fun extractPackedOrSourcesCompat(
+    sourceName: String,
+    url: String,
+    referer: String?,
+    subtitleCallback: (SubtitleFile) -> Unit,
+    callback: (ExtractorLink) -> Unit,
+): Boolean = extractPackedOrSources(sourceName, url, referer, subtitleCallback, callback)
+
 private suspend fun extractPackedOrSources(
     sourceName: String,
     url: String,
@@ -42,6 +50,13 @@ private suspend fun extractPackedOrSources(
                     append(getAndUnpack(packed))
                 }
             }
+        val hunter = com.lagradost.cloudstream3.utils.JsHunter(html)
+        if (hunter.detect()) {
+            hunter.dehunt()?.let {
+                append('\n')
+                append(it)
+            }
+        }
     }
 
     val seen = mutableSetOf<String>()

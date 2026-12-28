@@ -19,6 +19,9 @@ fun getExtractorApiFromName(name: String): ExtractorApi =
         ?: com.lagradost.cloudstream3.extractors.builtInCompatExtractors.firstOrNull {
             it.name.equals(name, ignoreCase = true)
         }
+        ?: com.lagradost.cloudstream3.extractors.generatedCompatExtractors.firstOrNull {
+            it.name.equals(name, ignoreCase = true)
+        }
         ?: object : ExtractorApi() {
             override val name: String = name
             override val mainUrl: String = ""
@@ -149,7 +152,9 @@ suspend fun loadExtractor(
 
     val registered = (ExtensionRuntimeContextHolder.currentSink()?.extractorApis.orEmpty()) + extractorApis
     // Iterate in reverse order so newly registered ExtractorApis take priority.
-    val candidates = com.lagradost.cloudstream3.extractors.builtInCompatExtractors + registered
+    val candidates = com.lagradost.cloudstream3.extractors.generatedCompatExtractors +
+        com.lagradost.cloudstream3.extractors.builtInCompatExtractors +
+        registered
     for (index in candidates.lastIndex downTo 0) {
         val extractor = candidates[index]
         val host = extractor.mainUrl.lowercase(Locale.ROOT).replace(schemaStripRegex, "").trimEnd('/')
