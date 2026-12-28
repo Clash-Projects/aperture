@@ -139,6 +139,71 @@ fun ExtractorApi.fixUrl(url: String): String {
     return if (url.startsWith('/')) "$base$url" else "$base/$url"
 }
 
+private val staticExtractorEntries: List<Pair<ExtractorApi, String>> by lazy {
+    (com.lagradost.cloudstream3.extractors.generatedCompatExtractors +
+        com.lagradost.cloudstream3.extractors.builtInCompatExtractors).map { ext ->
+        ext to ext.mainUrl.lowercase(Locale.ROOT).replace(schemaStripRegex, "").trimEnd('/')
+    }
+}
+
+private fun normalizeHostPrefix(url: String): String =
+    url.lowercase(Locale.ROOT).replace(schemaStripRegex, "").trimEnd('/')
+
+private fun isDirectMediaUrl(lowerUrl: String): Boolean =
+    lowerUrl.contains(".m3u8") ||
+        lowerUrl.contains(".mp4") ||
+        lowerUrl.contains(".mpd") ||
+        lowerUrl.contains(".mkv") ||
+        lowerUrl.contains(".webm")
+
+private suspend fun tryMatchHostPrefix(
+    extractors: List<ExtractorApi>,
+    compareUrl: String,
+    cleanUrl: String,
+    referer: String?,
+    subtitleCallback: (SubtitleFile) -> Unit,
+    callback: (ExtractorLink) -> Unit,
+): Boolean {
+    for (index in extractors.lastIndex downTo 0) {
+        val extractor = extractors[index]
+        val host = normalizeHostPrefix(extractor.mainUrl)
+        if (host.isNotEmpty() && compareUrl.startsWith(host)) {
+            try {
+                extractor.getUrl(cleanUrl, referer, subtitleCallback, callback)
+                return true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                logError(e)
+            }
+        }
+    }
+    return false
+}
+
+private suspend fun tryFuzzyMatch(
+    extractors: List<ExtractorApi>,
+    cleanUrl: String,
+    referer: String?,
+    subtitleCallback: (SubtitleFile) -> Unit,
+    callback: (ExtractorLink) -> Unit,
+): Boolean {
+    for (index in extractors.lastIndex downTo 0) {
+        val extractor = extractors[index]
+        if (extractor.mainUrl.isNotBlank() && Levenshtein.partialRatio(extractor.mainUrl, cleanUrl) > 80) {
+            try {
+                extractor.getUrl(cleanUrl, referer, subtitleCallback, callback)
+                return true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                logError(e)
+            }
+        }
+    }
+    return false
+}
+
 suspend fun loadExtractor(
     url: String,
     referer: String? = null,
@@ -150,14 +215,19 @@ suspend fun loadExtractor(
     if (cleanUrl.isEmpty()) return false
     val compareUrl = cleanUrl.lowercase(Locale.ROOT).replace(schemaStripRegex, "")
 
-    val registered = (ExtensionRuntimeContextHolder.currentSink()?.extractorApis.orEmpty()) + extractorApis
-    // Iterate in reverse order so newly registered ExtractorApis take priority.
-    val candidates = com.lagradost.cloudstream3.extractors.generatedCompatExtractors +
-        com.lagradost.cloudstream3.extractors.builtInCompatExtractors +
-        registered
-    for (index in candidates.lastIndex downTo 0) {
-        val extractor = candidates[index]
-        val host = extractor.mainUrl.lowercase(Locale.ROOT).replace(schemaStripRegex, "").trimEnd('/')
+    // Plugin-registered extractors take priority (reverse order, zero list allocation).
+    val scoped = ExtensionRuntimeContextHolder.currentSink()?.extractorApis
+    if (!scoped.isNullOrEmpty() && tryMatchHostPrefix(scoped, compareUrl, cleanUrl, referer, subtitleCallback, callback)) {
+        return true
+    }
+    if (extractorApis.isNotEmpty() && tryMatchHostPrefix(extractorApis, compareUrl, cleanUrl, referer, subtitleCallback, callback)) {
+        return true
+    }
+
+    // Pre-normalized built-in & mirror extractors (avoids 334+ regex strips per call).
+    val statics = staticExtractorEntries
+    for (index in statics.lastIndex downTo 0) {
+        val (extractor, host) = statics[index]
         if (host.isNotEmpty() && compareUrl.startsWith(host)) {
             try {
                 extractor.getUrl(cleanUrl, referer, subtitleCallback, callback)
@@ -170,23 +240,8 @@ suspend fun loadExtractor(
         }
     }
 
-    // Mirror-domain fuzzy fallback matching official extractor dispatch behavior.
-    for (index in candidates.lastIndex downTo 0) {
-        val extractor = candidates[index]
-        if (extractor.mainUrl.isNotBlank() && Levenshtein.partialRatio(extractor.mainUrl, cleanUrl) > 80) {
-            try {
-                extractor.getUrl(cleanUrl, referer, subtitleCallback, callback)
-                return true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                logError(e)
-            }
-        }
-    }
-
-    val lower = cleanUrl.lowercase(Locale.ROOT)
-    if (lower.contains(".m3u8") || lower.contains(".mp4") || lower.contains(".mpd") || lower.contains(".mkv") || lower.contains(".webm")) {
+    // Fast path for direct media URLs before running 334-way fuzzy Levenshtein matching.
+    if (isDirectMediaUrl(cleanUrl.lowercase(Locale.ROOT))) {
         callback(
             ExtractorLink(
                 source = "Direct",
@@ -198,6 +253,27 @@ suspend fun loadExtractor(
             ),
         )
         return true
+    }
+
+    // Mirror-domain fuzzy fallback.
+    if (!scoped.isNullOrEmpty() && tryFuzzyMatch(scoped, cleanUrl, referer, subtitleCallback, callback)) {
+        return true
+    }
+    if (extractorApis.isNotEmpty() && tryFuzzyMatch(extractorApis, cleanUrl, referer, subtitleCallback, callback)) {
+        return true
+    }
+    for (index in statics.lastIndex downTo 0) {
+        val (extractor, host) = statics[index]
+        if (host.isNotEmpty() && Levenshtein.partialRatio(host, compareUrl) > 80) {
+            try {
+                extractor.getUrl(cleanUrl, referer, subtitleCallback, callback)
+                return true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                logError(e)
+            }
+        }
     }
     return false
 }

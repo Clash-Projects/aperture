@@ -76,18 +76,22 @@ class CloudStreamHomePageExecutor(
     private val apiMismatchPermanently = AtomicBoolean(false)
     private var lastMismatchMessage: String = ""
 
-    fun isHomePageAvailable(): Boolean =
-        mainApi.hasMainPage && !unsupportedPermanently.get() && !apiMismatchPermanently.get() && hasOverriddenGetMainPage()
+    private val overridesMainPage: Boolean by lazy {
+        runCatching {
+            val method = mainApi::class.java.methods.firstOrNull { m ->
+                m.name == "getMainPage" &&
+                    m.parameterTypes.size == 3 &&
+                    m.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    m.parameterTypes[1] == MainPageRequest::class.java
+            }
+            method != null && method.declaringClass != MainAPI::class.java
+        }.getOrDefault(true)
+    }
 
-    private fun hasOverriddenGetMainPage(): Boolean = runCatching {
-        val method = mainApi::class.java.methods.firstOrNull { m ->
-            m.name == "getMainPage" &&
-                m.parameterTypes.size == 3 &&
-                m.parameterTypes[0] == Int::class.javaPrimitiveType &&
-                m.parameterTypes[1] == MainPageRequest::class.java
-        }
-        method != null && method.declaringClass != MainAPI::class.java
-    }.getOrDefault(true)
+    fun isHomePageAvailable(): Boolean =
+        mainApi.hasMainPage && !unsupportedPermanently.get() && !apiMismatchPermanently.get() && overridesMainPage
+
+    private fun hasOverriddenGetMainPage(): Boolean = overridesMainPage
 
     suspend fun execute(page: Int = 1, timeoutMs: Long): HomePageExecutionReport {
         val attempted = mutableListOf<HomePageStrategy>()

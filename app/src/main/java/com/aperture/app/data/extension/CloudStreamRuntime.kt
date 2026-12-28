@@ -429,16 +429,19 @@ internal class LoadedCloudStreamPlugin(
             }
         }
 
+    private val overridesPagedSearch: Boolean by lazy {
+        runCatching {
+            mainApi.javaClass.methods.any { method ->
+                method.name == "search" &&
+                    method.parameterTypes.size == 3 &&
+                    method.declaringClass != com.lagradost.cloudstream3.MainAPI::class.java
+            }
+        }.getOrDefault(true)
+    }
+
     override suspend fun search(query: String, page: Int, timeoutMs: Long): Result<List<NativeCatalogItem>> =
         withContext(Dispatchers.IO + execContext()) {
             runCatching {
-                val overridesPagedSearch = runCatching {
-                    mainApi.javaClass.methods.any { method ->
-                        method.name == "search" &&
-                            method.parameterTypes.size == 3 &&
-                            method.declaringClass != com.lagradost.cloudstream3.MainAPI::class.java
-                    }
-                }.getOrDefault(true)
                 val res = withTimeoutOrNull(timeoutMs) {
                     executeCloudStreamSearch(
                         page = page,

@@ -178,6 +178,8 @@ open class Requests(
     @Volatile
     private var networkClientProvider: (() -> ExtensionNetworkClient?)? = null
 
+    private val derivedClientCache = java.util.concurrent.ConcurrentHashMap<String, OkHttpClient>()
+
     fun attachNetworkClientProvider(provider: () -> ExtensionNetworkClient?) {
         networkClientProvider = provider
     }
@@ -189,18 +191,28 @@ open class Requests(
     ): OkHttpClient {
         val guardedBase = networkClientProvider?.invoke()?.okHttpClient ?: baseClient
         val effectiveTimeout = if (timeoutSec > 0L) timeoutSec.coerceIn(1L, 30L) else 15L
-        val builder = guardedBase.newBuilder()
+        if (interceptor == null) {
+            val cacheKey = "${System.identityHashCode(guardedBase)}|$allowRedirects|$effectiveTimeout"
+            derivedClientCache[cacheKey]?.let { return it }
+            if (derivedClientCache.size > 32) derivedClientCache.clear()
+            return derivedClientCache.getOrPut(cacheKey) {
+                guardedBase.newBuilder()
+                    .followRedirects(allowRedirects)
+                    .followSslRedirects(allowRedirects)
+                    .connectTimeout(minOf(effectiveTimeout, 15L), TimeUnit.SECONDS)
+                    .readTimeout(effectiveTimeout, TimeUnit.SECONDS)
+                    .writeTimeout(minOf(effectiveTimeout, 15L), TimeUnit.SECONDS)
+                    .build()
+            }
+        }
+        return guardedBase.newBuilder()
             .followRedirects(allowRedirects)
             .followSslRedirects(allowRedirects)
             .connectTimeout(minOf(effectiveTimeout, 15L), TimeUnit.SECONDS)
             .readTimeout(effectiveTimeout, TimeUnit.SECONDS)
             .writeTimeout(minOf(effectiveTimeout, 15L), TimeUnit.SECONDS)
-        if (interceptor != null) {
-            // Add as an application interceptor before the network guard so extension
-            // header/rewrite/cookie interceptors run without bypassing SSRF/tracker guards.
-            builder.addInterceptor(interceptor)
-        }
-        return builder.build()
+            .addInterceptor(interceptor)
+            .build()
     }
 
     open suspend fun custom(
