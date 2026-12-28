@@ -778,7 +778,7 @@ fun TvPlayerBottomDock(
                 val maxBubbleX = (trackWidthPx - bubbleWidthPx).coerceAtLeast(0)
                 val bubbleX = (thumbCenterX - bubbleWidthPx / 2f).toInt().coerceIn(0, maxBubbleX)
 
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = showBubble,
                     enter = fadeIn(tween(130)) + scaleIn(initialScale = 0.92f),
                     exit = fadeOut(tween(110)) + scaleOut(targetScale = 0.92f),
