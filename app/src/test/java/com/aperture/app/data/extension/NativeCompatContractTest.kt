@@ -123,6 +123,7 @@ class NativeCompatContractTest {
 
     @Test
     fun apiHolderTracksAndRemovesPluginMappings() {
+        assertEquals("Anime", APIHolder.capitalize("anime"))
         val api = object : MainAPI() {
             override var name: String = "TestCompatApi"
             override var mainUrl: String = "https://test-compat.example"

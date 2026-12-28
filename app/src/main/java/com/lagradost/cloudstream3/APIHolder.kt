@@ -19,6 +19,8 @@ object APIHolder {
 
     fun initAll() {}
 
+    fun capitalize(str: String): String = capitalizeString(str)
+
     fun addPluginMapping(plugin: MainAPI) {
         if (allProviders.none { it === plugin || (it.name == plugin.name && it.mainUrl == plugin.mainUrl) }) {
             allProviders.add(plugin)
