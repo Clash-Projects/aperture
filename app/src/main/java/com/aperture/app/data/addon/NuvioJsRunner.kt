@@ -599,6 +599,12 @@ class NuvioJsRunner @Inject constructor(
         val deferred = CompletableDeferred<String?>()
         val startNs = System.nanoTime()
         val runMode = runCatching { JSONObject(invocationJson).optString("mode", "unknown") }.getOrDefault("unknown")
+        val trimmedScript = scriptCode.trimStart()
+        if (trimmedScript.startsWith("<")) {
+            val preview = trimmedScript.take(80).replace('\n', ' ')
+            appLogger.w(TAG, "JS run skipped: non-JS HTML/XML payload | addon=$addonId provider=$providerId mode=$runMode head=$preview")
+            return JSONObject().put("error", "Addon script is HTML/XML, not valid JavaScript.").toString()
+        }
         appLogger.i(TAG, "JS run start | addon=$addonId provider=$providerId mode=$runMode scriptBytes=${scriptCode.length} extractors=${extractorScriptsByHost.size} timeoutMs=$timeoutMs")
         val htmlPayload = buildSandboxHtml(
             scriptCode = scriptCode,
@@ -716,12 +722,14 @@ class NuvioJsRunner @Inject constructor(
                 }
             }
             result
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             appLogger.e(TAG, "JS sandbox exception | addon=$addonId provider=$providerId mode=$runMode", t)
             null
         } finally {
             bridgeRef?.clearBuffers()
-            withContext(Dispatchers.Main) {
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
                 runCatching {
                     webView?.stopLoading()
                     webView?.removeJavascriptInterface("ApertureBridge")
