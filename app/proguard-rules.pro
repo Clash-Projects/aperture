@@ -162,6 +162,14 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
+# Keep common AndroidX classes referenced by dynamically loaded native extensions
+# un-stripped under R8 full mode (the host UI uses Compose ComponentActivity).
+-keep class androidx.appcompat.app.AppCompatActivity { *; }
+-keep class androidx.appcompat.app.AlertDialog { *; }
+-keep class androidx.appcompat.app.AlertDialog$Builder { *; }
+-keep class androidx.fragment.app.FragmentActivity { *; }
+-keep class androidx.fragment.app.Fragment { *; }
+
 # Keep Media3 FFmpeg audio decoder extension & JNI bindings intact under R8 full mode
 -keep class androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer { *; }
 -keep class androidx.media3.decoder.ffmpeg.FfmpegLibrary { *; }

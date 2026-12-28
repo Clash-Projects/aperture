@@ -257,6 +257,7 @@ class CloudStreamHomePageExecutor(
         var worstKind = HomePageFailureKind.NONE
         var sawIncompatibleResponse = false
         var sawTimeout = false
+        val loggedBatchErrors = HashSet<String>()
 
         for ((_, pageData, pageRes) in fetched) {
             if (pageRes == null) {
@@ -288,7 +289,12 @@ class CloudStreamHomePageExecutor(
                     "${err.javaClass.simpleName}: ${err.message.orEmpty()}",
                 )
                 if (kind == HomePageFailureKind.API_MISMATCH || kind == HomePageFailureKind.DEPENDENCY_MISSING) {
-                    appLogger.e(TAG, "[$kind] getMainPage failed for $providerName (${pageData.name}): $cleanMsg", err)
+                    val sig = "$kind:$cleanMsg"
+                    if (loggedBatchErrors.add(sig)) {
+                        appLogger.e(TAG, "[$kind] getMainPage failed for $providerName (${pageData.name}): $cleanMsg", err)
+                    } else {
+                        appLogger.w(TAG, "[$kind] getMainPage failed for $providerName (${pageData.name}): $cleanMsg (duplicate suppressed)")
+                    }
                 } else {
                     appLogger.w(TAG, "[$kind] getMainPage failed for $providerName (${pageData.name}): $cleanMsg")
                 }
