@@ -1413,7 +1413,7 @@ internal fun AboutDeveloperSubMenu(
             SettingsToggleRow(
                 icon = Icons.Rounded.NewReleases,
                 title = "Auto-Check on Startup",
-                subtitle = "Notify with a popup when a new GitHub release arrives",
+                subtitle = "Notify with a popup when a new release or beta arrives",
                 checked = autoCheckUpdates,
                 onCheckedChange = onToggleAutoCheckUpdates,
                 modifier = Modifier.testTag("settings_auto_update_check"),

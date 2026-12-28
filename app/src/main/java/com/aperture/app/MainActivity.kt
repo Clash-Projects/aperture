@@ -384,15 +384,24 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
+                            val updateDownloadState by startupViewModel.updateDownloadState.collectAsStateWithLifecycle()
                             pendingUpdate?.let { updateInfo ->
                                 UpdateAvailableDialog(
                                     info = updateInfo,
+                                    downloadState = updateDownloadState,
                                     onDownloadHere = {
-                                        AppUpdateChecker.openExternalUrl(
-                                            context = context,
-                                            url = updateInfo.apkDownloadUrl ?: updateInfo.releaseUrl,
-                                        )
-                                        startupViewModel.dismissUpdateDialog()
+                                        if (!updateInfo.apkDownloadUrl.isNullOrBlank()) {
+                                            startupViewModel.downloadUpdateInApp(context, updateInfo)
+                                        } else {
+                                            AppUpdateChecker.openExternalUrl(
+                                                context = context,
+                                                url = updateInfo.releaseUrl,
+                                            )
+                                            startupViewModel.dismissUpdateDialog()
+                                        }
+                                    },
+                                    onInstallApk = {
+                                        startupViewModel.installDownloadedUpdate(context)
                                     },
                                     onOpenGitHub = {
                                         AppUpdateChecker.openExternalUrl(

@@ -3,6 +3,9 @@ package com.aperture.app.data.update
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import com.aperture.app.BuildConfig
 import com.aperture.app.data.logging.AppLogger
 import kotlinx.coroutines.Dispatchers
@@ -12,10 +15,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -48,7 +54,19 @@ data class AppUpdateInfo(
     val apkDownloadUrl: String?,
     val apkFileName: String?,
     val apkSizeBytes: Long,
+    val isBeta: Boolean = false,
 )
+
+sealed interface UpdateDownloadState {
+    data object Idle : UpdateDownloadState
+    data class Downloading(
+        val progressPercent: Int,
+        val bytesDownloaded: Long,
+        val totalBytes: Long,
+    ) : UpdateDownloadState
+    data class Ready(val apkFile: File) : UpdateDownloadState
+    data class Error(val message: String) : UpdateDownloadState
+}
 
 sealed interface UpdateCheckState {
     data object Idle : UpdateCheckState
@@ -69,6 +87,9 @@ class AppUpdateChecker @Inject constructor(
 
     private val _popupInfo = MutableStateFlow<AppUpdateInfo?>(null)
     val popupInfo: StateFlow<AppUpdateInfo?> = _popupInfo.asStateFlow()
+
+    private val _downloadState = MutableStateFlow<UpdateDownloadState>(UpdateDownloadState.Idle)
+    val downloadState: StateFlow<UpdateDownloadState> = _downloadState.asStateFlow()
 
     @Volatile
     private var hasRunStartupCheck: Boolean = false
@@ -107,6 +128,100 @@ class AppUpdateChecker @Inject constructor(
 
     fun dismissPopup() {
         _popupInfo.value = null
+        if (_downloadState.value !is UpdateDownloadState.Downloading) {
+            _downloadState.value = UpdateDownloadState.Idle
+        }
+    }
+
+    suspend fun downloadUpdateInApp(context: Context, info: AppUpdateInfo): Result<File> {
+        val safeUrl = info.apkDownloadUrl?.let(::sanitizeGitHubHttpsUrl)
+            ?: return Result.failure(IllegalStateException("No direct APK asset found for this release."))
+        if (_downloadState.value is UpdateDownloadState.Downloading) {
+            return Result.failure(IllegalStateException("Download already in progress."))
+        }
+
+        _downloadState.value = UpdateDownloadState.Downloading(0, 0L, info.apkSizeBytes)
+        val result = withContext(Dispatchers.IO) {
+            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+            val safeName = (info.apkFileName ?: "aperture-${info.latestVersion}.apk")
+                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .let { if (it.endsWith(".apk", ignoreCase = true)) it else "$it.apk" }
+            val targetFile = File(updatesDir, safeName)
+            val tempFile = File(updatesDir, "$safeName.part")
+
+            runCatching {
+                // Clean old cached APKs to keep storage tidy
+                updatesDir.listFiles()?.forEach { f ->
+                    if (f.name != tempFile.name && f.name != targetFile.name) f.delete()
+                }
+                if (tempFile.exists()) tempFile.delete()
+
+                val request = Request.Builder()
+                    .url(safeUrl)
+                    .get()
+                    .build()
+
+                okHttpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IllegalStateException("Download failed (HTTP ${response.code}).")
+                    }
+                    val body = response.body ?: throw IllegalStateException("Empty APK response.")
+                    val contentLength = body.contentLength().takeIf { it > 0L } ?: info.apkSizeBytes
+                    var downloaded = 0L
+                    var lastReportedPct = -1
+
+                    body.byteStream().use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read == -1) break
+                                downloaded += read
+                                if (downloaded > MAX_UPDATE_APK_BYTES) {
+                                    throw IllegalStateException("APK exceeds maximum allowed size.")
+                                }
+                                output.write(buf, 0, read)
+                                val pct = if (contentLength > 0L) {
+                                    ((downloaded * 100L) / contentLength).toInt().coerceIn(0, 99)
+                                } else {
+                                    0
+                                }
+                                if (pct != lastReportedPct) {
+                                    lastReportedPct = pct
+                                    _downloadState.value = UpdateDownloadState.Downloading(
+                                        progressPercent = pct,
+                                        bytesDownloaded = downloaded,
+                                        totalBytes = contentLength,
+                                    )
+                                }
+                            }
+                            output.flush()
+                        }
+                    }
+                }
+
+                if (!hasZipMagicHeader(tempFile)) {
+                    throw IllegalStateException("Downloaded file is not a valid APK archive.")
+                }
+                if (targetFile.exists()) targetFile.delete()
+                if (!tempFile.renameTo(targetFile)) {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    tempFile.delete()
+                }
+                targetFile
+            }.onFailure {
+                if (tempFile.exists()) tempFile.delete()
+            }
+        }
+
+        result.onSuccess { file ->
+            _downloadState.value = UpdateDownloadState.Ready(file)
+        }.onFailure { err ->
+            val msg = err.message ?: "Failed to download update."
+            appLogger.w("AppUpdateChecker", "In-app update download failed: $msg")
+            _downloadState.value = UpdateDownloadState.Error(msg)
+        }
+        return result
     }
 
     suspend fun checkForUpdate(
@@ -118,7 +233,7 @@ class AppUpdateChecker @Inject constructor(
         val result = withContext(Dispatchers.IO) {
             runCatching {
                 val request = Request.Builder()
-                    .url(RELEASES_API_URL)
+                    .url(RELEASES_LIST_API_URL)
                     .header("Accept", "application/vnd.github+json")
                     .header("X-GitHub-Api-Version", "2022-11-28")
                     .get()
@@ -139,9 +254,9 @@ class AppUpdateChecker @Inject constructor(
                         return@runCatching UpdateCheckState.Error("Empty response from GitHub Releases.")
                     }
 
-                    val dto = json.decodeFromString(GitHubReleaseDto.serializer(), body)
-                    evaluateRelease(
-                        release = dto,
+                    val releases = json.decodeFromString(ListSerializer(GitHubReleaseDto.serializer()), body)
+                    evaluateReleases(
+                        releases = releases,
                         currentVersion = currentVersion,
                         isTv = isTv,
                         isSafeOnly = isSafeOnly,
@@ -161,6 +276,8 @@ class AppUpdateChecker @Inject constructor(
         const val RELEASES_PAGE_URL = "$REPO_URL/releases"
         const val RELEASES_LATEST_URL = "$REPO_URL/releases/latest"
         const val RELEASES_API_URL = "https://api.github.com/repos/Clash-Projects/aperture/releases/latest"
+        const val RELEASES_LIST_API_URL = "https://api.github.com/repos/Clash-Projects/aperture/releases?per_page=10"
+        private const val MAX_UPDATE_APK_BYTES = 200L * 1024L * 1024L
 
         fun openExternalUrl(context: Context, url: String): Boolean {
             val safe = sanitizeGitHubHttpsUrl(url) ?: return false
@@ -171,6 +288,88 @@ class AppUpdateChecker @Inject constructor(
                 context.startActivity(intent)
                 true
             }.getOrDefault(false)
+        }
+
+        /**
+         * Launches Android's system package installer for a verified in-app downloaded APK.
+         * Returns `false` if the user still needs to allow installs from unknown sources.
+         */
+        fun launchApkInstaller(context: Context, apkFile: File): Boolean {
+            if (!apkFile.exists() || apkFile.length() <= 0L) return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+                runCatching {
+                    val settingsIntent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${context.packageName}"),
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(settingsIntent)
+                }
+                return false
+            }
+            return runCatching {
+                val uri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    apkFile,
+                )
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(installIntent)
+                true
+            }.getOrDefault(false)
+        }
+
+        private fun hasZipMagicHeader(file: File): Boolean {
+            if (!file.exists() || file.length() < 4L) return false
+            return runCatching {
+                file.inputStream().use { input ->
+                    val header = ByteArray(4)
+                    input.read(header) == 4 &&
+                        header[0] == 0x50.toByte() &&
+                        header[1] == 0x4B.toByte() &&
+                        header[2] == 0x03.toByte() &&
+                        header[3] == 0x04.toByte()
+                }
+            }.getOrDefault(false)
+        }
+
+        internal fun evaluateReleases(
+            releases: List<GitHubReleaseDto>,
+            currentVersion: String,
+            isTv: Boolean,
+            isSafeOnly: Boolean,
+        ): UpdateCheckState {
+            val candidates = releases.mapNotNull { release ->
+                val res = evaluateRelease(release, currentVersion, isTv, isSafeOnly)
+                (res as? UpdateCheckState.UpdateAvailable)?.info
+            }
+            if (candidates.isEmpty()) {
+                return UpdateCheckState.UpToDate(normalizeVersionLabel(currentVersion))
+            }
+            val best = candidates.reduce { acc, candidate ->
+                when {
+                    isNewerVersion(candidate.latestVersion, acc.latestVersion) -> candidate
+                    isNewerVersion(acc.latestVersion, candidate.latestVersion) -> acc
+                    acc.isBeta && !candidate.isBeta -> candidate
+                    else -> acc
+                }
+            }
+            return UpdateCheckState.UpdateAvailable(best)
+        }
+
+        internal fun isBetaRelease(release: GitHubReleaseDto): Boolean {
+            if (release.prerelease) return true
+            val combined = "${release.tagName} ${release.name}".lowercase(Locale.ROOT)
+            return combined.contains("beta") ||
+                combined.contains("alpha") ||
+                combined.contains("canary") ||
+                combined.contains("pre-release") ||
+                combined.contains("prerelease") ||
+                Regex("""\brc\d*\b""").containsMatchIn(combined)
         }
 
         internal fun evaluateRelease(
@@ -208,6 +407,7 @@ class AppUpdateChecker @Inject constructor(
                 apkDownloadUrl = safeApkUrl,
                 apkFileName = bestApk?.name?.takeIf { safeApkUrl != null },
                 apkSizeBytes = bestApk?.size ?: 0L,
+                isBeta = isBetaRelease(release),
             )
             return UpdateCheckState.UpdateAvailable(info)
         }

@@ -91,4 +91,63 @@ class AppUpdateCheckerTest {
         assertNull(AppUpdateChecker.sanitizeGitHubHttpsUrl("http://github.com/Clash-Projects/aperture"))
         assertNull(AppUpdateChecker.sanitizeGitHubHttpsUrl("https://evil.com/aperture.apk"))
     }
+
+    @Test
+    fun `evaluateReleases detects newer beta updates and prefers stable over equal beta`() {
+        val olderBeta = GitHubReleaseDto(
+            tagName = "V2.1.2",
+            name = "v2.1.2 beta release",
+            prerelease = true,
+            htmlUrl = "https://github.com/Clash-Projects/aperture/releases/tag/V2.1.2",
+        )
+        val newerBeta = GitHubReleaseDto(
+            tagName = "v2.3.0-beta.1",
+            name = "Aperture 2.3.0 Beta 1",
+            prerelease = true,
+            htmlUrl = "https://github.com/Clash-Projects/aperture/releases/tag/v2.3.0-beta.1",
+            assets = listOf(
+                GitHubReleaseAssetDto(
+                    name = "aperture-release.apk",
+                    browserDownloadUrl = "https://github.com/Clash-Projects/aperture/releases/download/v2.3.0-beta.1/aperture-release.apk",
+                    size = 26_000_000L,
+                ),
+            ),
+        )
+        val betaOnly = AppUpdateChecker.evaluateReleases(
+            releases = listOf(olderBeta, newerBeta),
+            currentVersion = "2.2.0",
+            isTv = false,
+            isSafeOnly = false,
+        )
+        assertTrue(betaOnly is UpdateCheckState.UpdateAvailable)
+        val betaInfo = (betaOnly as UpdateCheckState.UpdateAvailable).info
+        assertEquals("2.3.0-beta.1", betaInfo.latestVersion)
+        assertTrue(betaInfo.isBeta)
+
+        // When a stable release of the same numeric version exists, prefer stable.
+        val stableSameVersion = GitHubReleaseDto(
+            tagName = "v2.3.0",
+            name = "Release v2.3.0",
+            prerelease = false,
+            htmlUrl = "https://github.com/Clash-Projects/aperture/releases/tag/v2.3.0",
+        )
+        val withStable = AppUpdateChecker.evaluateReleases(
+            releases = listOf(newerBeta, stableSameVersion),
+            currentVersion = "2.2.0",
+            isTv = false,
+            isSafeOnly = false,
+        )
+        assertTrue(withStable is UpdateCheckState.UpdateAvailable)
+        val stableInfo = (withStable as UpdateCheckState.UpdateAvailable).info
+        assertEquals("2.3.0", stableInfo.latestVersion)
+        assertFalse(stableInfo.isBeta)
+
+        // Also detects beta keyword even when prerelease flag is false.
+        val misflaggedBeta = GitHubReleaseDto(
+            tagName = "v2.4.0",
+            name = "v2.4.0 beta release",
+            prerelease = false,
+        )
+        assertTrue(AppUpdateChecker.isBetaRelease(misflaggedBeta))
+    }
 }

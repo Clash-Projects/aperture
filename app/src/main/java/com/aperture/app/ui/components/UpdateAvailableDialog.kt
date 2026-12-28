@@ -16,13 +16,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -38,20 +41,26 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aperture.app.BuildConfig
 import com.aperture.app.data.update.AppUpdateInfo
+import com.aperture.app.data.update.UpdateDownloadState
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.ui.theme.ApertureColors
 import java.util.Locale
 
+private val BetaAccent = Color(0xFFFFB74D)
+
 @Composable
 fun UpdateAvailableDialog(
     info: AppUpdateInfo,
+    downloadState: UpdateDownloadState = UpdateDownloadState.Idle,
     onDownloadHere: () -> Unit,
+    onInstallApk: () -> Unit = {},
     onOpenGitHub: () -> Unit,
     onSkipVersion: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val useGlass = LocalUseGlassUi.current
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val headerAccent = if (info.isBeta) BetaAccent else ApertureColors.AccentWhite
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -67,23 +76,44 @@ fun UpdateAvailableDialog(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.NewReleases,
+                    imageVector = if (info.isBeta) Icons.Rounded.BugReport else Icons.Rounded.NewReleases,
                     contentDescription = null,
-                    tint = ApertureColors.AccentWhite,
+                    tint = headerAccent,
                     modifier = Modifier.size(22.dp),
                 )
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Update Available",
-                        color = ApertureColors.TextPrimary,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = if (info.isBeta) "Beta Update Released" else "Update Available",
+                            color = ApertureColors.TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (info.isBeta) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = BetaAccent.copy(alpha = 0.20f),
+                                border = BorderStroke(0.5.dp, BetaAccent.copy(alpha = 0.6f)),
+                            ) {
+                                Text(
+                                    text = "BETA",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BetaAccent,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
                     Text(
                         text = "v${BuildConfig.VERSION_NAME} → v${info.latestVersion}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = ApertureColors.AccentWhite,
+                        color = headerAccent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -94,10 +124,28 @@ fun UpdateAvailableDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp)
+                    .heightIn(max = 360.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (info.isBeta) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = BetaAccent.copy(alpha = 0.12f),
+                        border = BorderStroke(0.75.dp, BetaAccent.copy(alpha = 0.4f)),
+                    ) {
+                        Text(
+                            text = "A new beta update has been released! Download it, check for bugs, and help improve the development of Aperture.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ApertureColors.TextPrimary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                                .testTag("update_beta_banner"),
+                        )
+                    }
+                }
+
                 Text(
                     text = info.releaseTitle,
                     style = MaterialTheme.typography.titleSmall,
@@ -122,7 +170,7 @@ fun UpdateAvailableDialog(
                             Icon(
                                 imageVector = Icons.Rounded.Download,
                                 contentDescription = null,
-                                tint = ApertureColors.AccentWhite,
+                                tint = headerAccent,
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
@@ -155,20 +203,66 @@ fun UpdateAvailableDialog(
                     )
                 } else {
                     Text(
-                        text = "A new Aperture release is published on GitHub.",
+                        text = if (info.isBeta) {
+                            "Try this beta build from GitHub and report any issues you spot."
+                        } else {
+                            "A new Aperture release is published on GitHub."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = ApertureColors.TextTertiary,
                     )
+                }
+
+                when (downloadState) {
+                    is UpdateDownloadState.Downloading -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LinearProgressIndicator(
+                                progress = { (downloadState.progressPercent / 100f).coerceIn(0f, 1f) },
+                                color = headerAccent,
+                                trackColor = Color.White.copy(alpha = 0.14f),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            val downLabel = formatApkSize(downloadState.bytesDownloaded) ?: "0.0 MB"
+                            val totalLabel = formatApkSize(downloadState.totalBytes)
+                            Text(
+                                text = if (totalLabel != null) {
+                                    "Downloading inside app… ${downloadState.progressPercent}% ($downLabel / $totalLabel)"
+                                } else {
+                                    "Downloading inside app… $downLabel"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ApertureColors.TextSecondary,
+                            )
+                        }
+                    }
+                    is UpdateDownloadState.Ready -> {
+                        Text(
+                            text = "Download complete. Tap Install Update to finish.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF81C784),
+                        )
+                    }
+                    is UpdateDownloadState.Error -> {
+                        Text(
+                            text = downloadState.message,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ApertureColors.ErrorRed,
+                        )
+                    }
+                    UpdateDownloadState.Idle -> Unit
                 }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val isDownloading = downloadState is UpdateDownloadState.Downloading
+                    val isReady = downloadState is UpdateDownloadState.Ready
                     Button(
-                        onClick = onDownloadHere,
+                        onClick = if (isReady) onInstallApk else onDownloadHere,
+                        enabled = !isDownloading,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ApertureColors.AccentWhite,
+                            containerColor = headerAccent,
                             contentColor = ApertureColors.OnAccent,
                         ),
                         shape = RoundedCornerShape(if (isExpressive) 50 else 12),
@@ -179,13 +273,17 @@ fun UpdateAvailableDialog(
                             .testTag("update_download_here_button"),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Download,
+                            imageVector = if (isReady) Icons.Rounded.InstallMobile else Icons.Rounded.Download,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "Download Here",
+                            text = when {
+                                isReady -> "Install Update"
+                                isDownloading -> "${downloadState.progressPercent}%"
+                                else -> "Download in App"
+                            },
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                         )

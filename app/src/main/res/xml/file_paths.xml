@@ -3,6 +3,9 @@
     <cache-path
         name="shared_logs"
         path="shared_logs/" />
+    <cache-path
+        name="updates"
+        path="updates/" />
     <external-path
         name="aperture_downloads"
         path="Download/Aperture/" />
