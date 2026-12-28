@@ -651,6 +651,14 @@ fun fixTitle(str: String): String =
         it.lowercase(Locale.ROOT).replaceFirstChar(Char::titlecase)
     }
 
+suspend fun getRhinoContext(): org.mozilla.javascript.Context =
+    com.lagradost.cloudstream3.utils.Coroutines.mainWork {
+        val rhino = org.mozilla.javascript.Context.enter()
+        rhino.initSafeStandardObjects()
+        rhino.setInterpretedMode(true)
+        rhino
+    }
+
 fun imdbUrlToId(url: String): String? =
     Regex("/title/(tt[0-9]*)").find(url)?.groupValues?.get(1)
         ?: Regex("tt[0-9]{5,}").find(url)?.groupValues?.get(0)

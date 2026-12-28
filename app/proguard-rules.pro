@@ -133,6 +133,24 @@
 -keep class okhttp3.** { *; }
 -keep class okio.** { *; }
 -keep class org.jsoup.** { *; }
+-keep class com.fleeksoft.ksoup.** { *; }
+-dontwarn com.fleeksoft.ksoup.**
+-keep class org.mozilla.javascript.** { *; }
+-dontwarn org.mozilla.**
+-dontwarn javax.script.**
+-dontwarn java.beans.**
+-keep class me.xdrop.fuzzywuzzy.** { *; }
+-dontwarn me.xdrop.fuzzywuzzy.**
+-keep class kotlinx.datetime.** { *; }
+-dontwarn kotlinx.datetime.**
+-keep class kotlinx.io.** { *; }
+-dontwarn kotlinx.io.**
+-keep class kotlinx.atomicfu.** { *; }
+-dontwarn kotlinx.atomicfu.**
+-keep class kotlinx.collections.immutable.** { *; }
+-dontwarn kotlinx.collections.immutable.**
+-keep class dev.whyoleg.cryptography.** { *; }
+-dontwarn dev.whyoleg.cryptography.**
 -keep class com.aperture.app.data.extension.** { *; }
 -keep @kotlinx.serialization.Serializable class com.aperture.app.data.extension.** { *; }
 -keep,includedescriptorclasses class com.aperture.app.data.extension.**$$serializer { *; }
