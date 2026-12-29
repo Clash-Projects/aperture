@@ -511,6 +511,7 @@ fun AddonBrowserScreen(
                         viewModel.openItemDetail(related)
                     },
                     onBack = {
+                        viewModel.cancelActiveStreamLoads()
                         val previous = openedFrom.removeLastOrNull()
                         if (previous != null) {
                             viewModel.openItemDetail(previous)
@@ -528,8 +529,12 @@ fun AddonBrowserScreen(
 
             else -> {
                 BackHandler(enabled = !isHostedInHome || state.isSearchActive) {
-                    if (state.isSearchActive) viewModel.toggleSearch(false)
-                    else onBack()
+                    if (state.isSearchActive) {
+                        viewModel.toggleSearch(false)
+                    } else {
+                        viewModel.cancelActiveStreamLoads()
+                        onBack()
+                    }
                 }
                 CompositionLocalProvider(LocalCatalogId provides (state.addon?.manifest?.id ?: state.addonId)) {
                     NativeAddonHomeContent(

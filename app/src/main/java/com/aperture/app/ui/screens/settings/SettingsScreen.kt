@@ -40,8 +40,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,12 +74,15 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,6 +106,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import com.aperture.app.BuildConfig
 import com.aperture.app.data.logging.DiagnosticsLogFilter
 import com.aperture.app.data.repository.ApertureUserDataExport
@@ -141,6 +147,7 @@ private enum class SettingsSubMenu(
 
 @Composable
 fun SettingsScreen(
+    isVisible: Boolean = true,
     onSubMenuOpenChanged: (Boolean) -> Unit = {},
     onOpenMdblistQuery: (String) -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -179,7 +186,11 @@ fun SettingsScreen(
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val isTv = LocalIsTv.current
 
-    var activeMenu by rememberSaveable { mutableStateOf(SettingsSubMenu.HUB) }
+    val scope = rememberCoroutineScope()
+    var activeMenu by remember { mutableStateOf(SettingsSubMenu.HUB) }
+    var previousMenu by remember { mutableStateOf(SettingsSubMenu.HUB) }
+    var subMenuSessionId by remember { mutableIntStateOf(0) }
+    val hubListState = rememberLazyListState()
     var showLogsDialog by remember { mutableStateOf(false) }
     var showMdblistDialog by remember { mutableStateOf(false) }
     var showSimklDialog by remember { mutableStateOf(false) }
@@ -255,8 +266,44 @@ fun SettingsScreen(
         val horizontalPadding = if (isTablet) 24.dp else 16.dp
         val currentUiStyle = ApertureUiStyle.fromKey(prefs.uiStyle)
 
+        fun clearTransientSettingsState(resetToHub: Boolean) {
+            showLogsDialog = false
+            showMdblistDialog = false
+            showSimklDialog = false
+            showTraktDialog = false
+            showClearHistoryDialog = false
+            showClearSearchesDialog = false
+            showHiddenCategoriesDialog = false
+            pendingBackup = null
+            statusBanner = null
+            dragOffsetPx = 0f
+            subMenuSessionId += 1
+            if (resetToHub) {
+                activeMenu = SettingsSubMenu.HUB
+                viewModel.stopQrTransferServer()
+                scope.launch { hubListState.scrollToItem(0) }
+            }
+        }
+
         LaunchedEffect(activeMenu) {
             onSubMenuOpenChanged(activeMenu != SettingsSubMenu.HUB)
+            if (previousMenu != SettingsSubMenu.HUB && activeMenu == SettingsSubMenu.HUB) {
+                // Returning out of any subsection resets transient UI/dialogs/scroll back to fresh state.
+                clearTransientSettingsState(resetToHub = false)
+            }
+            previousMenu = activeMenu
+        }
+
+        LaunchedEffect(isVisible) {
+            if (!isVisible) {
+                clearTransientSettingsState(resetToHub = true)
+            }
+        }
+
+        DisposableEffect(Unit) {
+            onDispose {
+                clearTransientSettingsState(resetToHub = true)
+            }
         }
 
         BackHandler(enabled = activeMenu != SettingsSubMenu.HUB) {
@@ -896,6 +943,7 @@ fun SettingsScreen(
                         }
                     }
                     LazyColumn(
+                        state = hubListState,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
@@ -963,7 +1011,9 @@ fun SettingsScreen(
                         Modifier
                     }
 
+                    val subMenuListState = remember(menu, subMenuSessionId) { LazyListState() }
                     LazyColumn(
+                        state = subMenuListState,
                         modifier = Modifier
                             .fillMaxSize()
                             .then(swipeBackModifier)
@@ -987,7 +1037,9 @@ fun SettingsScreen(
                         }
 
                         item(key = "submenu_body") {
-                            renderSubMenuBody(menu, true)
+                            key(menu, subMenuSessionId) {
+                                renderSubMenuBody(menu, true)
+                            }
                         }
                     }
                 }

@@ -375,6 +375,12 @@ class AddonBrowserViewModel @Inject constructor(
     private var latestAttributions: Map<String, AddonWatchAttribution> = emptyMap()
     private var loadedFeedForAddonId: String? = null
     private var downloadedEpisodesJob: Job? = null
+    private var detailLoadJob: Job? = null
+    private var streamPickerJob: Job? = null
+    private var sourcesSheetJob: Job? = null
+    private var downloadPrepJob: Job? = null
+    private var readingPickerJob: Job? = null
+    private var chapterResolveJob: Job? = null
     private var matchedReadingManifest: AddonManifest? = null
     private var matchedReadingProvider: AddonProviderEntry? = null
     private val aniListMetaCache = HashMap<String, AniListMediaMeta>()
@@ -2516,7 +2522,8 @@ class AddonBrowserViewModel @Inject constructor(
 
         observeDownloadsForSubject(item.id)
 
-        viewModelScope.launch {
+        detailLoadJob?.cancel()
+        detailLoadJob = viewModelScope.launch {
             val existingProgress = runCatching {
                 val p1 = libraryRepository.observeLatestProgress(item.id).first()
                 val embedId = AddonWatchHistoryRepository.embedSubjectId(currentAddonId, item.id)
@@ -3431,9 +3438,39 @@ class AddonBrowserViewModel @Inject constructor(
         }
     }
 
-    fun closeItemDetail() {
+    fun cancelActiveStreamLoads() {
+        streamPickerJob?.cancel()
+        streamPickerJob = null
+        sourcesSheetJob?.cancel()
+        sourcesSheetJob = null
+        readingPickerJob?.cancel()
+        readingPickerJob = null
+        chapterResolveJob?.cancel()
+        chapterResolveJob = null
+        downloadPrepJob?.cancel()
+        downloadPrepJob = null
+        _uiState.update {
+            it.copy(
+                isStreamPickerLoading = false,
+                isResolvingSources = false,
+                isReadingPickerLoading = false,
+                isResolvingPlayback = false,
+                resolvingEpisode = 0,
+                isPreparingDownload = false,
+            )
+        }
+    }
+
+    private fun cancelAllDetailAndStreamLoads() {
         downloadedEpisodesJob?.cancel()
         downloadedEpisodesJob = null
+        detailLoadJob?.cancel()
+        detailLoadJob = null
+        cancelActiveStreamLoads()
+    }
+
+    fun closeItemDetail() {
+        cancelAllDetailAndStreamLoads()
         _uiState.update {
             it.copy(
                 selectedItem = null,
@@ -3466,6 +3503,16 @@ class AddonBrowserViewModel @Inject constructor(
                 streamPickerHasRemembered = false,
                 streamPickerSavedLabel = "",
                 streamPickerSavedScope = null,
+                showReadingPickerSheet = false,
+                isReadingPickerLoading = false,
+                readingPickerItem = null,
+                readingPickerSources = emptyList(),
+                readingPickerError = null,
+                readingPickerHasRemembered = false,
+                readingPickerSavedLabel = "",
+                readingPickerSavedScope = null,
+                readingPickerSavedSourceKey = "",
+                readingPickerSavedLanguage = "",
                 isResolvingPlayback = false,
                 resolvingEpisode = 0,
                 playbackError = null,
@@ -3485,10 +3532,19 @@ class AddonBrowserViewModel @Inject constructor(
     }
 
     fun dismissSourcesSheet() {
-        _uiState.update { it.copy(showSourcesSheet = false) }
+        sourcesSheetJob?.cancel()
+        sourcesSheetJob = null
+        _uiState.update {
+            it.copy(
+                showSourcesSheet = false,
+                isResolvingSources = false,
+            )
+        }
     }
 
     fun dismissStreamPicker() {
+        streamPickerJob?.cancel()
+        streamPickerJob = null
         _uiState.update {
             it.copy(
                 showStreamPickerSheet = false,
@@ -3564,7 +3620,8 @@ class AddonBrowserViewModel @Inject constructor(
         val effEp = if (isSeries) episode.coerceAtLeast(1) else 0
         val mediaKey = rememberedStreamKey(item)
 
-        viewModelScope.launch {
+        streamPickerJob?.cancel()
+        streamPickerJob = viewModelScope.launch {
             // 0. Live IPTV single-URL M3U entry: play directly unless user explicitly opened Sources.
             val m3uEntry = resolveM3uEntry(item, activeManifest)
             if (m3uEntry != null) {
@@ -4184,7 +4241,8 @@ class AddonBrowserViewModel @Inject constructor(
             )
         }
 
-        viewModelScope.launch {
+        sourcesSheetJob?.cancel()
+        sourcesSheetJob = viewModelScope.launch {
             val stremioMeta = stateSnap.stremioMeta
             val season = if (stateSnap.seasons.isNotEmpty() || stremioMeta?.seasons?.isNotEmpty() == true) {
                 stateSnap.selectedSeason
@@ -5016,7 +5074,9 @@ class AddonBrowserViewModel @Inject constructor(
     }
 
     fun dismissDownloadSheet() {
-        _uiState.update { it.copy(showDownloadSheet = false, downloadError = null) }
+        downloadPrepJob?.cancel()
+        downloadPrepJob = null
+        _uiState.update { it.copy(showDownloadSheet = false, isPreparingDownload = false, downloadError = null) }
     }
 
     fun openDownloadSheet(season: Int, episode: Int) {
@@ -5089,7 +5149,8 @@ class AddonBrowserViewModel @Inject constructor(
             )
         }
 
-        viewModelScope.launch {
+        downloadPrepJob?.cancel()
+        downloadPrepJob = viewModelScope.launch {
             val (streams, subtitles) = resolveStreamsAndSubtitlesForDownload(
                 stateSnap = _uiState.value,
                 item = item,
@@ -5866,6 +5927,8 @@ class AddonBrowserViewModel @Inject constructor(
     }
 
     fun dismissReadingPicker() {
+        readingPickerJob?.cancel()
+        readingPickerJob = null
         _uiState.update {
             it.copy(
                 showReadingPickerSheet = false,
@@ -5945,7 +6008,8 @@ class AddonBrowserViewModel @Inject constructor(
         val targetType = if (isNovel) "novel" else "manga"
         val initialSources = snap.availableMangaSources
 
-        viewModelScope.launch {
+        readingPickerJob?.cancel()
+        readingPickerJob = viewModelScope.launch {
             val saved = rememberedReadingStore.getEffective(item.id, isNovel = isNovel)
             val savedLabel = saved?.choice?.summaryLabel().orEmpty()
             val savedScope = saved?.scope
@@ -6323,7 +6387,8 @@ class AddonBrowserViewModel @Inject constructor(
             ?: snap.selectedAniListMeta?.title?.ifBlank { item.title }
             ?: item.title
 
-        viewModelScope.launch {
+        chapterResolveJob?.cancel()
+        chapterResolveJob = viewModelScope.launch {
             _uiState.update { it.copy(isResolvingPlayback = true, resolvingEpisode = chapterNumber, playbackError = null) }
 
             if (!isNovelGuess) {

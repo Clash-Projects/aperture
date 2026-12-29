@@ -491,7 +491,13 @@ fun ApertureNavHost(
                                 }
 
                                 TopDestination.SETTINGS -> {
+                                    val isSettingsActive = if (isTv) {
+                                        tvActiveTabOrdinal == TopDestination.SETTINGS.ordinal
+                                    } else {
+                                        pagerState.currentPage == TopDestination.SETTINGS.ordinal
+                                    }
                                     SettingsScreen(
+                                        isVisible = isSettingsActive,
                                         onSubMenuOpenChanged = { open -> isSettingsSubMenuOpen = open },
                                         onOpenMdblistQuery = { title ->
                                             pendingSearchQuery = title
