@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -88,6 +89,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -591,6 +597,15 @@ fun LibraryScreen(
                         message = "No downloads yet. Tap the download icon beside Play on any movie, series, or anime to save it to Downloads/Aperture/.",
                         onBrowse = onBrowse,
                     )
+                } else if (isTv) {
+                    TvDownloadsShowcase(
+                        downloads = downloads,
+                        onPlayInApp = { item -> viewModel.playDownloadInApp(item, onPlayDownload) },
+                        onPause = { item -> viewModel.pauseDownload(item) },
+                        onResume = { item -> viewModel.resumeDownload(item) },
+                        onDelete = { item -> viewModel.deleteDownload(item) },
+                        onShowInfo = { item -> infoDownloadItem = item },
+                    )
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 260.dp),
@@ -986,6 +1001,407 @@ private fun DownloadCompactCard(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TvDownloadsShowcase(
+    downloads: List<DownloadItemUi>,
+    onPlayInApp: (DownloadItemUi) -> Unit,
+    onPause: (DownloadItemUi) -> Unit,
+    onResume: (DownloadItemUi) -> Unit,
+    onDelete: (DownloadItemUi) -> Unit,
+    onShowInfo: (DownloadItemUi) -> Unit,
+) {
+    val safeIndex = remember { mutableIntStateOf(0) }
+    val selectedIndex = safeIndex.intValue.coerceIn(0, (downloads.size - 1).coerceAtLeast(0))
+    LaunchedEffect(downloads.size) {
+        if (downloads.isNotEmpty() && safeIndex.intValue >= downloads.size) {
+            safeIndex.intValue = downloads.lastIndex
+        }
+    }
+    val selectedItem = downloads.getOrNull(selectedIndex) ?: return
+    val entity = selectedItem.entity
+    val primaryActionRequester = remember { FocusRequester() }
+    val posterRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    val rowState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+
+    LaunchedEffect(selectedIndex) {
+        runCatching { rowState.animateScrollToItem(selectedIndex) }
+    }
+
+    val moveToMovie: (Int, Boolean) -> Unit = { targetIdx, focusPrimaryAction ->
+        val clamped = targetIdx.coerceIn(0, downloads.lastIndex)
+        safeIndex.intValue = clamped
+        val targetId = downloads[clamped].entity.downloadId
+        scope.launch {
+            runCatching { rowState.animateScrollToItem(clamped) }
+            kotlinx.coroutines.delay(50L)
+            if (focusPrimaryAction) {
+                runCatching { primaryActionRequester.requestFocus() }
+            } else {
+                runCatching { posterRequesters[targetId]?.requestFocus() }
+            }
+        }
+    }
+
+    val statusText = when (selectedItem.status) {
+        DownloadStatus.PENDING -> "Queued…"
+        DownloadStatus.RUNNING -> {
+            val down = MediaDownloadManager.formatBytes(selectedItem.bytesDownloaded)
+            val total = MediaDownloadManager.formatBytes(selectedItem.totalBytes)
+            when {
+                down.isNotBlank() && total.isNotBlank() -> "${selectedItem.progressPercent}% · $down / $total"
+                else -> "Downloading ${selectedItem.progressPercent}%"
+            }
+        }
+        DownloadStatus.PAUSED -> {
+            val down = MediaDownloadManager.formatBytes(selectedItem.bytesDownloaded)
+            val base = if (down.isNotBlank()) "Paused · $down" else "Paused"
+            if (!selectedItem.isResumable && selectedItem.bytesDownloaded > 0L) "$base · Restarts on resume" else base
+        }
+        DownloadStatus.FAILED -> selectedItem.errorReason?.takeIf { it.isNotBlank() } ?: "Download failed"
+        DownloadStatus.SUCCESSFUL -> {
+            val total = MediaDownloadManager.formatBytes(selectedItem.totalBytes)
+            if (total.isNotBlank()) "Ready to watch · $total" else "Ready to watch"
+        }
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(22.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 28.dp, vertical = 14.dp)
+            .padding(bottom = 28.dp),
+    ) {
+        // Selected download spotlight with big poster and inline focusable controls.
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(if (isExpressive) 26.dp else 18.dp))
+                .background(Color.White.copy(alpha = 0.08f))
+                .padding(18.dp)
+                .testTag("tv_download_spotlight_${entity.downloadId}"),
+        ) {
+            AsyncImage(
+                model = entity.posterUrl,
+                contentDescription = entity.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(width = 132.dp, height = 192.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(ApertureColors.Charcoal),
+            )
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    text = entity.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    DownloadBadge("${selectedIndex + 1} of ${downloads.size}")
+                    if (entity.season > 0 && entity.episode > 0) {
+                        DownloadBadge("S${entity.season} E${entity.episode}")
+                    }
+                    if (entity.qualityLabel.isNotBlank()) {
+                        DownloadBadge(entity.qualityLabel)
+                    }
+                }
+
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = when (selectedItem.status) {
+                        DownloadStatus.FAILED -> Color(0xFFFF8A80)
+                        DownloadStatus.SUCCESSFUL -> Color(0xFFA5D6A7)
+                        else -> Color.White.copy(alpha = 0.80f)
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                if (selectedItem.status == DownloadStatus.RUNNING ||
+                    selectedItem.status == DownloadStatus.PENDING ||
+                    selectedItem.status == DownloadStatus.PAUSED
+                ) {
+                    ApertureWavyProgressBar(
+                        progress = if (selectedItem.status == DownloadStatus.PENDING) null else selectedItem.progressPercent / 100f,
+                        animateWave = selectedItem.status == DownloadStatus.RUNNING,
+                        height = 10.dp,
+                        modifier = Modifier.fillMaxWidth(0.75f),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                val actions = buildList {
+                    when (selectedItem.status) {
+                        DownloadStatus.SUCCESSFUL -> {
+                            add(Triple("Play", Icons.Rounded.PlayArrow) { onPlayInApp(selectedItem) })
+                            add(Triple("Info", Icons.Rounded.Info) { onShowInfo(selectedItem) })
+                            add(Triple("Delete", Icons.Rounded.DeleteOutline) { onDelete(selectedItem) })
+                        }
+                        DownloadStatus.RUNNING, DownloadStatus.PENDING -> {
+                            add(Triple("Pause", Icons.Rounded.Pause) { onPause(selectedItem) })
+                            add(Triple("Delete", Icons.Rounded.DeleteOutline) { onDelete(selectedItem) })
+                        }
+                        DownloadStatus.PAUSED, DownloadStatus.FAILED -> {
+                            add(Triple("Resume", Icons.Rounded.PlayArrow) { onResume(selectedItem) })
+                            add(Triple("Delete", Icons.Rounded.DeleteOutline) { onDelete(selectedItem) })
+                        }
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    actions.forEachIndexed { idx, (label, icon, handler) ->
+                        val isFirst = idx == 0
+                        val isLast = idx == actions.lastIndex
+                        val isDelete = label == "Delete"
+                        TvDownloadSpotlightButton(
+                            icon = icon,
+                            label = label,
+                            isPrimary = isFirst,
+                            accentTint = if (isDelete) Color(0xFFFF6B6B) else Color.White,
+                            focusRequester = if (isFirst) primaryActionRequester else null,
+                            onClick = handler,
+                            modifier = Modifier
+                                .onPreviewKeyEvent { event ->
+                                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                    when {
+                                        isLast && event.key == Key.DirectionRight && selectedIndex < downloads.lastIndex -> {
+                                            moveToMovie(selectedIndex + 1, true)
+                                            true
+                                        }
+                                        isFirst && event.key == Key.DirectionLeft && selectedIndex > 0 -> {
+                                            moveToMovie(selectedIndex - 1, true)
+                                            true
+                                        }
+                                        event.key == Key.DirectionDown -> {
+                                            val targetId = downloads[selectedIndex].entity.downloadId
+                                            runCatching { posterRequesters[targetId]?.requestFocus() }
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                }
+                                .testTag("saved_download_${label.lowercase()}_${entity.downloadId}"),
+                        )
+                    }
+                }
+
+                Text(
+                    text = "◄ ► Slide options & movies  ·  ▼ Browse posters  ·  OK to select",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.48f),
+                )
+            }
+        }
+
+        Text(
+            text = "Downloaded Library (${downloads.size})",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = ApertureColors.TextPrimary,
+        )
+
+        LazyRow(
+            state = rowState,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            lazyRowItemsIndexed(
+                items = downloads,
+                key = { idx, item -> "tv_dl_poster_${idx}_${item.entity.downloadId}" },
+            ) { idx, item ->
+                val isSelected = idx == selectedIndex
+                val posterReq = posterRequesters.getOrPut(item.entity.downloadId) { FocusRequester() }
+                var isPosterFocused by remember { mutableStateOf(false) }
+                val posterScale by animateFloatAsState(
+                    targetValue = when {
+                        isPosterFocused -> 1.12f
+                        isSelected -> 1.06f
+                        else -> 0.96f
+                    },
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+                    label = "tv_dl_poster_scale",
+                )
+                val posterAlpha by animateFloatAsState(
+                    targetValue = if (isPosterFocused || isSelected) 1f else 0.62f,
+                    animationSpec = tween(140),
+                    label = "tv_dl_poster_alpha",
+                )
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .width(126.dp)
+                        .zIndex(if (isPosterFocused) 3f else if (isSelected) 1f else 0f)
+                        .graphicsLayer {
+                            scaleX = posterScale
+                            scaleY = posterScale
+                            alpha = posterAlpha
+                        }
+                        .focusRequester(posterReq)
+                        .onFocusChanged { state ->
+                            isPosterFocused = state.isFocused
+                            if (state.isFocused) safeIndex.intValue = idx
+                        }
+                        .onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
+                                runCatching { primaryActionRequester.requestFocus() }
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        .clickable(
+                            role = Role.Button,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {
+                                safeIndex.intValue = idx
+                                scope.launch {
+                                    kotlinx.coroutines.delay(40L)
+                                    runCatching { primaryActionRequester.requestFocus() }
+                                }
+                            },
+                        )
+                        .testTag("saved_download_card_${item.entity.downloadId}"),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(182.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(ApertureColors.Charcoal),
+                    ) {
+                        AsyncImage(
+                            model = item.entity.posterUrl,
+                            contentDescription = item.entity.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (isPosterFocused) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.White.copy(alpha = 0.08f)),
+                            )
+                        }
+                        if (item.status == DownloadStatus.RUNNING || item.status == DownloadStatus.PAUSED) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .background(Color(0xCC0A0B0F))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = if (item.status == DownloadStatus.PAUSED) "Paused" else "${item.progressPercent}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = item.entity.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected || isPosterFocused) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected || isPosterFocused) Color.White else ApertureColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvDownloadSpotlightButton(
+    icon: ImageVector,
+    label: String,
+    isPrimary: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    accentTint: Color = Color.White,
+    focusRequester: FocusRequester? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val isFocused by interaction.collectIsFocusedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.12f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        label = "tv_dl_spotlight_btn_scale",
+    )
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(50))
+            .background(
+                when {
+                    isFocused -> Color.White
+                    isPrimary -> ApertureColors.AccentContainer.copy(alpha = 0.90f)
+                    else -> Color.White.copy(alpha = 0.14f)
+                },
+            )
+            .clickable(
+                role = Role.Button,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = when {
+                isFocused -> Color(0xFF0A0B0E)
+                isPrimary -> ApertureColors.OnAccentContainer
+                else -> accentTint
+            },
+            modifier = Modifier.size(19.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = when {
+                isFocused -> Color(0xFF0A0B0E)
+                isPrimary -> ApertureColors.OnAccentContainer
+                else -> Color.White
+            },
+            maxLines = 1,
+        )
     }
 }
 
