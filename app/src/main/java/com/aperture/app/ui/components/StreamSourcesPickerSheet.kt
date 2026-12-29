@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,6 +57,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.aperture.app.data.preferences.RememberedStreamMatcher
+import com.aperture.app.data.preferences.RememberedStreamScope
 import com.aperture.app.domain.model.ProviderResolutionResult
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.ui.theme.ApertureColors
@@ -72,20 +76,36 @@ private data class AddonStreamGroup(
  * addon sections, and a top "Remember this for me" toggle so next time the user
  * presses Play on that exact title it launches their chosen stream automatically.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun StreamSourcesPickerSheet(
     title: String,
     subtitle: String = "",
+    isSeries: Boolean = false,
     isLoading: Boolean,
     results: List<ProviderResolutionResult>,
+    errorMessage: String? = null,
     hasRememberedChoice: Boolean = false,
-    onSelectStream: (providerId: String, providerName: String, stream: StreamSource, rememberForTitle: Boolean) -> Unit,
+    savedLabel: String = "",
+    savedScope: RememberedStreamScope? = null,
+    onSelectStream: (providerId: String, providerName: String, stream: StreamSource, saveScope: RememberedStreamScope?) -> Unit,
     onForgetRemembered: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val isTv = LocalIsTv.current
-    var rememberChoice by remember { mutableStateOf(hasRememberedChoice) }
+    var rememberChoice by remember(hasRememberedChoice) { mutableStateOf(hasRememberedChoice) }
+    var selectedSaveScope by remember(savedScope, isSeries) {
+        mutableStateOf(
+            when (savedScope) {
+                RememberedStreamScope.ALL_SERIES,
+                RememberedStreamScope.ALL_MOVIES,
+                RememberedStreamScope.ALL_TITLES,
+                RememberedStreamScope.TITLE,
+                -> savedScope
+                null -> RememberedStreamScope.TITLE
+            },
+        )
+    }
     var selectedGroupKey by remember { mutableStateOf<String?>(null) }
     val collapsedGroups = remember { mutableStateMapOf<String, Boolean>() }
 
@@ -177,9 +197,8 @@ fun StreamSourcesPickerSheet(
                 }
             }
 
-            // Top "Remember this for me" toggle bar
+            // Top "Remember language & quality" toggle bar with scope selector
             Surface(
-                onClick = { rememberChoice = !rememberChoice },
                 shape = RoundedCornerShape(16.dp),
                 color = if (rememberChoice) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f),
                 border = BorderStroke(
@@ -188,53 +207,120 @@ fun StreamSourcesPickerSheet(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .apertureFocusRing(shape = RoundedCornerShape(16.dp))
                     .testTag("stream_remember_toggle"),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .apertureFocusRing(shape = RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { rememberChoice = !rememberChoice }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Icon(
-                            imageVector = if (rememberChoice) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = if (rememberChoice) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column {
+                                Text(
+                                    text = "Save language & quality",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                )
+                                val helperText = when {
+                                    rememberChoice && selectedSaveScope == RememberedStreamScope.ALL_TITLES ->
+                                        "Auto-plays same language & quality for all movies & series"
+                                    rememberChoice && selectedSaveScope == RememberedStreamScope.ALL_SERIES ->
+                                        "Auto-plays same language & quality for all series"
+                                    rememberChoice && selectedSaveScope == RememberedStreamScope.ALL_MOVIES ->
+                                        "Auto-plays same language & quality for all movies"
+                                    rememberChoice ->
+                                        if (isSeries) "Auto-plays same language & quality for all episodes of this series"
+                                        else "Auto-plays this stream next time for this movie"
+                                    hasRememberedChoice && savedLabel.isNotBlank() -> {
+                                        val scopeTag = when (savedScope) {
+                                            RememberedStreamScope.ALL_SERIES -> "all series"
+                                            RememberedStreamScope.ALL_MOVIES -> "all movies"
+                                            RememberedStreamScope.ALL_TITLES -> "movies & series"
+                                            else -> "this title"
+                                        }
+                                        "Saved for $scopeTag: $savedLabel"
+                                    }
+                                    else ->
+                                        "Remember your chosen language & quality next time (change in Sources)"
+                                }
+                                Text(
+                                    text = helperText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ApertureColors.TextTertiary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = rememberChoice,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.Black,
+                                checkedTrackColor = Color.White,
+                                uncheckedThumbColor = Color.White,
+                                uncheckedTrackColor = Color.White.copy(alpha = 0.2f),
+                            ),
                         )
-                        Column {
-                            Text(
-                                text = "Remember this for me",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                            )
-                            Text(
-                                text = "Auto-play your selected stream next time for this title (change anytime in Sources)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ApertureColors.TextTertiary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                    }
+
+                    if (rememberChoice) {
+                        val categoryScope = if (isSeries) RememberedStreamScope.ALL_SERIES else RememberedStreamScope.ALL_MOVIES
+                        val categoryLabel = if (isSeries) "All series" else "All movies"
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+                        ) {
+                            listOf(
+                                RememberedStreamScope.TITLE to "This title",
+                                categoryScope to categoryLabel,
+                                RememberedStreamScope.ALL_TITLES to "Movies & series",
+                            ).forEach { (scope, label) ->
+                                val selected = selectedSaveScope == scope
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { selectedSaveScope = scope },
+                                    label = { Text(label, maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = Color.White.copy(alpha = 0.24f),
+                                        selectedLabelColor = Color.White,
+                                        containerColor = Color.White.copy(alpha = 0.06f),
+                                        labelColor = ApertureColors.TextSecondary,
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = selected,
+                                        borderColor = Color.White.copy(alpha = 0.14f),
+                                        selectedBorderColor = Color.White.copy(alpha = 0.4f),
+                                    ),
+                                    modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(8.dp)),
+                                )
+                            }
                         }
                     }
-                    Switch(
-                        checked = rememberChoice,
-                        onCheckedChange = null,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.Black,
-                            checkedTrackColor = Color.White,
-                            uncheckedThumbColor = Color.White,
-                            uncheckedTrackColor = Color.White.copy(alpha = 0.2f),
-                        ),
-                    )
                 }
             }
 
@@ -313,7 +399,7 @@ fun StreamSourcesPickerSheet(
                         ) {
                             ApertureLoadingIndicator(size = 32.dp, color = Color.White, strokeWidth = 2.dp)
                             Text(
-                                text = "Finding streams across your addons…",
+                                text = "Finding playable streams…",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ApertureColors.TextSecondary,
                             )
@@ -329,7 +415,8 @@ fun StreamSourcesPickerSheet(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "No playable streams found. Check your enabled addons in Settings → Addons.",
+                            text = errorMessage?.takeIf { it.isNotBlank() }
+                                ?: "No playable streams found. Check your enabled addons in Settings → Addons.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = ApertureColors.TextSecondary,
                         )
@@ -416,6 +503,10 @@ fun StreamSourcesPickerSheet(
                                     key = { idx, st -> "stream_${group.groupKey}_${st.id}_$idx" },
                                 ) { _, stream ->
                                     val rowShape = RoundedCornerShape(16.dp)
+                                    val detectedRes = RememberedStreamMatcher.extractResolution(stream)
+                                    val detectedLang = RememberedStreamMatcher.displayLanguage(
+                                        RememberedStreamMatcher.extractLanguage(stream),
+                                    )
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -424,7 +515,8 @@ fun StreamSourcesPickerSheet(
                                             .clip(rowShape)
                                             .background(Color.White.copy(alpha = 0.05f))
                                             .clickable {
-                                                onSelectStream(group.providerId, group.providerName, stream, rememberChoice)
+                                                val scopeToSave = if (rememberChoice) selectedSaveScope else null
+                                                onSelectStream(group.providerId, group.providerName, stream, scopeToSave)
                                             }
                                             .padding(horizontal = 14.dp, vertical = 11.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -432,19 +524,19 @@ fun StreamSourcesPickerSheet(
                                     ) {
                                         Surface(
                                             shape = RoundedCornerShape(10.dp),
-                                            color = if (stream.resolution >= 2160) Color(0xFF38BDF8).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.14f),
+                                            color = if (detectedRes >= 2160) Color(0xFF38BDF8).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.14f),
                                         ) {
                                             Text(
                                                 text = when {
-                                                    stream.resolution >= 2160 -> "4K"
-                                                    stream.resolution >= 1080 -> "1080p"
-                                                    stream.resolution >= 720 -> "720p"
-                                                    stream.resolution > 0 -> "${stream.resolution}p"
+                                                    detectedRes >= 2160 -> "4K"
+                                                    detectedRes >= 1080 -> "1080p"
+                                                    detectedRes >= 720 -> "720p"
+                                                    detectedRes > 0 -> "${detectedRes}p"
                                                     else -> "HD"
                                                 },
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (stream.resolution >= 2160) Color(0xFF7DD3FC) else Color.White,
+                                                color = if (detectedRes >= 2160) Color(0xFF7DD3FC) else Color.White,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                             )
                                         }
@@ -458,10 +550,10 @@ fun StreamSourcesPickerSheet(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             val meta = listOf(
+                                                detectedLang,
                                                 stream.format,
-                                                stream.audioLang.uppercase().takeIf { it.isNotBlank() }.orEmpty(),
                                                 stream.codec.takeIf { it.isNotBlank() }.orEmpty(),
-                                            ).filter { it.isNotBlank() }.joinToString(" · ")
+                                            ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
                                             if (meta.isNotBlank()) {
                                                 Text(
                                                     text = meta,

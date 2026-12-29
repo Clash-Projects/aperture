@@ -366,12 +366,17 @@ fun AddonBrowserScreen(
                     availableSourceResults = state.availableSourceResults,
                     sourcesError = state.sourcesError,
                     onOpenSourcesForEpisode = { epNum ->
-                        if (state.isVirtualSimklCatalog || state.isVirtualTraktCatalog || state.isVirtualMdblistCatalog || (state.isVirtualAniListCatalog && !state.isMangaCatalog)) {
+                        val isReadingItem = state.isMangaCatalog ||
+                            item.category == MediaCategory.MANGA ||
+                            item.category == MediaCategory.NOVEL ||
+                            state.selectedAniListMeta?.mediaType == AniListMediaType.MANGA
+                        if (!isReadingItem) {
                             viewModel.openStreamPickerForPlay(
                                 item = item,
                                 season = state.selectedSeason,
                                 episode = epNum,
                                 forcePicker = true,
+                                detail = state.selectedDetail,
                                 onLaunchNativePlayer = onLaunchPlayer,
                             )
                         } else {
@@ -382,12 +387,17 @@ fun AddonBrowserScreen(
                         if (sNum != state.selectedSeason) {
                             viewModel.selectSeason(sNum)
                         }
-                        if (state.isVirtualSimklCatalog || state.isVirtualTraktCatalog || state.isVirtualMdblistCatalog || (state.isVirtualAniListCatalog && !state.isMangaCatalog)) {
+                        val isReadingItem = state.isMangaCatalog ||
+                            item.category == MediaCategory.MANGA ||
+                            item.category == MediaCategory.NOVEL ||
+                            state.selectedAniListMeta?.mediaType == AniListMediaType.MANGA
+                        if (!isReadingItem) {
                             viewModel.openStreamPickerForPlay(
                                 item = item,
                                 season = sNum,
                                 episode = epNum,
                                 forcePicker = true,
+                                detail = state.selectedDetail,
                                 onLaunchNativePlayer = onLaunchPlayer,
                             )
                         } else {
@@ -443,20 +453,13 @@ fun AddonBrowserScreen(
                                 onLaunchMangaReader = onLaunchMangaReader,
                                 onLaunchNovelReader = onLaunchNovelReader,
                             )
-                        } else if (state.isVirtualSimklCatalog || state.isVirtualTraktCatalog || state.isVirtualMdblistCatalog || (state.isVirtualAniListCatalog && !state.isMangaCatalog)) {
+                        } else {
                             viewModel.openStreamPickerForPlay(
                                 item = item,
                                 season = state.selectedSeason,
                                 episode = epNum,
                                 forcePicker = false,
-                                onLaunchNativePlayer = onLaunchPlayer,
-                            )
-                        } else {
-                            viewModel.playEpisodeInNativePlayer(
-                                item = item,
                                 detail = state.selectedDetail,
-                                episode = epNum,
-                                meta = state.selectedAniListMeta,
                                 onLaunchNativePlayer = onLaunchPlayer,
                             )
                         }
@@ -476,20 +479,13 @@ fun AddonBrowserScreen(
                                 onLaunchMangaReader = onLaunchMangaReader,
                                 onLaunchNovelReader = onLaunchNovelReader,
                             )
-                        } else if (state.isVirtualSimklCatalog || state.isVirtualTraktCatalog || state.isVirtualMdblistCatalog || (state.isVirtualAniListCatalog && !state.isMangaCatalog)) {
+                        } else {
                             viewModel.openStreamPickerForPlay(
                                 item = item,
                                 season = sNum,
                                 episode = epNum,
                                 forcePicker = false,
-                                onLaunchNativePlayer = onLaunchPlayer,
-                            )
-                        } else {
-                            viewModel.playEpisodeInNativePlayer(
-                                item = item,
                                 detail = state.selectedDetail,
-                                episode = epNum,
-                                meta = state.selectedAniListMeta,
                                 onLaunchNativePlayer = onLaunchPlayer,
                             )
                         }
@@ -590,7 +586,11 @@ fun AddonBrowserScreen(
                             }
                         },
                         onQuickPlay = { item ->
-                            if (state.isVirtualSimklCatalog || state.isVirtualTraktCatalog || state.isVirtualMdblistCatalog || (state.isVirtualAniListCatalog && !state.isMangaCatalog)) {
+                            val isJsWithoutDetail = item.detailPath.startsWith("js::") || item.detailPath.startsWith("cs3::")
+                            val isReadingItem = state.isMangaCatalog ||
+                                item.category == MediaCategory.MANGA ||
+                                item.category == MediaCategory.NOVEL
+                            if (!isReadingItem && !isJsWithoutDetail) {
                                 viewModel.openStreamPickerForPlay(
                                     item = item,
                                     season = 1,
@@ -708,15 +708,19 @@ fun AddonBrowserScreen(
                 StreamSourcesPickerSheet(
                     title = pickerItem.title,
                     subtitle = epSubtitle,
+                    isSeries = state.streamPickerIsSeries,
                     isLoading = state.isStreamPickerLoading,
                     results = state.streamPickerResults,
+                    errorMessage = state.streamPickerError,
                     hasRememberedChoice = state.streamPickerHasRemembered,
-                    onSelectStream = { provId, provName, stream, rememberForTitle ->
+                    savedLabel = state.streamPickerSavedLabel,
+                    savedScope = state.streamPickerSavedScope,
+                    onSelectStream = { provId, provName, stream, saveScope ->
                         viewModel.selectStreamFromPicker(
                             providerId = provId,
                             providerName = provName,
                             stream = stream,
-                            rememberForTitle = rememberForTitle,
+                            saveScope = saveScope,
                             onLaunchNativePlayer = onLaunchPlayer,
                         )
                     },
