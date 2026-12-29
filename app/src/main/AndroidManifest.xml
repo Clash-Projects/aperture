@@ -108,6 +108,15 @@
                     android:host="simkl"
                     android:pathPrefix="/callback" />
             </intent-filter>
+            <!-- One-click addon & repository install links from Aperture addon catalogs -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="aperture" android:host="install" />
+                <data android:scheme="aperture" android:host="addon" />
+                <data android:scheme="aperture" android:host="repo" />
+            </intent-filter>
             <!-- Deep link integration for CloudStream repo websites (cloudstreamrepo://) & Stremio addons (stremio://) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

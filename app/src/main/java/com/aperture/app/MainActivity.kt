@@ -31,7 +31,9 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.aperture.app.data.addon.AddonDeepLinkKind
 import com.aperture.app.data.addon.AddonEcosystem
+import com.aperture.app.data.addon.AddonInstallDeepLinkParser
 import com.aperture.app.data.addon.AddonRepository
 import com.aperture.app.data.addon.AddonValidator
 import com.aperture.app.data.cloud.AccountRepository
@@ -221,6 +223,51 @@ class MainActivity : ComponentActivity() {
                 playbackSessionHolder.pendingDebugLaunch = true
                 pendingDebugPlayerLaunch.value = true
                 android.util.Log.w("ApertureDebug", "Parsed debug-play: title=$title noAudio=${playbackSessionHolder.debugDisableAudio} streams=${streams.size} subs=${subtitles.size}")
+            }
+            return
+        }
+        val apertureInstallLink = AddonInstallDeepLinkParser.parse(data.toString())
+        if (apertureInstallLink != null) {
+            requestedTab.value = TopDestination.SETTINGS
+            val startMsg = if (apertureInstallLink.kind == AddonDeepLinkKind.REPO) {
+                "Adding repository from browser…"
+            } else {
+                "Installing addon from browser…"
+            }
+            android.widget.Toast.makeText(this@MainActivity, startMsg, android.widget.Toast.LENGTH_SHORT).show()
+            lifecycleScope.launch {
+                val res = if (apertureInstallLink.kind == AddonDeepLinkKind.REPO) {
+                    addonRepository.fetchRepositoryFromUrl(
+                        rawUrl = apertureInstallLink.targetUrl,
+                        ecosystemHint = apertureInstallLink.ecosystemHint,
+                        forceNetwork = true,
+                    ).map { "Added ${it.name} (${it.providers.size} source(s))" }
+                } else {
+                    val addonRes = addonRepository.installFromUrl(
+                        rawUrl = apertureInstallLink.targetUrl,
+                        ecosystemHint = apertureInstallLink.ecosystemHint,
+                        forceNetwork = true,
+                    ).map { "Installed ${it.manifest.name}" }
+                    // If the target turned out to be a repository index with a custom filename, retry as repo.
+                    if (addonRes.isFailure && addonRes.exceptionOrNull() !is NativeExtensionConsentRequiredException) {
+                        val repoRes = addonRepository.fetchRepositoryFromUrl(
+                            rawUrl = apertureInstallLink.targetUrl,
+                            ecosystemHint = apertureInstallLink.ecosystemHint,
+                            forceNetwork = true,
+                        ).map { "Added ${it.name} (${it.providers.size} source(s))" }
+                        if (repoRes.isSuccess) repoRes else addonRes
+                    } else {
+                        addonRes
+                    }
+                }
+                val msg = res.getOrElse { err ->
+                    if (err is NativeExtensionConsentRequiredException) {
+                        "Open Addons to review and confirm ${err.inspection.manifest.name}"
+                    } else {
+                        err.message ?: "Failed to install addon from link."
+                    }
+                }
+                android.widget.Toast.makeText(this@MainActivity, msg, android.widget.Toast.LENGTH_LONG).show()
             }
             return
         }
