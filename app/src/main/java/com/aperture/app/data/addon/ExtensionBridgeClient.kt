@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import com.aperture.app.data.provider.ChapterItem
+import com.aperture.app.data.provider.ReadingPage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -65,7 +67,53 @@ object ExtensionBridgeContract {
     const val KEY_ITEM_URL = "item_url"
     const val KEY_CHAPTER_URL = "chapter_url"
 
+    // Virtual provider convention for routing companion bridge sources through Aperture's UI & reader
+    const val BRIDGE_ADDON_ID = "com.aperture.extension.bridge"
+    const val BRIDGE_SCRIPT_FORMAT = "aperture_bridge"
+    const val BRIDGE_URL_PREFIX = "bridge://"
+
     val PROVIDER_URI: Uri = Uri.parse("content://$AUTHORITY")
+
+    fun isBridgeProvider(provider: AddonProviderEntry): Boolean =
+        provider.scriptFormat.equals(BRIDGE_SCRIPT_FORMAT, ignoreCase = true) ||
+            provider.sourceUrl.startsWith(BRIDGE_URL_PREFIX, ignoreCase = true)
+
+    fun bridgeExtensionId(provider: AddonProviderEntry): String =
+        provider.sourceUrl.removePrefix(BRIDGE_URL_PREFIX).trim().ifBlank { provider.id }
+
+    fun buildBridgeAddonManifest(records: List<BridgeExtensionRecord>): AddonManifest? {
+        val runnable = records.filter { it.isRunnable() }
+        if (runnable.isEmpty()) return null
+        val providers = runnable.map { rec ->
+            val type = rec.type.lowercase().ifBlank { "manga" }
+            AddonProviderEntry(
+                id = rec.id,
+                name = rec.name,
+                types = listOf(type),
+                languages = listOf(rec.lang.ifBlank { "all" }),
+                sourceUrl = "$BRIDGE_URL_PREFIX${rec.id}",
+                format = "bridge",
+                scriptFormat = BRIDGE_SCRIPT_FORMAT,
+                logoUrl = rec.iconUrl,
+                description = "Executed via Aperture Extension runtime bridge (${rec.version}).",
+                isEnabled = true,
+                isNsfw = rec.nsfw,
+                contentType = type,
+                capabilities = listOf("home", "search", "detail", "chapters", "pages"),
+            )
+        }
+        return AddonManifest(
+            id = BRIDGE_ADDON_ID,
+            name = "Aperture Extension Bridge",
+            version = "2.0.0",
+            description = "Installed companion extensions executed inside Aperture Extension.",
+            type = "manga",
+            baseUrl = BRIDGE_URL_PREFIX,
+            capabilities = listOf("home", "search", "detail", "chapters", "pages"),
+            providers = providers,
+            contentType = "manga",
+        )
+    }
 }
 
 @Serializable
@@ -102,7 +150,11 @@ data class BridgeExtensionRecord(
     val packageName: String = "",
     val sourceUrl: String = "",
     val iconUrl: String = "",
-)
+) {
+    fun isRunnable(): Boolean =
+        backend.equals("manga_runtime", ignoreCase = true) ||
+            backend.equals("aperture_apk", ignoreCase = true)
+}
 
 @Serializable
 data class BridgeRepoCatalogEntry(
@@ -345,6 +397,96 @@ class ExtensionBridgeClient @Inject constructor(
             ?: return@withContext Result.failure(IllegalStateException("Aperture Extension bridge unavailable."))
         decodeJson<List<BridgePageItem>>(bundle)
     }
+
+    suspend fun fetchBridgeHomeSections(provider: AddonProviderEntry): Result<List<JsHomeSection>> {
+        val extId = ExtensionBridgeContract.bridgeExtensionId(provider)
+        val popularRes = getSourceHome(extId, page = 1, mode = "popular")
+        if (popularRes.isFailure) return Result.failure(popularRes.exceptionOrNull() ?: IllegalStateException("Bridge home failed."))
+        val popular = popularRes.getOrThrow().map { it.toJsCatalogItem() }
+        val sections = buildList {
+            if (popular.isNotEmpty()) add(JsHomeSection("Popular", popular))
+        }
+        return Result.success(sections)
+    }
+
+    suspend fun fetchBridgeSearchItems(
+        provider: AddonProviderEntry,
+        query: String,
+        page: Int = 1,
+    ): Result<List<JsCatalogItem>> =
+        searchSource(ExtensionBridgeContract.bridgeExtensionId(provider), query, page)
+            .map { list -> list.map { it.toJsCatalogItem() } }
+
+    suspend fun fetchBridgeDetail(
+        provider: AddonProviderEntry,
+        itemUrl: String,
+        fallbackTitle: String = "",
+    ): Result<JsMediaDetail> =
+        getSourceDetail(ExtensionBridgeContract.bridgeExtensionId(provider), itemUrl).map { det ->
+            JsMediaDetail(
+                id = det.id.ifBlank { itemUrl },
+                title = det.title.ifBlank { fallbackTitle },
+                url = det.url.ifBlank { itemUrl },
+                cover = det.coverUrl,
+                backdrop = det.coverUrl,
+                description = det.description,
+                status = det.status,
+                genres = det.genres,
+                type = provider.contentType.ifBlank { "manga" },
+                episodes = det.chapters.mapIndexed { idx, ch ->
+                    JsEpisodeItem(
+                        id = ch.id,
+                        title = ch.name,
+                        number = ch.number.toDoubleOrNull()?.toInt()?.coerceAtLeast(1) ?: (idx + 1),
+                        url = ch.url,
+                        season = 1,
+                        date = ch.date,
+                        language = ch.language,
+                        scanlator = ch.scanlator,
+                    )
+                },
+            )
+        }
+
+    suspend fun fetchBridgeChapters(
+        provider: AddonProviderEntry,
+        itemUrl: String,
+    ): Result<List<ChapterItem>> =
+        getSourceChapters(ExtensionBridgeContract.bridgeExtensionId(provider), itemUrl).map { list ->
+            list.mapIndexed { idx, ch ->
+                ChapterItem(
+                    id = ch.id,
+                    url = ch.url,
+                    name = ch.name,
+                    number = ch.number.ifBlank { (idx + 1).toString() },
+                    date = ch.date,
+                    scanlator = ch.scanlator,
+                    language = ch.language,
+                )
+            }
+        }
+
+    suspend fun fetchBridgeReadingPages(
+        provider: AddonProviderEntry,
+        chapterUrl: String,
+    ): Result<List<ReadingPage>> =
+        getSourcePages(ExtensionBridgeContract.bridgeExtensionId(provider), chapterUrl).map { list ->
+            list.sortedBy { it.index }.map { p ->
+                ReadingPage(
+                    url = p.url,
+                    index = p.index,
+                    headers = p.headers,
+                )
+            }
+        }
+
+    private fun BridgeMangaItem.toJsCatalogItem(): JsCatalogItem = JsCatalogItem(
+        id = id.ifBlank { url },
+        title = title,
+        url = url,
+        cover = coverUrl,
+        type = "manga",
+    )
 
     fun openBridgeApp(): Boolean = runCatching {
         val intent = Intent(ExtensionBridgeContract.ACTION_OPEN_BRIDGE).apply {

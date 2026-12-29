@@ -47,4 +47,44 @@ class ExtensionBridgeContractTest {
         assertEquals("https://img.example.com/1.jpg", pages.single().url)
         assertEquals("https://example.com/", pages.single().headers["Referer"])
     }
+
+    @Test
+    fun `buildBridgeAddonManifest includes only runnable companion extensions`() {
+        val records = listOf(
+            BridgeExtensionRecord(
+                id = "ext.runnable.manga",
+                name = "Sample Manga",
+                version = "1.4.2",
+                type = "manga",
+                lang = "en",
+                backend = "manga_runtime",
+                packageName = "ext.runnable.manga",
+            ),
+            BridgeExtensionRecord(
+                id = "ext.aperture.plugin",
+                name = "Sample Plugin",
+                version = "1.0.0",
+                type = "manga",
+                lang = "all",
+                backend = "aperture_apk",
+                packageName = "ext.aperture.plugin",
+            ),
+            BridgeExtensionRecord(
+                id = "ext.unsupported",
+                name = "Descriptor Only",
+                backend = "external_apk",
+                packageName = "ext.unsupported",
+            ),
+        )
+        assertTrue(records[0].isRunnable())
+        assertTrue(records[1].isRunnable())
+        assertFalse(records[2].isRunnable())
+
+        val manifest = ExtensionBridgeContract.buildBridgeAddonManifest(records)!!
+        assertEquals(2, manifest.providers.size)
+        val first = manifest.providers.first()
+        assertTrue(ExtensionBridgeContract.isBridgeProvider(first))
+        assertEquals("ext.runnable.manga", ExtensionBridgeContract.bridgeExtensionId(first))
+        assertEquals("manga", first.contentType)
+    }
 }

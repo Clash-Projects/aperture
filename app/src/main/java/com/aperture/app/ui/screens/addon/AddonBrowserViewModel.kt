@@ -289,6 +289,7 @@ class AddonBrowserViewModel @Inject constructor(
     private val nuvioJsRunner: NuvioJsRunner,
     private val nativeExtensionManager: NativeExtensionManager,
     private val jsReadingBridge: JsReadingBridge,
+    private val extensionBridgeClient: ExtensionBridgeClient,
     private val legadoRuleEngine: LegadoRuleEngine,
     private val okHttpClient: OkHttpClient,
     private val preferencesRepository: UserPreferencesRepository,
@@ -1251,7 +1252,11 @@ class AddonBrowserViewModel @Inject constructor(
                             async {
                                 val startMs = System.currentTimeMillis()
                                 val res = runCatching {
-                                    nuvioJsRunner.fetchJsHomeSections(pManifest, prov)
+                                    if (ExtensionBridgeContract.isBridgeProvider(prov)) {
+                                        extensionBridgeClient.fetchBridgeHomeSections(prov)
+                                    } else {
+                                        nuvioJsRunner.fetchJsHomeSections(pManifest, prov)
+                                    }
                                 }.getOrElse { Result.failure(it) }
                                 val latencyMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
                                 val secList = res.getOrNull().orEmpty()
@@ -1310,7 +1315,11 @@ class AddonBrowserViewModel @Inject constructor(
                 if (shouldTryJsHome && activeJsProv != null) {
                     _uiState.update { it.copy(activeJsProviderId = activeJsProv.id, isJsCatalog = true) }
                     val startMs = System.currentTimeMillis()
-                    val jsResult = nuvioJsRunner.fetchJsHomeSections(manifest, activeJsProv)
+                    val jsResult = if (ExtensionBridgeContract.isBridgeProvider(activeJsProv)) {
+                        extensionBridgeClient.fetchBridgeHomeSections(activeJsProv)
+                    } else {
+                        nuvioJsRunner.fetchJsHomeSections(manifest, activeJsProv)
+                    }
                     val latencyMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
                     jsHomeError = jsResult.exceptionOrNull()?.message
                     val jsSections = jsResult.getOrDefault(emptyList())
@@ -2054,7 +2063,11 @@ class AddonBrowserViewModel @Inject constructor(
                             async {
                                 val startMs = System.currentTimeMillis()
                                 val res = runCatching {
-                                    nuvioJsRunner.fetchJsSearch(pManifest, prov, query, page)
+                                    if (ExtensionBridgeContract.isBridgeProvider(prov)) {
+                                        extensionBridgeClient.fetchBridgeSearchItems(prov, query, page)
+                                    } else {
+                                        nuvioJsRunner.fetchJsSearch(pManifest, prov, query, page)
+                                    }
                                 }.getOrElse { Result.failure(it) }
                                 val latencyMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
                                 if (res.isSuccess) {
@@ -2101,7 +2114,11 @@ class AddonBrowserViewModel @Inject constructor(
 
                 var jsSearchError: String? = null
                 if (activeJsProv != null && activeJsProv.scriptFormat != "nuvio") {
-                    val jsSearchRes = nuvioJsRunner.fetchJsSearch(manifest, activeJsProv, query, page)
+                    val jsSearchRes = if (ExtensionBridgeContract.isBridgeProvider(activeJsProv)) {
+                        extensionBridgeClient.fetchBridgeSearchItems(activeJsProv, query, page)
+                    } else {
+                        nuvioJsRunner.fetchJsSearch(manifest, activeJsProv, query, page)
+                    }
                     jsSearchError = jsSearchRes.exceptionOrNull()?.message
                     val jsItems = jsSearchRes.getOrDefault(emptyList())
                         .map { it.toMediaItem(manifest, activeJsProv) }
@@ -2591,6 +2608,12 @@ class AddonBrowserViewModel @Inject constructor(
                                 )
                             } ?: throw IllegalStateException("No details returned by ${targetProv.name}")
                         }
+                    } else if (ExtensionBridgeContract.isBridgeProvider(targetProv)) {
+                        extensionBridgeClient.fetchBridgeDetail(
+                            provider = targetProv,
+                            itemUrl = rawUrl,
+                            fallbackTitle = item.title,
+                        )
                     } else {
                         nuvioJsRunner.fetchJsDetail(
                             manifest = manifest,
@@ -2604,7 +2627,11 @@ class AddonBrowserViewModel @Inject constructor(
                     var readingChapterError: String? = null
                     if (isManga || isNovel) {
                         if (fetchedJs == null || fetchedJs.episodes.isEmpty()) {
-                            val chRes = jsReadingBridge.fetchChapters(manifest, targetProv, rawUrl)
+                            val chRes = if (ExtensionBridgeContract.isBridgeProvider(targetProv)) {
+                                extensionBridgeClient.fetchBridgeChapters(targetProv, rawUrl)
+                            } else {
+                                jsReadingBridge.fetchChapters(manifest, targetProv, rawUrl)
+                            }
                             val chItems = chRes.getOrNull().orEmpty()
                             if (chItems.isNotEmpty()) {
                                 val mappedEps = chItems.mapIndexed { idx, ch ->
@@ -5802,8 +5829,8 @@ class AddonBrowserViewModel @Inject constructor(
 
     private suspend fun findEnabledReadingProviders(
         targetContentType: String,
-    ): List<Pair<AddonManifest, AddonProviderEntry>> =
-        addonRepository.getEnabledAddons().flatMap { installed ->
+    ): List<Pair<AddonManifest, AddonProviderEntry>> {
+        val local = addonRepository.getEnabledAddons().flatMap { installed ->
             installed.manifest.resolvedProviders
                 .filter {
                     it.isEnabled &&
@@ -5814,6 +5841,18 @@ class AddonBrowserViewModel @Inject constructor(
                 }
                 .map { installed.manifest to it }
         }
+        val bridge = if (extensionBridgeClient.isBridgeInstalled()) {
+            val records = extensionBridgeClient.listExtensions().getOrDefault(emptyList())
+            val manifest = ExtensionBridgeContract.buildBridgeAddonManifest(records)
+            manifest?.providers
+                ?.filter { it.contentType.equals(targetContentType, ignoreCase = true) }
+                ?.map { manifest to it }
+                .orEmpty()
+        } else {
+            emptyList()
+        }
+        return local + bridge
+    }
 
     private fun scoreReadingTitleMatch(candidateTitle: String, queryTitles: List<String>): Int {
         val normCand = normalizeTitle(candidateTitle)
@@ -5862,7 +5901,11 @@ class AddonBrowserViewModel @Inject constructor(
                     val (pManifest, prov) = pair
                     async {
                         val res = runCatching {
-                            nuvioJsRunner.fetchJsSearch(pManifest, prov, query, page = 1)
+                            if (ExtensionBridgeContract.isBridgeProvider(prov)) {
+                                extensionBridgeClient.fetchBridgeSearchItems(prov, query, page = 1)
+                            } else {
+                                nuvioJsRunner.fetchJsSearch(pManifest, prov, query, page = 1)
+                            }
                         }.getOrElse { Result.failure(it) }
                         pair to res
                     }
@@ -5901,12 +5944,20 @@ class AddonBrowserViewModel @Inject constructor(
                     val (pManifest, prov) = pair
                     val startMs = System.currentTimeMillis()
                     val detailRes = runCatching {
-                        nuvioJsRunner.fetchJsDetail(pManifest, prov, cand.url, fallbackTitle = fallbackTitle)
+                        if (ExtensionBridgeContract.isBridgeProvider(prov)) {
+                            extensionBridgeClient.fetchBridgeDetail(prov, cand.url, fallbackTitle = fallbackTitle)
+                        } else {
+                            nuvioJsRunner.fetchJsDetail(pManifest, prov, cand.url, fallbackTitle = fallbackTitle)
+                        }
                     }.getOrElse { Result.failure(it) }
                     var fetched = detailRes.getOrNull()
                     var localError: String? = null
                     if (fetched == null || fetched.episodes.isEmpty()) {
-                        val chRes = jsReadingBridge.fetchChapters(pManifest, prov, cand.url)
+                        val chRes = if (ExtensionBridgeContract.isBridgeProvider(prov)) {
+                            extensionBridgeClient.fetchBridgeChapters(prov, cand.url)
+                        } else {
+                            jsReadingBridge.fetchChapters(pManifest, prov, cand.url)
+                        }
                         val chItems = chRes.getOrNull().orEmpty()
                         if (chItems.isNotEmpty()) {
                             val mappedEps = chItems.mapIndexed { idx, ch ->
@@ -6188,7 +6239,11 @@ class AddonBrowserViewModel @Inject constructor(
                         onRetry = chapterRetryAction,
                     ),
                 )
-                val res = jsReadingBridge.fetchMangaPages(manifest, prov, chapter.url)
+                val res = if (ExtensionBridgeContract.isBridgeProvider(prov)) {
+                    extensionBridgeClient.fetchBridgeReadingPages(prov, chapter.url)
+                } else {
+                    jsReadingBridge.fetchMangaPages(manifest, prov, chapter.url)
+                }
                 val latencyMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
                 _uiState.update { it.copy(isResolvingPlayback = false, resolvingEpisode = 0) }
                 val pages = res.getOrNull().orEmpty().sortedBy { it.index }
