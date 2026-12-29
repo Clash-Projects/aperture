@@ -79,6 +79,7 @@ class JsReadingBridge @Inject constructor(
             provider = provider,
             methodName = "getChapters",
             argsJsonArray = args,
+            timeoutMs = NuvioJsRunner.CATALOG_EXECUTION_TIMEOUT_MS,
         ).getOrElse { return Result.failure(it) }
         return parseChapters(raw, json)
     }
@@ -107,6 +108,7 @@ class JsReadingBridge @Inject constructor(
                 provider = provider,
                 methodName = method,
                 argsJsonArray = args,
+                timeoutMs = NuvioJsRunner.CATALOG_EXECUTION_TIMEOUT_MS,
             )
             if (callRes.isFailure) {
                 val err = callRes.exceptionOrNull()
@@ -147,6 +149,7 @@ class JsReadingBridge @Inject constructor(
                 provider = provider,
                 methodName = method,
                 argsJsonArray = args,
+                timeoutMs = NuvioJsRunner.CATALOG_EXECUTION_TIMEOUT_MS,
             )
             if (callRes.isFailure) {
                 val err = callRes.exceptionOrNull()

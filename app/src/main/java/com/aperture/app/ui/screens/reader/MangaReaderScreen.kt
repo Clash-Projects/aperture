@@ -356,6 +356,7 @@ fun MangaReaderScreen(
                         page = pages[idx],
                         retryToken = "${globalRetryTick}_0",
                         isVerticalWebtoon = readingMode == MangaReadingModePref.VERTICAL,
+                        isSpreadHalf = useTwoPageSpread,
                     ),
                 )
             }
@@ -454,6 +455,7 @@ fun MangaReaderScreen(
                                     pageNumber = index + 1,
                                     globalRetryTick = globalRetryTick,
                                     colorFilter = pageColorFilter,
+                                    onPageError = viewModel::logPageError,
                                 )
                             }
                             if (hasNextChapter) {
@@ -546,6 +548,7 @@ fun MangaReaderScreen(
                                         colorFilter = pageColorFilter,
                                         globalRetryTick = globalRetryTick,
                                         onTapZone = handleTapZone,
+                                        onPageError = viewModel::logPageError,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .then(pageTurnModifier),
@@ -558,6 +561,7 @@ fun MangaReaderScreen(
                                         globalRetryTick = globalRetryTick,
                                         colorFilter = pageColorFilter,
                                         onTapZone = handleTapZone,
+                                        onPageError = viewModel::logPageError,
                                         onZoomChanged = { zoomed ->
                                             if (pagerState.currentPage == spreadIdx) {
                                                 isCurrentPageZoomed = zoomed
@@ -785,6 +789,7 @@ private fun TwoPageSpreadItem(
     colorFilter: ColorFilter?,
     globalRetryTick: Int,
     onTapZone: (tapX: Float, widthPx: Int) -> Unit,
+    onPageError: (Int, String, Throwable?) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
@@ -813,6 +818,7 @@ private fun TwoPageSpreadItem(
                 alignment = Alignment.CenterEnd,
                 colorFilter = colorFilter,
                 globalRetryTick = globalRetryTick,
+                onPageError = onPageError,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight(),
@@ -836,6 +842,7 @@ private fun TwoPageSpreadItem(
                 alignment = Alignment.CenterStart,
                 colorFilter = colorFilter,
                 globalRetryTick = globalRetryTick,
+                onPageError = onPageError,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight(),
@@ -851,6 +858,7 @@ private fun SpreadHalfPage(
     alignment: Alignment,
     colorFilter: ColorFilter?,
     globalRetryTick: Int,
+    onPageError: (Int, String, Throwable?) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -858,10 +866,11 @@ private fun SpreadHalfPage(
     var autoRetryCount by remember(page.url, globalRetryTick) { mutableIntStateOf(0) }
     var isLoading by remember(page.url, globalRetryTick, localRetryTick) { mutableStateOf(true) }
     var isError by remember(page.url, globalRetryTick, localRetryTick) { mutableStateOf(false) }
+    var errorDetail by remember(page.url, globalRetryTick, localRetryTick) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(isError, autoRetryCount, page.url, globalRetryTick) {
         if (isError && autoRetryCount < MANGA_PAGE_AUTO_RETRIES) {
-            delay(350L)
+            delay(mangaRetryDelayMs(autoRetryCount))
             autoRetryCount += 1
             localRetryTick += 1
         }
@@ -873,6 +882,7 @@ private fun SpreadHalfPage(
             page = page,
             retryToken = "${globalRetryTick}_$localRetryTick",
             isVerticalWebtoon = false,
+            isSpreadHalf = true,
         )
     }
 
@@ -893,8 +903,12 @@ private fun SpreadHalfPage(
             onSuccess = {
                 isLoading = false
                 isError = false
+                errorDetail = null
             },
-            onError = {
+            onError = { errState ->
+                val throwable = errState.result.throwable
+                onPageError(pageNumber, page.url, throwable)
+                errorDetail = shortPageErrorLabel(throwable)
                 isLoading = false
                 isError = true
             },
@@ -906,6 +920,7 @@ private fun SpreadHalfPage(
         } else if (isError) {
             PageErrorPlaceholder(
                 pageNumber = pageNumber,
+                detail = errorDetail,
                 onRetry = {
                     autoRetryCount = 0
                     localRetryTick += 1
@@ -921,16 +936,18 @@ private fun VerticalMangaPageItem(
     pageNumber: Int,
     globalRetryTick: Int,
     colorFilter: ColorFilter?,
+    onPageError: (Int, String, Throwable?) -> Unit = { _, _, _ -> },
 ) {
     val context = LocalContext.current
     var localRetryTick by remember(page.url) { mutableIntStateOf(0) }
     var autoRetryCount by remember(page.url, globalRetryTick) { mutableIntStateOf(0) }
     var isLoading by remember(page.url, globalRetryTick, localRetryTick) { mutableStateOf(true) }
     var isError by remember(page.url, globalRetryTick, localRetryTick) { mutableStateOf(false) }
+    var errorDetail by remember(page.url, globalRetryTick, localRetryTick) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(isError, autoRetryCount, page.url, globalRetryTick) {
         if (isError && autoRetryCount < MANGA_PAGE_AUTO_RETRIES) {
-            delay(350L)
+            delay(mangaRetryDelayMs(autoRetryCount))
             autoRetryCount += 1
             localRetryTick += 1
         }
@@ -963,8 +980,12 @@ private fun VerticalMangaPageItem(
             onSuccess = {
                 isLoading = false
                 isError = false
+                errorDetail = null
             },
-            onError = {
+            onError = { errState ->
+                val throwable = errState.result.throwable
+                onPageError(pageNumber, page.url, throwable)
+                errorDetail = shortPageErrorLabel(throwable)
                 isLoading = false
                 isError = true
             },
@@ -976,6 +997,7 @@ private fun VerticalMangaPageItem(
         } else if (isError) {
             PageErrorPlaceholder(
                 pageNumber = pageNumber,
+                detail = errorDetail,
                 onRetry = {
                     autoRetryCount = 0
                     localRetryTick += 1
@@ -994,6 +1016,7 @@ private fun ZoomableMangaPageItem(
     colorFilter: ColorFilter?,
     onTapZone: (tapX: Float, widthPx: Int) -> Unit,
     onZoomChanged: (Boolean) -> Unit,
+    onPageError: (Int, String, Throwable?) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -1001,10 +1024,11 @@ private fun ZoomableMangaPageItem(
     var autoRetryCount by remember(page.url, globalRetryTick) { mutableIntStateOf(0) }
     var isLoading by remember(page.url, globalRetryTick, localRetryTick) { mutableStateOf(true) }
     var isError by remember(page.url, globalRetryTick, localRetryTick) { mutableStateOf(false) }
+    var errorDetail by remember(page.url, globalRetryTick, localRetryTick) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(isError, autoRetryCount, page.url, globalRetryTick) {
         if (isError && autoRetryCount < MANGA_PAGE_AUTO_RETRIES) {
-            delay(350L)
+            delay(mangaRetryDelayMs(autoRetryCount))
             autoRetryCount += 1
             localRetryTick += 1
         }
@@ -1096,8 +1120,12 @@ private fun ZoomableMangaPageItem(
             onSuccess = {
                 isLoading = false
                 isError = false
+                errorDetail = null
             },
-            onError = {
+            onError = { errState ->
+                val throwable = errState.result.throwable
+                onPageError(pageNumber, page.url, throwable)
+                errorDetail = shortPageErrorLabel(throwable)
                 isLoading = false
                 isError = true
             },
@@ -1116,6 +1144,7 @@ private fun ZoomableMangaPageItem(
         } else if (isError) {
             PageErrorPlaceholder(
                 pageNumber = pageNumber,
+                detail = errorDetail,
                 onRetry = {
                     autoRetryCount = 0
                     localRetryTick += 1
@@ -1135,20 +1164,41 @@ private fun clampOffset(offset: Offset, size: IntSize, scale: Float): Offset {
     )
 }
 
+private fun mangaRetryDelayMs(attempt: Int): Long = when (attempt) {
+    0 -> 700L
+    1 -> 1500L
+    else -> 2500L
+}
+
+private fun shortPageErrorLabel(error: Throwable?): String? = when (error) {
+    null -> null
+    is java.net.SocketTimeoutException -> "Connection timed out"
+    is java.net.UnknownHostException -> "Host unreachable"
+    is javax.net.ssl.SSLException -> "Secure connection dropped"
+    else -> error.message?.trim()?.takeIf { it.isNotBlank() }?.take(64)
+}
+
 private fun buildPageImageRequest(
     context: android.content.Context,
     page: ReadingPage,
     retryToken: String,
     isVerticalWebtoon: Boolean = false,
+    isSpreadHalf: Boolean = false,
 ): ImageRequest = ImageRequest.Builder(context)
     .data(page.url)
     .memoryCacheKey("${page.url}#$retryToken")
     .apply {
+        val metrics = context.resources.displayMetrics
         if (isVerticalWebtoon) {
-            val widthPx = context.resources.displayMetrics.widthPixels.coerceAtLeast(720)
+            val widthPx = metrics.widthPixels.coerceIn(720, 1440)
             size(Dimension.Pixels(widthPx), Dimension.Undefined)
         } else {
-            size(Size.ORIGINAL)
+            val maxDim = if (isSpreadHalf) {
+                maxOf(metrics.widthPixels / 2, metrics.heightPixels).coerceIn(1080, 1800)
+            } else {
+                maxOf(metrics.widthPixels, metrics.heightPixels).coerceIn(1280, 2048)
+            }
+            size(Dimension.Pixels(maxDim), Dimension.Pixels(maxDim))
         }
         page.headers.forEach { (key, value) ->
             if (key.isNotBlank() && value.isNotBlank()) {
@@ -1180,9 +1230,9 @@ private fun PageLoadingPlaceholder(pageNumber: Int) {
     }
 }
 
-private const val MANGA_PREFETCH_AHEAD = 4
+private const val MANGA_PREFETCH_AHEAD = 3
 private const val MANGA_RETAIN_BEHIND = 2
-private const val MANGA_PAGE_AUTO_RETRIES = 2
+private const val MANGA_PAGE_AUTO_RETRIES = 3
 
 @Composable
 private fun ChapterEndTile(
@@ -1229,6 +1279,7 @@ private fun ChapterEndTile(
 @Composable
 private fun PageErrorPlaceholder(
     pageNumber: Int,
+    detail: String? = null,
     onRetry: () -> Unit,
 ) {
     Column(
@@ -1255,6 +1306,15 @@ private fun PageErrorPlaceholder(
             color = ApertureColors.TextPrimary,
             textAlign = TextAlign.Center,
         )
+        if (!detail.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.labelSmall,
+                color = ApertureColors.TextSecondary,
+                textAlign = TextAlign.Center,
+            )
+        }
         Spacer(modifier = Modifier.height(12.dp))
         Button(
             onClick = onRetry,
