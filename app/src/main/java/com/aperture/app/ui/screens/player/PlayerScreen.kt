@@ -1738,12 +1738,12 @@ fun PlayerScreen(
             )
         }
 
-        // Loading / Buffering indicator
-        if ((isBuffering || isSwitchingEpisode || isSwitchingDub) && playbackError == null) {
+        // Loading / Buffering indicator (hidden while mobile center controls show it in-place)
+        val showCenterLoading = (isBuffering || isSwitchingEpisode || isSwitchingDub) && playbackError == null
+        if (showCenterLoading && (!controlsVisible || isLocked || isTv)) {
             ApertureLoadingIndicator(
-                size = (54f * playerUiScaleFactor).dp,
+                size = (60f * playerUiScaleFactor).dp,
                 contained = true,
-                color = Color.White,
                 modifier = Modifier.align(Alignment.Center),
             )
         }
@@ -2171,6 +2171,7 @@ fun PlayerScreen(
 
                 PlayerCenterControls(
                     isPlaying = isPlaying,
+                    isBuffering = showCenterLoading,
                     isSeries = isSeries,
                     hasPrevEpisode = hasPrevEpisode,
                     hasNextEpisode = hasNextEpisode,

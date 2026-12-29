@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.sp
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.PlayerUiScale
 import com.aperture.app.domain.model.SkipSegment
+import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.ApertureWavyProgressBar
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalUiStyle
@@ -419,6 +420,7 @@ fun PlayerCenterControls(
     onForward10: () -> Unit,
     onNextEpisode: () -> Unit,
     modifier: Modifier = Modifier,
+    isBuffering: Boolean = false,
     seekStepSeconds: Int = 10,
     playPauseFocusRequester: FocusRequester? = null,
 ) {
@@ -488,41 +490,66 @@ fun PlayerCenterControls(
             modifier = Modifier.testTag("player_rewind_button"),
         )
 
-        IconButton(
-            onClick = onPlayPause,
-            interactionSource = playInteraction,
-            modifier = Modifier
-                .size(playButtonSize)
-                .then(if (isTv) Modifier else Modifier.scale(playScale))
-                .then(if (playPauseFocusRequester != null) Modifier.focusRequester(playPauseFocusRequester) else Modifier)
-                .apertureFocusRing(shape = playButtonShape, borderWidth = 3.dp)
-                .clip(playButtonShape)
-                .then(
-                    if (isExpressive) {
-                        Modifier.background(ApertureColors.AccentContainer.copy(alpha = 0.94f))
-                    } else {
-                        Modifier
-                            .background(Color.White.copy(alpha = 0.20f))
-                            .border(
-                                1.dp,
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.45f),
-                                        Color.White.copy(alpha = 0.14f),
-                                    ),
-                                ),
-                                playButtonShape,
-                            )
-                    },
+        if (isBuffering && isExpressive) {
+            // Show pure M3 Expressive morphing loading indicator in place of Play/Pause so it is never hidden.
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(playButtonSize)
+                    .then(if (playPauseFocusRequester != null) Modifier.focusRequester(playPauseFocusRequester) else Modifier)
+                    .testTag("player_play_pause_loading"),
+            ) {
+                ApertureLoadingIndicator(
+                    size = (64f * uiScale).dp,
+                    contained = true,
+                    color = ApertureColors.OnAccentContainer,
                 )
-                .testTag("player_play_pause_button"),
-        ) {
-            Icon(
-                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = if (isPlaying) "Pause" else "Play",
-                tint = if (isExpressive) ApertureColors.OnAccentContainer else Color.White,
-                modifier = Modifier.size((if (isExpressive) 42f else 38f).times(uiScale).dp),
-            )
+            }
+        } else {
+            IconButton(
+                onClick = onPlayPause,
+                interactionSource = playInteraction,
+                modifier = Modifier
+                    .size(playButtonSize)
+                    .then(if (isTv) Modifier else Modifier.scale(playScale))
+                    .then(if (playPauseFocusRequester != null) Modifier.focusRequester(playPauseFocusRequester) else Modifier)
+                    .apertureFocusRing(shape = playButtonShape, borderWidth = 3.dp)
+                    .clip(playButtonShape)
+                    .then(
+                        if (isExpressive) {
+                            Modifier.background(ApertureColors.AccentContainer.copy(alpha = 0.94f))
+                        } else {
+                            Modifier
+                                .background(Color.White.copy(alpha = 0.20f))
+                                .border(
+                                    1.dp,
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.45f),
+                                            Color.White.copy(alpha = 0.14f),
+                                        ),
+                                    ),
+                                    playButtonShape,
+                                )
+                        },
+                    )
+                    .testTag("player_play_pause_button"),
+            ) {
+                if (isBuffering) {
+                    ApertureLoadingIndicator(
+                        size = (34f * uiScale).dp,
+                        color = Color.White,
+                        strokeWidth = 3.dp,
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        tint = if (isExpressive) ApertureColors.OnAccentContainer else Color.White,
+                        modifier = Modifier.size((if (isExpressive) 42f else 38f).times(uiScale).dp),
+                    )
+                }
+            }
         }
 
         ExpressivePlayerIconButton(
