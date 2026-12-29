@@ -108,6 +108,7 @@ import com.aperture.app.data.repository.UserDataExportRepository.Companion.missi
 import com.aperture.app.data.update.UpdateCheckState
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ExpressiveColorTheme
+import com.aperture.app.domain.model.MangaPageAnimation
 import com.aperture.app.domain.model.MangaReaderTheme
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
@@ -390,8 +391,8 @@ fun SettingsScreen(
                             onClick = { activeMenu = SettingsSubMenu.PLAYBACK },
                         ),
                         HubBoxSpec(
-                            title = "Manga reader",
-                            summary = MangaReaderTheme.fromKey(prefs.mangaReaderTheme).label,
+                            title = "Manga & Novel reader",
+                            summary = "${MangaReaderTheme.fromKey(prefs.mangaReaderTheme).label} · ${MangaPageAnimation.fromKey(prefs.mangaPageAnimation).shortLabel}",
                             icon = Icons.Rounded.AutoStories,
                             testTag = "settings_box_manga_reader",
                             trailingValue = MangaReaderTheme.fromKey(prefs.mangaReaderTheme).shortLabel,

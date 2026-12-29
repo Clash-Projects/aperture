@@ -9,6 +9,9 @@
     <cache-path
         name="manga_pdf"
         path="manga_pdf/" />
+    <cache-path
+        name="novel_pdf"
+        path="novel_pdf/" />
     <external-path
         name="aperture_downloads"
         path="Download/Aperture/" />

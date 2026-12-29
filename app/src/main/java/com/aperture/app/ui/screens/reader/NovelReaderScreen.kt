@@ -2,45 +2,44 @@ package com.aperture.app.ui.screens.reader
 
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.FormatLineSpacing
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,22 +65,37 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.aperture.app.data.provider.PdfPatchProgress
+import com.aperture.app.domain.model.MangaPageAnimation
+import com.aperture.app.domain.model.MangaReaderTheme
+import com.aperture.app.domain.model.MangaReadingModePref
+import com.aperture.app.domain.model.MangaSpreadMode
 import com.aperture.app.ui.components.KeepScreenOn
+import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.navigation.NovelReaderPayload
 import com.aperture.app.ui.theme.ApertureColors
 import java.io.File
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -91,51 +105,36 @@ import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
 
-private enum class NovelTheme(
-    val label: String,
+private data class NovelPalette(
     val background: Color,
     val surface: Color,
     val textPrimary: Color,
     val textSecondary: Color,
     val border: Color,
-) {
-    AMOLED(
-        label = "AMOLED",
-        background = Color(0xFF000000),
-        surface = Color(0xFF101012),
-        textPrimary = Color(0xFFECECF1),
-        textSecondary = Color(0xFFA0A2AD),
-        border = Color(0x26FFFFFF),
-    ),
-    DARK_SLATE(
-        label = "Slate",
-        background = Color(0xFF16181D),
-        surface = Color(0xFF20232B),
-        textPrimary = Color(0xFFE4E7EE),
-        textSecondary = Color(0xFF9EA5B5),
-        border = Color(0x26FFFFFF),
-    ),
-    SEPIA(
-        label = "Sepia",
+)
+
+private fun novelPaletteFor(theme: MangaReaderTheme): NovelPalette = when (theme) {
+    MangaReaderTheme.DEFAULT -> NovelPalette(
+        background = Color(0xFFFAFAFA),
+        surface = Color(0xFFF0F0F3),
+        textPrimary = Color(0xFF1A1B1E),
+        textSecondary = Color(0xFF5D606A),
+        border = Color(0x221A1B1E),
+    )
+    MangaReaderTheme.SEPIA -> NovelPalette(
         background = Color(0xFFF4ECD8),
         surface = Color(0xFFE9DEC2),
         textPrimary = Color(0xFF33291E),
         textSecondary = Color(0xFF6B5A45),
         border = Color(0x2933291E),
-    ),
-}
-
-private enum class NovelLineSpacing(val label: String, val multiplier: Float) {
-    COMPACT("Compact", 1.4f),
-    RELAXED("Relaxed", 1.65f),
-    SPACIOUS("Spacious", 1.9f),
-}
-
-private sealed interface NovelBlock {
-    data class Heading(val text: String, val level: Int) : NovelBlock
-    data class Paragraph(val text: String) : NovelBlock
-    data object Divider : NovelBlock
-    data class Image(val url: String, val alt: String = "") : NovelBlock
+    )
+    MangaReaderTheme.DARK -> NovelPalette(
+        background = Color(0xFF0D0E12),
+        surface = Color(0xFF16181F),
+        textPrimary = Color(0xFFECECF1),
+        textSecondary = Color(0xFFA0A2AD),
+        border = Color(0x26FFFFFF),
+    )
 }
 
 @Composable
@@ -143,23 +142,46 @@ fun NovelReaderScreen(
     payload: NovelReaderPayload,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    viewModel: MangaReaderViewModel = hiltViewModel(),
 ) {
     KeepScreenOn()
     val context = LocalContext.current
-    var theme by remember { mutableStateOf(NovelTheme.AMOLED) }
-    var fontSizeSp by remember { mutableFloatStateOf(18f) }
-    var lineSpacing by remember { mutableStateOf(NovelLineSpacing.RELAXED) }
-    var showHud by remember { mutableStateOf(true) }
-    var showSettings by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val isTv = LocalIsTv.current
+
+    val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+    val readingMode = MangaReadingModePref.fromKey(prefs.mangaReadingMode)
+    val pageAnimation = MangaPageAnimation.fromKey(prefs.mangaPageAnimation)
+    val spreadMode = MangaSpreadMode.fromKey(prefs.mangaSpreadMode)
+    val readerTheme = MangaReaderTheme.fromKey(prefs.mangaReaderTheme)
+    val pageDim = prefs.mangaPageDim.coerceIn(0f, 0.55f)
+    val fontSizeSp = prefs.novelFontSizeSp.coerceIn(14f, 26f)
+    val lineSpacing = NovelLineSpacing.fromKey(prefs.novelLineSpacing)
+    val palette = remember(readerTheme) { novelPaletteFor(readerTheme) }
+    val pageColorFilter = remember(readerTheme) { pageColorFilterFor(readerTheme) }
+
+    var showHud by remember { mutableStateOf(false) }
+    var showSettingsBar by remember { mutableStateOf(false) }
+    val zoomController = rememberReaderZoomController()
+    var chapterEndAdvanced by remember(payload.title, payload.chapterTitle) { mutableStateOf(false) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var scrubValue by remember { mutableFloatStateOf(0f) }
 
     var blocks by remember(payload.content) { mutableStateOf<List<NovelBlock>>(emptyList()) }
     var isParsing by remember(payload.content, payload.error) {
         mutableStateOf(payload.error == null && payload.content != null)
     }
     var restoredForPayload by remember(payload) { mutableStateOf(false) }
+    var currentBlockIndex by remember(payload) { mutableIntStateOf(payload.initialScrollIndex.coerceAtLeast(0)) }
+    var currentPdfPage by remember(payload) { mutableIntStateOf(0) }
+    var pdfTotalPages by remember(payload) { mutableIntStateOf(0) }
 
     val hasContentError = payload.error != null || payload.content == null
     val listState = rememberLazyListState()
+
+    BackHandler(enabled = showSettingsBar) {
+        showSettingsBar = false
+    }
 
     // Parse HTML (or plain text fallback) into structured blocks off the main thread.
     LaunchedEffect(payload.content, payload.error) {
@@ -182,32 +204,7 @@ fun NovelReaderScreen(
         isParsing = false
     }
 
-    // Restore initial scroll position once blocks are ready.
-    LaunchedEffect(payload, blocks.size, isParsing) {
-        if (!isParsing && !restoredForPayload && blocks.isNotEmpty() && !hasContentError) {
-            val target = payload.initialScrollIndex.coerceIn(0, blocks.lastIndex)
-            if (target > 0) {
-                listState.scrollToItem(target)
-            }
-            restoredForPayload = true
-        }
-    }
-
-    // Save scroll progress only when the chapter loaded cleanly with readable content.
-    val canSaveProgress = !hasContentError && !isParsing && blocks.isNotEmpty() && restoredForPayload
-    val latestOnSaveProgress by rememberUpdatedState(payload.onSaveProgress)
-    LaunchedEffect(canSaveProgress, listState, payload) {
-        if (canSaveProgress) {
-            snapshotFlow { listState.firstVisibleItemIndex }
-                .distinctUntilChanged()
-                .collect { firstVisible ->
-                    latestOnSaveProgress?.invoke(firstVisible)
-                }
-        }
-    }
-
     // Optional Android TextToSpeech controller, disposed cleanly on exit.
-    val scope = rememberCoroutineScope()
     var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
     var ttsReady by remember { mutableStateOf(false) }
     var isSpeaking by remember { mutableStateOf(false) }
@@ -234,7 +231,7 @@ fun NovelReaderScreen(
 
     fun startSpeaking() {
         if (hasContentError || blocks.isEmpty()) return
-        val startBlock = listState.firstVisibleItemIndex.coerceIn(0, blocks.lastIndex)
+        val startBlock = currentBlockIndex.coerceIn(0, blocks.lastIndex)
         val chunks = buildTtsChunks(blocks.drop(startBlock))
         if (chunks.isEmpty()) return
         ttsChunks = chunks
@@ -293,6 +290,8 @@ fun NovelReaderScreen(
 
     LaunchedEffect(payload) {
         stopSpeaking()
+        zoomController.reset()
+        chapterEndAdvanced = false
     }
 
     DisposableEffect(Unit) {
@@ -307,118 +306,79 @@ fun NovelReaderScreen(
         }
     }
 
-    val backgroundColor = if (theme == NovelTheme.AMOLED) ApertureColors.PureBlack else theme.background
-    val firstVisibleIndex = listState.firstVisibleItemIndex
+    val toggleHud: () -> Unit = {
+        if (showSettingsBar) {
+            showSettingsBar = false
+        } else {
+            showHud = !showHud
+        }
+    }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(backgroundColor),
+            .background(palette.background),
     ) {
-        when {
-            hasContentError -> {
-                NovelErrorState(
-                    message = payload.error?.takeIf { it.isNotBlank() }
-                        ?: "Chapter content could not be loaded.",
-                    textColor = theme.textPrimary,
-                    secondaryColor = theme.textSecondary,
-                    onRetry = payload.onRetry,
-                    onBack = onBack,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+        val isWideScreen = maxWidth >= 600.dp || isTv
+        val isVerticalFlow = readingMode == MangaReadingModePref.VERTICAL || readingMode == MangaReadingModePref.PDF
+        val useTwoPageSpread = !isVerticalFlow && when (spreadMode) {
+            MangaSpreadMode.AUTO -> isWideScreen
+            MangaSpreadMode.SINGLE -> false
+            MangaSpreadMode.TWO_PAGE -> true
+        }
+        val singlePageWidthDp = if (useTwoPageSpread) (maxWidth.value / 2f) else maxWidth.value.coerceAtMost(760f)
+        val singlePageHeightDp = maxHeight.value
 
-            isParsing -> {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(
-                            color = theme.textPrimary,
-                            strokeWidth = 2.5.dp,
-                            modifier = Modifier.size(32.dp),
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "Preparing chapter…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = theme.textSecondary,
-                        )
-                    }
-                }
-            }
+        val pages = remember(blocks, singlePageWidthDp, singlePageHeightDp, fontSizeSp, lineSpacing) {
+            NovelPaginator.paginate(
+                blocks = blocks,
+                pageWidthDp = singlePageWidthDp,
+                pageHeightDp = singlePageHeightDp,
+                fontSizeSp = fontSizeSp,
+                lineSpacingMultiplier = lineSpacing.multiplier,
+                includeHeaderOnFirstPage = true,
+            )
+        }
+        val spreads = remember(pages, useTwoPageSpread) {
+            NovelPaginator.groupIntoSpreads(pages, useTwoPageSpread)
+        }
+        val hasNextChapter = payload.onNextChapter != null
+        val pagerPageCount = if (spreads.isEmpty()) 1 else spreads.size + if (hasNextChapter) 1 else 0
+        val initialPage = NovelPaginator.pageIndexForBlockIndex(currentBlockIndex, pages)
+        val initialSpread = NovelPaginator.spreadIndexForPage(initialPage, spreads, useTwoPageSpread)
 
-            blocks.isEmpty() -> {
-                NovelErrorState(
-                    message = "This chapter appears to be empty.",
-                    textColor = theme.textPrimary,
-                    secondaryColor = theme.textSecondary,
-                    onRetry = payload.onRetry,
-                    onBack = onBack,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+        val pagerState = rememberPagerState(
+            initialPage = initialSpread,
+            pageCount = { pagerPageCount },
+        )
+        val bookFlipController = rememberRealBookFlipController(initialIndex = initialSpread)
+        val isRealBookFlipMode = !isVerticalFlow && pageAnimation == MangaPageAnimation.BOOK_FLIP
+        val isInstantMode = !isVerticalFlow && pageAnimation == MangaPageAnimation.NONE
+        var instantSpreadIndex by remember(payload) { mutableIntStateOf(initialSpread) }
+        var currentPageIndex by remember(payload) { mutableIntStateOf(initialPage) }
 
-            else -> {
-                val tapInteraction = remember { MutableInteractionSource() }
-                Box(
-                    contentAlignment = Alignment.TopCenter,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable(
-                            interactionSource = tapInteraction,
-                            indication = null,
-                        ) {
-                            showHud = !showHud
-                            if (!showHud) showSettings = false
-                        },
-                ) {
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(
-                            start = 22.dp,
-                            end = 22.dp,
-                            top = 92.dp,
-                            bottom = 112.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .widthIn(max = 760.dp),
-                    ) {
-                        item(key = "chapter_header") {
-                            Column(modifier = Modifier.padding(bottom = 10.dp)) {
-                                Text(
-                                    text = payload.chapterTitle.ifBlank { payload.title },
-                                    fontSize = (fontSizeSp + 6f).sp,
-                                    lineHeight = ((fontSizeSp + 6f) * 1.25f).sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = theme.textPrimary,
-                                )
-                                if (payload.chapterTitle.isNotBlank() && payload.title.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = payload.title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = theme.textSecondary,
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(14.dp))
-                                HorizontalDivider(color = theme.border)
-                            }
+        val turnToSpread: (Int) -> Unit = { targetSpread ->
+            if (spreads.isNotEmpty()) {
+                val bounded = targetSpread.coerceIn(0, pagerPageCount - 1)
+                zoomController.reset()
+                when {
+                    isRealBookFlipMode -> bookFlipController.animateTo(bounded)
+                    isInstantMode -> {
+                        instantSpreadIndex = bounded
+                        if (hasNextChapter && bounded >= spreads.size && !chapterEndAdvanced) {
+                            chapterEndAdvanced = true
+                            payload.onNextChapter?.invoke()
+                        } else {
+                            val pIdx = NovelPaginator.firstPageIndexOfSpread(bounded, useTwoPageSpread, pages.size)
+                            currentPageIndex = pIdx
+                            currentBlockIndex = pages.getOrNull(pIdx)?.firstBlockIndex ?: 0
                         }
-
-                        itemsIndexed(
-                            items = blocks,
-                            key = { index, _ -> "block_$index" },
-                        ) { _, block ->
-                            NovelBlockItem(
-                                block = block,
-                                theme = theme,
-                                fontSizeSp = fontSizeSp,
-                                lineSpacing = lineSpacing,
-                                imageHeaders = payload.content?.imageHeaders.orEmpty(),
+                    }
+                    else -> {
+                        scope.launch {
+                            pagerState.animateScrollToPage(
+                                page = bounded,
+                                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
                             )
                         }
                     }
@@ -426,170 +386,676 @@ fun NovelReaderScreen(
             }
         }
 
-        // Top HUD + collapsible settings sheet
-        AnimatedVisibility(
-            visible = showHud,
-            enter = fadeIn() + slideInVertically { -it },
-            exit = fadeOut() + slideOutVertically { -it },
-            modifier = Modifier.align(Alignment.TopCenter),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(theme.surface.copy(alpha = 0.94f))
-                    .statusBarsPadding(),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.apertureFocusRing(CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
-                            tint = theme.textPrimary,
-                        )
+        // Restore initial position once blocks & pages are ready.
+        LaunchedEffect(payload, blocks.size, pages.size, isParsing) {
+            if (!isParsing && !restoredForPayload && blocks.isNotEmpty() && !hasContentError) {
+                val targetBlock = payload.initialScrollIndex.coerceIn(0, blocks.lastIndex)
+                currentBlockIndex = targetBlock
+                if (readingMode == MangaReadingModePref.VERTICAL) {
+                    if (targetBlock > 0) listState.scrollToItem(targetBlock)
+                } else if (pages.isNotEmpty()) {
+                    val targetPage = NovelPaginator.pageIndexForBlockIndex(targetBlock, pages)
+                    val targetSpread = NovelPaginator.spreadIndexForPage(targetPage, spreads, useTwoPageSpread)
+                    currentPageIndex = targetPage
+                    instantSpreadIndex = targetSpread
+                    pagerState.scrollToPage(targetSpread)
+                    bookFlipController.syncIndexImmediate(targetSpread)
+                }
+                restoredForPayload = true
+            }
+        }
+
+        // Keep reader anchored cleanly when switching mode, animation, spread, font size, or spacing.
+        LaunchedEffect(readingMode, pageAnimation, useTwoPageSpread, spreads.size, pages.size) {
+            if (!restoredForPayload || blocks.isEmpty()) return@LaunchedEffect
+            zoomController.reset()
+            val safeBlock = currentBlockIndex.coerceIn(0, blocks.lastIndex)
+            if (readingMode == MangaReadingModePref.VERTICAL) {
+                listState.scrollToItem(safeBlock)
+            } else if (!isVerticalFlow && pages.isNotEmpty()) {
+                val targetPage = NovelPaginator.pageIndexForBlockIndex(safeBlock, pages)
+                val targetSpread = NovelPaginator.spreadIndexForPage(targetPage, spreads, useTwoPageSpread)
+                currentPageIndex = targetPage
+                instantSpreadIndex = targetSpread
+                pagerState.scrollToPage(targetSpread)
+                bookFlipController.syncIndexImmediate(targetSpread)
+            }
+        }
+
+        // Track visible block in vertical mode.
+        LaunchedEffect(readingMode, listState, blocks.size, restoredForPayload) {
+            if (readingMode == MangaReadingModePref.VERTICAL && blocks.isNotEmpty() && restoredForPayload) {
+                snapshotFlow { listState.firstVisibleItemIndex }
+                    .distinctUntilChanged()
+                    .collect { idx ->
+                        currentBlockIndex = idx.coerceIn(0, blocks.lastIndex)
                     }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 6.dp),
-                    ) {
-                        Text(
-                            text = payload.chapterTitle.ifBlank { payload.title },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = theme.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (payload.chapterTitle.isNotBlank() && payload.title.isNotBlank()) {
-                            Text(
-                                text = payload.title,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = theme.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+            }
+        }
+
+        // Track visible spread in slide mode.
+        LaunchedEffect(readingMode, isRealBookFlipMode, isInstantMode, pagerState, spreads.size, useTwoPageSpread, hasNextChapter) {
+            if (!isVerticalFlow && !isRealBookFlipMode && !isInstantMode && spreads.isNotEmpty()) {
+                snapshotFlow { pagerState.currentPage }
+                    .distinctUntilChanged()
+                    .collect { spreadIdx ->
+                        zoomController.reset()
+                        if (hasNextChapter && spreadIdx >= spreads.size && !chapterEndAdvanced) {
+                            chapterEndAdvanced = true
+                            payload.onNextChapter?.invoke()
+                        } else {
+                            val pIdx = NovelPaginator.firstPageIndexOfSpread(spreadIdx, useTwoPageSpread, pages.size)
+                            currentPageIndex = pIdx
+                            currentBlockIndex = pages.getOrNull(pIdx)?.firstBlockIndex ?: 0
                         }
                     }
-                    IconButton(
-                        onClick = { showSettings = !showSettings },
-                        modifier = Modifier.apertureFocusRing(CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = "Reader settings",
-                            tint = theme.textPrimary,
-                        )
-                    }
-                }
+            }
+        }
 
-                AnimatedVisibility(visible = showSettings) {
-                    NovelSettingsPanel(
-                        theme = theme,
-                        fontSizeSp = fontSizeSp,
-                        lineSpacing = lineSpacing,
-                        onSelectTheme = { theme = it },
-                        onFontSizeChange = { fontSizeSp = it },
-                        onCycleLineSpacing = {
-                            val values = NovelLineSpacing.entries
-                            lineSpacing = values[(lineSpacing.ordinal + 1) % values.size]
-                        },
+        // Save progress cleanly.
+        val canSaveProgress = !hasContentError && !isParsing && blocks.isNotEmpty() && restoredForPayload
+        val latestOnSaveProgress by rememberUpdatedState(payload.onSaveProgress)
+        LaunchedEffect(canSaveProgress, currentBlockIndex, payload) {
+            if (canSaveProgress) {
+                latestOnSaveProgress?.invoke(currentBlockIndex)
+            }
+        }
+
+        // Keep scrubber synchronized.
+        val activeTotalForScrub = when (readingMode) {
+            MangaReadingModePref.VERTICAL -> blocks.size
+            MangaReadingModePref.PDF -> pdfTotalPages.coerceAtLeast(1)
+            else -> pages.size
+        }.coerceAtLeast(1)
+        val activeIndexForScrub = when (readingMode) {
+            MangaReadingModePref.VERTICAL -> currentBlockIndex
+            MangaReadingModePref.PDF -> currentPdfPage
+            else -> currentPageIndex
+        }.coerceIn(0, (activeTotalForScrub - 1).coerceAtLeast(0))
+
+        LaunchedEffect(activeIndexForScrub, isScrubbing) {
+            if (!isScrubbing) {
+                scrubValue = activeIndexForScrub.toFloat()
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown || showSettingsBar || isParsing || blocks.isEmpty()) {
+                        return@onPreviewKeyEvent false
+                    }
+                    when {
+                        !isVerticalFlow && event.key == Key.DirectionLeft -> {
+                            val activeIdx = when {
+                                isRealBookFlipMode -> bookFlipController.currentIndex
+                                isInstantMode -> instantSpreadIndex
+                                else -> pagerState.currentPage
+                            }
+                            turnToSpread(activeIdx + if (readingMode == MangaReadingModePref.RTL) 1 else -1)
+                            true
+                        }
+                        !isVerticalFlow && event.key == Key.DirectionRight -> {
+                            val activeIdx = when {
+                                isRealBookFlipMode -> bookFlipController.currentIndex
+                                isInstantMode -> instantSpreadIndex
+                                else -> pagerState.currentPage
+                            }
+                            turnToSpread(activeIdx + if (readingMode == MangaReadingModePref.RTL) -1 else 1)
+                            true
+                        }
+                        !showHud && (event.key == Key.DirectionCenter || event.key == Key.Enter) -> {
+                            showHud = true
+                            true
+                        }
+                        else -> false
+                    }
+                },
+        ) {
+            when {
+                hasContentError -> {
+                    NovelErrorState(
+                        message = payload.error?.takeIf { it.isNotBlank() }
+                            ?: "Chapter content could not be loaded.",
+                        textColor = palette.textPrimary,
+                        secondaryColor = palette.textSecondary,
+                        onRetry = payload.onRetry,
+                        onBack = onBack,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
 
-                HorizontalDivider(color = theme.border)
-            }
-        }
-
-        // Bottom HUD bar
-        AnimatedVisibility(
-            visible = showHud,
-            enter = fadeIn() + slideInVertically { it },
-            exit = fadeOut() + slideOutVertically { it },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(theme.surface.copy(alpha = 0.94f))
-                    .navigationBarsPadding(),
-            ) {
-                HorizontalDivider(color = theme.border)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    IconButton(
-                        onClick = { payload.onPreviousChapter?.invoke() },
-                        enabled = payload.onPreviousChapter != null,
-                        modifier = Modifier.apertureFocusRing(CircleShape),
+                isParsing -> {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize(),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronLeft,
-                            contentDescription = "Previous chapter",
-                            tint = if (payload.onPreviousChapter != null) {
-                                theme.textPrimary
-                            } else {
-                                theme.textSecondary.copy(alpha = 0.4f)
-                            },
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(
+                                color = palette.textPrimary,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(32.dp),
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "Preparing chapter…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.textSecondary,
+                            )
+                        }
                     }
+                }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        val canTts = !hasContentError && !isParsing && blocks.isNotEmpty()
+                blocks.isEmpty() -> {
+                    NovelErrorState(
+                        message = "This chapter appears to be empty.",
+                        textColor = palette.textPrimary,
+                        secondaryColor = palette.textSecondary,
+                        onRetry = payload.onRetry,
+                        onBack = onBack,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                else -> {
+                    val imageHeaders = payload.content?.imageHeaders.orEmpty()
+                    when (readingMode) {
+                        MangaReadingModePref.PDF -> {
+                            var pdfProgress by remember(payload, fontSizeSp, lineSpacing) {
+                                mutableStateOf(
+                                    PdfPatchProgress(
+                                        completedPages = 0,
+                                        totalPages = pages.size.coerceAtLeast(1),
+                                        completedPatches = 0,
+                                        totalPatches = 1,
+                                        failedPages = 0,
+                                        pdfFile = null,
+                                        isComplete = false,
+                                    ),
+                                )
+                            }
+                            var pdfError by remember(payload, fontSizeSp, lineSpacing) {
+                                mutableStateOf<String?>(null)
+                            }
+                            SharedPdfDocumentViewer(
+                                title = payload.title,
+                                chapterTitle = payload.chapterTitle,
+                                progress = pdfProgress,
+                                buildError = pdfError,
+                                buildTriggerKey = "${payload.title}|${payload.chapterTitle}|${blocks.size}|${fontSizeSp.toInt()}|${lineSpacing.key}",
+                                listState = listState,
+                                colorFilter = pageColorFilter,
+                                showActionBar = showHud && !showSettingsBar,
+                                hasNextChapter = hasNextChapter,
+                                zoomController = zoomController,
+                                onToggleHud = toggleHud,
+                                onCurrentPageChanged = { idx, total ->
+                                    currentPdfPage = idx
+                                    pdfTotalPages = total
+                                },
+                                onNextChapter = {
+                                    if (!chapterEndAdvanced) {
+                                        chapterEndAdvanced = true
+                                        payload.onNextChapter?.invoke()
+                                    }
+                                },
+                                runBuilder = { onPatch ->
+                                    pdfError = null
+                                    val res = NovelPdfBuilder.buildChapterPdfInPatches(
+                                        context = context,
+                                        title = payload.title,
+                                        chapterTitle = payload.chapterTitle,
+                                        blocks = blocks,
+                                        fontSizeSp = fontSizeSp,
+                                        lineSpacing = lineSpacing,
+                                        imageHeaders = imageHeaders,
+                                        onProgress = { patch ->
+                                            scope.launch(Dispatchers.Main) {
+                                                pdfProgress = patch
+                                                pdfTotalPages = patch.totalPages
+                                                onPatch(patch)
+                                            }
+                                        },
+                                    )
+                                    res.onFailure { err ->
+                                        pdfError = err.message ?: "Failed to build novel PDF."
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+
+                        MangaReadingModePref.VERTICAL -> {
+                            ReaderZoomBox(
+                                controller = zoomController,
+                                enableDoubleTap = true,
+                                showZoomBadge = true,
+                                onTap = { _, _ -> toggleHud() },
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.TopCenter,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    LazyColumn(
+                                        state = listState,
+                                        userScrollEnabled = !zoomController.isZoomed,
+                                        contentPadding = PaddingValues(
+                                            start = 22.dp,
+                                            end = 22.dp,
+                                            top = 92.dp,
+                                            bottom = 112.dp,
+                                        ),
+                                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .widthIn(max = 760.dp),
+                                    ) {
+                                        item(key = "chapter_header") {
+                                            NovelChapterHeader(
+                                                title = payload.title,
+                                                chapterTitle = payload.chapterTitle,
+                                                palette = palette,
+                                                fontSizeSp = fontSizeSp,
+                                            )
+                                        }
+
+                                        itemsIndexed(
+                                            items = blocks,
+                                            key = { index, _ -> "block_$index" },
+                                        ) { _, block ->
+                                            NovelBlockItem(
+                                                block = block,
+                                                palette = palette,
+                                                fontSizeSp = fontSizeSp,
+                                                lineSpacing = lineSpacing,
+                                                imageHeaders = imageHeaders,
+                                            )
+                                        }
+
+                                        if (hasNextChapter) {
+                                            item(key = "novel_end_next") {
+                                                ChapterEndTile(
+                                                    autoAdvanceEnabled = !isParsing && !chapterEndAdvanced,
+                                                    autoAdvanceKey = "novel_vert_${payload.title}|${payload.chapterTitle}",
+                                                    onNextChapter = {
+                                                        if (!chapterEndAdvanced) {
+                                                            chapterEndAdvanced = true
+                                                            payload.onNextChapter?.invoke()
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        MangaReadingModePref.LTR,
+                        MangaReadingModePref.RTL,
+                        -> {
+                            val isRtl = readingMode == MangaReadingModePref.RTL
+                            when {
+                                isRealBookFlipMode -> {
+                                    RealBookFlipSurface(
+                                        spreads = spreads,
+                                        hasNextChapter = hasNextChapter,
+                                        useTwoPageSpread = useTwoPageSpread,
+                                        isRtl = isRtl,
+                                        isDarkTheme = readerTheme == MangaReaderTheme.DARK,
+                                        backgroundColor = palette.background,
+                                        controller = bookFlipController,
+                                        zoomController = zoomController,
+                                        showFlipButtons = showHud && !showSettingsBar,
+                                        onSpreadChanged = { spreadIdx ->
+                                            val pIdx = NovelPaginator.firstPageIndexOfSpread(spreadIdx, useTwoPageSpread, pages.size)
+                                            currentPageIndex = pIdx
+                                            currentBlockIndex = pages.getOrNull(pIdx)?.firstBlockIndex ?: 0
+                                        },
+                                        onToggleHud = toggleHud,
+                                        onReachChapterEnd = {
+                                            if (!chapterEndAdvanced) {
+                                                chapterEndAdvanced = true
+                                                payload.onNextChapter?.invoke()
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) { page, isEndTile ->
+                                        if (page == null) {
+                                            if (isEndTile) {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier.fillMaxSize().background(palette.background),
+                                                ) {
+                                                    ChapterEndTile(
+                                                        autoAdvanceEnabled = true,
+                                                        autoAdvanceKey = "novel_book_end_${payload.title}|${payload.chapterTitle}",
+                                                        onNextChapter = {
+                                                            if (!chapterEndAdvanced) {
+                                                                chapterEndAdvanced = true
+                                                                payload.onNextChapter?.invoke()
+                                                            }
+                                                        },
+                                                    )
+                                                }
+                                            } else {
+                                                Box(modifier = Modifier.fillMaxSize().background(palette.background))
+                                            }
+                                        } else {
+                                            NovelSinglePageSurface(
+                                                page = page,
+                                                totalPages = pages.size,
+                                                title = payload.title,
+                                                chapterTitle = payload.chapterTitle,
+                                                palette = palette,
+                                                fontSizeSp = fontSizeSp,
+                                                lineSpacing = lineSpacing,
+                                                imageHeaders = imageHeaders,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                isInstantMode -> {
+                                    InstantPagedView(
+                                        currentIndex = instantSpreadIndex,
+                                        totalCount = pagerPageCount,
+                                        isRtl = isRtl,
+                                        showNavButtons = showHud && !showSettingsBar,
+                                        backgroundColor = palette.background,
+                                        zoomController = zoomController,
+                                        onNavigateTo = turnToSpread,
+                                        onToggleHud = toggleHud,
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) { spreadIdx ->
+                                        NovelSpreadContent(
+                                            spreadIdx = spreadIdx,
+                                            spreads = spreads,
+                                            totalPages = pages.size,
+                                            useTwoPageSpread = useTwoPageSpread,
+                                            isRtl = isRtl,
+                                            isDarkTheme = readerTheme == MangaReaderTheme.DARK,
+                                            title = payload.title,
+                                            chapterTitle = payload.chapterTitle,
+                                            palette = palette,
+                                            fontSizeSp = fontSizeSp,
+                                            lineSpacing = lineSpacing,
+                                            imageHeaders = imageHeaders,
+                                            onNextChapter = {
+                                                if (!chapterEndAdvanced) {
+                                                    chapterEndAdvanced = true
+                                                    payload.onNextChapter?.invoke()
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+
+                                else -> {
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        ReaderZoomBox(
+                                            controller = zoomController,
+                                            enableDoubleTap = true,
+                                            showZoomBadge = true,
+                                            onTap = { tapOffset, size ->
+                                                if (zoomController.isZoomed) {
+                                                    toggleHud()
+                                                } else {
+                                                    val frac = tapOffset.x / size.width.toFloat().coerceAtLeast(1f)
+                                                    when {
+                                                        frac < 0.30f -> turnToSpread(pagerState.currentPage + if (isRtl) 1 else -1)
+                                                        frac > 0.70f -> turnToSpread(pagerState.currentPage + if (isRtl) -1 else 1)
+                                                        else -> toggleHud()
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxSize(),
+                                        ) {
+                                            HorizontalPager(
+                                                state = pagerState,
+                                                beyondViewportPageCount = 2,
+                                                reverseLayout = isRtl,
+                                                userScrollEnabled = !zoomController.isZoomed,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .clipToBounds(),
+                                            ) { spreadIdx ->
+                                                NovelSpreadContent(
+                                                    spreadIdx = spreadIdx,
+                                                    spreads = spreads,
+                                                    totalPages = pages.size,
+                                                    useTwoPageSpread = useTwoPageSpread,
+                                                    isRtl = isRtl,
+                                                    isDarkTheme = readerTheme == MangaReaderTheme.DARK,
+                                                    title = payload.title,
+                                                    chapterTitle = payload.chapterTitle,
+                                                    palette = palette,
+                                                    fontSizeSp = fontSizeSp,
+                                                    lineSpacing = lineSpacing,
+                                                    imageHeaders = imageHeaders,
+                                                    onNextChapter = {
+                                                        if (!chapterEndAdvanced) {
+                                                            chapterEndAdvanced = true
+                                                            payload.onNextChapter?.invoke()
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                        }
+
+                                        val canGoLeft = if (isRtl) pagerState.currentPage < pagerPageCount - 1 else pagerState.currentPage > 0
+                                        val canGoRight = if (isRtl) pagerState.currentPage > 0 else pagerState.currentPage < pagerPageCount - 1
+                                        ReaderSideTurnButtons(
+                                            visible = showHud && !showSettingsBar,
+                                            canGoLeft = canGoLeft,
+                                            canGoRight = canGoRight,
+                                            onGoLeft = { turnToSpread(pagerState.currentPage + if (isRtl) 1 else -1) },
+                                            onGoRight = { turnToSpread(pagerState.currentPage + if (isRtl) -1 else 1) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Optional page dimming overlay (sits over pages, never dims HUD controls).
+            if (pageDim > 0.01f && !isParsing && blocks.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = pageDim)),
+                )
+            }
+
+            // Shared Top HUD Bar (title, chapter, quick Night Mode toggle, Settings Bar toggle)
+            AnimatedVisibility(
+                visible = showHud || showSettingsBar || isParsing || blocks.isEmpty(),
+                enter = fadeIn() + slideInVertically { -it },
+                exit = fadeOut() + slideOutVertically { -it },
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                MangaTopBar(
+                    title = payload.title,
+                    chapterTitle = payload.chapterTitle,
+                    readerTheme = readerTheme,
+                    settingsOpen = showSettingsBar,
+                    onBack = onBack,
+                    onToggleNightMode = {
+                        val next = if (readerTheme == MangaReaderTheme.DARK) {
+                            MangaReaderTheme.DEFAULT
+                        } else {
+                            MangaReaderTheme.DARK
+                        }
+                        viewModel.setReaderTheme(next)
+                    },
+                    onToggleSettings = {
+                        showSettingsBar = !showSettingsBar
+                        if (showSettingsBar) showHud = true
+                    },
+                )
+            }
+
+            // Shared Bottom HUD Bar (scrubber, exact page position, %, chapters, + Read Aloud TTS)
+            AnimatedVisibility(
+                visible = showHud && !showSettingsBar && !isParsing && blocks.isNotEmpty(),
+                enter = fadeIn() + slideInVertically { it },
+                exit = fadeOut() + slideOutVertically { it },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                val activeDisplayIdx = if (isScrubbing) {
+                    scrubValue.roundToInt().coerceIn(0, (activeTotalForScrub - 1).coerceAtLeast(0))
+                } else {
+                    activeIndexForScrub
+                }
+                val posLabel = formatPagePositionLabel(
+                    currentPage = activeDisplayIdx,
+                    totalPages = activeTotalForScrub,
+                    twoPageEnabled = useTwoPageSpread,
+                )
+                val pctLabel = "${(((activeDisplayIdx + 1).toFloat() / activeTotalForScrub.toFloat()) * 100f).roundToInt().coerceIn(0, 100)}%"
+
+                MangaBottomBar(
+                    positionLabel = posLabel,
+                    percentLabel = pctLabel,
+                    sliderValue = scrubValue,
+                    totalPages = activeTotalForScrub,
+                    canPreviousChapter = payload.onPreviousChapter != null,
+                    canNextChapter = payload.onNextChapter != null,
+                    onSliderChange = { v ->
+                        isScrubbing = true
+                        scrubValue = v
+                    },
+                    onSliderChangeFinished = {
+                        val target = scrubValue.roundToInt().coerceIn(0, (activeTotalForScrub - 1).coerceAtLeast(0))
+                        isScrubbing = false
+                        zoomController.reset()
+                        when (readingMode) {
+                            MangaReadingModePref.VERTICAL -> {
+                                currentBlockIndex = target
+                                scope.launch { listState.scrollToItem(target) }
+                            }
+                            MangaReadingModePref.PDF -> {
+                                currentPdfPage = target
+                                scope.launch { listState.scrollToItem(target) }
+                            }
+                            else -> {
+                                currentPageIndex = target
+                                currentBlockIndex = pages.getOrNull(target)?.firstBlockIndex ?: 0
+                                val targetSpread = NovelPaginator.spreadIndexForPage(target, spreads, useTwoPageSpread)
+                                when {
+                                    isRealBookFlipMode -> bookFlipController.animateTo(targetSpread)
+                                    isInstantMode -> instantSpreadIndex = targetSpread
+                                    else -> scope.launch { pagerState.animateScrollToPage(targetSpread) }
+                                }
+                            }
+                        }
+                    },
+                    onPreviousChapter = { payload.onPreviousChapter?.invoke() },
+                    onNextChapter = { payload.onNextChapter?.invoke() },
+                    middleAction = {
                         IconButton(
-                            onClick = {
-                                if (isSpeaking) stopSpeaking() else startSpeaking()
-                            },
-                            enabled = canTts,
+                            onClick = { if (isSpeaking) stopSpeaking() else startSpeaking() },
                             modifier = Modifier.apertureFocusRing(CircleShape),
                         ) {
                             Icon(
                                 imageVector = if (isSpeaking) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
                                 contentDescription = if (isSpeaking) "Stop read aloud" else "Read aloud",
-                                tint = if (canTts) theme.textPrimary else theme.textSecondary.copy(alpha = 0.4f),
+                                tint = ApertureColors.TextPrimary,
                             )
                         }
+                    },
+                )
+            }
 
-                        if (!hasContentError && blocks.isNotEmpty()) {
-                            val clamped = firstVisibleIndex.coerceIn(0, blocks.lastIndex)
-                            val percent = ((clamped + 1).toFloat() / blocks.size.toFloat() * 100f).toInt()
-                            Text(
-                                text = "$percent%",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = theme.textSecondary,
-                            )
-                        }
-                    }
-
-                    IconButton(
-                        onClick = { payload.onNextChapter?.invoke() },
-                        enabled = payload.onNextChapter != null,
-                        modifier = Modifier.apertureFocusRing(CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = "Next chapter",
-                            tint = if (payload.onNextChapter != null) {
-                                theme.textPrimary
-                            } else {
-                                theme.textSecondary.copy(alpha = 0.4f)
-                            },
+            // Shared In-Reader Settings Bar + Novel Font Size & Line Spacing controls
+            AnimatedVisibility(
+                visible = showSettingsBar,
+                enter = fadeIn() + slideInVertically { it },
+                exit = fadeOut() + slideOutVertically { it },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                MangaReaderSettingsBar(
+                    readingMode = readingMode,
+                    pageAnimation = pageAnimation,
+                    spreadMode = spreadMode,
+                    readerTheme = readerTheme,
+                    pageDim = pageDim,
+                    zoomController = zoomController,
+                    onSelectReadingMode = viewModel::setReadingMode,
+                    onSelectAnimation = viewModel::setPageAnimation,
+                    onSelectSpread = viewModel::setSpreadMode,
+                    onSelectTheme = viewModel::setReaderTheme,
+                    onPageDimChange = viewModel::setPageDim,
+                    onClose = { showSettingsBar = false },
+                    extraContent = {
+                        NovelTypographyControls(
+                            fontSizeSp = fontSizeSp,
+                            lineSpacing = lineSpacing,
+                            onFontSizeChange = viewModel::setNovelFontSizeSp,
+                            onSelectLineSpacing = { viewModel.setNovelLineSpacing(it.key) },
                         )
-                    }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NovelTypographyControls(
+    fontSizeSp: Float,
+    lineSpacing: NovelLineSpacing,
+    onFontSizeChange: (Float) -> Unit,
+    onSelectLineSpacing: (NovelLineSpacing) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Text Size",
+                style = MaterialTheme.typography.labelLarge,
+                color = ApertureColors.TextSecondary,
+                modifier = Modifier.width(86.dp),
+            )
+            Slider(
+                value = fontSizeSp,
+                onValueChange = { onFontSizeChange(it.coerceIn(14f, 26f)) },
+                valueRange = 14f..26f,
+                colors = SliderDefaults.colors(
+                    thumbColor = ApertureColors.AccentWhite,
+                    activeTrackColor = ApertureColors.AccentWhite,
+                    inactiveTrackColor = ApertureColors.GlassBorder,
+                ),
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "${fontSizeSp.toInt()}sp",
+                style = MaterialTheme.typography.labelMedium,
+                color = ApertureColors.TextPrimary,
+                modifier = Modifier.width(36.dp),
+                textAlign = TextAlign.End,
+            )
+        }
+
+        ReaderSettingRow(label = "Spacing") {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                NovelLineSpacing.entries.forEach { spacing ->
+                    ModeChip(
+                        label = spacing.label,
+                        selected = spacing == lineSpacing,
+                        onClick = { onSelectLineSpacing(spacing) },
+                    )
                 }
             }
         }
@@ -597,125 +1063,155 @@ fun NovelReaderScreen(
 }
 
 @Composable
-private fun NovelSettingsPanel(
-    theme: NovelTheme,
+private fun NovelSpreadContent(
+    spreadIdx: Int,
+    spreads: List<List<NovelPage>>,
+    totalPages: Int,
+    useTwoPageSpread: Boolean,
+    isRtl: Boolean,
+    isDarkTheme: Boolean,
+    title: String,
+    chapterTitle: String,
+    palette: NovelPalette,
     fontSizeSp: Float,
     lineSpacing: NovelLineSpacing,
-    onSelectTheme: (NovelTheme) -> Unit,
-    onFontSizeChange: (Float) -> Unit,
-    onCycleLineSpacing: () -> Unit,
+    imageHeaders: Map<String, String>,
+    onNextChapter: () -> Unit,
 ) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        // Theme switcher
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
+    if (spreadIdx >= spreads.size) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize().background(palette.background),
         ) {
-            Text(
-                text = "Theme",
-                style = MaterialTheme.typography.labelLarge,
-                color = theme.textSecondary,
-                modifier = Modifier.width(68.dp),
+            ChapterEndTile(
+                autoAdvanceEnabled = true,
+                autoAdvanceKey = "novel_spread_end_$spreadIdx",
+                onNextChapter = onNextChapter,
             )
-            NovelTheme.entries.forEach { candidate ->
-                val selected = candidate == theme
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .apertureFocusRing(RoundedCornerShape(10.dp))
-                        .background(candidate.background)
-                        .border(
-                            width = if (selected) 2.dp else 1.dp,
-                            color = if (selected) theme.textPrimary else theme.border,
-                            shape = RoundedCornerShape(10.dp),
-                        )
-                        .clickable { onSelectTheme(candidate) }
-                        .padding(vertical = 8.dp),
-                ) {
-                    Text(
-                        text = candidate.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = candidate.textPrimary,
-                    )
+        }
+        return
+    }
+    val pair = spreads[spreadIdx]
+    if (useTwoPageSpread && pair.size == 2) {
+        Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                val left = if (isRtl) pair[1] else pair[0]
+                val right = if (isRtl) pair[0] else pair[1]
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    NovelSinglePageSurface(left, totalPages, title, chapterTitle, palette, fontSizeSp, lineSpacing, imageHeaders)
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    NovelSinglePageSurface(right, totalPages, title, chapterTitle, palette, fontSizeSp, lineSpacing, imageHeaders)
                 }
             }
-        }
-
-        // Font size slider (14sp - 26sp)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                text = "${fontSizeSp.toInt()}sp",
-                style = MaterialTheme.typography.labelLarge,
-                color = theme.textSecondary,
-                modifier = Modifier.width(68.dp),
-            )
-            Slider(
-                value = fontSizeSp,
-                onValueChange = { value -> onFontSizeChange(value.coerceIn(14f, 26f)) },
-                valueRange = 14f..26f,
-                colors = SliderDefaults.colors(
-                    thumbColor = theme.textPrimary,
-                    activeTrackColor = theme.textPrimary,
-                    inactiveTrackColor = theme.border,
-                ),
-                modifier = Modifier.weight(1f),
+            CenterSpineShadow(
+                isDarkTheme = isDarkTheme,
+                modifier = Modifier.align(Alignment.Center),
             )
         }
-
-        // Line height toggle
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth(),
+    } else {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize().background(palette.background),
         ) {
-            Text(
-                text = "Spacing",
-                style = MaterialTheme.typography.labelLarge,
-                color = theme.textSecondary,
+            NovelSinglePageSurface(
+                page = pair.first(),
+                totalPages = totalPages,
+                title = title,
+                chapterTitle = chapterTitle,
+                palette = palette,
+                fontSizeSp = fontSizeSp,
+                lineSpacing = lineSpacing,
+                imageHeaders = imageHeaders,
+                modifier = Modifier.widthIn(max = 760.dp),
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .apertureFocusRing(RoundedCornerShape(50))
-                    .background(theme.background)
-                    .border(1.dp, theme.border, RoundedCornerShape(50))
-                    .clickable(onClick = onCycleLineSpacing)
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.FormatLineSpacing,
-                    contentDescription = null,
-                    tint = theme.textPrimary,
-                    modifier = Modifier.size(16.dp),
+        }
+    }
+}
+
+@Composable
+private fun NovelSinglePageSurface(
+    page: NovelPage,
+    totalPages: Int,
+    title: String,
+    chapterTitle: String,
+    palette: NovelPalette,
+    fontSizeSp: Float,
+    lineSpacing: NovelLineSpacing,
+    imageHeaders: Map<String, String>,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.background)
+            .padding(horizontal = 22.dp, vertical = 28.dp),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
+            if (page.index == 0) {
+                NovelChapterHeader(
+                    title = title,
+                    chapterTitle = chapterTitle,
+                    palette = palette,
+                    fontSizeSp = fontSizeSp,
                 )
-                Text(
-                    text = lineSpacing.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = theme.textPrimary,
+            }
+            page.slices.forEach { slice ->
+                NovelBlockItem(
+                    block = slice.block,
+                    palette = palette,
+                    fontSizeSp = fontSizeSp,
+                    lineSpacing = lineSpacing,
+                    imageHeaders = imageHeaders,
                 )
             }
         }
+
+        Text(
+            text = "${page.index + 1} / $totalPages",
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textSecondary.copy(alpha = 0.72f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun NovelChapterHeader(
+    title: String,
+    chapterTitle: String,
+    palette: NovelPalette,
+    fontSizeSp: Float,
+) {
+    Column(modifier = Modifier.padding(bottom = 8.dp)) {
+        Text(
+            text = chapterTitle.ifBlank { title },
+            fontSize = (fontSizeSp + 6f).sp,
+            lineHeight = ((fontSizeSp + 6f) * 1.25f).sp,
+            fontWeight = FontWeight.Bold,
+            color = palette.textPrimary,
+        )
+        if (chapterTitle.isNotBlank() && title.isNotBlank()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textSecondary,
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        HorizontalDivider(color = palette.border)
     }
 }
 
 @Composable
 private fun NovelBlockItem(
     block: NovelBlock,
-    theme: NovelTheme,
+    palette: NovelPalette,
     fontSizeSp: Float,
     lineSpacing: NovelLineSpacing,
     imageHeaders: Map<String, String> = emptyMap(),
@@ -733,8 +1229,8 @@ private fun NovelBlockItem(
                 fontSize = (fontSizeSp + headingBoost).sp,
                 lineHeight = ((fontSizeSp + headingBoost) * 1.3f).sp,
                 fontWeight = FontWeight.Bold,
-                color = theme.textPrimary,
-                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                color = palette.textPrimary,
+                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
             )
         }
 
@@ -743,13 +1239,13 @@ private fun NovelBlockItem(
                 text = block.text,
                 fontSize = fontSizeSp.sp,
                 lineHeight = (fontSizeSp * lineSpacing.multiplier).sp,
-                color = theme.textPrimary,
+                color = palette.textPrimary,
             )
         }
 
         is NovelBlock.Divider -> {
             HorizontalDivider(
-                color = theme.border,
+                color = palette.border,
                 modifier = Modifier.padding(vertical = 8.dp),
             )
         }
@@ -772,7 +1268,7 @@ private fun NovelBlockItem(
             AsyncImage(
                 model = request,
                 contentDescription = block.alt.ifBlank { "Chapter illustration" },
-                contentScale = ContentScale.FillWidth,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp)),
