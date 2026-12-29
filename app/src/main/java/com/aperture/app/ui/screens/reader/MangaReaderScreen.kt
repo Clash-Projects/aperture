@@ -265,21 +265,27 @@ fun MangaReaderScreen(
             initialPage = initialSpreadIndex,
             pageCount = { pagerPageCount },
         )
+        val bookFlipController = rememberRealBookFlipController(initialIndex = initialSpreadIndex)
+        val isRealBookFlipMode = !isVerticalFlow && pageAnimation == MangaPageAnimation.BOOK_FLIP
 
         val turnToSpread: (Int) -> Unit = { targetSpread ->
             if (spreads.isNotEmpty()) {
                 val bounded = targetSpread.coerceIn(0, pagerPageCount - 1)
-                scope.launch {
-                    if (pageAnimation == MangaPageAnimation.NONE) {
-                        pagerState.scrollToPage(bounded)
-                    } else {
-                        pagerState.animateScrollToPage(
-                            page = bounded,
-                            animationSpec = tween(
-                                durationMillis = if (pageAnimation == MangaPageAnimation.BOOK_FLIP) 420 else 280,
-                                easing = FastOutSlowInEasing,
-                            ),
-                        )
+                if (isRealBookFlipMode) {
+                    bookFlipController.animateTo(bounded)
+                } else {
+                    scope.launch {
+                        if (pageAnimation == MangaPageAnimation.NONE) {
+                            pagerState.scrollToPage(bounded)
+                        } else {
+                            pagerState.animateScrollToPage(
+                                page = bounded,
+                                animationSpec = tween(
+                                    durationMillis = 280,
+                                    easing = FastOutSlowInEasing,
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -295,6 +301,7 @@ fun MangaReaderScreen(
                 } else {
                     val targetSpread = spreadIndexForPage(targetPage, spreads, useTwoPageSpread)
                     pagerState.scrollToPage(targetSpread)
+                    bookFlipController.syncIndexImmediate(targetSpread)
                 }
             }
         }
@@ -310,7 +317,9 @@ fun MangaReaderScreen(
                 if (isVerticalFlow) {
                     listState.scrollToItem(target)
                 } else {
-                    pagerState.scrollToPage(spreadIndexForPage(target, spreads, useTwoPageSpread))
+                    val targetSpread = spreadIndexForPage(target, spreads, useTwoPageSpread)
+                    pagerState.scrollToPage(targetSpread)
+                    bookFlipController.syncIndexImmediate(targetSpread)
                 }
             }
         }
@@ -327,8 +336,8 @@ fun MangaReaderScreen(
         }
 
         // Track visible spread in horizontal paged modes, and auto-advance on trailing end page.
-        LaunchedEffect(readingMode, pagerState, spreads.size, useTwoPageSpread, hasNextChapter) {
-            if (!isVerticalFlow && spreads.isNotEmpty()) {
+        LaunchedEffect(readingMode, isRealBookFlipMode, pagerState, spreads.size, useTwoPageSpread, hasNextChapter) {
+            if (!isVerticalFlow && !isRealBookFlipMode && spreads.isNotEmpty()) {
                 snapshotFlow { pagerState.currentPage }
                     .distinctUntilChanged()
                     .collect { spreadIdx ->
@@ -400,13 +409,15 @@ fun MangaReaderScreen(
                     }
                     when {
                         !isVerticalFlow && event.key == Key.DirectionLeft -> {
+                            val activeIdx = if (isRealBookFlipMode) bookFlipController.currentIndex else pagerState.currentPage
                             val delta = if (readingMode == MangaReadingModePref.RTL) 1 else -1
-                            turnToSpread(pagerState.currentPage + delta)
+                            turnToSpread(activeIdx + delta)
                             true
                         }
                         !isVerticalFlow && event.key == Key.DirectionRight -> {
+                            val activeIdx = if (isRealBookFlipMode) bookFlipController.currentIndex else pagerState.currentPage
                             val delta = if (readingMode == MangaReadingModePref.RTL) -1 else 1
-                            turnToSpread(pagerState.currentPage + delta)
+                            turnToSpread(activeIdx + delta)
                             true
                         }
                         !showHud && (event.key == Key.DirectionCenter || event.key == Key.Enter) -> {
@@ -503,6 +514,31 @@ fun MangaReaderScreen(
                     MangaReadingModePref.RTL,
                     -> {
                         val isRtl = readingMode == MangaReadingModePref.RTL
+                        if (isRealBookFlipMode) {
+                            RealBookFlipView(
+                                spreads = spreads,
+                                hasNextChapter = hasNextChapter,
+                                useTwoPageSpread = useTwoPageSpread,
+                                isRtl = isRtl,
+                                isDarkTheme = readerTheme == MangaReaderTheme.DARK,
+                                colorFilter = pageColorFilter,
+                                globalRetryTick = globalRetryTick,
+                                backgroundColor = readerBackground,
+                                controller = bookFlipController,
+                                onSpreadChanged = { spreadIdx ->
+                                    currentPage = firstPageIndexOfSpread(spreadIdx, useTwoPageSpread, pages.size)
+                                },
+                                onToggleHud = toggleHud,
+                                showFlipButtons = showHud && !showSettingsBar,
+                                onReachChapterEnd = {
+                                    if (!chapterEndAdvanced) {
+                                        chapterEndAdvanced = true
+                                        payload.onNextChapter?.invoke()
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
                         HorizontalPager(
                             state = pagerState,
                             beyondViewportPageCount = if (useTwoPageSpread) 2 else MANGA_PREFETCH_AHEAD,
@@ -600,6 +636,7 @@ fun MangaReaderScreen(
                                 }
                             }
                         }
+                        }
                     }
                 }
             }
@@ -677,7 +714,9 @@ fun MangaReaderScreen(
                                 listState.scrollToItem(target)
                             } else {
                                 val targetSpread = spreadIndexForPage(target, spreads, useTwoPageSpread)
-                                if (pageAnimation == MangaPageAnimation.NONE) {
+                                if (isRealBookFlipMode) {
+                                    bookFlipController.animateTo(targetSpread)
+                                } else if (pageAnimation == MangaPageAnimation.NONE) {
                                     pagerState.scrollToPage(targetSpread)
                                 } else {
                                     pagerState.animateScrollToPage(targetSpread)
@@ -1204,7 +1243,7 @@ private fun shortPageErrorLabel(error: Throwable?): String? = when (error) {
     else -> error.message?.trim()?.takeIf { it.isNotBlank() }?.take(64)
 }
 
-private fun buildPageImageRequest(
+internal fun buildPageImageRequest(
     context: android.content.Context,
     page: ReadingPage,
     retryToken: String,
