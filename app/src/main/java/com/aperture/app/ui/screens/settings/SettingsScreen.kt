@@ -49,6 +49,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Extension
@@ -107,6 +108,7 @@ import com.aperture.app.data.repository.UserDataExportRepository.Companion.missi
 import com.aperture.app.data.update.UpdateCheckState
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ExpressiveColorTheme
+import com.aperture.app.domain.model.MangaReaderTheme
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalTvNavMenu
@@ -127,6 +129,7 @@ private enum class SettingsSubMenu(
     ACCOUNT("Account and profiles", "Sync and watch profiles"),
     APPEARANCE("Appearance", "Style and colors"),
     PLAYBACK("Playback and subtitles", "Quality, audio, speed and captions"),
+    MANGA_READER("Manga reader", "Page flip animation, two-page spread and night mode"),
     GESTURES("Gestures", "Swipes, hold for 2x and seek step"),
     ADDONS("Addons", "Movies & TV, Anime, Manga, Novels, Sports & Repos"),
     SAFETY("Content safety", "Filtering of 18+ content"),
@@ -385,6 +388,14 @@ fun SettingsScreen(
                             testTag = "settings_box_playback",
                             trailingValue = prefs.preferredQuality,
                             onClick = { activeMenu = SettingsSubMenu.PLAYBACK },
+                        ),
+                        HubBoxSpec(
+                            title = "Manga reader",
+                            summary = MangaReaderTheme.fromKey(prefs.mangaReaderTheme).label,
+                            icon = Icons.Rounded.AutoStories,
+                            testTag = "settings_box_manga_reader",
+                            trailingValue = MangaReaderTheme.fromKey(prefs.mangaReaderTheme).shortLabel,
+                            onClick = { activeMenu = SettingsSubMenu.MANGA_READER },
                         ),
                         HubBoxSpec(
                             title = "Gestures and timing",
@@ -651,6 +662,13 @@ fun SettingsScreen(
 
                 SettingsSubMenu.PLAYBACK -> {
                     PlaybackSubMenu(
+                        prefs = prefs,
+                        viewModel = viewModel,
+                    )
+                }
+
+                SettingsSubMenu.MANGA_READER -> {
+                    MangaReaderSubMenu(
                         prefs = prefs,
                         viewModel = viewModel,
                     )

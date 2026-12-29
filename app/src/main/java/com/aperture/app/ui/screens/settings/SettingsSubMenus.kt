@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -37,8 +39,11 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.BrightnessLow
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FormatSize
@@ -106,6 +111,10 @@ import com.aperture.app.data.update.UpdateCheckState
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.AudioNightMode
 import com.aperture.app.domain.model.ExpressiveColorTheme
+import com.aperture.app.domain.model.MangaPageAnimation
+import com.aperture.app.domain.model.MangaReaderTheme
+import com.aperture.app.domain.model.MangaReadingModePref
+import com.aperture.app.domain.model.MangaSpreadMode
 import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.domain.model.PlayerTarget
 import com.aperture.app.domain.model.PlayerUiScale
@@ -1190,6 +1199,202 @@ private fun PlayerOptionCard(
                     modifier = Modifier.size(18.dp),
                 )
             }
+        }
+    }
+}
+
+@Composable
+internal fun MangaReaderSubMenu(
+    prefs: UserPreferences,
+    viewModel: SettingsViewModel,
+) {
+    var showModeMenu by remember { mutableStateOf(false) }
+    var showAnimationMenu by remember { mutableStateOf(false) }
+    var showSpreadMenu by remember { mutableStateOf(false) }
+    var showThemeMenu by remember { mutableStateOf(false) }
+    var showDimMenu by remember { mutableStateOf(false) }
+
+    val readingMode = MangaReadingModePref.fromKey(prefs.mangaReadingMode)
+    val pageAnimation = MangaPageAnimation.fromKey(prefs.mangaPageAnimation)
+    val spreadMode = MangaSpreadMode.fromKey(prefs.mangaSpreadMode)
+    val readerTheme = MangaReaderTheme.fromKey(prefs.mangaReaderTheme)
+    val dimPercent = (prefs.mangaPageDim * 100f).toInt()
+    val dimOptions = listOf(0, 15, 30, 45)
+
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        SettingsSection(title = "Page Preview") {
+            val bgColor = when (readerTheme) {
+                MangaReaderTheme.DEFAULT -> Color(0xFFFAFAFA)
+                MangaReaderTheme.SEPIA -> Color(0xFFF1E6D0)
+                MangaReaderTheme.DARK -> Color(0xFF15161A)
+            }
+            val inkColor = when (readerTheme) {
+                MangaReaderTheme.DEFAULT -> Color(0xFF1D1E22)
+                MangaReaderTheme.SEPIA -> Color(0xFF3E3122)
+                MangaReaderTheme.DARK -> Color(0xFFE6E6EA)
+            }
+            val isSpreadPreview = spreadMode == MangaSpreadMode.TWO_PAGE || spreadMode == MangaSpreadMode.AUTO
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .height(104.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF0A0A0D)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(if (isSpreadPreview) 0.72f else 0.36f)
+                        .height(78.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(bgColor),
+                ) {
+                    if (isSpreadPreview) {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            Column(
+                                verticalArrangement = Arrangement.SpaceEvenly,
+                                modifier = Modifier.weight(1f).padding(8.dp),
+                            ) {
+                                Box(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(2.dp)).background(inkColor.copy(alpha = 0.22f)))
+                                Box(Modifier.fillMaxWidth(0.75f).height(10.dp).clip(RoundedCornerShape(2.dp)).background(inkColor.copy(alpha = 0.14f)))
+                                Box(Modifier.fillMaxWidth().height(18.dp).clip(RoundedCornerShape(2.dp)).background(inkColor.copy(alpha = 0.18f)))
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(4.dp)
+                                    .fillMaxHeight()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                Color.Transparent,
+                                                Color.Black.copy(alpha = if (readerTheme == MangaReaderTheme.DARK) 0.65f else 0.26f),
+                                                Color.Transparent,
+                                            ),
+                                        ),
+                                    ),
+                            )
+                            Column(
+                                verticalArrangement = Arrangement.SpaceEvenly,
+                                modifier = Modifier.weight(1f).padding(8.dp),
+                            ) {
+                                Box(Modifier.fillMaxWidth(0.85f).height(12.dp).clip(RoundedCornerShape(2.dp)).background(inkColor.copy(alpha = 0.16f)))
+                                Box(Modifier.fillMaxWidth().height(24.dp).clip(RoundedCornerShape(2.dp)).background(inkColor.copy(alpha = 0.22f)))
+                                Box(Modifier.fillMaxWidth(0.6f).height(8.dp).clip(RoundedCornerShape(2.dp)).background(inkColor.copy(alpha = 0.12f)))
+                            }
+                        }
+                    } else {
+                        Column(
+                            verticalArrangement = Arrangement.SpaceEvenly,
+                            modifier = Modifier.fillMaxSize().padding(10.dp),
+                        ) {
+                            Box(Modifier.fillMaxWidth().height(18.dp).clip(RoundedCornerShape(2.dp)).background(inkColor.copy(alpha = 0.22f)))
+                            Box(Modifier.fillMaxWidth(0.8f).height(10.dp).clip(RoundedCornerShape(2.dp)).background(inkColor.copy(alpha = 0.14f)))
+                            Box(Modifier.fillMaxWidth().height(18.dp).clip(RoundedCornerShape(2.dp)).background(inkColor.copy(alpha = 0.18f)))
+                        }
+                    }
+                    if (prefs.mangaPageDim > 0.01f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = prefs.mangaPageDim)),
+                        )
+                    }
+                }
+            }
+            Text(
+                text = "${readingMode.shortLabel} · ${pageAnimation.shortLabel} · ${spreadMode.shortLabel} · ${readerTheme.label}",
+                style = MaterialTheme.typography.labelMedium,
+                color = ApertureColors.TextSecondary,
+                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
+            )
+        }
+
+        SettingsSection(title = "Reading Experience") {
+            SettingsDropdownRow(
+                icon = Icons.Rounded.AutoStories,
+                title = "Default Reading Mode",
+                subtitle = readingMode.description,
+                value = readingMode.label,
+                expanded = showModeMenu,
+                onOpen = { showModeMenu = true },
+                onDismiss = { showModeMenu = false },
+                options = MangaReadingModePref.entries.map { it.label },
+                onSelect = { label ->
+                    showModeMenu = false
+                    val chosen = MangaReadingModePref.entries.firstOrNull { it.label == label } ?: MangaReadingModePref.LTR
+                    viewModel.setMangaReadingMode(chosen.key)
+                },
+                modifier = Modifier.testTag("settings_manga_reading_mode"),
+            )
+            SettingsDivider()
+            SettingsDropdownRow(
+                icon = Icons.Rounded.AutoAwesome,
+                title = "Page Turn Animation",
+                subtitle = pageAnimation.description,
+                value = pageAnimation.label,
+                expanded = showAnimationMenu,
+                onOpen = { showAnimationMenu = true },
+                onDismiss = { showAnimationMenu = false },
+                options = MangaPageAnimation.entries.map { it.label },
+                onSelect = { label ->
+                    showAnimationMenu = false
+                    val chosen = MangaPageAnimation.entries.firstOrNull { it.label == label } ?: MangaPageAnimation.BOOK_FLIP
+                    viewModel.setMangaPageAnimation(chosen.key)
+                },
+                modifier = Modifier.testTag("settings_manga_page_animation"),
+            )
+            SettingsDivider()
+            SettingsDropdownRow(
+                icon = Icons.Rounded.Layers,
+                title = "Page Layout",
+                subtitle = spreadMode.description,
+                value = spreadMode.label,
+                expanded = showSpreadMenu,
+                onOpen = { showSpreadMenu = true },
+                onDismiss = { showSpreadMenu = false },
+                options = MangaSpreadMode.entries.map { it.label },
+                onSelect = { label ->
+                    showSpreadMenu = false
+                    val chosen = MangaSpreadMode.entries.firstOrNull { it.label == label } ?: MangaSpreadMode.AUTO
+                    viewModel.setMangaSpreadMode(chosen.key)
+                },
+                modifier = Modifier.testTag("settings_manga_spread_mode"),
+            )
+            SettingsDivider()
+            SettingsDropdownRow(
+                icon = Icons.Rounded.DarkMode,
+                title = "Reader Theme & Night Mode",
+                subtitle = readerTheme.description,
+                value = readerTheme.label,
+                expanded = showThemeMenu,
+                onOpen = { showThemeMenu = true },
+                onDismiss = { showThemeMenu = false },
+                options = MangaReaderTheme.entries.map { it.label },
+                onSelect = { label ->
+                    showThemeMenu = false
+                    val chosen = MangaReaderTheme.entries.firstOrNull { it.label == label } ?: MangaReaderTheme.DEFAULT
+                    viewModel.setMangaReaderTheme(chosen.key)
+                },
+                modifier = Modifier.testTag("settings_manga_reader_theme"),
+            )
+            SettingsDivider()
+            SettingsDropdownRow(
+                icon = Icons.Rounded.BrightnessLow,
+                title = "Page Dimming",
+                subtitle = "Soften bright pages for late-night reading",
+                value = if (dimPercent == 0) "Off" else "$dimPercent%",
+                expanded = showDimMenu,
+                onOpen = { showDimMenu = true },
+                onDismiss = { showDimMenu = false },
+                options = dimOptions.map { if (it == 0) "Off" else "$it%" },
+                onSelect = { label ->
+                    showDimMenu = false
+                    val pct = label.removeSuffix("%").toFloatOrNull() ?: 0f
+                    viewModel.setMangaPageDim((pct / 100f).coerceIn(0f, 0.55f))
+                },
+                modifier = Modifier.testTag("settings_manga_page_dim"),
+            )
         }
     }
 }
