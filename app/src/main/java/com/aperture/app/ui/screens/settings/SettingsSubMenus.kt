@@ -104,6 +104,7 @@ import com.aperture.app.data.logging.DiagnosticsLogSummary
 import com.aperture.app.data.update.AppUpdateChecker
 import com.aperture.app.data.update.UpdateCheckState
 import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.domain.model.AudioNightMode
 import com.aperture.app.domain.model.ExpressiveColorTheme
 import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.domain.model.PlayerTarget
