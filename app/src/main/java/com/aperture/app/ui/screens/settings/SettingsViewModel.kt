@@ -326,6 +326,10 @@ class SettingsViewModel @Inject constructor(
         preferencesRepository.updateMangaPageDim(dim)
     }
 
+    fun setMangaPreferredLanguage(languageCode: String) = viewModelScope.launch {
+        preferencesRepository.updateMangaPreferredLanguage(languageCode)
+    }
+
     fun setDefaultAspectMode(mode: String) = viewModelScope.launch {
         preferencesRepository.updateDefaultAspectMode(mode)
     }

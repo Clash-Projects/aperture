@@ -427,4 +427,5 @@ data class UserPreferences(
     val mangaSpreadMode: String = MangaSpreadMode.AUTO.key,
     val mangaReaderTheme: String = MangaReaderTheme.DEFAULT.key,
     val mangaPageDim: Float = 0f,
+    val mangaPreferredLanguage: String = "en",
 )

@@ -38,6 +38,7 @@ data class ChapterItem(
     val volume: String = "",
     val date: String = "",
     val scanlator: String = "",
+    val language: String = "",
     val dateUpload: String = date,
 )
 
@@ -198,6 +199,19 @@ class JsReadingBridge @Inject constructor(
                     ?: (obj["dateUpload"] as? JsonPrimitive)?.contentOrNull)
                     ?.trim()
                     .orEmpty()
+                val language = ((obj["language"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["lang"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["translatedLanguage"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["translated_language"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["locale"] as? JsonPrimitive)?.contentOrNull)
+                    ?.trim()
+                    ?.lowercase()
+                    .orEmpty()
+                val scanlator = ((obj["scanlator"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["scanlationGroup"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["group"] as? JsonPrimitive)?.contentOrNull)
+                    ?.trim()
+                    .orEmpty()
                 ChapterItem(
                     id = id,
                     url = url,
@@ -205,6 +219,8 @@ class JsReadingBridge @Inject constructor(
                     number = number,
                     volume = volume,
                     date = date,
+                    scanlator = scanlator,
+                    language = language,
                     dateUpload = date,
                 )
             }

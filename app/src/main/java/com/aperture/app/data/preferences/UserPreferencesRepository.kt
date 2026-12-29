@@ -68,6 +68,7 @@ class UserPreferencesRepository @Inject constructor(
         val MANGA_SPREAD_MODE = stringPreferencesKey("manga_spread_mode")
         val MANGA_READER_THEME = stringPreferencesKey("manga_reader_theme")
         val MANGA_PAGE_DIM = floatPreferencesKey("manga_page_dim")
+        val MANGA_PREFERRED_LANGUAGE = stringPreferencesKey("manga_preferred_language")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -112,6 +113,7 @@ class UserPreferencesRepository @Inject constructor(
             mangaSpreadMode = MangaSpreadMode.fromKey(prefs[Keys.MANGA_SPREAD_MODE]).key,
             mangaReaderTheme = MangaReaderTheme.fromKey(prefs[Keys.MANGA_READER_THEME]).key,
             mangaPageDim = (prefs[Keys.MANGA_PAGE_DIM] ?: 0f).coerceIn(0f, 0.55f),
+            mangaPreferredLanguage = prefs[Keys.MANGA_PREFERRED_LANGUAGE]?.trim()?.lowercase().orEmpty().ifBlank { "en" },
         )
     }
 
@@ -255,5 +257,10 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun updateMangaPageDim(dim: Float) {
         context.dataStore.edit { it[Keys.MANGA_PAGE_DIM] = dim.coerceIn(0f, 0.55f) }
+    }
+
+    suspend fun updateMangaPreferredLanguage(languageCode: String) {
+        val clean = languageCode.trim().lowercase().ifBlank { "all" }
+        context.dataStore.edit { it[Keys.MANGA_PREFERRED_LANGUAGE] = clean }
     }
 }

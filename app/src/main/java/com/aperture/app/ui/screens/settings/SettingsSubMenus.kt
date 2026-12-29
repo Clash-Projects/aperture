@@ -1213,6 +1213,26 @@ internal fun MangaReaderSubMenu(
     var showSpreadMenu by remember { mutableStateOf(false) }
     var showThemeMenu by remember { mutableStateOf(false) }
     var showDimMenu by remember { mutableStateOf(false) }
+    var showMangaLangMenu by remember { mutableStateOf(false) }
+
+    val mangaLangOptions = listOf(
+        "all" to "All Languages",
+        "en" to "English",
+        "ja" to "Japanese",
+        "es" to "Spanish",
+        "fr" to "French",
+        "pt-br" to "Portuguese (BR)",
+        "ko" to "Korean",
+        "zh" to "Chinese",
+        "ru" to "Russian",
+        "id" to "Indonesian",
+        "de" to "German",
+        "it" to "Italian",
+        "hi" to "Hindi",
+    )
+    val currentLangLabel = mangaLangOptions
+        .firstOrNull { it.first.equals(prefs.mangaPreferredLanguage, ignoreCase = true) }
+        ?.second ?: prefs.mangaPreferredLanguage.uppercase()
 
     val readingMode = MangaReadingModePref.fromKey(prefs.mangaReadingMode)
     val pageAnimation = MangaPageAnimation.fromKey(prefs.mangaPageAnimation)
@@ -1394,6 +1414,23 @@ internal fun MangaReaderSubMenu(
                     viewModel.setMangaPageDim((pct / 100f).coerceIn(0f, 0.55f))
                 },
                 modifier = Modifier.testTag("settings_manga_page_dim"),
+            )
+            SettingsDivider()
+            SettingsDropdownRow(
+                icon = Icons.Rounded.Translate,
+                title = "Preferred Chapter Language",
+                subtitle = "Auto-selected when a source offers multiple languages",
+                value = currentLangLabel,
+                expanded = showMangaLangMenu,
+                onOpen = { showMangaLangMenu = true },
+                onDismiss = { showMangaLangMenu = false },
+                options = mangaLangOptions.map { it.second },
+                onSelect = { label ->
+                    showMangaLangMenu = false
+                    val code = mangaLangOptions.firstOrNull { it.second == label }?.first ?: "all"
+                    viewModel.setMangaPreferredLanguage(code)
+                },
+                modifier = Modifier.testTag("settings_manga_preferred_language"),
             )
         }
     }

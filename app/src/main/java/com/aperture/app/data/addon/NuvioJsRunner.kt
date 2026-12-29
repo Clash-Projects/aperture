@@ -90,6 +90,8 @@ data class JsEpisodeItem(
     val thumbnailUrl: String = "",
     val volume: String = "",
     val date: String = "",
+    val language: String = "",
+    val scanlator: String = "",
 )
 
 data class JsMediaDetail(
@@ -2507,6 +2509,11 @@ class NuvioJsRunner @Inject constructor(
                     }
                     val epVolume = epObj.str("volume", "vol")
                     val epDate = epObj.str("date", "dateUpload", "releaseDate", "updatedAt", "publishedAt")
+                    val epLanguage = epObj.str("language", "lang", "translatedLanguage", "translated_language", "locale")
+                        .trim()
+                        .lowercase(Locale.ROOT)
+                    val epScanlator = epObj.str("scanlator", "scanlationGroup", "group", "translator")
+                        .trim()
                     JsEpisodeItem(
                         id = epId,
                         title = epTitle,
@@ -2516,6 +2523,8 @@ class NuvioJsRunner @Inject constructor(
                         thumbnailUrl = epThumb,
                         volume = epVolume,
                         date = epDate,
+                        language = epLanguage,
+                        scanlator = epScanlator,
                     )
                 }
             }
