@@ -365,10 +365,10 @@ fun MangaReaderScreen(
             }
         }
 
-        // Prefetch upcoming pages and keep a bounded Coil memory cache window.
+        // Prefetch generous forward pages ahead so turning/scrolling feels instant.
         LaunchedEffect(currentPage, pages, globalRetryTick, useTwoPageSpread, readingMode) {
             if (pages.isEmpty() || readingMode == MangaReadingModePref.PDF) return@LaunchedEffect
-            val prefetchCount = if (useTwoPageSpread) MANGA_PREFETCH_AHEAD * 2 else MANGA_PREFETCH_AHEAD
+            val prefetchCount = if (useTwoPageSpread) MANGA_PREFETCH_AHEAD + 4 else MANGA_PREFETCH_AHEAD
             val retainCount = if (useTwoPageSpread) MANGA_RETAIN_BEHIND * 2 else MANGA_RETAIN_BEHIND
             val loader = context.imageLoader
             val retainStart = (currentPage - retainCount).coerceAtLeast(0)
@@ -381,6 +381,7 @@ fun MangaReaderScreen(
                         retryToken = "${globalRetryTick}_0",
                         isVerticalWebtoon = readingMode == MangaReadingModePref.VERTICAL,
                         isSpreadHalf = useTwoPageSpread,
+                        crossfadeMs = if (pageAnimation == MangaPageAnimation.BOOK_FLIP) 0 else 140,
                     ),
                 )
             }
@@ -391,6 +392,39 @@ fun MangaReaderScreen(
                         memCache.remove(MemoryCache.Key("${page.url}#${globalRetryTick}_0"))
                     }
                 }
+            }
+        }
+
+        // Trigger next-chapter metadata + page list prefetch when nearing the end of this chapter.
+        var nextChapterPrefetchRequested by remember(payload.title, payload.chapterTitle) { mutableStateOf(false) }
+        LaunchedEffect(currentPage, pages.size, payload.onPrefetchNextChapter) {
+            if (nextChapterPrefetchRequested || pages.isEmpty() || payload.onPrefetchNextChapter == null) {
+                return@LaunchedEffect
+            }
+            val nearEndByCount = currentPage >= (pages.lastIndex - 3).coerceAtLeast(0)
+            val nearEndByRatio = pages.size >= 4 && currentPage >= (pages.size * 0.7f).toInt()
+            if (nearEndByCount || nearEndByRatio) {
+                nextChapterPrefetchRequested = true
+                payload.onPrefetchNextChapter.invoke()
+            }
+        }
+
+        // Pre-download the first pages of the next chapter straight into Coil's memory & disk cache.
+        LaunchedEffect(payload.nextChapterPrefetchPages, globalRetryTick, useTwoPageSpread, readingMode) {
+            val upcoming = payload.nextChapterPrefetchPages
+            if (upcoming.isEmpty() || readingMode == MangaReadingModePref.PDF) return@LaunchedEffect
+            val loader = context.imageLoader
+            upcoming.take(MANGA_NEXT_CHAPTER_PREFETCH_PAGES).forEach { page ->
+                loader.enqueue(
+                    buildPageImageRequest(
+                        context = context,
+                        page = page,
+                        retryToken = "${globalRetryTick}_0",
+                        isVerticalWebtoon = readingMode == MangaReadingModePref.VERTICAL,
+                        isSpreadHalf = useTwoPageSpread,
+                        crossfadeMs = if (pageAnimation == MangaPageAnimation.BOOK_FLIP) 0 else 140,
+                    ),
+                )
             }
         }
 
@@ -1317,8 +1351,9 @@ private fun PageLoadingPlaceholder(pageNumber: Int) {
     }
 }
 
-private const val MANGA_PREFETCH_AHEAD = 3
-private const val MANGA_RETAIN_BEHIND = 2
+private const val MANGA_PREFETCH_AHEAD = 8
+private const val MANGA_RETAIN_BEHIND = 3
+private const val MANGA_NEXT_CHAPTER_PREFETCH_PAGES = 6
 private const val MANGA_PAGE_AUTO_RETRIES = 3
 
 @Composable

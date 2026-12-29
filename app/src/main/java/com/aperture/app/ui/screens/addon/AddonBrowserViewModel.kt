@@ -384,6 +384,8 @@ class AddonBrowserViewModel @Inject constructor(
     private var downloadPrepJob: Job? = null
     private var readingPickerJob: Job? = null
     private var chapterResolveJob: Job? = null
+    private var nextChapterPrefetchJob: Job? = null
+    private val prefetchedChapterPages = LinkedHashMap<String, List<com.aperture.app.data.provider.ReadingPage>>()
     private var matchedReadingManifest: AddonManifest? = null
     private var matchedReadingProvider: AddonProviderEntry? = null
     private val aniListMetaCache = HashMap<String, AniListMediaMeta>()
@@ -3450,6 +3452,8 @@ class AddonBrowserViewModel @Inject constructor(
         readingPickerJob = null
         chapterResolveJob?.cancel()
         chapterResolveJob = null
+        nextChapterPrefetchJob?.cancel()
+        nextChapterPrefetchJob = null
         downloadPrepJob?.cancel()
         downloadPrepJob = null
         _uiState.update {
@@ -6630,6 +6634,82 @@ class AddonBrowserViewModel @Inject constructor(
                     openChapterInReader(item, chapter.number, onLaunchMangaReader, onLaunchNovelReader)
                 }
                 val resolvedTitle = jsDetail.title.ifBlank { item.title }
+                val chapterCacheKey = "${manifest.id}:${prov.id}:${chapter.url}"
+                val cachedPages = prefetchedChapterPages[chapterCacheKey].orEmpty()
+
+                val buildLoadedPayload: (List<com.aperture.app.data.provider.ReadingPage>, List<com.aperture.app.data.provider.ReadingPage>) -> MangaReaderPayload =
+                    { loadedPages, nextPreview ->
+                        lateinit var currentPayloadRef: MangaReaderPayload
+                        val prefetchNext: (() -> Unit)? = nextChapter?.let { next ->
+                            {
+                                val nextKey = "${manifest.id}:${prov.id}:${next.url}"
+                                val existingNext = prefetchedChapterPages[nextKey]
+                                if (existingNext != null && existingNext.isNotEmpty()) {
+                                    onLaunchMangaReader(
+                                        currentPayloadRef.copy(
+                                            nextChapterPrefetchPages = existingNext.take(6),
+                                            onPrefetchNextChapter = null,
+                                        ),
+                                    )
+                                } else {
+                                    nextChapterPrefetchJob?.cancel()
+                                    nextChapterPrefetchJob = viewModelScope.launch {
+                                        val nextRes = if (ExtensionBridgeContract.isBridgeProvider(prov)) {
+                                            extensionBridgeClient.fetchBridgeReadingPages(prov, next.url)
+                                        } else {
+                                            jsReadingBridge.fetchMangaPages(manifest, prov, next.url)
+                                        }
+                                        val nextPages = nextRes.getOrNull().orEmpty().sortedBy { it.index }
+                                        if (nextPages.isNotEmpty()) {
+                                            prefetchedChapterPages[nextKey] = nextPages
+                                            while (prefetchedChapterPages.size > 4) {
+                                                val eldest = prefetchedChapterPages.keys.firstOrNull() ?: break
+                                                prefetchedChapterPages.remove(eldest)
+                                            }
+                                            onLaunchMangaReader(
+                                                currentPayloadRef.copy(
+                                                    nextChapterPrefetchPages = nextPages.take(6),
+                                                    onPrefetchNextChapter = null,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        currentPayloadRef = MangaReaderPayload(
+                            title = resolvedTitle,
+                            chapterTitle = chapter.title,
+                            pages = loadedPages,
+                            isLoading = false,
+                            onSaveProgress = { pageIndex, totalPages ->
+                                if (totalPages > 0 && pageIndex >= totalPages - 1) {
+                                    viewModelScope.launch {
+                                        libraryRepository.setEpisodesWatched(
+                                            item = item,
+                                            subjectIds = subjectIds,
+                                            season = 1,
+                                            episodes = listOf(chapter.number),
+                                            watched = true,
+                                        )
+                                    }
+                                }
+                            },
+                            onPreviousChapter = launchPrev,
+                            onNextChapter = launchNext,
+                            onPrefetchNextChapter = prefetchNext,
+                            nextChapterPrefetchPages = nextPreview,
+                            onRetry = chapterRetryAction,
+                        )
+                        currentPayloadRef
+                    }
+
+                if (cachedPages.isNotEmpty()) {
+                    _uiState.update { it.copy(isResolvingPlayback = false, resolvingEpisode = 0) }
+                    onLaunchMangaReader(buildLoadedPayload(cachedPages, emptyList()))
+                    return@launch
+                }
+
                 onLaunchMangaReader(
                     MangaReaderPayload(
                         title = resolvedTitle,
@@ -6651,30 +6731,15 @@ class AddonBrowserViewModel @Inject constructor(
                 val pages = res.getOrNull().orEmpty().sortedBy { it.index }
                 if (pages.isNotEmpty()) {
                     addonRepository.recordProviderSuccess(manifest.id, prov.id, latencyMs)
-                    onLaunchMangaReader(
-                        MangaReaderPayload(
-                            title = resolvedTitle,
-                            chapterTitle = chapter.title,
-                            pages = pages,
-                            isLoading = false,
-                            onSaveProgress = { pageIndex, totalPages ->
-                                if (totalPages > 0 && pageIndex >= totalPages - 1) {
-                                    viewModelScope.launch {
-                                        libraryRepository.setEpisodesWatched(
-                                            item = item,
-                                            subjectIds = subjectIds,
-                                            season = 1,
-                                            episodes = listOf(chapter.number),
-                                            watched = true,
-                                        )
-                                    }
-                                }
-                            },
-                            onPreviousChapter = launchPrev,
-                            onNextChapter = launchNext,
-                            onRetry = chapterRetryAction,
-                        ),
-                    )
+                    prefetchedChapterPages[chapterCacheKey] = pages
+                    while (prefetchedChapterPages.size > 4) {
+                        val eldest = prefetchedChapterPages.keys.firstOrNull() ?: break
+                        prefetchedChapterPages.remove(eldest)
+                    }
+                    val existingNextPreview = nextChapter?.let { next ->
+                        prefetchedChapterPages["${manifest.id}:${prov.id}:${next.url}"]?.take(6).orEmpty()
+                    }.orEmpty()
+                    onLaunchMangaReader(buildLoadedPayload(pages, existingNextPreview))
                 } else {
                     val errMsg = res.exceptionOrNull()?.message ?: "Could not load manga pages."
                     addonRepository.recordProviderFailureAndAutoDisable(

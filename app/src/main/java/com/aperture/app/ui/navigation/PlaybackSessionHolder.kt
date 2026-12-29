@@ -29,6 +29,7 @@ data class MangaReaderPayload(
     val onPreviousChapter: (() -> Unit)? = null,
     val onNextChapter: (() -> Unit)? = null,
     val onPrefetchNextChapter: (() -> Unit)? = null,
+    val nextChapterPrefetchPages: List<ReadingPage> = emptyList(),
     val onRetry: (() -> Unit)? = null,
 )
 
