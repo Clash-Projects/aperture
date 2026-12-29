@@ -284,7 +284,7 @@ class AddonBrowserViewModel @Inject constructor(
     private val jsReadingBridge: JsReadingBridge,
     private val legadoRuleEngine: LegadoRuleEngine,
     private val okHttpClient: OkHttpClient,
-    preferencesRepository: UserPreferencesRepository,
+    private val preferencesRepository: UserPreferencesRepository,
 ) : ViewModel() {
 
     private val initialAddonId: String = savedStateHandle.get<String>("addonId").orEmpty()
