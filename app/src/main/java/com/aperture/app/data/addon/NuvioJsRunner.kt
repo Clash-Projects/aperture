@@ -1261,6 +1261,99 @@ class NuvioJsRunner @Inject constructor(
                 };
                 return {};
               };
+
+              // Generic class-based extension runtime shims (backed by Aperture fetch, DOMParser & storage)
+              function __wrapDomEl(el) {
+                if (!el) return null;
+                return {
+                  get text() { return String(el.textContent || "").trim(); },
+                  get innerHtml() { return String(el.innerHTML || ""); },
+                  get outerHtml() { return String(el.outerHTML || ""); },
+                  get className() { return String(el.className || ""); },
+                  get id() { return String(el.id || ""); },
+                  get getHref() { return String((el.getAttribute && el.getAttribute("href")) || ""); },
+                  get getSrc() { return String((el.getAttribute && (el.getAttribute("src") || el.getAttribute("data-src"))) || ""); },
+                  get children() {
+                    const arr = el.children ? Array.from(el.children) : [];
+                    return arr.map(__wrapDomEl).filter(Boolean);
+                  },
+                  get parent() { return el.parentElement ? __wrapDomEl(el.parentElement) : null; },
+                  attr: function(name) {
+                    return el.getAttribute ? String(el.getAttribute(String(name || "")) || "") : "";
+                  },
+                  hasAttr: function(name) {
+                    return Boolean(el.hasAttribute && el.hasAttribute(String(name || "")));
+                  },
+                  select: function(sel) {
+                    try {
+                      return Array.from(el.querySelectorAll(String(sel || ""))).map(__wrapDomEl).filter(Boolean);
+                    } catch (_) { return []; }
+                  },
+                  selectFirst: function(sel) {
+                    try {
+                      const found = el.querySelector(String(sel || ""));
+                      return found ? __wrapDomEl(found) : null;
+                    } catch (_) { return null; }
+                  }
+                };
+              }
+
+              window.Document = function(html) {
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(String(html || ""), "text/html");
+                return __wrapDomEl(doc);
+              };
+
+              window.MProvider = class MProvider {
+                constructor() { this.source = {}; }
+                getSupportsLatest() { return true; }
+                getHeaders(url) { return {}; }
+                getSourcePreferences() { return []; }
+              };
+
+              window.SharedPreferences = class SharedPreferences {
+                get(key) {
+                  const k = "sp_" + String(key || "");
+                  const v = __storage.get(k);
+                  if (v !== null && v !== undefined && v !== "") return v;
+                  const defaults = window.__apertureSpDefaults;
+                  if (defaults && Object.prototype.hasOwnProperty.call(defaults, key)) return defaults[key];
+                  return "";
+                }
+                set(key, val) {
+                  __storage.set("sp_" + String(key || ""), val === undefined || val === null ? "" : String(val));
+                }
+              };
+
+              window.Client = class Client {
+                async request(method, url, headers, body) {
+                  const opts = { method: method || "GET", headers: headers || {} };
+                  if (body !== undefined && body !== null && method !== "GET" && method !== "HEAD") {
+                    opts.body = (typeof body === "string") ? body : JSON.stringify(body);
+                  }
+                  const r = await window.fetch(String(url || ""), opts);
+                  const txt = await r.text();
+                  const hdrObj = {};
+                  if (r.headers && typeof r.headers.forEach === "function") {
+                    r.headers.forEach(function(v, k) { hdrObj[k] = v; });
+                  }
+                  return {
+                    statusCode: r.status || 0,
+                    status: r.status || 0,
+                    ok: Boolean(r.ok),
+                    url: r.url || String(url || ""),
+                    headers: hdrObj,
+                    body: txt,
+                    text: function() { return Promise.resolve(txt); },
+                    json: function() { return Promise.resolve(JSON.parse(txt || "null")); }
+                  };
+                }
+                get(url, headers) { return this.request("GET", url, headers, null); }
+                post(url, headers, body) { return this.request("POST", url, headers, body); }
+                put(url, headers, body) { return this.request("PUT", url, headers, body); }
+                delete(url, headers, body) { return this.request("DELETE", url, headers, body); }
+                head(url, headers) { return this.request("HEAD", url, headers, null); }
+              };
             })();
             </script></head><body>
             <script>
@@ -1274,9 +1367,71 @@ class NuvioJsRunner @Inject constructor(
                 const CryptoJS = window.CryptoJS;
                 $escapedCode
 
-                const extObj = (module && module.exports && (module.exports.default || module.exports)) || exports || {};
+                let extObj = (module && module.exports && (module.exports.default || module.exports)) || exports || {};
+                try {
+                  const hasExports = extObj && Object.keys(extObj).length > 0;
+                  if (!hasExports && typeof DefaultExtension === "function") {
+                    extObj = new DefaultExtension();
+                    if (typeof mangayomiSources !== "undefined" && Array.isArray(mangayomiSources) && mangayomiSources.length > 0) {
+                      extObj.source = mangayomiSources[0];
+                    }
+                    try {
+                      if (typeof extObj.getSourcePreferences === "function") {
+                        const prefsList = extObj.getSourcePreferences();
+                        const defaults = {};
+                        if (Array.isArray(prefsList)) {
+                          for (let i = 0; i < prefsList.length; i++) {
+                            const p = prefsList[i];
+                            if (!p || !p.key) continue;
+                            if (p.editTextPreference && p.editTextPreference.value !== undefined) {
+                              defaults[p.key] = p.editTextPreference.value;
+                            } else if (p.listPreference && Array.isArray(p.listPreference.entryValues)) {
+                              const idx = Number(p.listPreference.valueIndex || 0);
+                              defaults[p.key] = p.listPreference.entryValues[idx] !== undefined ? p.listPreference.entryValues[idx] : p.listPreference.entryValues[0];
+                            } else if (p.switchPreferenceCompat && p.switchPreferenceCompat.value !== undefined) {
+                              defaults[p.key] = p.switchPreferenceCompat.value;
+                            } else if (p.multiSelectListPreference && Array.isArray(p.multiSelectListPreference.values)) {
+                              defaults[p.key] = p.multiSelectListPreference.values;
+                            }
+                          }
+                        }
+                        window.__apertureSpDefaults = defaults;
+                      }
+                    } catch (_) {}
+                  }
+                } catch (_) {}
+                function __normCatalogItem(it) {
+                  if (!it || typeof it !== "object") return it;
+                  return Object.assign({}, it, {
+                    title: it.title || it.name || "",
+                    cover: it.cover || it.imageUrl || it.thumbnailUrl || it.poster || "",
+                    url: it.url || it.link || it.id || ""
+                  });
+                }
+                function __normDetail(det) {
+                  if (!det || typeof det !== "object") return det;
+                  const rawChapters = Array.isArray(det.chapters) ? det.chapters : [];
+                  const chapters = rawChapters.map(function(ch, idx) {
+                    if (!ch || typeof ch !== "object") return ch;
+                    return Object.assign({}, ch, {
+                      id: ch.id || ch.url || ch.link || String(idx + 1),
+                      name: ch.name || ch.title || ("Chapter " + (idx + 1)),
+                      title: ch.title || ch.name || ("Chapter " + (idx + 1)),
+                      url: ch.url || ch.link || ch.href || ch.path || "",
+                      date: ch.date || ch.dateUpload || "",
+                      scanlator: ch.scanlator || ch.group || ""
+                    });
+                  });
+                  return Object.assign({}, det, {
+                    title: det.title || det.name || "",
+                    cover: det.cover || det.imageUrl || det.poster || "",
+                    description: det.description || det.summary || "",
+                    genres: Array.isArray(det.genres) ? det.genres : (Array.isArray(det.genre) ? det.genre : []),
+                    chapters: chapters
+                  });
+                }
                 function __pickFn(name) {
-                  if (typeof extObj[name] === "function") return extObj[name].bind(extObj);
+                  if (extObj && typeof extObj[name] === "function") return extObj[name].bind(extObj);
                   if (typeof window[name] === "function") return window[name];
                   try { if (typeof eval(name) === "function") return eval(name); } catch (_) {}
                   return null;
@@ -1317,14 +1472,14 @@ class NuvioJsRunner @Inject constructor(
                       try {
                         const popRes = await fnGetPopular(pg);
                         const popList = Array.isArray(popRes) ? popRes : (popRes && Array.isArray(popRes.list) ? popRes.list : []);
-                        if (popList.length) sections.push({ title: "Popular", items: popList });
+                        if (popList.length) sections.push({ title: "Popular", items: popList.map(__normCatalogItem) });
                       } catch (_) {}
                     }
                     if (fnGetLatest) {
                       try {
                         const latRes = await fnGetLatest(pg);
                         const latList = Array.isArray(latRes) ? latRes : (latRes && Array.isArray(latRes.list) ? latRes.list : []);
-                        if (latList.length) sections.push({ title: "Latest Updates", items: latList });
+                        if (latList.length) sections.push({ title: "Latest Updates", items: latList.map(__normCatalogItem) });
                       } catch (_) {}
                     }
                     out = sections;
@@ -1372,7 +1527,8 @@ class NuvioJsRunner @Inject constructor(
                     window.ApertureBridge.submitResult(JSON.stringify({ error: "No search method found in plugin." }));
                     return;
                   }
-                  window.ApertureBridge.submitResult(JSON.stringify({ items: out }));
+                  const searchItems = Array.isArray(out) ? out : (out && Array.isArray(out.list) ? out.list : (out && Array.isArray(out.items) ? out.items : []));
+                  window.ApertureBridge.submitResult(JSON.stringify({ items: searchItems.map(__normCatalogItem) }));
                   return;
                 }
 
@@ -1410,7 +1566,7 @@ class NuvioJsRunner @Inject constructor(
                         try { det.episodes = await fnGetEpisodes(targetUrl, { category: cat }); } catch (_) {}
                       }
                     }
-                    window.ApertureBridge.submitResult(JSON.stringify({ detail: det }));
+                    window.ApertureBridge.submitResult(JSON.stringify({ detail: __normDetail(det) }));
                     return;
                   }
                   if (fnExtractDetails || fnExtractEpisodes || fnExtractChapters) {
@@ -1422,7 +1578,7 @@ class NuvioJsRunner @Inject constructor(
                     } else if (fnExtractChapters) {
                       try { det.chapters = await fnExtractChapters(targetUrl); } catch (_) {}
                     }
-                    window.ApertureBridge.submitResult(JSON.stringify({ detail: det }));
+                    window.ApertureBridge.submitResult(JSON.stringify({ detail: __normDetail(det) }));
                     return;
                   }
                   if (fnFindEpisodes || fnFindChapters) {

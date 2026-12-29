@@ -897,6 +897,8 @@ object AddonManifestParser {
             trimmed.contains("getPageList", ignoreCase = false) ||
             trimmed.contains("getPopular", ignoreCase = false) ||
             trimmed.contains("getLatestUpdates", ignoreCase = false) ||
+            trimmed.contains("extends MProvider", ignoreCase = false) ||
+            trimmed.contains("class DefaultExtension", ignoreCase = false) ||
             trimmed.contains("popularNovels", ignoreCase = false) ||
             trimmed.contains("parseChapter", ignoreCase = false) ||
             trimmed.contains("module.exports", ignoreCase = false) ||
