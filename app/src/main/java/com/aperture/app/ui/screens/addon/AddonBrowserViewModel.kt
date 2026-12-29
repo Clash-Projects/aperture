@@ -329,6 +329,8 @@ class AddonBrowserViewModel @Inject constructor(
     private var latestAttributions: Map<String, AddonWatchAttribution> = emptyMap()
     private var loadedFeedForAddonId: String? = null
     private var downloadedEpisodesJob: Job? = null
+    private var matchedReadingManifest: AddonManifest? = null
+    private var matchedReadingProvider: AddonProviderEntry? = null
     private val aniListMetaCache = HashMap<String, AniListMediaMeta>()
     private val m3uEntriesById = ConcurrentHashMap<String, M3uChannelEntry>()
 
@@ -2406,6 +2408,8 @@ class AddonBrowserViewModel @Inject constructor(
         val useAniList = !isM3uItem && !isJsItem && (isVirtual || (!isStremio && manifest != null && (AniListMetadataClient.isAnimeAddon(manifest) || isManga)))
         val safe = allowNsfwContent
         val currentAddonId = manifest?.id ?: stateSnap.addonId
+        matchedReadingManifest = null
+        matchedReadingProvider = null
 
         _uiState.update {
             it.copy(
@@ -2424,7 +2428,8 @@ class AddonBrowserViewModel @Inject constructor(
                 dubs = emptyList(),
                 isLoadingEpisodeMeta = false,
                 isLoadingDetail = true,
-                matchStatus = if (useAniList && !isVirtual) AddonMatchStatus.RESOLVING else AddonMatchStatus.IDLE,
+                playbackError = null,
+                matchStatus = if (useAniList && (!isVirtual || isManga)) AddonMatchStatus.RESOLVING else AddonMatchStatus.IDLE,
                 showSourcesSheet = false,
                 availableSourceResults = emptyList(),
                 sourcesError = null,
@@ -2984,9 +2989,10 @@ class AddonBrowserViewModel @Inject constructor(
                         episodeMetadataByEp = activeSeasonSeed,
                         cast = initialCast,
                         dubs = dubTracks,
-                        isLoadingDetail = false,
+                        isLoadingDetail = if (isManga && manifest == null) true else false,
                         matchStatus = when {
                             addonDetail != null -> AddonMatchStatus.MATCHED
+                            isManga && manifest == null -> AddonMatchStatus.RESOLVING
                             useAniList && !isVirtual && !isManga -> AddonMatchStatus.FALLBACK
                             else -> AddonMatchStatus.IDLE
                         },
@@ -3001,6 +3007,54 @@ class AddonBrowserViewModel @Inject constructor(
                             state.preferredQuality
                         },
                     )
+                }
+
+                if (isManga && manifest == null) {
+                    val titlesToTry = listOfNotNull(
+                        resolvedMeta?.title,
+                        item.title,
+                        resolvedMeta?.romajiTitle,
+                    ).map { it.trim() }.filter { it.isNotBlank() }.distinctBy { normalizeTitle(it) }
+                    val bridgeRes = resolveReadingDetailFromInstalledAddons(
+                        targetContentType = "manga",
+                        titlesToTry = titlesToTry,
+                        fallbackTitle = enrichedItem.title,
+                    )
+                    if (_uiState.value.selectedItem?.id == item.id) {
+                        val bridgedDetail = bridgeRes.detail
+                        if (bridgeRes.manifest != null && bridgeRes.provider != null && bridgedDetail != null && bridgedDetail.episodes.isNotEmpty()) {
+                            matchedReadingManifest = bridgeRes.manifest
+                            matchedReadingProvider = bridgeRes.provider
+                            val chMap = bridgedDetail.episodes.associate { ep ->
+                                ep.number to EpisodeMetadata(
+                                    seasonNumber = 1,
+                                    episodeNumber = ep.number,
+                                    title = ep.title,
+                                    thumbnailUrl = ep.thumbnailUrl,
+                                )
+                            }
+                            _uiState.update { state ->
+                                state.copy(
+                                    jsDetail = bridgedDetail,
+                                    seasons = listOf(SeasonInfo(1, bridgedDetail.episodes.size, emptyList())),
+                                    selectedSeason = 1,
+                                    episodeMetadataBySeason = mapOf(1 to chMap),
+                                    episodeMetadataByEp = chMap,
+                                    isLoadingDetail = false,
+                                    matchStatus = AddonMatchStatus.MATCHED,
+                                    playbackError = null,
+                                )
+                            }
+                        } else {
+                            _uiState.update { state ->
+                                state.copy(
+                                    isLoadingDetail = false,
+                                    matchStatus = AddonMatchStatus.FALLBACK,
+                                    playbackError = bridgeRes.error,
+                                )
+                            }
+                        }
+                    }
                 }
 
                 if (!isManga && !isNovel && (epTotal > 1 || seasonList.size > 1 || !isMovieEntry)) {
@@ -4061,7 +4115,7 @@ class AddonBrowserViewModel @Inject constructor(
         if (isManga && stateSnapshot.addon == null) {
             _uiState.update {
                 it.copy(
-                    playbackError = "Install and enable a Manga extension in Extensions → Manga to open reader chapters.",
+                    playbackError = "Install and enable a Manga addon in Settings → Addons to open reader chapters.",
                     fallbackEmbedPayload = null,
                 )
             }
@@ -5115,6 +5169,170 @@ class AddonBrowserViewModel @Inject constructor(
             .replace(Regex("[^a-z0-9]+"), " ")
             .trim()
 
+    private data class ReadingAddonResolution(
+        val manifest: AddonManifest? = null,
+        val provider: AddonProviderEntry? = null,
+        val detail: JsMediaDetail? = null,
+        val error: String? = null,
+    )
+
+    private suspend fun findEnabledReadingProviders(
+        targetContentType: String,
+    ): List<Pair<AddonManifest, AddonProviderEntry>> =
+        addonRepository.getEnabledAddons().flatMap { installed ->
+            installed.manifest.resolvedProviders
+                .filter {
+                    it.isEnabled &&
+                        it.resolvedContentType(installed.manifest) == targetContentType &&
+                        (it.format.equals("js", ignoreCase = true) ||
+                            it.inlineScript.isNotBlank() ||
+                            it.scriptFormat in setOf("lnreader", "nuvio", "sora", "seanime", "zangetsu"))
+                }
+                .map { installed.manifest to it }
+        }
+
+    private fun scoreReadingTitleMatch(candidateTitle: String, queryTitles: List<String>): Int {
+        val normCand = normalizeTitle(candidateTitle)
+        if (normCand.isEmpty()) return 0
+        val candTokens = normCand.split(' ').filter { it.isNotEmpty() }.toSet()
+        var best = 0
+        for (raw in queryTitles) {
+            val normQ = normalizeTitle(raw)
+            if (normQ.isEmpty()) continue
+            val score = when {
+                normCand == normQ -> 100
+                normQ.length >= 3 && (normCand.contains(normQ) || normQ.contains(normCand)) -> 70
+                else -> {
+                    val qTokens = normQ.split(' ').filter { it.isNotEmpty() }.toSet()
+                    val inter = candTokens.intersect(qTokens).size
+                    val union = candTokens.union(qTokens).size.coerceAtLeast(1)
+                    ((inter.toDouble() / union.toDouble()) * 60.0).toInt()
+                }
+            }
+            if (score > best) best = score
+        }
+        return best
+    }
+
+    private suspend fun resolveReadingDetailFromInstalledAddons(
+        targetContentType: String,
+        titlesToTry: List<String>,
+        fallbackTitle: String,
+    ): ReadingAddonResolution {
+        val providers = findEnabledReadingProviders(targetContentType)
+        if (providers.isEmpty()) {
+            val label = if (targetContentType == "novel") "Novel" else "Manga"
+            return ReadingAddonResolution(
+                error = "Install and enable a $label addon in Settings → Addons to read chapters.",
+            )
+        }
+        if (titlesToTry.isEmpty()) {
+            return ReadingAddonResolution(error = "Missing title to search installed addons.")
+        }
+
+        val scoredCandidates = mutableListOf<Triple<Int, Pair<AddonManifest, AddonProviderEntry>, JsCatalogItem>>()
+        var lastError: String? = null
+        for (query in titlesToTry.take(2)) {
+            val searchBatch = coroutineScope {
+                providers.map { pair ->
+                    val (pManifest, prov) = pair
+                    async {
+                        val res = runCatching {
+                            nuvioJsRunner.fetchJsSearch(pManifest, prov, query, page = 1)
+                        }.getOrElse { Result.failure(it) }
+                        pair to res
+                    }
+                }.awaitAll()
+            }
+            for ((pair, res) in searchBatch) {
+                val items = res.getOrNull().orEmpty()
+                if (res.isFailure) {
+                    lastError = res.exceptionOrNull()?.message
+                }
+                val bestItem = items
+                    .map { cand -> scoreReadingTitleMatch(cand.title, titlesToTry) to cand }
+                    .filter { (score, _) -> score >= 40 }
+                    .maxByOrNull { (score, _) -> score }
+                if (bestItem != null) {
+                    scoredCandidates.add(Triple(bestItem.first, pair, bestItem.second))
+                }
+            }
+            if (scoredCandidates.any { it.first >= 70 }) break
+        }
+
+        if (scoredCandidates.isEmpty()) {
+            return ReadingAddonResolution(
+                error = lastError
+                    ?: "No matching $targetContentType found in your enabled addons for \"$fallbackTitle\".",
+            )
+        }
+
+        val ordered = scoredCandidates
+            .distinctBy { (_, pair, cand) -> "${pair.first.id}:${pair.second.id}:${cand.url}" }
+            .sortedByDescending { it.first }
+
+        for ((_, pair, cand) in ordered.take(4)) {
+            val (pManifest, prov) = pair
+            val startMs = System.currentTimeMillis()
+            val detailRes = runCatching {
+                nuvioJsRunner.fetchJsDetail(pManifest, prov, cand.url, fallbackTitle = fallbackTitle)
+            }.getOrElse { Result.failure(it) }
+            var fetched = detailRes.getOrNull()
+            if (fetched == null || fetched.episodes.isEmpty()) {
+                val chRes = jsReadingBridge.fetchChapters(pManifest, prov, cand.url)
+                val chItems = chRes.getOrNull().orEmpty()
+                if (chItems.isNotEmpty()) {
+                    val mappedEps = chItems.mapIndexed { idx, ch ->
+                        com.aperture.app.data.addon.JsEpisodeItem(
+                            id = ch.id,
+                            title = ch.name,
+                            number = ch.number.toDoubleOrNull()?.toInt()?.coerceAtLeast(1) ?: (idx + 1),
+                            url = ch.url,
+                            season = 1,
+                            volume = ch.volume,
+                            date = ch.date,
+                        )
+                    }
+                    fetched = (fetched ?: JsMediaDetail(
+                        id = cand.id,
+                        title = cand.title.ifBlank { fallbackTitle },
+                        url = cand.url,
+                        cover = cand.posterUrl,
+                        backdrop = cand.posterUrl,
+                        description = "",
+                    )).copy(episodes = mappedEps)
+                } else {
+                    lastError = chRes.exceptionOrNull()?.message
+                        ?: detailRes.exceptionOrNull()?.message
+                        ?: "${prov.name} returned zero chapters."
+                    addonRepository.recordProviderFailureAndAutoDisable(
+                        addonId = pManifest.id,
+                        providerId = prov.id,
+                        url = cand.url,
+                        status = lastError,
+                        reason = ProviderFailureReason.NETWORK_ERROR,
+                    )
+                }
+            }
+            if (fetched != null && fetched.episodes.isNotEmpty()) {
+                addonRepository.recordProviderSuccess(
+                    pManifest.id,
+                    prov.id,
+                    (System.currentTimeMillis() - startMs).coerceAtLeast(1L),
+                )
+                return ReadingAddonResolution(
+                    manifest = pManifest,
+                    provider = prov,
+                    detail = fetched,
+                )
+            }
+        }
+
+        return ReadingAddonResolution(
+            error = lastError ?: "Matched title returned zero chapters.",
+        )
+    }
+
     fun openChapterInReader(
         item: MediaItem,
         chapterNumber: Int,
@@ -5122,39 +5340,144 @@ class AddonBrowserViewModel @Inject constructor(
         onLaunchNovelReader: (NovelReaderPayload) -> Unit,
     ) {
         val snap = _uiState.value
-        val manifest = snap.addon?.manifest ?: return
-        val jsDecoded = decodeJsDetailPath(item.detailPath)
-        val prov = jsDecoded?.let { (_, pid, _) ->
-            manifest.resolvedProviders.firstOrNull { it.id == pid }
-        } ?: pickActiveJsProvider(manifest) ?: return
-        val jsDetail = snap.jsDetail ?: return
-        val chapterList = jsDetail.episodes
-        val chapterIndex = chapterList.indexOfFirst { it.number == chapterNumber }
-            .takeIf { it >= 0 }
-            ?: (chapterNumber - 1).takeIf { it in chapterList.indices }
-            ?: return
-        val chapter = chapterList[chapterIndex]
-        val prevChapter = chapterList.getOrNull(chapterIndex - 1)
-        val nextChapter = chapterList.getOrNull(chapterIndex + 1)
-        val subjectIds = listOf(item.id, AddonWatchHistoryRepository.embedSubjectId(manifest.id, item.id))
-
-        val launchPrev: (() -> Unit)? = prevChapter?.let { prev ->
-            {
-                // Same provider only.
-                openChapterInReader(item, prev.number, onLaunchMangaReader, onLaunchNovelReader)
-            }
+        val isNovelGuess = item.category == MediaCategory.NOVEL
+        val retryAction: () -> Unit = {
+            openChapterInReader(item, chapterNumber, onLaunchMangaReader, onLaunchNovelReader)
         }
-        val launchNext: (() -> Unit)? = nextChapter?.let { next ->
-            {
-                // Same provider only.
-                openChapterInReader(item, next.number, onLaunchMangaReader, onLaunchNovelReader)
-            }
-        }
+        val initialTitle = snap.jsDetail?.title?.ifBlank { item.title }
+            ?: snap.selectedAniListMeta?.title?.ifBlank { item.title }
+            ?: item.title
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isResolvingPlayback = true, resolvingEpisode = chapter.number, playbackError = null) }
+            _uiState.update { it.copy(isResolvingPlayback = true, resolvingEpisode = chapterNumber, playbackError = null) }
+
+            if (!isNovelGuess) {
+                onLaunchMangaReader(
+                    MangaReaderPayload(
+                        title = initialTitle,
+                        chapterTitle = "Chapter $chapterNumber",
+                        pages = emptyList(),
+                        isLoading = true,
+                        onRetry = retryAction,
+                    ),
+                )
+            }
+
+            var manifest = snap.addon?.manifest ?: matchedReadingManifest
+            var prov = if (snap.addon?.manifest != null) {
+                val jsDecoded = decodeJsDetailPath(item.detailPath)
+                jsDecoded?.let { (_, pid, _) -> snap.addon.manifest.resolvedProviders.firstOrNull { it.id == pid } }
+                    ?: pickActiveJsProvider(snap.addon.manifest)
+            } else {
+                matchedReadingProvider
+            }
+            var jsDetail = snap.jsDetail
+
+            if (manifest == null || prov == null || jsDetail == null || jsDetail.episodes.isEmpty()) {
+                val targetType = if (isNovelGuess) "novel" else "manga"
+                val titlesToTry = listOfNotNull(
+                    snap.selectedAniListMeta?.title,
+                    item.title,
+                    snap.selectedAniListMeta?.romajiTitle,
+                ).map { it.trim() }.filter { it.isNotBlank() }.distinctBy { normalizeTitle(it) }
+                val bridged = resolveReadingDetailFromInstalledAddons(
+                    targetContentType = targetType,
+                    titlesToTry = titlesToTry,
+                    fallbackTitle = initialTitle,
+                )
+                if (bridged.manifest == null || bridged.provider == null || bridged.detail == null || bridged.detail.episodes.isEmpty()) {
+                    val errMsg = bridged.error ?: "Could not find chapters in your enabled addons."
+                    _uiState.update { it.copy(isResolvingPlayback = false, resolvingEpisode = 0, playbackError = errMsg) }
+                    if (isNovelGuess) {
+                        onLaunchNovelReader(
+                            NovelReaderPayload(
+                                title = initialTitle,
+                                chapterTitle = "Chapter $chapterNumber",
+                                error = errMsg,
+                                onRetry = retryAction,
+                            ),
+                        )
+                    } else {
+                        onLaunchMangaReader(
+                            MangaReaderPayload(
+                                title = initialTitle,
+                                chapterTitle = "Chapter $chapterNumber",
+                                pages = emptyList(),
+                                isLoading = false,
+                                error = errMsg,
+                                onRetry = retryAction,
+                            ),
+                        )
+                    }
+                    return@launch
+                }
+                manifest = bridged.manifest
+                prov = bridged.provider
+                jsDetail = bridged.detail
+                matchedReadingManifest = manifest
+                matchedReadingProvider = prov
+                val chMap = jsDetail.episodes.associate { ep ->
+                    ep.number to EpisodeMetadata(
+                        seasonNumber = 1,
+                        episodeNumber = ep.number,
+                        title = ep.title,
+                        thumbnailUrl = ep.thumbnailUrl,
+                    )
+                }
+                _uiState.update { state ->
+                    if (state.selectedItem?.id == item.id) {
+                        state.copy(
+                            jsDetail = jsDetail,
+                            seasons = listOf(SeasonInfo(1, jsDetail.episodes.size, emptyList())),
+                            episodeMetadataBySeason = mapOf(1 to chMap),
+                            episodeMetadataByEp = chMap,
+                            matchStatus = AddonMatchStatus.MATCHED,
+                        )
+                    } else {
+                        state
+                    }
+                }
+            }
+
+            val chapterList = jsDetail.episodes
+            val chapterIndex = chapterList.indexOfFirst { it.number == chapterNumber }
+                .takeIf { it >= 0 }
+                ?: (chapterNumber - 1).takeIf { it in chapterList.indices }
+            if (chapterIndex == null) {
+                val errMsg = "Chapter $chapterNumber was not found on ${prov.name}."
+                _uiState.update { it.copy(isResolvingPlayback = false, resolvingEpisode = 0, playbackError = errMsg) }
+                if (!isNovelGuess) {
+                    onLaunchMangaReader(
+                        MangaReaderPayload(
+                            title = jsDetail.title.ifBlank { item.title },
+                            chapterTitle = "Chapter $chapterNumber",
+                            pages = emptyList(),
+                            isLoading = false,
+                            error = errMsg,
+                            onRetry = retryAction,
+                        ),
+                    )
+                }
+                return@launch
+            }
+            val chapter = chapterList[chapterIndex]
+            val prevChapter = chapterList.getOrNull(chapterIndex - 1)
+            val nextChapter = chapterList.getOrNull(chapterIndex + 1)
+            val subjectIds = listOf(item.id, AddonWatchHistoryRepository.embedSubjectId(manifest.id, item.id))
+
+            val launchPrev: (() -> Unit)? = prevChapter?.let { prev ->
+                {
+                    openChapterInReader(item, prev.number, onLaunchMangaReader, onLaunchNovelReader)
+                }
+            }
+            val launchNext: (() -> Unit)? = nextChapter?.let { next ->
+                {
+                    openChapterInReader(item, next.number, onLaunchMangaReader, onLaunchNovelReader)
+                }
+            }
+
             val startMs = System.currentTimeMillis()
-            val isNovel = item.category == MediaCategory.NOVEL ||
+            val isNovel = isNovelGuess ||
                 prov.resolvedContentType(manifest) == "novel" ||
                 prov.scriptFormat == "lnreader" ||
                 prov.scriptFormat == "legado"
@@ -5198,7 +5521,7 @@ class AddonBrowserViewModel @Inject constructor(
                     ),
                 )
             } else {
-                val retryAction: () -> Unit = {
+                val chapterRetryAction: () -> Unit = {
                     openChapterInReader(item, chapter.number, onLaunchMangaReader, onLaunchNovelReader)
                 }
                 val resolvedTitle = jsDetail.title.ifBlank { item.title }
@@ -5210,7 +5533,7 @@ class AddonBrowserViewModel @Inject constructor(
                         isLoading = true,
                         onPreviousChapter = launchPrev,
                         onNextChapter = launchNext,
-                        onRetry = retryAction,
+                        onRetry = chapterRetryAction,
                     ),
                 )
                 val res = jsReadingBridge.fetchMangaPages(manifest, prov, chapter.url)
@@ -5240,7 +5563,7 @@ class AddonBrowserViewModel @Inject constructor(
                             },
                             onPreviousChapter = launchPrev,
                             onNextChapter = launchNext,
-                            onRetry = retryAction,
+                            onRetry = chapterRetryAction,
                         ),
                     )
                 } else {
@@ -5264,7 +5587,7 @@ class AddonBrowserViewModel @Inject constructor(
                             error = errMsg,
                             onPreviousChapter = launchPrev,
                             onNextChapter = launchNext,
-                            onRetry = retryAction,
+                            onRetry = chapterRetryAction,
                         ),
                     )
                 }

@@ -92,6 +92,7 @@ import com.aperture.app.data.local.WatchProgressEntity
 import com.aperture.app.data.preferences.PlaybackDefaultCategory
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.MediaCategory
+import com.aperture.app.data.addon.AniListMediaType
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.components.ApertureChip
 import com.aperture.app.ui.components.ApertureExpressivePullToRefreshIndicator
@@ -425,9 +426,11 @@ fun AddonBrowserScreen(
                         viewModel.openDownloadSheet(state.selectedSeason, epNum)
                     },
                     onPlayEpisode = { epNum ->
-                        val isReadingJs = state.jsDetail != null &&
-                            (item.category == MediaCategory.MANGA || item.category == MediaCategory.NOVEL)
-                        if (isReadingJs) {
+                        val isReadingItem = state.isMangaCatalog ||
+                            item.category == MediaCategory.MANGA ||
+                            item.category == MediaCategory.NOVEL ||
+                            state.selectedAniListMeta?.mediaType == AniListMediaType.MANGA
+                        if (isReadingItem) {
                             viewModel.openChapterInReader(
                                 item = item,
                                 chapterNumber = epNum,
@@ -456,9 +459,11 @@ fun AddonBrowserScreen(
                         if (sNum != state.selectedSeason) {
                             viewModel.selectSeason(sNum)
                         }
-                        val isReadingJs = state.jsDetail != null &&
-                            (item.category == MediaCategory.MANGA || item.category == MediaCategory.NOVEL)
-                        if (isReadingJs) {
+                        val isReadingItem = state.isMangaCatalog ||
+                            item.category == MediaCategory.MANGA ||
+                            item.category == MediaCategory.NOVEL ||
+                            state.selectedAniListMeta?.mediaType == AniListMediaType.MANGA
+                        if (isReadingItem) {
                             viewModel.openChapterInReader(
                                 item = item,
                                 chapterNumber = epNum,
