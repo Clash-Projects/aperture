@@ -5297,8 +5297,8 @@ class AddonBrowserViewModel @Inject constructor(
                         id = cand.id,
                         title = cand.title.ifBlank { fallbackTitle },
                         url = cand.url,
-                        cover = cand.posterUrl,
-                        backdrop = cand.posterUrl,
+                        cover = cand.cover,
+                        backdrop = cand.cover,
                         description = "",
                     )).copy(episodes = mappedEps)
                 } else {
