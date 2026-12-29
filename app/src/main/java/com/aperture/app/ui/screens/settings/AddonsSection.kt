@@ -91,6 +91,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,6 +105,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -120,6 +122,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import com.aperture.app.R
 import com.aperture.app.data.addon.AddonCapabilityValidator
@@ -130,6 +133,8 @@ import com.aperture.app.data.addon.AddonManifest
 import com.aperture.app.data.addon.AddonProviderEntry
 import com.aperture.app.data.addon.AddonTestMode
 import com.aperture.app.data.addon.AddonTestResult
+import com.aperture.app.data.addon.BridgeStatus
+import com.aperture.app.data.addon.ExtensionBridgeClient
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.SavedAddonRepository
 import com.aperture.app.data.addon.TvTransferState
@@ -157,6 +162,111 @@ private enum class AddonWorkspace {
 private enum class CategoryAddonTab(val label: String) {
     INSTALLED("Installed"),
     DOWNLOAD("Download"),
+}
+
+@Composable
+private fun CompanionBridgeStatusCard(
+    onStatusMessage: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val bridgeClient = remember(context) { ExtensionBridgeClient(context.applicationContext) }
+    var status by remember { mutableStateOf<BridgeStatus?>(null) }
+    var runnableCount by remember { mutableStateOf(0) }
+    var isSyncing by remember { mutableStateOf(false) }
+
+    suspend fun refreshStatus() {
+        isSyncing = true
+        val ping = bridgeClient.ping()
+        status = ping
+        runnableCount = if (ping.installed && ping.compatible) {
+            bridgeClient.listExtensions().getOrDefault(emptyList()).count { it.isRunnable() }
+        } else {
+            0
+        }
+        isSyncing = false
+    }
+
+    LaunchedEffect(Unit) { refreshStatus() }
+
+    val st = status
+    val headline = when {
+        st == null -> "Checking Aperture Extension bridge…"
+        !st.installed -> "Aperture Extension bridge not installed"
+        !st.compatible -> "Aperture Extension needs update (protocol v${st.protocolVersion})"
+        else -> "Aperture Extension connected · v${st.versionName}"
+    }
+    val detail = when {
+        st == null -> "JS addons run directly inside Aperture."
+        !st.installed -> "JS addons run directly inside Aperture. Install Aperture Extension only for APK-based manga extensions."
+        !st.compatible -> st.error ?: "Update Aperture Extension to match protocol v2."
+        runnableCount > 0 -> "$runnableCount runnable extension(s) automatically active for Manga."
+        st.extensionCount > 0 -> "${st.extensionCount} detected · 0 runnable APKs ready yet."
+        else -> "Connected (Protocol v${st.protocolVersion}) · Install compatible manga APKs or paste JS repos directly into Aperture."
+    }
+
+    GlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = if (st?.installed == true && st.compatible) Icons.Rounded.CheckCircle else Icons.Rounded.Extension,
+                contentDescription = null,
+                tint = if (st?.installed == true && st.compatible) ApertureColors.AccentWhite else ApertureColors.TextSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = headline,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ApertureColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ApertureColors.TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (st?.installed == true) {
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            refreshStatus()
+                            val count = status?.extensionCount ?: 0
+                            onStatusMessage("Bridge synced: $runnableCount runnable / $count detected")
+                        }
+                    },
+                    enabled = !isSyncing,
+                ) {
+                    Text(if (isSyncing) "…" else "Sync")
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (!bridgeClient.openBridgeApp()) {
+                            onStatusMessage("Could not open Aperture Extension.")
+                        }
+                    },
+                ) {
+                    Text("Open")
+                }
+            }
+        }
+    }
 }
 
 private data class AvailableRepoProvider(
@@ -247,6 +357,10 @@ fun AddonsSection(
             selectedCategory = selectedCategory,
             onSelectCategory = { selectedCategory = it },
         )
+
+        if (selectedCategory == AddonContentCategory.MANGA || selectedCategory == AddonContentCategory.ANIME) {
+            CompanionBridgeStatusCard(onStatusMessage = onStatusMessage)
+        }
 
         AnimatedContent(
             targetState = workspace,

@@ -85,6 +85,18 @@ class ReadingManifestContractTest {
         assertTrue(parsedValid.isSuccess)
         assertEquals("manga", parsedValid.getOrThrow().resolvedContentType())
 
+        val classMangaScript = """
+            class DefaultExtension extends MProvider {
+                async getPopular(page) { return { list: [], hasNextPage: false }; }
+                async search(query, page) { return { list: [], hasNextPage: false }; }
+                async getDetail(url) { return { name: "", chapters: [] }; }
+                async getPageList(url) { return [{ url: "https://img.example.com/1.png" }]; }
+            }
+        """.trimIndent()
+        val parsedClass = AddonManifestParser.parse(classMangaScript, "https://example.com/class-manga.js", json)
+        assertTrue(parsedClass.isSuccess)
+        assertEquals("manga", parsedClass.getOrThrow().resolvedContentType())
+
         val videoManifest = AddonManifest(
             id = "org.example.video",
             name = "Video Addon",

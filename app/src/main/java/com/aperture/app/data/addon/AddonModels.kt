@@ -928,11 +928,11 @@ fun isStreamCategoryCompatible(
 object AddonCapabilityValidator {
 
     private val STRICT_CAPABILITY_EXPORTS: Map<String, List<String>> = mapOf(
-        "pages" to listOf("getPages"),
-        "content" to listOf("getChapterContent"),
-        "chapters" to listOf("getChapters", "getDetail"),
-        "catalog" to listOf("getHome", "getHomePage"),
-        "home" to listOf("getHome", "getHomePage"),
+        "pages" to listOf("getPages", "getPageList", "findChapterPages"),
+        "content" to listOf("getChapterContent", "parseChapter"),
+        "chapters" to listOf("getChapters", "findChapters", "getDetail"),
+        "catalog" to listOf("getHome", "getHomePage", "getPopular", "getLatestUpdates"),
+        "home" to listOf("getHome", "getHomePage", "getPopular", "getLatestUpdates"),
         "search" to listOf("search"),
         "detail" to listOf("getDetail"),
         "stream" to listOf("getVideoSources", "getStreams", "extractStreamUrl", "findEpisodeServer"),
@@ -949,6 +949,7 @@ object AddonCapabilityValidator {
             Regex("""\basync\s+$escaped\s*\([^)]*\)\s*\{"""),
             Regex("""\b(?:exports|module\.exports|window|globalThis)\.$escaped\s*="""),
             Regex("""["']$escaped["']\s*:\s*(?:async\s*)?(?:function|\([^)]*\)\s*=>|[a-zA-Z0-9_$]+\s*=>)"""),
+            Regex("""\bprototype\.$escaped\s*="""),
         )
         return patterns.any { it.containsMatchIn(scriptCode) }
     }
