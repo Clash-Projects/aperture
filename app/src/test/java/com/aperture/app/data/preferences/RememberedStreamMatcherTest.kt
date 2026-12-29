@@ -35,6 +35,7 @@ class RememberedStreamMatcherTest {
             providerId = id,
             providerName = name,
             streams = streams.toList(),
+            subtitles = emptyList(),
         )
 
     @Test
