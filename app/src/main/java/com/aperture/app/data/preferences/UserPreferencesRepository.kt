@@ -14,6 +14,10 @@ import com.aperture.app.BuildConfig
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.AudioNightMode
 import com.aperture.app.domain.model.ExpressiveColorTheme
+import com.aperture.app.domain.model.MangaPageAnimation
+import com.aperture.app.domain.model.MangaReaderTheme
+import com.aperture.app.domain.model.MangaReadingModePref
+import com.aperture.app.domain.model.MangaSpreadMode
 import com.aperture.app.domain.model.PlayerTarget
 import com.aperture.app.domain.model.PlayerUiScale
 import com.aperture.app.domain.model.UserPreferences
@@ -59,6 +63,11 @@ class UserPreferencesRepository @Inject constructor(
         val SKIPPED_UPDATE_VERSION = stringPreferencesKey("skipped_update_version")
         val SHOW_REPO_CREATOR_BADGE = booleanPreferencesKey("show_repo_creator_badge")
         val HOME_CATALOG_MODE = stringPreferencesKey("home_catalog_mode")
+        val MANGA_READING_MODE = stringPreferencesKey("manga_reading_mode")
+        val MANGA_PAGE_ANIMATION = stringPreferencesKey("manga_page_animation")
+        val MANGA_SPREAD_MODE = stringPreferencesKey("manga_spread_mode")
+        val MANGA_READER_THEME = stringPreferencesKey("manga_reader_theme")
+        val MANGA_PAGE_DIM = floatPreferencesKey("manga_page_dim")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -98,6 +107,11 @@ class UserPreferencesRepository @Inject constructor(
             skippedUpdateVersion = prefs[Keys.SKIPPED_UPDATE_VERSION] ?: "",
             showRepoCreatorBadge = prefs[Keys.SHOW_REPO_CREATOR_BADGE] ?: true,
             homeCatalogMode = prefs[Keys.HOME_CATALOG_MODE] ?: "",
+            mangaReadingMode = MangaReadingModePref.fromKey(prefs[Keys.MANGA_READING_MODE]).key,
+            mangaPageAnimation = MangaPageAnimation.fromKey(prefs[Keys.MANGA_PAGE_ANIMATION]).key,
+            mangaSpreadMode = MangaSpreadMode.fromKey(prefs[Keys.MANGA_SPREAD_MODE]).key,
+            mangaReaderTheme = MangaReaderTheme.fromKey(prefs[Keys.MANGA_READER_THEME]).key,
+            mangaPageDim = (prefs[Keys.MANGA_PAGE_DIM] ?: 0f).coerceIn(0f, 0.55f),
         )
     }
 
@@ -221,5 +235,25 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun updateHomeCatalogMode(mode: String) {
         context.dataStore.edit { it[Keys.HOME_CATALOG_MODE] = mode.trim() }
+    }
+
+    suspend fun updateMangaReadingMode(mode: String) {
+        context.dataStore.edit { it[Keys.MANGA_READING_MODE] = MangaReadingModePref.fromKey(mode).key }
+    }
+
+    suspend fun updateMangaPageAnimation(animation: String) {
+        context.dataStore.edit { it[Keys.MANGA_PAGE_ANIMATION] = MangaPageAnimation.fromKey(animation).key }
+    }
+
+    suspend fun updateMangaSpreadMode(spread: String) {
+        context.dataStore.edit { it[Keys.MANGA_SPREAD_MODE] = MangaSpreadMode.fromKey(spread).key }
+    }
+
+    suspend fun updateMangaReaderTheme(theme: String) {
+        context.dataStore.edit { it[Keys.MANGA_READER_THEME] = MangaReaderTheme.fromKey(theme).key }
+    }
+
+    suspend fun updateMangaPageDim(dim: Float) {
+        context.dataStore.edit { it[Keys.MANGA_PAGE_DIM] = dim.coerceIn(0f, 0.55f) }
     }
 }

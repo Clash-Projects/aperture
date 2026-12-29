@@ -328,6 +328,70 @@ enum class AudioNightMode(
     }
 }
 
+enum class MangaReadingModePref(
+    val key: String,
+    val label: String,
+    val shortLabel: String,
+    val description: String,
+) {
+    VERTICAL("vertical", "Webtoon (Vertical)", "Webtoon", "Continuous vertical scroll"),
+    LTR("ltr", "Left to Right", "LTR", "Classic left-to-right book pages"),
+    RTL("rtl", "Right to Left", "RTL", "Traditional manga right-to-left");
+
+    companion object {
+        fun fromKey(key: String?): MangaReadingModePref =
+            entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) } ?: LTR
+    }
+}
+
+enum class MangaPageAnimation(
+    val key: String,
+    val label: String,
+    val shortLabel: String,
+    val description: String,
+) {
+    BOOK_FLIP("book_flip", "Book Flip (3D)", "Flip", "Realistic page-turning flip with spine shadow"),
+    SLIDE("slide", "Slide", "Slide", "Smooth horizontal page slide"),
+    NONE("none", "Instant", "None", "No transition between pages");
+
+    companion object {
+        fun fromKey(key: String?): MangaPageAnimation =
+            entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) } ?: BOOK_FLIP
+    }
+}
+
+enum class MangaSpreadMode(
+    val key: String,
+    val label: String,
+    val shortLabel: String,
+    val description: String,
+) {
+    AUTO("auto", "Auto (2-Page on Wide)", "Auto", "Two pages side-by-side on tablets & TV"),
+    SINGLE("single", "Single Page", "1 Page", "Always show one page at a time"),
+    TWO_PAGE("two_page", "Two-Page Spread", "2 Pages", "Open-book spread with center spine");
+
+    companion object {
+        fun fromKey(key: String?): MangaSpreadMode =
+            entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) } ?: AUTO
+    }
+}
+
+enum class MangaReaderTheme(
+    val key: String,
+    val label: String,
+    val shortLabel: String,
+    val description: String,
+) {
+    DEFAULT("default", "Original", "Light", "As provided by addon (white pages)"),
+    SEPIA("sepia", "Warm Paper", "Sepia", "Soft cream book-paper tint"),
+    DARK("dark", "Night Mode", "Dark", "Dark inverted pages for comfortable night reading");
+
+    companion object {
+        fun fromKey(key: String?): MangaReaderTheme =
+            entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) } ?: DEFAULT
+    }
+}
+
 data class UserPreferences(
     val defaultPlaybackSpeed: Float = 1.0f,
     val preferredQuality: String = "1080p",
@@ -358,4 +422,9 @@ data class UserPreferences(
     val skippedUpdateVersion: String = "",
     val showRepoCreatorBadge: Boolean = true,
     val homeCatalogMode: String = "",
+    val mangaReadingMode: String = MangaReadingModePref.LTR.key,
+    val mangaPageAnimation: String = MangaPageAnimation.BOOK_FLIP.key,
+    val mangaSpreadMode: String = MangaSpreadMode.AUTO.key,
+    val mangaReaderTheme: String = MangaReaderTheme.DEFAULT.key,
+    val mangaPageDim: Float = 0f,
 )

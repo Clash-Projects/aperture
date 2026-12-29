@@ -306,6 +306,26 @@ class SettingsViewModel @Inject constructor(
         preferencesRepository.updateAudioNightMode(mode)
     }
 
+    fun setMangaReadingMode(mode: String) = viewModelScope.launch {
+        preferencesRepository.updateMangaReadingMode(mode)
+    }
+
+    fun setMangaPageAnimation(animation: String) = viewModelScope.launch {
+        preferencesRepository.updateMangaPageAnimation(animation)
+    }
+
+    fun setMangaSpreadMode(spread: String) = viewModelScope.launch {
+        preferencesRepository.updateMangaSpreadMode(spread)
+    }
+
+    fun setMangaReaderTheme(theme: String) = viewModelScope.launch {
+        preferencesRepository.updateMangaReaderTheme(theme)
+    }
+
+    fun setMangaPageDim(dim: Float) = viewModelScope.launch {
+        preferencesRepository.updateMangaPageDim(dim)
+    }
+
     fun setDefaultAspectMode(mode: String) = viewModelScope.launch {
         preferencesRepository.updateDefaultAspectMode(mode)
     }
