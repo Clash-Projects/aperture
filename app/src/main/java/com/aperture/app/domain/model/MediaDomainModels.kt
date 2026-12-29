@@ -353,7 +353,7 @@ enum class MangaPageAnimation(
 ) {
     BOOK_FLIP("book_flip", "Book Flip (3D)", "Flip", "Realistic page-turning flip with spine shadow"),
     SLIDE("slide", "Slide", "Slide", "Smooth horizontal page slide"),
-    NONE("none", "Instant", "None", "No transition between pages");
+    NONE("none", "No Animation (Instant)", "None", "Instant page change on tap left/right with no animation");
 
     companion object {
         fun fromKey(key: String?): MangaPageAnimation =
@@ -429,4 +429,6 @@ data class UserPreferences(
     val mangaReaderTheme: String = MangaReaderTheme.DEFAULT.key,
     val mangaPageDim: Float = 0f,
     val mangaPreferredLanguage: String = "en",
+    val novelFontSizeSp: Float = 18f,
+    val novelLineSpacing: String = "relaxed",
 )

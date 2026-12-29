@@ -49,4 +49,12 @@ class MangaReaderViewModel @Inject constructor(
     fun setPageDim(dim: Float) = viewModelScope.launch {
         preferencesRepository.updateMangaPageDim(dim.coerceIn(0f, 0.55f))
     }
+
+    fun setNovelFontSizeSp(sizeSp: Float) = viewModelScope.launch {
+        preferencesRepository.updateNovelFontSizeSp(sizeSp.coerceIn(14f, 26f))
+    }
+
+    fun setNovelLineSpacing(spacingKey: String) = viewModelScope.launch {
+        preferencesRepository.updateNovelLineSpacing(spacingKey)
+    }
 }

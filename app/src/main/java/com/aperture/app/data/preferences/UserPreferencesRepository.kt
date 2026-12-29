@@ -69,6 +69,8 @@ class UserPreferencesRepository @Inject constructor(
         val MANGA_READER_THEME = stringPreferencesKey("manga_reader_theme")
         val MANGA_PAGE_DIM = floatPreferencesKey("manga_page_dim")
         val MANGA_PREFERRED_LANGUAGE = stringPreferencesKey("manga_preferred_language")
+        val NOVEL_FONT_SIZE_SP = floatPreferencesKey("novel_font_size_sp")
+        val NOVEL_LINE_SPACING = stringPreferencesKey("novel_line_spacing")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -114,6 +116,8 @@ class UserPreferencesRepository @Inject constructor(
             mangaReaderTheme = MangaReaderTheme.fromKey(prefs[Keys.MANGA_READER_THEME]).key,
             mangaPageDim = (prefs[Keys.MANGA_PAGE_DIM] ?: 0f).coerceIn(0f, 0.55f),
             mangaPreferredLanguage = prefs[Keys.MANGA_PREFERRED_LANGUAGE]?.trim()?.lowercase().orEmpty().ifBlank { "en" },
+            novelFontSizeSp = (prefs[Keys.NOVEL_FONT_SIZE_SP] ?: 18f).coerceIn(14f, 26f),
+            novelLineSpacing = prefs[Keys.NOVEL_LINE_SPACING]?.trim()?.lowercase().orEmpty().ifBlank { "relaxed" },
         )
     }
 
@@ -262,5 +266,13 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun updateMangaPreferredLanguage(languageCode: String) {
         val clean = languageCode.trim().lowercase().ifBlank { "all" }
         context.dataStore.edit { it[Keys.MANGA_PREFERRED_LANGUAGE] = clean }
+    }
+
+    suspend fun updateNovelFontSizeSp(sizeSp: Float) {
+        context.dataStore.edit { it[Keys.NOVEL_FONT_SIZE_SP] = sizeSp.coerceIn(14f, 26f) }
+    }
+
+    suspend fun updateNovelLineSpacing(spacingKey: String) {
+        context.dataStore.edit { it[Keys.NOVEL_LINE_SPACING] = spacingKey.trim().lowercase().ifBlank { "relaxed" } }
     }
 }

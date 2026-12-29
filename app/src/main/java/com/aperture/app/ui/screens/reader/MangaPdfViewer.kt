@@ -9,12 +9,6 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,11 +49,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -71,19 +61,19 @@ import com.aperture.app.data.provider.ReadingPage
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.theme.ApertureColors
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * Full native PDF manga experience:
  *  - Builds chapter PDF in fast parallel patches so page 1 appears right away
  *  - Renders pages crisply via Android's built-in [PdfRenderer] with an LRU bitmap cache
- *  - Supports pinch-to-zoom, double-tap zoom, pan, reader theme tint, Save to Downloads,
- *    Share PDF, and Open in External PDF App.
+ *  - Supports pinch-to-zoom, double-tap zoom, pan, zoom pill/buttons, reader theme tint,
+ *    Save to Downloads, Share PDF, and Open in External PDF App.
  */
 @Composable
 fun MangaPdfViewer(
@@ -98,6 +88,7 @@ fun MangaPdfViewer(
     onCurrentPageChanged: (Int, Int) -> Unit,
     onNextChapter: () -> Unit,
     modifier: Modifier = Modifier,
+    zoomController: ReaderZoomController = rememberReaderZoomController(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -116,9 +107,70 @@ fun MangaPdfViewer(
         )
     }
     var buildError by remember(mangaTitle, chapterTitle, pages) { mutableStateOf<String?>(null) }
-    var activeFile by remember(mangaTitle, chapterTitle, pages) { mutableStateOf<File?>(null) }
-    var renderedPageCount by remember(mangaTitle, chapterTitle, pages) { mutableIntStateOf(0) }
-    var renderVersion by remember(mangaTitle, chapterTitle, pages) { mutableIntStateOf(0) }
+
+    SharedPdfDocumentViewer(
+        title = mangaTitle,
+        chapterTitle = chapterTitle,
+        progress = progress,
+        buildError = buildError,
+        buildTriggerKey = "$mangaTitle|$chapterTitle|${pages.size}",
+        listState = listState,
+        colorFilter = colorFilter,
+        showActionBar = showActionBar,
+        hasNextChapter = hasNextChapter,
+        zoomController = zoomController,
+        onToggleHud = onToggleHud,
+        onCurrentPageChanged = onCurrentPageChanged,
+        onNextChapter = onNextChapter,
+        runBuilder = { onPatch ->
+            buildError = null
+            val res = MangaPdfPatchBuilder.buildChapterPdfInPatches(
+                context = context,
+                title = mangaTitle,
+                chapterTitle = chapterTitle,
+                pages = pages,
+                onProgress = { patch ->
+                    scope.launch(Dispatchers.Main) {
+                        progress = patch
+                        onPatch(patch)
+                    }
+                },
+            )
+            res.onFailure { err ->
+                buildError = err.message ?: "Failed to build chapter PDF."
+            }
+        },
+        modifier = modifier,
+    )
+}
+
+/**
+ * Shared native PDF viewer engine used by BOTH Manga PDF mode and Novel PDF mode.
+ */
+@Composable
+internal fun SharedPdfDocumentViewer(
+    title: String,
+    chapterTitle: String,
+    progress: PdfPatchProgress,
+    buildError: String?,
+    buildTriggerKey: Any,
+    listState: LazyListState,
+    colorFilter: ColorFilter?,
+    showActionBar: Boolean,
+    hasNextChapter: Boolean,
+    zoomController: ReaderZoomController,
+    onToggleHud: () -> Unit,
+    onCurrentPageChanged: (Int, Int) -> Unit,
+    onNextChapter: () -> Unit,
+    runBuilder: suspend (onPatch: (PdfPatchProgress) -> Unit) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var activeFile by remember(buildTriggerKey) { mutableStateOf<File?>(null) }
+    var renderedPageCount by remember(buildTriggerKey) { mutableIntStateOf(0) }
+    var renderVersion by remember(buildTriggerKey) { mutableIntStateOf(0) }
     var isSaving by remember { mutableStateOf(false) }
 
     val mutex = remember { Mutex() }
@@ -132,9 +184,9 @@ fun MangaPdfViewer(
         }
     }
 
-    // Pinch-to-zoom & pan state for the whole PDF document
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(buildTriggerKey) {
+        zoomController.reset()
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -146,48 +198,35 @@ fun MangaPdfViewer(
         }
     }
 
-    // Build chapter PDF in fast parallel patches and hot-swap snapshots as each patch completes
-    LaunchedEffect(mangaTitle, chapterTitle, pages) {
-        buildError = null
-        val res = MangaPdfPatchBuilder.buildChapterPdfInPatches(
-            context = context,
-            title = mangaTitle,
-            chapterTitle = chapterTitle,
-            pages = pages,
-            onProgress = { patch ->
+    LaunchedEffect(buildTriggerKey) {
+        runBuilder { patch ->
+            val newFile = patch.pdfFile
+            if (newFile != null && newFile.exists()) {
                 scope.launch(Dispatchers.Main) {
-                    progress = patch
-                    val newFile = patch.pdfFile
-                    if (newFile != null && newFile.exists()) {
-                        mutex.withLock {
-                            withContext(Dispatchers.IO) {
-                                val nextPfd = runCatching {
-                                    ParcelFileDescriptor.open(newFile, ParcelFileDescriptor.MODE_READ_ONLY)
-                                }.getOrNull() ?: return@withContext
-                                val nextRenderer = runCatching { PdfRenderer(nextPfd) }.getOrNull()
-                                if (nextRenderer == null) {
-                                    runCatching { nextPfd.close() }
-                                    return@withContext
-                                }
-                                runCatching { renderer?.close() }
-                                runCatching { pfd?.close() }
-                                pfd = nextPfd
-                                renderer = nextRenderer
-                                activeFile = newFile
-                                renderedPageCount = nextRenderer.pageCount
-                                renderVersion += 1
+                    mutex.withLock {
+                        withContext(Dispatchers.IO) {
+                            val nextPfd = runCatching {
+                                ParcelFileDescriptor.open(newFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                            }.getOrNull() ?: return@withContext
+                            val nextRenderer = runCatching { PdfRenderer(nextPfd) }.getOrNull()
+                            if (nextRenderer == null) {
+                                runCatching { nextPfd.close() }
+                                return@withContext
                             }
+                            runCatching { renderer?.close() }
+                            runCatching { pfd?.close() }
+                            pfd = nextPfd
+                            renderer = nextRenderer
+                            activeFile = newFile
+                            renderedPageCount = nextRenderer.pageCount
+                            renderVersion += 1
                         }
                     }
                 }
-            },
-        )
-        res.onFailure { err ->
-            buildError = err.message ?: "Failed to build chapter PDF."
+            }
         }
     }
 
-    // Report current visible PDF page back to parent scrubber HUD
     LaunchedEffect(listState.firstVisibleItemIndex, renderedPageCount) {
         if (renderedPageCount > 0) {
             onCurrentPageChanged(listState.firstVisibleItemIndex.coerceIn(0, renderedPageCount - 1), renderedPageCount)
@@ -196,7 +235,6 @@ fun MangaPdfViewer(
 
     Box(modifier = modifier.fillMaxSize()) {
         if (renderedPageCount == 0 && buildError == null) {
-            // Initial patch downloading
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -247,98 +285,53 @@ fun MangaPdfViewer(
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = buildError!!,
+                    text = buildError,
                     style = MaterialTheme.typography.bodyMedium,
                     color = ApertureColors.TextPrimary,
                 )
             }
         } else {
-            val tapInteraction = remember { MutableInteractionSource() }
-            LazyColumn(
-                state = listState,
-                userScrollEnabled = scale <= 1.05f,
-                contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp, start = 8.dp, end = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offset.x
-                        translationY = offset.y
-                    }
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onTap = { onToggleHud() },
-                            onDoubleTap = {
-                                if (scale > 1.2f) {
-                                    scale = 1f
-                                    offset = Offset.Zero
-                                } else {
-                                    scale = 2.25f
-                                }
-                            },
-                        )
-                    }
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            do {
-                                val event = awaitPointerEvent()
-                                val zoomChange = event.calculateZoom()
-                                val panChange = event.calculatePan()
-                                if (event.changes.size >= 2 || scale > 1.05f) {
-                                    val nextScale = (scale * zoomChange).coerceIn(1f, 4f)
-                                    scale = nextScale
-                                    offset = if (nextScale <= 1.05f) {
-                                        Offset.Zero
-                                    } else {
-                                        Offset(
-                                            x = (offset.x + panChange.x).coerceIn(-1200f, 1200f),
-                                            y = (offset.y + panChange.y).coerceIn(-1800f, 1800f),
-                                        )
-                                    }
-                                    if (event.changes.size >= 2) {
-                                        event.changes.forEach { it.consume() }
-                                    }
-                                }
-                            } while (event.changes.any { it.pressed })
-                        }
-                    }
-                    .clickable(
-                        interactionSource = tapInteraction,
-                        indication = null,
-                        onClick = onToggleHud,
-                    ),
+            ReaderZoomBox(
+                controller = zoomController,
+                enableDoubleTap = true,
+                showZoomBadge = true,
+                onTap = { _, _ -> onToggleHud() },
             ) {
-                items(
-                    count = renderedPageCount,
-                    key = { idx -> "pdf_page_${idx}" },
-                ) { pageIndex ->
-                    PdfDocumentPageCard(
-                        pageIndex = pageIndex,
-                        totalPages = progress.totalPages.coerceAtLeast(renderedPageCount),
-                        renderVersion = renderVersion,
-                        mutex = mutex,
-                        rendererProvider = { renderer },
-                        cache = bitmapCache,
-                        colorFilter = colorFilter,
-                    )
-                }
-
-                if (hasNextChapter && progress.isComplete) {
-                    item(key = "pdf_next_chapter") {
-                        ChapterEndTile(
-                            autoAdvanceEnabled = true,
-                            autoAdvanceKey = "$mangaTitle|$chapterTitle",
-                            onNextChapter = onNextChapter,
+                LazyColumn(
+                    state = listState,
+                    userScrollEnabled = !zoomController.isZoomed,
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp, start = 8.dp, end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(
+                        count = renderedPageCount,
+                        key = { idx -> "pdf_page_${idx}" },
+                    ) { pageIndex ->
+                        PdfDocumentPageCard(
+                            pageIndex = pageIndex,
+                            totalPages = progress.totalPages.coerceAtLeast(renderedPageCount),
+                            renderVersion = renderVersion,
+                            mutex = mutex,
+                            rendererProvider = { renderer },
+                            cache = bitmapCache,
+                            colorFilter = colorFilter,
                         )
+                    }
+
+                    if (hasNextChapter && progress.isComplete) {
+                        item(key = "pdf_next_chapter") {
+                            ChapterEndTile(
+                                autoAdvanceEnabled = true,
+                                autoAdvanceKey = "$title|$chapterTitle",
+                                onNextChapter = onNextChapter,
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Progressive patch progress banner (auto-hides once complete)
         if (!progress.isComplete && renderedPageCount > 0) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
@@ -363,7 +356,6 @@ fun MangaPdfViewer(
             }
         }
 
-        // PDF Actions Bar (Save / Share / Open in External PDF App) shown when HUD is open
         val pdfFile = activeFile
         if (showActionBar && pdfFile != null && pdfFile.exists()) {
             GlassPanel(
@@ -387,7 +379,7 @@ fun MangaPdfViewer(
                                 val saveRes = MangaPdfPatchBuilder.savePdfToDownloads(
                                     context = context,
                                     sourcePdf = pdfFile,
-                                    mangaTitle = mangaTitle,
+                                    mangaTitle = title,
                                     chapterTitle = chapterTitle,
                                 )
                                 isSaving = false
@@ -403,7 +395,7 @@ fun MangaPdfViewer(
                         icon = Icons.Rounded.Share,
                         label = "Share",
                         onClick = {
-                            if (!MangaPdfPatchBuilder.sharePdf(context, pdfFile, "$mangaTitle - $chapterTitle")) {
+                            if (!MangaPdfPatchBuilder.sharePdf(context, pdfFile, "$title - $chapterTitle")) {
                                 Toast.makeText(context, "Could not share PDF.", Toast.LENGTH_SHORT).show()
                             }
                         },
@@ -523,7 +515,6 @@ private fun PdfDocumentPageCard(
             }
         }
 
-        // Subtle PDF page stamp
         Surface(
             shape = RoundedCornerShape(6.dp),
             color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f),

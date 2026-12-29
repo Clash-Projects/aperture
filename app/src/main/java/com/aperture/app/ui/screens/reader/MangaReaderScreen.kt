@@ -174,7 +174,7 @@ internal fun formatPagePositionLabel(
     return if (end > start) "${start + 1}–${end + 1} / $totalPages" else "${start + 1} / $totalPages"
 }
 
-private fun pageColorFilterFor(theme: MangaReaderTheme): ColorFilter? = when (theme) {
+internal fun pageColorFilterFor(theme: MangaReaderTheme): ColorFilter? = when (theme) {
     MangaReaderTheme.DEFAULT -> null
     MangaReaderTheme.SEPIA -> ColorFilter.colorMatrix(
         ColorMatrix(
@@ -199,7 +199,7 @@ private fun pageColorFilterFor(theme: MangaReaderTheme): ColorFilter? = when (th
     )
 }
 
-private fun readerBackgroundFor(theme: MangaReaderTheme): Color = when (theme) {
+internal fun readerBackgroundFor(theme: MangaReaderTheme): Color = when (theme) {
     MangaReaderTheme.DEFAULT -> Color(0xFF0A0A0C)
     MangaReaderTheme.SEPIA -> Color(0xFF231C14)
     MangaReaderTheme.DARK -> Color(0xFF0D0E12)
@@ -233,7 +233,7 @@ fun MangaReaderScreen(
     var showSettingsBar by remember { mutableStateOf(false) }
     var currentPage by remember(payload.title, payload.chapterTitle) { mutableIntStateOf(safeInitialPage) }
     var globalRetryTick by remember(payload.title, payload.chapterTitle) { mutableIntStateOf(0) }
-    var isCurrentPageZoomed by remember { mutableStateOf(false) }
+    val zoomController = rememberReaderZoomController()
     var chapterEndAdvanced by remember(payload.title, payload.chapterTitle) { mutableStateOf(false) }
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubValue by remember { mutableFloatStateOf(safeInitialPage.toFloat()) }
@@ -267,17 +267,28 @@ fun MangaReaderScreen(
         )
         val bookFlipController = rememberRealBookFlipController(initialIndex = initialSpreadIndex)
         val isRealBookFlipMode = !isVerticalFlow && pageAnimation == MangaPageAnimation.BOOK_FLIP
+        val isInstantMode = !isVerticalFlow && pageAnimation == MangaPageAnimation.NONE
+        var instantSpreadIndex by remember(payload.title, payload.chapterTitle) {
+            mutableIntStateOf(initialSpreadIndex)
+        }
 
         val turnToSpread: (Int) -> Unit = { targetSpread ->
             if (spreads.isNotEmpty()) {
                 val bounded = targetSpread.coerceIn(0, pagerPageCount - 1)
-                if (isRealBookFlipMode) {
-                    bookFlipController.animateTo(bounded)
-                } else {
-                    scope.launch {
-                        if (pageAnimation == MangaPageAnimation.NONE) {
-                            pagerState.scrollToPage(bounded)
+                zoomController.reset()
+                when {
+                    isRealBookFlipMode -> bookFlipController.animateTo(bounded)
+                    isInstantMode -> {
+                        instantSpreadIndex = bounded
+                        if (hasNextChapter && bounded >= spreads.size && !chapterEndAdvanced) {
+                            chapterEndAdvanced = true
+                            payload.onNextChapter?.invoke()
                         } else {
+                            currentPage = firstPageIndexOfSpread(bounded, useTwoPageSpread, pages.size)
+                        }
+                    }
+                    else -> {
+                        scope.launch {
                             pagerState.animateScrollToPage(
                                 page = bounded,
                                 animationSpec = tween(
@@ -292,14 +303,15 @@ fun MangaReaderScreen(
         }
 
         // Keep reader anchored on the exact same page when switching reading mode or spread layout.
-        LaunchedEffect(readingMode, useTwoPageSpread, spreads.size) {
+        LaunchedEffect(readingMode, useTwoPageSpread, spreads.size, pageAnimation) {
+            zoomController.reset()
             if (pages.isNotEmpty()) {
                 val targetPage = currentPage.coerceIn(0, pages.lastIndex)
                 if (isVerticalFlow) {
-                    isCurrentPageZoomed = false
                     listState.scrollToItem(targetPage)
                 } else {
                     val targetSpread = spreadIndexForPage(targetPage, spreads, useTwoPageSpread)
+                    instantSpreadIndex = targetSpread
                     pagerState.scrollToPage(targetSpread)
                     bookFlipController.syncIndexImmediate(targetSpread)
                 }
@@ -312,12 +324,13 @@ fun MangaReaderScreen(
             currentPage = target
             scrubValue = target.toFloat()
             chapterEndAdvanced = false
-            isCurrentPageZoomed = false
+            zoomController.reset()
             if (pages.isNotEmpty()) {
                 if (isVerticalFlow) {
                     listState.scrollToItem(target)
                 } else {
                     val targetSpread = spreadIndexForPage(target, spreads, useTwoPageSpread)
+                    instantSpreadIndex = targetSpread
                     pagerState.scrollToPage(targetSpread)
                     bookFlipController.syncIndexImmediate(targetSpread)
                 }
@@ -335,12 +348,13 @@ fun MangaReaderScreen(
             }
         }
 
-        // Track visible spread in horizontal paged modes, and auto-advance on trailing end page.
-        LaunchedEffect(readingMode, isRealBookFlipMode, pagerState, spreads.size, useTwoPageSpread, hasNextChapter) {
-            if (!isVerticalFlow && !isRealBookFlipMode && spreads.isNotEmpty()) {
+        // Track visible spread in horizontal slide mode, and auto-advance on trailing end page.
+        LaunchedEffect(readingMode, isRealBookFlipMode, isInstantMode, pagerState, spreads.size, useTwoPageSpread, hasNextChapter) {
+            if (!isVerticalFlow && !isRealBookFlipMode && !isInstantMode && spreads.isNotEmpty()) {
                 snapshotFlow { pagerState.currentPage }
                     .distinctUntilChanged()
                     .collect { spreadIdx ->
+                        zoomController.reset()
                         if (hasNextChapter && spreadIdx >= spreads.size && !chapterEndAdvanced) {
                             chapterEndAdvanced = true
                             payload.onNextChapter?.invoke()
@@ -409,13 +423,21 @@ fun MangaReaderScreen(
                     }
                     when {
                         !isVerticalFlow && event.key == Key.DirectionLeft -> {
-                            val activeIdx = if (isRealBookFlipMode) bookFlipController.currentIndex else pagerState.currentPage
+                            val activeIdx = when {
+                                isRealBookFlipMode -> bookFlipController.currentIndex
+                                isInstantMode -> instantSpreadIndex
+                                else -> pagerState.currentPage
+                            }
                             val delta = if (readingMode == MangaReadingModePref.RTL) 1 else -1
                             turnToSpread(activeIdx + delta)
                             true
                         }
                         !isVerticalFlow && event.key == Key.DirectionRight -> {
-                            val activeIdx = if (isRealBookFlipMode) bookFlipController.currentIndex else pagerState.currentPage
+                            val activeIdx = when {
+                                isRealBookFlipMode -> bookFlipController.currentIndex
+                                isInstantMode -> instantSpreadIndex
+                                else -> pagerState.currentPage
+                            }
                             val delta = if (readingMode == MangaReadingModePref.RTL) -1 else 1
                             turnToSpread(activeIdx + delta)
                             true
@@ -454,6 +476,7 @@ fun MangaReaderScreen(
                             colorFilter = pageColorFilter,
                             showActionBar = showHud && !showSettingsBar,
                             hasNextChapter = hasNextChapter,
+                            zoomController = zoomController,
                             onToggleHud = toggleHud,
                             onCurrentPageChanged = { idx, _ ->
                                 currentPage = idx.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
@@ -469,42 +492,44 @@ fun MangaReaderScreen(
                     }
 
                     MangaReadingModePref.VERTICAL -> {
-                        val tapInteraction = remember { MutableInteractionSource() }
-                        LazyColumn(
-                            state = listState,
-                            contentPadding = PaddingValues(vertical = 8.dp),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clickable(
-                                    interactionSource = tapInteraction,
-                                    indication = null,
-                                    onClick = toggleHud,
-                                ),
+                        ReaderZoomBox(
+                            controller = zoomController,
+                            enableDoubleTap = true,
+                            showZoomBadge = true,
+                            onTap = { _, _ -> toggleHud() },
+                            modifier = Modifier.fillMaxSize(),
                         ) {
-                            itemsIndexed(
-                                items = pages,
-                                key = { index, page -> "${page.index}_${index}_${page.url}" },
-                            ) { index, page ->
-                                VerticalMangaPageItem(
-                                    page = page,
-                                    pageNumber = index + 1,
-                                    globalRetryTick = globalRetryTick,
-                                    colorFilter = pageColorFilter,
-                                    onPageError = viewModel::logPageError,
-                                )
-                            }
-                            if (hasNextChapter) {
-                                item(key = "chapter_end_next") {
-                                    ChapterEndTile(
-                                        autoAdvanceEnabled = !payload.isLoading && !chapterEndAdvanced,
-                                        autoAdvanceKey = "${payload.title}|${payload.chapterTitle}",
-                                        onNextChapter = {
-                                            if (!chapterEndAdvanced) {
-                                                chapterEndAdvanced = true
-                                                payload.onNextChapter?.invoke()
-                                            }
-                                        },
+                            LazyColumn(
+                                state = listState,
+                                userScrollEnabled = !zoomController.isZoomed,
+                                contentPadding = PaddingValues(vertical = 8.dp),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                itemsIndexed(
+                                    items = pages,
+                                    key = { index, page -> "${page.index}_${index}_${page.url}" },
+                                ) { index, page ->
+                                    VerticalMangaPageItem(
+                                        page = page,
+                                        pageNumber = index + 1,
+                                        globalRetryTick = globalRetryTick,
+                                        colorFilter = pageColorFilter,
+                                        onPageError = viewModel::logPageError,
                                     )
+                                }
+                                if (hasNextChapter) {
+                                    item(key = "chapter_end_next") {
+                                        ChapterEndTile(
+                                            autoAdvanceEnabled = !payload.isLoading && !chapterEndAdvanced,
+                                            autoAdvanceKey = "${payload.title}|${payload.chapterTitle}",
+                                            onNextChapter = {
+                                                if (!chapterEndAdvanced) {
+                                                    chapterEndAdvanced = true
+                                                    payload.onNextChapter?.invoke()
+                                                }
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -514,128 +539,205 @@ fun MangaReaderScreen(
                     MangaReadingModePref.RTL,
                     -> {
                         val isRtl = readingMode == MangaReadingModePref.RTL
-                        if (isRealBookFlipMode) {
-                            RealBookFlipView(
-                                spreads = spreads,
-                                hasNextChapter = hasNextChapter,
-                                useTwoPageSpread = useTwoPageSpread,
-                                isRtl = isRtl,
-                                isDarkTheme = readerTheme == MangaReaderTheme.DARK,
-                                colorFilter = pageColorFilter,
-                                globalRetryTick = globalRetryTick,
-                                backgroundColor = readerBackground,
-                                controller = bookFlipController,
-                                onSpreadChanged = { spreadIdx ->
-                                    currentPage = firstPageIndexOfSpread(spreadIdx, useTwoPageSpread, pages.size)
-                                },
-                                onToggleHud = toggleHud,
-                                showFlipButtons = showHud && !showSettingsBar,
-                                onReachChapterEnd = {
-                                    if (!chapterEndAdvanced) {
-                                        chapterEndAdvanced = true
-                                        payload.onNextChapter?.invoke()
-                                    }
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                        HorizontalPager(
-                            state = pagerState,
-                            beyondViewportPageCount = if (useTwoPageSpread) 2 else MANGA_PREFETCH_AHEAD,
-                            reverseLayout = isRtl,
-                            userScrollEnabled = !isCurrentPageZoomed,
-                            key = { spreadIdx ->
-                                if (spreadIdx in spreads.indices) {
-                                    val first = spreads[spreadIdx].first()
-                                    "spread_${spreadIdx}_${first.index}_${first.url}"
-                                } else {
-                                    "chapter_end_next"
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clipToBounds(),
-                        ) { spreadIdx ->
-                            val rawOffset = (pagerState.currentPage - spreadIdx) + pagerState.currentPageOffsetFraction
-                            val pageTurnModifier = Modifier.bookPageTransition(
-                                pageOffset = rawOffset,
-                                animation = pageAnimation,
-                                isRtl = isRtl,
-                                density = density,
-                                backgroundColor = readerBackground,
-                            )
+                        when {
+                            isRealBookFlipMode -> {
+                                RealBookFlipView(
+                                    spreads = spreads,
+                                    hasNextChapter = hasNextChapter,
+                                    useTwoPageSpread = useTwoPageSpread,
+                                    isRtl = isRtl,
+                                    isDarkTheme = readerTheme == MangaReaderTheme.DARK,
+                                    colorFilter = pageColorFilter,
+                                    globalRetryTick = globalRetryTick,
+                                    backgroundColor = readerBackground,
+                                    controller = bookFlipController,
+                                    zoomController = zoomController,
+                                    onSpreadChanged = { spreadIdx ->
+                                        currentPage = firstPageIndexOfSpread(spreadIdx, useTwoPageSpread, pages.size)
+                                    },
+                                    onToggleHud = toggleHud,
+                                    showFlipButtons = showHud && !showSettingsBar,
+                                    onReachChapterEnd = {
+                                        if (!chapterEndAdvanced) {
+                                            chapterEndAdvanced = true
+                                            payload.onNextChapter?.invoke()
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
 
-                            if (spreadIdx >= spreads.size) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .then(pageTurnModifier),
-                                ) {
-                                    ChapterEndTile(
-                                        onNextChapter = {
-                                            if (!chapterEndAdvanced) {
-                                                chapterEndAdvanced = true
-                                                payload.onNextChapter?.invoke()
+                            isInstantMode -> {
+                                InstantPagedView(
+                                    currentIndex = instantSpreadIndex,
+                                    totalCount = pagerPageCount,
+                                    isRtl = isRtl,
+                                    showNavButtons = showHud && !showSettingsBar,
+                                    backgroundColor = readerBackground,
+                                    zoomController = zoomController,
+                                    onNavigateTo = turnToSpread,
+                                    onToggleHud = toggleHud,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) { spreadIdx ->
+                                    if (spreadIdx >= spreads.size) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.fillMaxSize(),
+                                        ) {
+                                            ChapterEndTile(
+                                                autoAdvanceEnabled = !payload.isLoading && !chapterEndAdvanced,
+                                                autoAdvanceKey = "instant_end_${payload.title}|${payload.chapterTitle}",
+                                                onNextChapter = {
+                                                    if (!chapterEndAdvanced) {
+                                                        chapterEndAdvanced = true
+                                                        payload.onNextChapter?.invoke()
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    } else {
+                                        val spreadPages = spreads[spreadIdx]
+                                        val basePageNum = (if (useTwoPageSpread) spreadIdx * 2 else spreadIdx) + 1
+                                        if (useTwoPageSpread && spreadPages.size == 2) {
+                                            TwoPageSpreadItem(
+                                                firstPage = spreadPages[0],
+                                                secondPage = spreadPages[1],
+                                                firstPageNumber = basePageNum,
+                                                secondPageNumber = basePageNum + 1,
+                                                isRtl = isRtl,
+                                                isDarkTheme = readerTheme == MangaReaderTheme.DARK,
+                                                colorFilter = pageColorFilter,
+                                                globalRetryTick = globalRetryTick,
+                                                onPageError = viewModel::logPageError,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        } else {
+                                            StaticMangaPageItem(
+                                                page = spreadPages[0],
+                                                pageNumber = basePageNum,
+                                                globalRetryTick = globalRetryTick,
+                                                colorFilter = pageColorFilter,
+                                                onPageError = viewModel::logPageError,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            else -> {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    ReaderZoomBox(
+                                        controller = zoomController,
+                                        enableDoubleTap = true,
+                                        showZoomBadge = true,
+                                        onTap = { tapOffset, size ->
+                                            if (zoomController.isZoomed) {
+                                                toggleHud()
+                                            } else {
+                                                val frac = tapOffset.x / size.width.toFloat().coerceAtLeast(1f)
+                                                when {
+                                                    frac < 0.30f -> {
+                                                        val delta = if (isRtl) 1 else -1
+                                                        turnToSpread(pagerState.currentPage + delta)
+                                                    }
+                                                    frac > 0.70f -> {
+                                                        val delta = if (isRtl) -1 else 1
+                                                        turnToSpread(pagerState.currentPage + delta)
+                                                    }
+                                                    else -> toggleHud()
+                                                }
                                             }
                                         },
-                                    )
-                                }
-                            } else {
-                                val spreadPages = spreads[spreadIdx]
-                                val basePageNum = (if (useTwoPageSpread) spreadIdx * 2 else spreadIdx) + 1
-                                val handleTapZone: (Float, Int) -> Unit = { tapX, widthPx ->
-                                    val frac = if (widthPx > 0) tapX / widthPx.toFloat() else 0.5f
-                                    when {
-                                        frac < 0.30f -> {
-                                            val delta = if (isRtl) 1 else -1
-                                            turnToSpread(pagerState.currentPage + delta)
-                                        }
-                                        frac > 0.70f -> {
-                                            val delta = if (isRtl) -1 else 1
-                                            turnToSpread(pagerState.currentPage + delta)
-                                        }
-                                        else -> toggleHud()
-                                    }
-                                }
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) {
+                                        HorizontalPager(
+                                            state = pagerState,
+                                            beyondViewportPageCount = if (useTwoPageSpread) 2 else MANGA_PREFETCH_AHEAD,
+                                            reverseLayout = isRtl,
+                                            userScrollEnabled = !zoomController.isZoomed,
+                                            key = { spreadIdx ->
+                                                if (spreadIdx in spreads.indices) {
+                                                    val first = spreads[spreadIdx].first()
+                                                    "spread_${spreadIdx}_${first.index}_${first.url}"
+                                                } else {
+                                                    "chapter_end_next"
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clipToBounds(),
+                                        ) { spreadIdx ->
+                                            val rawOffset = (pagerState.currentPage - spreadIdx) + pagerState.currentPageOffsetFraction
+                                            val pageTurnModifier = Modifier.bookPageTransition(
+                                                pageOffset = rawOffset,
+                                                animation = pageAnimation,
+                                                isRtl = isRtl,
+                                                density = density,
+                                                backgroundColor = readerBackground,
+                                            )
 
-                                if (useTwoPageSpread && spreadPages.size == 2) {
-                                    TwoPageSpreadItem(
-                                        firstPage = spreadPages[0],
-                                        secondPage = spreadPages[1],
-                                        firstPageNumber = basePageNum,
-                                        secondPageNumber = basePageNum + 1,
-                                        isRtl = isRtl,
-                                        isDarkTheme = readerTheme == MangaReaderTheme.DARK,
-                                        colorFilter = pageColorFilter,
-                                        globalRetryTick = globalRetryTick,
-                                        onTapZone = handleTapZone,
-                                        onPageError = viewModel::logPageError,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .then(pageTurnModifier),
-                                    )
-                                } else {
-                                    ZoomableMangaPageItem(
-                                        page = spreadPages[0],
-                                        pageNumber = basePageNum,
-                                        isActivePage = pagerState.currentPage == spreadIdx,
-                                        globalRetryTick = globalRetryTick,
-                                        colorFilter = pageColorFilter,
-                                        onTapZone = handleTapZone,
-                                        onPageError = viewModel::logPageError,
-                                        onZoomChanged = { zoomed ->
-                                            if (pagerState.currentPage == spreadIdx) {
-                                                isCurrentPageZoomed = zoomed
+                                            if (spreadIdx >= spreads.size) {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .then(pageTurnModifier),
+                                                ) {
+                                                    ChapterEndTile(
+                                                        onNextChapter = {
+                                                            if (!chapterEndAdvanced) {
+                                                                chapterEndAdvanced = true
+                                                                payload.onNextChapter?.invoke()
+                                                            }
+                                                        },
+                                                    )
+                                                }
+                                            } else {
+                                                val spreadPages = spreads[spreadIdx]
+                                                val basePageNum = (if (useTwoPageSpread) spreadIdx * 2 else spreadIdx) + 1
+                                                if (useTwoPageSpread && spreadPages.size == 2) {
+                                                    TwoPageSpreadItem(
+                                                        firstPage = spreadPages[0],
+                                                        secondPage = spreadPages[1],
+                                                        firstPageNumber = basePageNum,
+                                                        secondPageNumber = basePageNum + 1,
+                                                        isRtl = isRtl,
+                                                        isDarkTheme = readerTheme == MangaReaderTheme.DARK,
+                                                        colorFilter = pageColorFilter,
+                                                        globalRetryTick = globalRetryTick,
+                                                        onPageError = viewModel::logPageError,
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .then(pageTurnModifier),
+                                                    )
+                                                } else {
+                                                    StaticMangaPageItem(
+                                                        page = spreadPages[0],
+                                                        pageNumber = basePageNum,
+                                                        globalRetryTick = globalRetryTick,
+                                                        colorFilter = pageColorFilter,
+                                                        onPageError = viewModel::logPageError,
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .then(pageTurnModifier),
+                                                    )
+                                                }
                                             }
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .then(pageTurnModifier),
+                                        }
+                                    }
+
+                                    val canGoLeft = if (isRtl) pagerState.currentPage < pagerPageCount - 1 else pagerState.currentPage > 0
+                                    val canGoRight = if (isRtl) pagerState.currentPage > 0 else pagerState.currentPage < pagerPageCount - 1
+                                    ReaderSideTurnButtons(
+                                        visible = showHud && !showSettingsBar,
+                                        canGoLeft = canGoLeft,
+                                        canGoRight = canGoRight,
+                                        onGoLeft = { turnToSpread(pagerState.currentPage + if (isRtl) 1 else -1) },
+                                        onGoRight = { turnToSpread(pagerState.currentPage + if (isRtl) -1 else 1) },
                                     )
                                 }
                             }
-                        }
                         }
                     }
                 }
@@ -710,16 +812,15 @@ fun MangaReaderScreen(
                         isScrubbing = false
                         currentPage = target
                         scope.launch {
+                            zoomController.reset()
                             if (isVerticalFlow) {
                                 listState.scrollToItem(target)
                             } else {
                                 val targetSpread = spreadIndexForPage(target, spreads, useTwoPageSpread)
-                                if (isRealBookFlipMode) {
-                                    bookFlipController.animateTo(targetSpread)
-                                } else if (pageAnimation == MangaPageAnimation.NONE) {
-                                    pagerState.scrollToPage(targetSpread)
-                                } else {
-                                    pagerState.animateScrollToPage(targetSpread)
+                                when {
+                                    isRealBookFlipMode -> bookFlipController.animateTo(targetSpread)
+                                    isInstantMode -> instantSpreadIndex = targetSpread
+                                    else -> pagerState.animateScrollToPage(targetSpread)
                                 }
                             }
                         }
@@ -742,6 +843,7 @@ fun MangaReaderScreen(
                     spreadMode = spreadMode,
                     readerTheme = readerTheme,
                     pageDim = pageDim,
+                    zoomController = zoomController,
                     onSelectReadingMode = viewModel::setReadingMode,
                     onSelectAnimation = viewModel::setPageAnimation,
                     onSelectSpread = viewModel::setSpreadMode,
@@ -853,11 +955,9 @@ private fun TwoPageSpreadItem(
     isDarkTheme: Boolean,
     colorFilter: ColorFilter?,
     globalRetryTick: Int,
-    onTapZone: (tapX: Float, widthPx: Int) -> Unit,
     onPageError: (Int, String, Throwable?) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
-    var containerSize by remember { mutableStateOf(IntSize.Zero) }
     val leftPage = if (isRtl) secondPage else firstPage
     val rightPage = if (isRtl) firstPage else secondPage
     val leftNum = if (isRtl) secondPageNumber else firstPageNumber
@@ -865,13 +965,7 @@ private fun TwoPageSpreadItem(
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier
-            .onSizeChanged { containerSize = it }
-            .pointerInput(firstPage.url, secondPage.url) {
-                detectTapGestures { offset ->
-                    onTapZone(offset.x, containerSize.width)
-                }
-            },
+        modifier = modifier,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1073,14 +1167,11 @@ private fun VerticalMangaPageItem(
 }
 
 @Composable
-private fun ZoomableMangaPageItem(
+private fun StaticMangaPageItem(
     page: ReadingPage,
     pageNumber: Int,
-    isActivePage: Boolean,
     globalRetryTick: Int,
     colorFilter: ColorFilter?,
-    onTapZone: (tapX: Float, widthPx: Int) -> Unit,
-    onZoomChanged: (Boolean) -> Unit,
     onPageError: (Int, String, Throwable?) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
@@ -1099,18 +1190,6 @@ private fun ZoomableMangaPageItem(
         }
     }
 
-    var scale by remember(page.url) { mutableFloatStateOf(1f) }
-    var offset by remember(page.url) { mutableStateOf(Offset.Zero) }
-    var containerSize by remember { mutableStateOf(IntSize.Zero) }
-
-    LaunchedEffect(isActivePage) {
-        if (!isActivePage && (scale != 1f || offset != Offset.Zero)) {
-            scale = 1f
-            offset = Offset.Zero
-            onZoomChanged(false)
-        }
-    }
-
     val request = remember(page.url, page.headers, globalRetryTick, localRetryTick, context) {
         buildPageImageRequest(
             context = context,
@@ -1122,56 +1201,7 @@ private fun ZoomableMangaPageItem(
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier
-            .onSizeChanged { containerSize = it }
-            .pointerInput(page.url) {
-                detectTapGestures(
-                    onTap = { tapOffset -> onTapZone(tapOffset.x, containerSize.width) },
-                    onDoubleTap = {
-                        if (scale > 1.05f) {
-                            scale = 1f
-                            offset = Offset.Zero
-                            onZoomChanged(false)
-                        } else {
-                            scale = 2.5f
-                            onZoomChanged(true)
-                        }
-                    },
-                )
-            }
-            .pointerInput(page.url) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    do {
-                        val event = awaitPointerEvent()
-                        val pointerCount = event.changes.count { it.pressed }
-                        if (pointerCount >= 2 || scale > 1.01f) {
-                            val zoomChange = event.calculateZoom()
-                            val panChange = event.calculatePan()
-                            val centroidSize = event.calculateCentroidSize(useCurrent = false)
-                            if (pointerCount >= 2 && (abs(1f - zoomChange) > 0.005f || centroidSize > 0f)) {
-                                val nextScale = (scale * zoomChange).coerceIn(1f, 4f)
-                                val nextOffset = if (nextScale <= 1.01f) {
-                                    Offset.Zero
-                                } else {
-                                    clampOffset(offset + panChange, containerSize, nextScale)
-                                }
-                                scale = nextScale
-                                offset = nextOffset
-                                onZoomChanged(nextScale > 1.01f)
-                                event.changes.forEach { change ->
-                                    if (change.positionChanged()) change.consume()
-                                }
-                            } else if (scale > 1.01f && panChange != Offset.Zero) {
-                                offset = clampOffset(offset + panChange, containerSize, scale)
-                                event.changes.forEach { change ->
-                                    if (change.positionChanged()) change.consume()
-                                }
-                            }
-                        }
-                    } while (event.changes.any { it.pressed })
-                }
-            },
+        modifier = modifier,
     ) {
         AsyncImage(
             model = request,
@@ -1194,14 +1224,7 @@ private fun ZoomableMangaPageItem(
                 isLoading = false
                 isError = true
             },
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = offset.x
-                    translationY = offset.y
-                },
+            modifier = Modifier.fillMaxSize(),
         )
 
         if (isLoading || (isError && autoRetryCount < MANGA_PAGE_AUTO_RETRIES)) {
@@ -1217,16 +1240,6 @@ private fun ZoomableMangaPageItem(
             )
         }
     }
-}
-
-private fun clampOffset(offset: Offset, size: IntSize, scale: Float): Offset {
-    if (size.width <= 0 || size.height <= 0 || scale <= 1f) return Offset.Zero
-    val maxX = (size.width * (scale - 1f)) / 2f
-    val maxY = (size.height * (scale - 1f)) / 2f
-    return Offset(
-        x = offset.x.coerceIn(-maxX, maxX),
-        y = offset.y.coerceIn(-maxY, maxY),
-    )
 }
 
 private fun mangaRetryDelayMs(attempt: Int): Long = when (attempt) {
@@ -1520,7 +1533,7 @@ private fun MangaEmptyState(
 }
 
 @Composable
-private fun MangaTopBar(
+internal fun MangaTopBar(
     title: String,
     chapterTitle: String,
     readerTheme: MangaReaderTheme,
@@ -1608,7 +1621,7 @@ private fun MangaTopBar(
 }
 
 @Composable
-private fun MangaBottomBar(
+internal fun MangaBottomBar(
     positionLabel: String,
     percentLabel: String,
     sliderValue: Float,
@@ -1619,6 +1632,7 @@ private fun MangaBottomBar(
     onSliderChangeFinished: () -> Unit,
     onPreviousChapter: () -> Unit,
     onNextChapter: () -> Unit,
+    middleAction: (@Composable () -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -1661,6 +1675,10 @@ private fun MangaBottomBar(
                 Spacer(modifier = Modifier.weight(1f))
             }
 
+            if (middleAction != null) {
+                middleAction()
+            }
+
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     text = positionLabel,
@@ -1694,18 +1712,20 @@ private fun MangaBottomBar(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MangaReaderSettingsBar(
+internal fun MangaReaderSettingsBar(
     readingMode: MangaReadingModePref,
     pageAnimation: MangaPageAnimation,
     spreadMode: MangaSpreadMode,
     readerTheme: MangaReaderTheme,
     pageDim: Float,
+    zoomController: ReaderZoomController,
     onSelectReadingMode: (MangaReadingModePref) -> Unit,
     onSelectAnimation: (MangaPageAnimation) -> Unit,
     onSelectSpread: (MangaSpreadMode) -> Unit,
     onSelectTheme: (MangaReaderTheme) -> Unit,
     onPageDimChange: (Float) -> Unit,
     onClose: () -> Unit,
+    extraContent: (@Composable () -> Unit)? = null,
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1804,6 +1824,15 @@ private fun MangaReaderSettingsBar(
             }
         }
 
+        ReaderSettingRow(label = "Zoom") {
+            ReaderZoomControlsRow(controller = zoomController)
+        }
+
+        if (extraContent != null) {
+            HorizontalDivider(color = ApertureColors.GlassBorderSubtle)
+            extraContent()
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1838,7 +1867,7 @@ private fun MangaReaderSettingsBar(
 }
 
 @Composable
-private fun ReaderSettingRow(
+internal fun ReaderSettingRow(
     label: String,
     content: @Composable () -> Unit,
 ) {
@@ -1860,7 +1889,7 @@ private fun ReaderSettingRow(
 }
 
 @Composable
-private fun ModeChip(
+internal fun ModeChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,

@@ -1,29 +1,16 @@
 package com.aperture.app.ui.screens.reader
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,7 +21,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -169,14 +155,7 @@ fun rememberRealBookFlipController(initialIndex: Int = 0): RealBookFlipControlle
 }
 
 /**
- * Physical BookReader-style page turner:
- *  - In 2-page spread mode: static left/right outer base pages stay rock-solid while a
- *    two-sided leaf pivots smoothly from the center spine (revealing the incoming page
- *    progressively underneath and unfolding the backside onto the opposite half).
- *  - In 1-page mode: the outgoing page hinges cleanly from the spine edge revealing the
- *    incoming page already sitting crisp underneath with dynamic sweeping shadow.
- *  - Supports 1:1 finger dragging with mid-drag reversal, velocity-aware settling,
- *    left/center/right tap zones, and silky button/D-pad flips.
+ * Manga convenience wrapper around the generic [RealBookFlipSurface].
  */
 @Composable
 fun RealBookFlipView(
@@ -194,6 +173,60 @@ fun RealBookFlipView(
     onReachChapterEnd: () -> Unit,
     modifier: Modifier = Modifier,
     showFlipButtons: Boolean = false,
+    zoomController: ReaderZoomController = rememberReaderZoomController(),
+) {
+    RealBookFlipSurface(
+        spreads = spreads,
+        hasNextChapter = hasNextChapter,
+        useTwoPageSpread = useTwoPageSpread,
+        isRtl = isRtl,
+        isDarkTheme = isDarkTheme,
+        backgroundColor = backgroundColor,
+        controller = controller,
+        zoomController = zoomController,
+        onSpreadChanged = onSpreadChanged,
+        onToggleHud = onToggleHud,
+        onReachChapterEnd = onReachChapterEnd,
+        showFlipButtons = showFlipButtons,
+        modifier = modifier,
+    ) { page, isEndTile ->
+        BookLeafSlot(
+            page = page,
+            isEndTile = isEndTile,
+            colorFilter = colorFilter,
+            globalRetryTick = globalRetryTick,
+            backgroundColor = backgroundColor,
+            onNextChapter = onReachChapterEnd,
+        )
+    }
+}
+
+/**
+ * Generic physical BookReader-style page turner shared by BOTH Manga and Novel:
+ *  - In 2-page spread mode: static left/right outer base pages stay rock-solid while a
+ *    two-sided leaf pivots smoothly from the center spine.
+ *  - In 1-page mode: the outgoing page hinges cleanly from the spine edge revealing the
+ *    incoming page already sitting crisp underneath with dynamic sweeping shadow.
+ *  - Supports 1:1 finger dragging with mid-drag reversal, velocity-aware settling,
+ *    left/center/right tap zones, translucent `<`/`>` side buttons, AND full zoom/pan
+ *    (drag-flipping pauses automatically while zoomed so panning feels natural).
+ */
+@Composable
+fun <T> RealBookFlipSurface(
+    spreads: List<List<T>>,
+    hasNextChapter: Boolean,
+    useTwoPageSpread: Boolean,
+    isRtl: Boolean,
+    isDarkTheme: Boolean,
+    backgroundColor: Color,
+    controller: RealBookFlipController,
+    onSpreadChanged: (Int) -> Unit,
+    onToggleHud: () -> Unit,
+    onReachChapterEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+    showFlipButtons: Boolean = false,
+    zoomController: ReaderZoomController = rememberReaderZoomController(),
+    leafContent: @Composable (item: T?, isEndTile: Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -213,6 +246,13 @@ fun RealBookFlipView(
         }
     }
 
+    // Reset zoom cleanly whenever the user lands on a new spread.
+    LaunchedEffect(controller.currentIndex) {
+        if (zoomController.isZoomed) {
+            zoomController.reset()
+        }
+    }
+
     var dragVelocity by remember { mutableStateOf(0f) }
 
     BoxWithConstraints(
@@ -224,21 +264,9 @@ fun RealBookFlipView(
         val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val cameraDist = 26f * density.density
 
-        val gestureModifier = Modifier
+        val dragModifier = Modifier
             .fillMaxSize()
-            .pointerInput(totalCount, isRtl, useTwoPageSpread) {
-                detectTapGestures(
-                    onTap = { offset ->
-                        val frac = offset.x / size.width.toFloat().coerceAtLeast(1f)
-                        when {
-                            frac < 0.30f -> if (isRtl) controller.turnNext() else controller.turnPrevious()
-                            frac > 0.70f -> if (isRtl) controller.turnPrevious() else controller.turnNext()
-                            else -> onToggleHud()
-                        }
-                    },
-                )
-            }
-            .pointerInput(totalCount, isRtl) {
+            .pointerInput(totalCount, isRtl, zoomController) {
                 var activeDragAccum = 0f
                 detectHorizontalDragGestures(
                     onDragStart = {
@@ -246,6 +274,7 @@ fun RealBookFlipView(
                         dragVelocity = 0f
                     },
                     onHorizontalDrag = { change, dragAmount ->
+                        if (zoomController.isZoomed) return@detectHorizontalDragGestures
                         change.consume()
                         activeDragAccum += dragAmount
                         val movingLeft = activeDragAccum < 0f
@@ -266,6 +295,7 @@ fun RealBookFlipView(
                         }
                     },
                     onDragEnd = {
+                        if (zoomController.isZoomed) return@detectHorizontalDragGestures
                         val target = controller.targetIndex ?: return@detectHorizontalDragGestures
                         val progress = controller.flipProgress.value
                         val movingLeft = if (isRtl) !controller.isFlippingForward else controller.isFlippingForward
@@ -310,382 +340,305 @@ fun RealBookFlipView(
                 )
             }
 
-        Box(modifier = gestureModifier) {
-            val fromIdx = controller.currentIndex.coerceIn(0, (totalCount - 1).coerceAtLeast(0))
-            val toIdx = controller.targetIndex
-            val progress = controller.flipProgress.value.coerceIn(0f, 1f)
-
-            if (toIdx == null || progress <= 0.001f) {
-                // At rest: render the crisp current spread (or Chapter End tile)
-                BookSpreadSurface(
-                    spreadIdx = fromIdx,
-                    spreads = spreads,
-                    useTwoPageSpread = useTwoPageSpread,
-                    isRtl = isRtl,
-                    isDarkTheme = isDarkTheme,
-                    colorFilter = colorFilter,
-                    globalRetryTick = globalRetryTick,
-                    backgroundColor = backgroundColor,
-                    onNextChapter = onReachChapterEnd,
-                )
-            } else if (useTwoPageSpread) {
-                // True 2-sided physical leaf flip around the center spine (BookReader style)
-                val flippingLeftward = if (isRtl) !controller.isFlippingForward else controller.isFlippingForward
-                val shadowAlpha = RealBookFlipMath.computeLeafShadowAlpha(progress)
-                val sheenAlpha = RealBookFlipMath.computePaperHighlightAlpha(progress)
-
-                val fromLeftPage = leftPageOf(fromIdx, spreads, isRtl)
-                val fromRightPage = rightPageOf(fromIdx, spreads, isRtl)
-                val toLeftPage = leftPageOf(toIdx, spreads, isRtl)
-                val toRightPage = rightPageOf(toIdx, spreads, isRtl)
-
-                val staticLeftPage = if (flippingLeftward) fromLeftPage else toLeftPage
-                val staticRightPage = if (flippingLeftward) toRightPage else fromRightPage
-                val frontLeafPage = if (flippingLeftward) fromRightPage else fromLeftPage
-                val backLeafPage = if (flippingLeftward) toLeftPage else toRightPage
-
-                // Base layer: static outer halves locked cleanly in place
-                Row(modifier = Modifier.fillMaxSize()) {
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        BookLeafSlot(
-                            page = staticLeftPage,
-                            isEndTile = (if (flippingLeftward) fromIdx else toIdx) >= spreads.size,
-                            colorFilter = colorFilter,
-                            globalRetryTick = globalRetryTick,
-                            backgroundColor = backgroundColor,
-                            onNextChapter = onReachChapterEnd,
-                        )
-                        // Sweeping cast shadow on the left page underneath
-                        val leftShadow = if (flippingLeftward && progress > 0.5f) {
-                            shadowAlpha * (1f - (progress - 0.5f) * 0.6f)
-                        } else if (!flippingLeftward && progress < 0.5f) {
-                            shadowAlpha * 0.85f
-                        } else {
-                            0f
-                        }
-                        if (leftShadow > 0.005f) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(
-                                                Color.Transparent,
-                                                Color.Black.copy(alpha = leftShadow),
-                                            ),
-                                        ),
-                                    ),
-                            )
-                        }
-                    }
-
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        BookLeafSlot(
-                            page = staticRightPage,
-                            isEndTile = (if (flippingLeftward) toIdx else fromIdx) >= spreads.size,
-                            colorFilter = colorFilter,
-                            globalRetryTick = globalRetryTick,
-                            backgroundColor = backgroundColor,
-                            onNextChapter = onReachChapterEnd,
-                        )
-                        // Sweeping cast shadow on the right page underneath
-                        val rightShadow = if (flippingLeftward && progress < 0.5f) {
-                            shadowAlpha * 0.85f
-                        } else if (!flippingLeftward && progress > 0.5f) {
-                            shadowAlpha * (1f - (progress - 0.5f) * 0.6f)
-                        } else {
-                            0f
-                        }
-                        if (rightShadow > 0.005f) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(
-                                                Color.Black.copy(alpha = rightShadow),
-                                                Color.Transparent,
-                                            ),
-                                        ),
-                                    ),
-                            )
-                        }
+        ReaderZoomBox(
+            controller = zoomController,
+            enableDoubleTap = true,
+            showZoomBadge = true,
+            onTap = { tapOffset, size ->
+                if (zoomController.isZoomed) {
+                    onToggleHud()
+                } else {
+                    val frac = tapOffset.x / size.width.toFloat().coerceAtLeast(1f)
+                    when {
+                        frac < 0.30f -> if (isRtl) controller.turnNext() else controller.turnPrevious()
+                        frac > 0.70f -> if (isRtl) controller.turnPrevious() else controller.turnNext()
+                        else -> onToggleHud()
                     }
                 }
+            },
+        ) {
+            Box(modifier = dragModifier) {
+                val fromIdx = controller.currentIndex.coerceIn(0, (totalCount - 1).coerceAtLeast(0))
+                val toIdx = controller.targetIndex
+                val progress = controller.flipProgress.value.coerceIn(0f, 1f)
 
-                // Persistent subtle center spine crease shadow
-                CenterSpineShadow(
-                    isDarkTheme = isDarkTheme,
-                    modifier = Modifier.align(Alignment.Center),
-                )
+                if (toIdx == null || progress <= 0.001f) {
+                    GenericSpreadSurface(
+                        spreadIdx = fromIdx,
+                        spreads = spreads,
+                        useTwoPageSpread = useTwoPageSpread,
+                        isRtl = isRtl,
+                        isDarkTheme = isDarkTheme,
+                        backgroundColor = backgroundColor,
+                        onNextChapter = onReachChapterEnd,
+                        leafContent = leafContent,
+                    )
+                } else if (useTwoPageSpread) {
+                    val flippingLeftward = if (isRtl) !controller.isFlippingForward else controller.isFlippingForward
+                    val shadowAlpha = RealBookFlipMath.computeLeafShadowAlpha(progress)
+                    val sheenAlpha = RealBookFlipMath.computePaperHighlightAlpha(progress)
 
-                // Moving physical two-sided leaf pivoting straight from the center spine
-                if (progress < 0.5f) {
-                    val rotY = RealBookFlipMath.computeFrontHalfRotationY(progress, flippingLeftward)
+                    val fromLeft = leftItemOf(fromIdx, spreads, isRtl)
+                    val fromRight = rightItemOf(fromIdx, spreads, isRtl)
+                    val toLeft = leftItemOf(toIdx, spreads, isRtl)
+                    val toRight = rightItemOf(toIdx, spreads, isRtl)
+
+                    val staticLeft = if (flippingLeftward) fromLeft else toLeft
+                    val staticRight = if (flippingLeftward) toRight else fromRight
+                    val frontLeaf = if (flippingLeftward) fromRight else fromLeft
+                    val backLeaf = if (flippingLeftward) toLeft else toRight
+
+                    // Base layer: static outer halves locked cleanly in place
                     Row(modifier = Modifier.fillMaxSize()) {
-                        if (flippingLeftward) {
-                            Box(modifier = Modifier.weight(1f).fillMaxHeight())
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            leafContent(staticLeft, (if (flippingLeftward) fromIdx else toIdx) >= spreads.size)
+                            val leftShadow = if (flippingLeftward && progress > 0.5f) {
+                                shadowAlpha * (1f - (progress - 0.5f) * 0.6f)
+                            } else if (!flippingLeftward && progress < 0.5f) {
+                                shadowAlpha * 0.85f
+                            } else {
+                                0f
+                            }
+                            if (leftShadow > 0.005f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(Color.Transparent, Color.Black.copy(alpha = leftShadow)),
+                                            ),
+                                        ),
+                                )
+                            }
                         }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .graphicsLayer {
-                                    rotationY = rotY
-                                    cameraDistance = cameraDist
-                                    transformOrigin = TransformOrigin(if (flippingLeftward) 0f else 1f, 0.5f)
-                                }
-                                .background(backgroundColor),
-                        ) {
-                            BookLeafSlot(
-                                page = frontLeafPage,
-                                isEndTile = fromIdx >= spreads.size,
-                                colorFilter = colorFilter,
-                                globalRetryTick = globalRetryTick,
-                                backgroundColor = backgroundColor,
-                                onNextChapter = onReachChapterEnd,
-                            )
-                            // Paper bend shading + specular edge highlight
+
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            leafContent(staticRight, (if (flippingLeftward) toIdx else fromIdx) >= spreads.size)
+                            val rightShadow = if (flippingLeftward && progress < 0.5f) {
+                                shadowAlpha * 0.85f
+                            } else if (!flippingLeftward && progress > 0.5f) {
+                                shadowAlpha * (1f - (progress - 0.5f) * 0.6f)
+                            } else {
+                                0f
+                            }
+                            if (rightShadow > 0.005f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(Color.Black.copy(alpha = rightShadow), Color.Transparent),
+                                            ),
+                                        ),
+                                )
+                            }
+                        }
+                    }
+
+                    CenterSpineShadow(
+                        isDarkTheme = isDarkTheme,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+
+                    // Moving physical two-sided leaf pivoting straight from the center spine
+                    if (progress < 0.5f) {
+                        val rotY = RealBookFlipMath.computeFrontHalfRotationY(progress, flippingLeftward)
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            if (flippingLeftward) {
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight())
+                            }
                             Box(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            if (flippingLeftward) {
-                                                listOf(
-                                                    Color.Black.copy(alpha = shadowAlpha * 0.45f),
-                                                    Color.White.copy(alpha = sheenAlpha),
-                                                    Color.Black.copy(alpha = shadowAlpha * 0.55f),
-                                                )
-                                            } else {
-                                                listOf(
-                                                    Color.Black.copy(alpha = shadowAlpha * 0.55f),
-                                                    Color.White.copy(alpha = sheenAlpha),
-                                                    Color.Black.copy(alpha = shadowAlpha * 0.45f),
-                                                )
-                                            },
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .graphicsLayer {
+                                        rotationY = rotY
+                                        cameraDistance = cameraDist
+                                        transformOrigin = TransformOrigin(if (flippingLeftward) 0f else 1f, 0.5f)
+                                    }
+                                    .background(backgroundColor),
+                            ) {
+                                leafContent(frontLeaf, fromIdx >= spreads.size)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                if (flippingLeftward) {
+                                                    listOf(
+                                                        Color.Black.copy(alpha = shadowAlpha * 0.45f),
+                                                        Color.White.copy(alpha = sheenAlpha),
+                                                        Color.Black.copy(alpha = shadowAlpha * 0.55f),
+                                                    )
+                                                } else {
+                                                    listOf(
+                                                        Color.Black.copy(alpha = shadowAlpha * 0.55f),
+                                                        Color.White.copy(alpha = sheenAlpha),
+                                                        Color.Black.copy(alpha = shadowAlpha * 0.45f),
+                                                    )
+                                                },
+                                            ),
                                         ),
-                                    ),
-                            )
+                                )
+                            }
+                            if (!flippingLeftward) {
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight())
+                            }
                         }
-                        if (!flippingLeftward) {
-                            Box(modifier = Modifier.weight(1f).fillMaxHeight())
+                    } else {
+                        val rotY = RealBookFlipMath.computeBackHalfRotationY(progress, flippingLeftward)
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            if (!flippingLeftward) {
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight())
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .graphicsLayer {
+                                        rotationY = rotY
+                                        cameraDistance = cameraDist
+                                        transformOrigin = TransformOrigin(if (flippingLeftward) 1f else 0f, 0.5f)
+                                    }
+                                    .background(backgroundColor),
+                            ) {
+                                leafContent(backLeaf, toIdx >= spreads.size)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                if (flippingLeftward) {
+                                                    listOf(
+                                                        Color.Black.copy(alpha = shadowAlpha * 0.5f),
+                                                        Color.White.copy(alpha = sheenAlpha),
+                                                        Color.Black.copy(alpha = shadowAlpha * 0.35f),
+                                                    )
+                                                } else {
+                                                    listOf(
+                                                        Color.Black.copy(alpha = shadowAlpha * 0.35f),
+                                                        Color.White.copy(alpha = sheenAlpha),
+                                                        Color.Black.copy(alpha = shadowAlpha * 0.5f),
+                                                    )
+                                                },
+                                            ),
+                                        ),
+                                )
+                            }
+                            if (flippingLeftward) {
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight())
+                            }
                         }
                     }
                 } else {
-                    val rotY = RealBookFlipMath.computeBackHalfRotationY(progress, flippingLeftward)
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        if (!flippingLeftward) {
-                            Box(modifier = Modifier.weight(1f).fillMaxHeight())
-                        }
+                    // Single-page physical leaf flip anchored smoothly at the spine edge
+                    val flippingLeftward = if (isRtl) !controller.isFlippingForward else controller.isFlippingForward
+                    val shadowAlpha = RealBookFlipMath.computeLeafShadowAlpha(progress)
+                    val sheenAlpha = RealBookFlipMath.computePaperHighlightAlpha(progress)
+
+                    val underneathIdx = if (controller.isFlippingForward) toIdx else fromIdx
+                    val turningIdx = if (controller.isFlippingForward) fromIdx else toIdx
+                    val turnT = if (controller.isFlippingForward) progress else (1f - progress)
+                    val hingeLeft = !isRtl
+                    val rotY = if (hingeLeft) -92f * turnT else 92f * turnT
+
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        GenericSpreadSurface(
+                            spreadIdx = underneathIdx,
+                            spreads = spreads,
+                            useTwoPageSpread = false,
+                            isRtl = isRtl,
+                            isDarkTheme = isDarkTheme,
+                            backgroundColor = backgroundColor,
+                            onNextChapter = onReachChapterEnd,
+                            leafContent = leafContent,
+                        )
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .graphicsLayer {
-                                    rotationY = rotY
-                                    cameraDistance = cameraDist
-                                    transformOrigin = TransformOrigin(if (flippingLeftward) 1f else 0f, 0.5f)
-                                }
-                                .background(backgroundColor),
-                        ) {
-                            BookLeafSlot(
-                                page = backLeafPage,
-                                isEndTile = toIdx >= spreads.size,
-                                colorFilter = colorFilter,
-                                globalRetryTick = globalRetryTick,
-                                backgroundColor = backgroundColor,
-                                onNextChapter = onReachChapterEnd,
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            if (flippingLeftward) {
-                                                listOf(
-                                                    Color.Black.copy(alpha = shadowAlpha * 0.5f),
-                                                    Color.White.copy(alpha = sheenAlpha),
-                                                    Color.Black.copy(alpha = shadowAlpha * 0.35f),
-                                                )
-                                            } else {
-                                                listOf(
-                                                    Color.Black.copy(alpha = shadowAlpha * 0.35f),
-                                                    Color.White.copy(alpha = sheenAlpha),
-                                                    Color.Black.copy(alpha = shadowAlpha * 0.5f),
-                                                )
-                                            },
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        if (flippingLeftward) {
+                                            listOf(Color.Black.copy(alpha = shadowAlpha), Color.Transparent)
+                                        } else {
+                                            listOf(Color.Transparent, Color.Black.copy(alpha = shadowAlpha))
+                                        },
+                                    ),
+                                ),
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                rotationY = rotY
+                                cameraDistance = cameraDist
+                                transformOrigin = TransformOrigin(if (hingeLeft) 0f else 1f, 0.5f)
+                                shadowElevation = (sin(turnT * Math.PI).toFloat() * 18f) * density.density
+                            }
+                            .background(backgroundColor),
+                    ) {
+                        GenericSpreadSurface(
+                            spreadIdx = turningIdx,
+                            spreads = spreads,
+                            useTwoPageSpread = false,
+                            isRtl = isRtl,
+                            isDarkTheme = isDarkTheme,
+                            backgroundColor = backgroundColor,
+                            onNextChapter = onReachChapterEnd,
+                            leafContent = leafContent,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            Color.Black.copy(alpha = shadowAlpha * 0.35f),
+                                            Color.White.copy(alpha = sheenAlpha),
+                                            Color.Black.copy(alpha = shadowAlpha * 0.55f),
                                         ),
                                     ),
-                            )
-                        }
-                        if (flippingLeftward) {
-                            Box(modifier = Modifier.weight(1f).fillMaxHeight())
-                        }
+                                ),
+                        )
                     }
                 }
-            } else {
-                // Single-page physical leaf flip anchored smoothly at the spine edge
-                val flippingLeftward = if (isRtl) !controller.isFlippingForward else controller.isFlippingForward
-                val shadowAlpha = RealBookFlipMath.computeLeafShadowAlpha(progress)
-                val sheenAlpha = RealBookFlipMath.computePaperHighlightAlpha(progress)
-
-                val underneathIdx = if (controller.isFlippingForward) toIdx else fromIdx
-                val turningIdx = if (controller.isFlippingForward) fromIdx else toIdx
-                val turnT = if (controller.isFlippingForward) progress else (1f - progress)
-                val hingeLeft = !isRtl
-                val rotY = if (hingeLeft) -92f * turnT else 92f * turnT
-
-                // Incoming page sitting crisp underneath
-                Box(modifier = Modifier.fillMaxSize()) {
-                    BookSpreadSurface(
-                        spreadIdx = underneathIdx,
-                        spreads = spreads,
-                        useTwoPageSpread = false,
-                        isRtl = isRtl,
-                        isDarkTheme = isDarkTheme,
-                        colorFilter = colorFilter,
-                        globalRetryTick = globalRetryTick,
-                        backgroundColor = backgroundColor,
-                        onNextChapter = onReachChapterEnd,
-                    )
-                    // Sweeping cast shadow thrown by the lifting leaf onto the next page
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    if (flippingLeftward) {
-                                        listOf(
-                                            Color.Black.copy(alpha = shadowAlpha),
-                                            Color.Transparent,
-                                        )
-                                    } else {
-                                        listOf(
-                                            Color.Transparent,
-                                            Color.Black.copy(alpha = shadowAlpha),
-                                        )
-                                    },
-                                ),
-                            ),
-                    )
-                }
-
-                // Lifting / turning leaf
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            rotationY = rotY
-                            cameraDistance = cameraDist
-                            transformOrigin = TransformOrigin(if (hingeLeft) 0f else 1f, 0.5f)
-                            shadowElevation = (sin(turnT * Math.PI).toFloat() * 18f) * density.density
-                        }
-                        .background(backgroundColor),
-                ) {
-                    BookSpreadSurface(
-                        spreadIdx = turningIdx,
-                        spreads = spreads,
-                        useTwoPageSpread = false,
-                        isRtl = isRtl,
-                        isDarkTheme = isDarkTheme,
-                        colorFilter = colorFilter,
-                        globalRetryTick = globalRetryTick,
-                        backgroundColor = backgroundColor,
-                        onNextChapter = onReachChapterEnd,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        Color.Black.copy(alpha = shadowAlpha * 0.35f),
-                                        Color.White.copy(alpha = sheenAlpha),
-                                        Color.Black.copy(alpha = shadowAlpha * 0.55f),
-                                    ),
-                                ),
-                            ),
-                    )
-                }
             }
         }
 
-        // Translucent side page-turn buttons (matching the BookReader controls)
         val canGoLeft = if (isRtl) controller.currentIndex < totalCount - 1 else controller.currentIndex > 0
         val canGoRight = if (isRtl) controller.currentIndex > 0 else controller.currentIndex < totalCount - 1
-        AnimatedVisibility(
-            visible = showFlipButtons && canGoLeft,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(160)),
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 14.dp),
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.48f))
-                    .clickable { if (isRtl) controller.turnNext() else controller.turnPrevious() },
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ChevronLeft,
-                    contentDescription = "Previous page",
-                    tint = Color.White,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
-        }
-        AnimatedVisibility(
-            visible = showFlipButtons && canGoRight,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(160)),
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 14.dp),
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.48f))
-                    .clickable { if (isRtl) controller.turnPrevious() else controller.turnNext() },
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = "Next page",
-                    tint = Color.White,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
-        }
+        ReaderSideTurnButtons(
+            visible = showFlipButtons,
+            canGoLeft = canGoLeft,
+            canGoRight = canGoRight,
+            onGoLeft = { if (isRtl) controller.turnNext() else controller.turnPrevious() },
+            onGoRight = { if (isRtl) controller.turnPrevious() else controller.turnNext() },
+        )
     }
 }
 
-private fun leftPageOf(spreadIdx: Int, spreads: List<List<ReadingPage>>, isRtl: Boolean): ReadingPage? {
+private fun <T> leftItemOf(spreadIdx: Int, spreads: List<List<T>>, isRtl: Boolean): T? {
     val pair = spreads.getOrNull(spreadIdx) ?: return null
     return if (isRtl) pair.getOrNull(1) ?: pair.getOrNull(0) else pair.getOrNull(0)
 }
 
-private fun rightPageOf(spreadIdx: Int, spreads: List<List<ReadingPage>>, isRtl: Boolean): ReadingPage? {
+private fun <T> rightItemOf(spreadIdx: Int, spreads: List<List<T>>, isRtl: Boolean): T? {
     val pair = spreads.getOrNull(spreadIdx) ?: return null
     return if (isRtl) pair.getOrNull(0) else pair.getOrNull(1)
 }
 
 @Composable
-private fun BookSpreadSurface(
+private fun <T> GenericSpreadSurface(
     spreadIdx: Int,
-    spreads: List<List<ReadingPage>>,
+    spreads: List<List<T>>,
     useTwoPageSpread: Boolean,
     isRtl: Boolean,
     isDarkTheme: Boolean,
-    colorFilter: ColorFilter?,
-    globalRetryTick: Int,
     backgroundColor: Color,
     onNextChapter: () -> Unit,
+    leafContent: @Composable (item: T?, isEndTile: Boolean) -> Unit,
 ) {
     if (spreadIdx >= spreads.size) {
         Box(
@@ -709,10 +662,10 @@ private fun BookSpreadSurface(
                 val left = if (isRtl) pair[1] else pair[0]
                 val right = if (isRtl) pair[0] else pair[1]
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    BookLeafSlot(left, false, colorFilter, globalRetryTick, backgroundColor, onNextChapter)
+                    leafContent(left, false)
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    BookLeafSlot(right, false, colorFilter, globalRetryTick, backgroundColor, onNextChapter)
+                    leafContent(right, false)
                 }
             }
             CenterSpineShadow(
@@ -721,7 +674,7 @@ private fun BookSpreadSurface(
             )
         }
     } else {
-        BookLeafSlot(pair.first(), false, colorFilter, globalRetryTick, backgroundColor, onNextChapter)
+        leafContent(pair.first(), false)
     }
 }
 
@@ -774,7 +727,7 @@ private fun BookLeafSlot(
 }
 
 @Composable
-private fun CenterSpineShadow(
+internal fun CenterSpineShadow(
     isDarkTheme: Boolean,
     modifier: Modifier = Modifier,
 ) {
