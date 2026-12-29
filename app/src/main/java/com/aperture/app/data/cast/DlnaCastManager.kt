@@ -20,6 +20,8 @@ data class DlnaCastDevice(
     val modelName: String = "",
     val locationUrl: String,
     val controlUrl: String,
+    val connectionManagerControlUrl: String = "",
+    val profile: CastDeviceProfile = CastDeviceAdapter.classifyDevice(name, manufacturer, modelName),
 )
 
 /**
@@ -94,9 +96,43 @@ object DlnaCastManager {
             val xml = rawLanHttpRequest(method = "GET", url = loc, headers = emptyMap(), body = null)
                 .getOrNull()?.body
                 ?: return@mapNotNull null
-            parseDeviceDescriptionXml(locationUrl = loc, xml = xml)
+            val baseDevice = parseDeviceDescriptionXml(locationUrl = loc, xml = xml) ?: return@mapNotNull null
+            val sinkMimes = if (baseDevice.connectionManagerControlUrl.isNotBlank()) {
+                querySinkMimeTypes(baseDevice.connectionManagerControlUrl)
+            } else {
+                emptySet()
+            }
+            baseDevice.copy(
+                profile = CastDeviceAdapter.classifyDevice(
+                    friendlyName = baseDevice.name,
+                    manufacturer = baseDevice.manufacturer,
+                    modelName = baseDevice.modelName,
+                    sinkMimeTypes = sinkMimes,
+                ),
+            )
         }.distinctBy { it.controlUrl.ifBlank { it.id } }
             .sortedBy { it.name.lowercase(Locale.ROOT) }
+    }
+
+    private fun querySinkMimeTypes(connectionManagerUrl: String): Set<String> {
+        val body = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+              <s:Body>
+                <u:GetProtocolInfo xmlns:u="urn:schemas-upnp-org:service:ConnectionManager:1" />
+              </s:Body>
+            </s:Envelope>
+        """.trimIndent()
+        val headers = mapOf(
+            "Content-Type" to "text/xml; charset=\"utf-8\"",
+            "SOAPACTION" to "\"urn:schemas-upnp-org:service:ConnectionManager:1#GetProtocolInfo\"",
+        )
+        val xml = rawLanHttpRequest("POST", connectionManagerUrl, headers, body.toByteArray(Charsets.UTF_8))
+            .getOrNull()
+            ?.takeIf { it.statusCode in 200..299 }
+            ?.body
+            .orEmpty()
+        return if (xml.isNotBlank()) CastDeviceAdapter.parseSinkProtocolInfo(xml) else emptySet()
     }
 
     suspend fun castStream(
@@ -104,8 +140,14 @@ object DlnaCastManager {
         mediaUrl: String,
         title: String,
         mimeType: String,
+        initialPositionMs: Long = 0L,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val metadata = buildDidlMetadata(title = title, mediaUrl = mediaUrl, mimeType = mimeType)
+        val protocolInfo = CastDeviceAdapter.formatProtocolInfo(mimeType, device.profile)
+        val metadata = buildDidlMetadata(
+            title = title,
+            mediaUrl = mediaUrl,
+            protocolInfo = protocolInfo,
+        )
         val setUriBody = wrapSoapEnvelope(
             action = "SetAVTransportURI",
             innerXml = """
@@ -114,14 +156,30 @@ object DlnaCastManager {
                 <CurrentURIMetaData>${escapeXmlForCast(metadata)}</CurrentURIMetaData>
             """.trimIndent(),
         )
-        val setRes = sendSoap(device.controlUrl, "SetAVTransportURI", setUriBody)
+        var setRes = sendSoap(device.controlUrl, "SetAVTransportURI", setUriBody)
+        // Many smart TVs reject strict DIDL metadata; retry cleanly with empty metadata.
+        if (setRes.isFailure && device.profile.kind.fallbackToEmptyMetadata) {
+            val bareSetUriBody = wrapSoapEnvelope(
+                action = "SetAVTransportURI",
+                innerXml = """
+                    <InstanceID>0</InstanceID>
+                    <CurrentURI>${escapeXmlForCast(mediaUrl)}</CurrentURI>
+                    <CurrentURIMetaData></CurrentURIMetaData>
+                """.trimIndent(),
+            )
+            setRes = sendSoap(device.controlUrl, "SetAVTransportURI", bareSetUriBody)
+        }
         if (setRes.isFailure) return@withContext setRes
 
         val playBody = wrapSoapEnvelope(
             action = "Play",
             innerXml = "<InstanceID>0</InstanceID><Speed>1</Speed>",
         )
-        sendSoap(device.controlUrl, "Play", playBody)
+        val playRes = sendSoap(device.controlUrl, "Play", playBody)
+        if (playRes.isSuccess && initialPositionMs > 5_000L) {
+            runCatching { seekTo(device, initialPositionMs) }
+        }
+        playRes
     }
 
     suspend fun pause(device: DlnaCastDevice): Result<Unit> = withContext(Dispatchers.IO) {
@@ -251,20 +309,27 @@ object DlnaCastManager {
         val serviceBlocks = Regex("""<service\b[^>]*>(.*?)</service>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
             .findAll(xml)
         var controlPath: String? = null
+        var connMgrPath: String? = null
         for (match in serviceBlocks) {
             val block = match.groupValues[1]
-            if (block.contains("AVTransport", ignoreCase = true)) {
+            if (block.contains("AVTransport", ignoreCase = true) && controlPath.isNullOrBlank()) {
                 controlPath = extractXmlTag(block, "controlURL")
-                if (!controlPath.isNullOrBlank()) break
+            }
+            if (block.contains("ConnectionManager", ignoreCase = true) && connMgrPath.isNullOrBlank()) {
+                connMgrPath = extractXmlTag(block, "controlURL")
             }
         }
         val rawControl = controlPath?.trim().orEmpty()
         if (rawControl.isEmpty()) return null
+        val urlBase = extractXmlTag(xml, "URLBase")?.takeIf { it.isNotBlank() } ?: locationUrl
         val resolvedControl = runCatching {
-            val urlBase = extractXmlTag(xml, "URLBase")?.takeIf { it.isNotBlank() } ?: locationUrl
             URI(urlBase).resolve(rawControl).toString()
         }.getOrNull() ?: return null
         if (!isAllowedLanHttpUrl(resolvedControl)) return null
+        val resolvedConnMgr = connMgrPath?.trim()?.takeIf { it.isNotEmpty() }?.let { path ->
+            runCatching { URI(urlBase).resolve(path).toString() }.getOrNull()
+                ?.takeIf { isAllowedLanHttpUrl(it) }
+        }.orEmpty()
 
         return DlnaCastDevice(
             id = udn,
@@ -273,6 +338,8 @@ object DlnaCastManager {
             modelName = modelName,
             locationUrl = locationUrl,
             controlUrl = resolvedControl,
+            connectionManagerControlUrl = resolvedConnMgr,
+            profile = CastDeviceAdapter.classifyDevice(friendlyName, manufacturer, modelName),
         )
     }
 
@@ -317,16 +384,16 @@ object DlnaCastManager {
         </s:Envelope>
     """.trimIndent()
 
-    private fun buildDidlMetadata(title: String, mediaUrl: String, mimeType: String): String {
+    private fun buildDidlMetadata(title: String, mediaUrl: String, protocolInfo: String): String {
         val safeTitle = escapeXmlForCast(title.ifBlank { "Aperture Video" })
         val safeUrl = escapeXmlForCast(mediaUrl)
-        val safeMime = escapeXmlForCast(mimeType.ifBlank { "video/mp4" })
+        val safeProtocol = escapeXmlForCast(protocolInfo.ifBlank { "http-get:*:video/mp4:*" })
         return """
             <DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">
               <item id="1" parentID="0" restricted="1">
                 <dc:title>$safeTitle</dc:title>
                 <upnp:class>object.item.videoItem</upnp:class>
-                <res protocolInfo="http-get:*:$safeMime:*">$safeUrl</res>
+                <res protocolInfo="$safeProtocol">$safeUrl</res>
               </item>
             </DIDL-Lite>
         """.trimIndent()

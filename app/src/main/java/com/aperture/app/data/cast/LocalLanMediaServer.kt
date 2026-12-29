@@ -434,25 +434,38 @@ class LocalLanMediaServer(
                 <html lang="en">
                 <head>
                   <meta charset="utf-8" />
-                  <meta name="viewport" content="width=device-width,initial-scale=1" />
+                  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
                   <title>$safeTitle</title>
                   <style>
-                    html,body{margin:0;padding:0;height:100%;background:#090a0e;color:#fff;font-family:system-ui,-apple-system,sans-serif}
-                    .wrap{display:flex;flex-direction:column;height:100%;align-items:center;justify-content:center;gap:14px;padding:16px;box-sizing:border-box}
-                    h1{font-size:18px;font-weight:600;margin:0;text-align:center;max-width:90vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-                    video{width:100%;max-width:1280px;max-height:78vh;background:#000;border-radius:14px;outline:none}
+                    html,body{margin:0;padding:0;height:100%;background:#090a0e;color:#fff;font-family:system-ui,-apple-system,sans-serif;overflow:hidden}
+                    .wrap{display:flex;flex-direction:column;height:100%;align-items:center;justify-content:center;gap:12px;padding:12px;box-sizing:border-box}
+                    h1{font-size:clamp(14px,2.2vw,22px);font-weight:600;margin:0;text-align:center;max-width:92vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+                    .hint{color:#9ca3af;font-size:12px;text-align:center}
+                    video{width:100%;max-width:96vw;max-height:82vh;background:#000;border-radius:12px;outline:none}
+                    @media (min-width:1200px){h1{font-size:24px} video{max-height:86vh;border-radius:16px}}
                   </style>
                 </head>
                 <body>
                   <div class="wrap">
                     <h1>$safeTitle</h1>
                     <video id="v" controls autoplay playsinline src="$mediaUrl"></video>
+                    <div id="hint" class="hint">Space: Play/Pause · ←/→: ±10s · F: Fullscreen · M: Mute</div>
                     $hlsScript
                   </div>
                   <script>
                     const v=document.getElementById('v');
+                    const hint=document.getElementById('hint');
                     const start=${startSec.coerceAtLeast(0L)};
                     if(start>2){v.addEventListener('loadedmetadata',()=>{try{v.currentTime=start;}catch(_){}},{once:true});}
+                    if(window.matchMedia('(pointer:coarse)').matches){hint.style.display='none';}
+                    v.addEventListener('error',()=>{hint.style.display='block';hint.textContent='Format not natively supported by this browser. Try MP4 or an external player.';});
+                    document.addEventListener('keydown',(e)=>{
+                      if(e.code==='Space'){e.preventDefault();v.paused?v.play():v.pause();}
+                      else if(e.code==='ArrowRight'){v.currentTime=Math.min(v.duration||1e9,v.currentTime+10);}
+                      else if(e.code==='ArrowLeft'){v.currentTime=Math.max(0,v.currentTime-10);}
+                      else if(e.key==='f'||e.key==='F'){if(document.fullscreenElement){document.exitFullscreen();}else if(v.requestFullscreen){v.requestFullscreen();}}
+                      else if(e.key==='m'||e.key==='M'){v.muted=!v.muted;}
+                    });
                   </script>
                 </body>
                 </html>

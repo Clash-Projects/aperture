@@ -69,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aperture.app.data.addon.TvTransferSecurity
+import com.aperture.app.data.cast.CastDeviceAdapter
 import com.aperture.app.data.cast.CastServerSession
 import com.aperture.app.data.cast.DlnaCastDevice
 import com.aperture.app.data.cast.DlnaCastManager
@@ -88,6 +89,7 @@ import kotlinx.coroutines.withContext
  */
 class ActiveCastController {
     var activeDevice by mutableStateOf<DlnaCastDevice?>(null)
+    var adaptedReason by mutableStateOf("")
     var isRemotePlaying by mutableStateOf(false)
     var mediaServer by mutableStateOf<LocalLanMediaServer?>(null)
     var webSession by mutableStateOf<CastServerSession?>(null)
@@ -117,6 +119,7 @@ class ActiveCastController {
     suspend fun stopAll() {
         val device = activeDevice
         activeDevice = null
+        adaptedReason = ""
         isRemotePlaying = false
         if (device != null) {
             runCatching { DlnaCastManager.stop(device) }
@@ -129,6 +132,7 @@ class ActiveCastController {
 
     fun releaseImmediate() {
         activeDevice = null
+        adaptedReason = ""
         isRemotePlaying = false
         val srv = mediaServer
         mediaServer = null
@@ -141,6 +145,7 @@ class ActiveCastController {
 fun CastMirrorDialog(
     title: String,
     stream: StreamSource?,
+    allStreams: List<StreamSource> = emptyList(),
     currentPositionMs: Long,
     controller: ActiveCastController,
     onPauseLocalPlayer: () -> Unit,
@@ -243,6 +248,15 @@ fun CastMirrorDialog(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (controller.adaptedReason.isNotBlank()) {
+                                Text(
+                                    text = "${connected.profile.kind.label} • ${controller.adaptedReason}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ApertureColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -405,15 +419,22 @@ fun CastMirrorDialog(
                                         scope.launch {
                                             isConnecting = true
                                             castError = null
-                                            val needsProxy = LocalLanMediaServer.isLocalSource(activeStream.url) ||
-                                                activeStream.headers.isNotEmpty()
+                                            val plan = CastDeviceAdapter.selectBestStreamForDevice(
+                                                currentStream = activeStream,
+                                                allStreams = allStreams,
+                                                profile = device.profile,
+                                            )
                                             val targetUrl: String
                                             val mimeType: String
-                                            if (needsProxy) {
+                                            if (plan.useLocalRelay) {
+                                                // Restart relay if adapting switched to a different stream URL
+                                                if (controller.webSession != null && controller.mediaServer != null) {
+                                                    withContext(Dispatchers.IO) { controller.stopAll() }
+                                                }
                                                 val srvRes = withContext(Dispatchers.IO) {
                                                     controller.ensureServer(
                                                         context = context,
-                                                        stream = activeStream,
+                                                        stream = plan.stream,
                                                         title = title,
                                                         positionMs = currentPositionMs,
                                                     )
@@ -426,8 +447,8 @@ fun CastMirrorDialog(
                                                 targetUrl = sess.mediaUrl
                                                 mimeType = sess.mimeType
                                             } else {
-                                                targetUrl = activeStream.url
-                                                mimeType = LocalLanMediaServer.inferVideoMimeType(activeStream.url)
+                                                targetUrl = plan.stream.url
+                                                mimeType = plan.mimeType
                                             }
 
                                             val castRes = DlnaCastManager.castStream(
@@ -435,14 +456,16 @@ fun CastMirrorDialog(
                                                 mediaUrl = targetUrl,
                                                 title = title,
                                                 mimeType = mimeType,
+                                                initialPositionMs = if (plan.stream.isLive) 0L else currentPositionMs,
                                             )
                                             isConnecting = false
                                             castRes.onSuccess {
                                                 controller.activeDevice = device
+                                                controller.adaptedReason = plan.reason
                                                 controller.isRemotePlaying = true
                                                 trackedPositionMs = currentPositionMs
                                                 onPauseLocalPlayer()
-                                                onStatusToast("Casting to ${device.name}")
+                                                onStatusToast("Casting to ${device.name} (${plan.reason})")
                                             }.onFailure { err ->
                                                 castError = err.message ?: "Failed to start playback on ${device.name}."
                                             }
@@ -472,9 +495,11 @@ fun CastMirrorDialog(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        val sub = listOf(device.manufacturer, device.modelName)
-                                            .filter { it.isNotBlank() }
-                                            .joinToString(" • ")
+                                        val sub = device.profile.summary.ifBlank {
+                                            listOf(device.manufacturer, device.modelName)
+                                                .filter { it.isNotBlank() }
+                                                .joinToString(" • ")
+                                        }
                                         if (sub.isNotBlank()) {
                                             Text(
                                                 text = sub,

@@ -2696,6 +2696,7 @@ fun PlayerScreen(
         CastMirrorDialog(
             title = activePayload.title,
             stream = currentStream,
+            allStreams = activePayload.streams,
             currentPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L),
             controller = castController,
             onPauseLocalPlayer = {
