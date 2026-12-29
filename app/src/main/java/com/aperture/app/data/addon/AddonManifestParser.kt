@@ -321,7 +321,8 @@ object AddonManifestParser {
         val looksLikeMangayomi = !looksLikeLegado && !looksLikeKeiyoushiOrAniyomi && array.any { elem ->
             val obj = elem as? JsonObject ?: return@any false
             obj.containsKey("sourceCodeUrl") && (
-                obj.containsKey("typeCode") ||
+                obj.containsKey("name") ||
+                    obj.containsKey("typeCode") ||
                     obj.containsKey("itemType") ||
                     obj.containsKey("apiUrl") ||
                     obj.containsKey("lang")
@@ -365,9 +366,15 @@ object AddonManifestParser {
 
         val derivedName = sourceUrl.toHttpUrlOrNull()?.let { url ->
             val seg = url.pathSegments.lastOrNull {
-                it.isNotBlank() && !it.equals("plugins.json", true) && !it.equals("providers.json", true) && !it.equals("manifest.json", true)
+                it.isNotBlank() &&
+                    !it.equals("plugins.json", true) &&
+                    !it.equals("providers.json", true) &&
+                    !it.equals("manifest.json", true) &&
+                    !it.equals("repo.json", true) &&
+                    !it.equals("index.json", true) &&
+                    !it.equals("index.min.json", true)
             }
-            seg?.substringBeforeLast('.')?.replace('-', ' ')?.replaceFirstChar { it.uppercase() }
+            seg?.substringBeforeLast('.')?.replace('-', ' ')?.replace('_', ' ')?.replaceFirstChar { it.uppercase() }
                 ?: "${detectedEco.displayName} (${url.host})"
         } ?: "${detectedEco.displayName} Providers (${parsedProviders.size})"
 
@@ -378,9 +385,22 @@ object AddonManifestParser {
 
         val capabilities = buildList {
             if (parsedProviders.any { "novel" in it.types || it.scriptFormat == "lnreader" || it.scriptFormat == "legado" }) add("novel")
-            if (parsedProviders.any { "manga" in it.types }) add("manga")
+            if (parsedProviders.any { "manga" in it.types || "pages" in it.capabilities || it.contentType.equals("manga", true) }) add("manga")
+            if (parsedProviders.any { "pages" in it.capabilities }) add("pages")
+            if (parsedProviders.any { "content" in it.capabilities }) add("content")
             if (parsedProviders.any { t -> t.types.any { it.equals("sports", true) || it.equals("sport", true) || it.equals("live", true) || it.equals("iptv", true) || it.equals("highlights", true) || it.equals("highlight", true) } }) add("sports")
-            if (parsedProviders.any { it.scriptFormat != "lnreader" && it.scriptFormat != "legado" && "novel" !in it.types }) add("stream")
+            if (parsedProviders.any { p ->
+                    val isReadingOnly = p.scriptFormat == "lnreader" ||
+                        p.scriptFormat == "legado" ||
+                        p.contentType.equals("manga", true) ||
+                        p.contentType.equals("novel", true) ||
+                        ("manga" in p.types && p.types.none { it in setOf("movie", "series", "tv", "anime", "video", "sports", "live") }) ||
+                        ("novel" in p.types && p.types.none { it in setOf("movie", "series", "tv", "anime", "video", "sports", "live") })
+                    !isReadingOnly
+                }
+            ) {
+                add("stream")
+            }
             add("providers")
         }.distinct()
 
@@ -699,10 +719,19 @@ object AddonManifestParser {
             explicitCaps.distinct()
         } else {
             buildList {
-                if (AddonCapabilityValidator.isFunctionExported(rawScript, "getPages")) add("pages")
-                if (AddonCapabilityValidator.isFunctionExported(rawScript, "getChapterContent")) add("content")
+                val hasPagesFn = AddonCapabilityValidator.isFunctionExported(rawScript, "getPages") ||
+                    AddonCapabilityValidator.isFunctionExported(rawScript, "getPageList") ||
+                    AddonCapabilityValidator.isFunctionExported(rawScript, "findChapterPages")
+                val hasChaptersFn = AddonCapabilityValidator.isFunctionExported(rawScript, "getChapters") ||
+                    AddonCapabilityValidator.isFunctionExported(rawScript, "findChapters") ||
+                    AddonCapabilityValidator.isFunctionExported(rawScript, "extractChapters")
+                val hasContentFn = AddonCapabilityValidator.isFunctionExported(rawScript, "getChapterContent") ||
+                    AddonCapabilityValidator.isFunctionExported(rawScript, "parseChapter")
+                if (hasPagesFn) add("pages")
+                if (hasChaptersFn) add("chapters")
+                if (hasContentFn) add("content")
                 if (detectedScriptFormat == "lnreader" || "novel" in detectedTypes) add("novel")
-                if ("manga" in detectedTypes) add("manga")
+                if ("manga" in detectedTypes || hasPagesFn) add("manga")
                 if ("sports" in detectedTypes) add("sports")
                 if (detectedScriptFormat != "lnreader" && "pages" !in this && "content" !in this) add("stream")
                 add("providers")
@@ -861,6 +890,13 @@ object AddonManifestParser {
             trimmed.contains("extractEpisodes", ignoreCase = false) ||
             trimmed.contains("extractChapters", ignoreCase = false) ||
             trimmed.contains("findEpisodes", ignoreCase = false) ||
+            trimmed.contains("findChapters", ignoreCase = false) ||
+            trimmed.contains("findChapterPages", ignoreCase = false) ||
+            trimmed.contains("getChapters", ignoreCase = false) ||
+            trimmed.contains("getPages", ignoreCase = false) ||
+            trimmed.contains("getPageList", ignoreCase = false) ||
+            trimmed.contains("getPopular", ignoreCase = false) ||
+            trimmed.contains("getLatestUpdates", ignoreCase = false) ||
             trimmed.contains("popularNovels", ignoreCase = false) ||
             trimmed.contains("parseChapter", ignoreCase = false) ||
             trimmed.contains("module.exports", ignoreCase = false) ||
@@ -969,6 +1005,19 @@ object AddonManifestParser {
                 buildStableId(resolvedCodeUrl.ifBlank { rawBaseUrl }.ifBlank { rawName }, prefix = "mangayomi")
             }
 
+            val entryContentType = when {
+                "novel" in inferredTypes -> "novel"
+                "manga" in inferredTypes -> "manga"
+                else -> ""
+            }
+            val entryCapabilities = when {
+                isJsCode && entryContentType == "manga" -> listOf("manga", "chapters", "pages")
+                isJsCode && entryContentType == "novel" -> listOf("novel", "chapters", "content")
+                entryContentType == "manga" -> listOf("manga")
+                entryContentType == "novel" -> listOf("novel")
+                else -> emptyList()
+            }
+
             AddonProviderEntry(
                 id = stableId,
                 name = rawName.ifBlank { stableId }.take(64),
@@ -982,6 +1031,8 @@ object AddonManifestParser {
                 isEnabled = isEnabled,
                 maintainer = extractMaintainer(obj, finalSourceUrl).ifBlank { defaultMaintainer },
                 isNsfw = isNsfw,
+                contentType = entryContentType,
+                capabilities = entryCapabilities,
             )
         }.distinctBy { it.id }
     }
@@ -1063,6 +1114,11 @@ object AddonManifestParser {
                 }
             }
 
+            val entryContentType = when {
+                "novel" in inferredTypes -> "novel"
+                "manga" in inferredTypes -> "manga"
+                else -> ""
+            }
             AddonProviderEntry(
                 id = pkg.ifBlank { cleanName.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._-]+"), "-") },
                 name = cleanName,
@@ -1075,6 +1131,8 @@ object AddonManifestParser {
                 isEnabled = true,
                 maintainer = defaultMaintainer,
                 isNsfw = nsfwFlag,
+                contentType = entryContentType,
+                capabilities = if (entryContentType.isNotBlank()) listOf(entryContentType) else emptyList(),
             )
         }.distinctBy { it.id }
     }

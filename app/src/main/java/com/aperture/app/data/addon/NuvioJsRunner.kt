@@ -1298,6 +1298,8 @@ class NuvioJsRunner @Inject constructor(
                   const fnHome = __pickFn("getHome");
                   const fnHomePage = __pickFn("getHomePage");
                   const fnPopular = __pickFn("popular");
+                  const fnGetPopular = __pickFn("getPopular");
+                  const fnGetLatest = __pickFn("getLatestUpdates");
                   const fnPopNovels = __pickFn("popularNovels");
                   const fnSearchRes = __pickFn("searchResults");
                   const fnSearch = __pickFn("search");
@@ -1309,6 +1311,23 @@ class NuvioJsRunner @Inject constructor(
                   } else if (fnPopular) {
                     const items = await fnPopular({ page: pg });
                     out = [{ title: "Popular", items: Array.isArray(items) ? items : [] }];
+                  } else if (fnGetPopular || fnGetLatest) {
+                    const sections = [];
+                    if (fnGetPopular) {
+                      try {
+                        const popRes = await fnGetPopular(pg);
+                        const popList = Array.isArray(popRes) ? popRes : (popRes && Array.isArray(popRes.list) ? popRes.list : []);
+                        if (popList.length) sections.push({ title: "Popular", items: popList });
+                      } catch (_) {}
+                    }
+                    if (fnGetLatest) {
+                      try {
+                        const latRes = await fnGetLatest(pg);
+                        const latList = Array.isArray(latRes) ? latRes : (latRes && Array.isArray(latRes.list) ? latRes.list : []);
+                        if (latList.length) sections.push({ title: "Latest Updates", items: latList });
+                      } catch (_) {}
+                    }
+                    out = sections;
                   } else if (fnPopNovels) {
                     const items = await fnPopNovels(pg, { filters: {} });
                     out = [{ title: "Popular Novels", items: Array.isArray(items) ? items : [] }];
@@ -1383,7 +1402,7 @@ class NuvioJsRunner @Inject constructor(
                   }
                   if (fnGetDetail) {
                     let det = await fnGetDetail(targetUrl, { category: cat });
-                    const fnGetChapters = __pickFn("getChapters");
+                    const fnGetChapters = __pickFn("getChapters") || __pickFn("findChapters") || __pickFn("extractChapters");
                     if (det && (!Array.isArray(det.chapters) || det.chapters.length === 0) && (!Array.isArray(det.episodes) || det.episodes.length === 0)) {
                       if (fnGetChapters) {
                         try { det.chapters = await fnGetChapters(targetUrl); } catch (_) {}

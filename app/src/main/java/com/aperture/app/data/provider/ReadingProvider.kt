@@ -74,14 +74,30 @@ class JsReadingBridge @Inject constructor(
         itemUrl: String,
     ): Result<List<ChapterItem>> {
         val args = JSONArray().put(itemUrl).toString()
-        val raw = jsRunner.invokePluginMethod(
-            manifest = manifest,
-            provider = provider,
-            methodName = "getChapters",
-            argsJsonArray = args,
-            timeoutMs = NuvioJsRunner.CATALOG_EXECUTION_TIMEOUT_MS,
-        ).getOrElse { return Result.failure(it) }
-        return parseChapters(raw, json)
+        val methodsToTry = when (provider.scriptFormat.lowercase()) {
+            "seanime" -> listOf("findChapters", "getChapters")
+            else -> listOf("getChapters", "findChapters")
+        }
+        var lastError: Throwable? = null
+        for (method in methodsToTry) {
+            val callRes = jsRunner.invokePluginMethod(
+                manifest = manifest,
+                provider = provider,
+                methodName = method,
+                argsJsonArray = args,
+                timeoutMs = NuvioJsRunner.CATALOG_EXECUTION_TIMEOUT_MS,
+            )
+            if (callRes.isFailure) {
+                val err = callRes.exceptionOrNull()
+                lastError = err
+                if (err?.message?.contains("not found in plugin", ignoreCase = true) == true) {
+                    continue
+                }
+                return Result.failure(err ?: IllegalStateException("Failed to fetch chapters."))
+            }
+            return parseChapters(callRes.getOrThrow(), json)
+        }
+        return Result.failure(lastError ?: IllegalStateException("${provider.name} does not export getChapters."))
     }
 
     suspend fun fetchMangaPages(
@@ -91,15 +107,11 @@ class JsReadingBridge @Inject constructor(
     ): Result<List<ReadingPage>> {
         val args = JSONArray().put(chapterUrl).toString()
         val baseHeaders = resolveManifestImageHeaders(manifest, provider)
-        val hasPagesCap = "pages" in provider.capabilities || "pages" in manifest.capabilities
-        val methodsToTry = if (hasPagesCap) {
-            listOf("getPages")
-        } else {
-            val format = provider.scriptFormat.lowercase()
-            when (format) {
-                "seanime" -> listOf("getPages", "findChapterPages")
-                else -> listOf("getPages", "getPageList")
-            }
+        val format = provider.scriptFormat.lowercase()
+        val methodsToTry = when (format) {
+            "seanime" -> listOf("findChapterPages", "getPages", "getPageList")
+            "mangayomi" -> listOf("getPageList", "getPages", "findChapterPages")
+            else -> listOf("getPages", "getPageList", "findChapterPages")
         }
         var lastError: Throwable? = null
         for (method in methodsToTry) {
@@ -176,8 +188,14 @@ class JsReadingBridge @Inject constructor(
             val err = (root["error"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
             if (err != null) return Result.failure(IllegalStateException(err))
 
+            val dataObj = root["data"] as? JsonObject
             val arr = (root["data"] as? JsonArray)
+                ?: (dataObj?.get("chapters") as? JsonArray)
+                ?: (dataObj?.get("list") as? JsonArray)
+                ?: (dataObj?.get("results") as? JsonArray)
+                ?: (dataObj?.get("items") as? JsonArray)
                 ?: (root["chapters"] as? JsonArray)
+                ?: (root["list"] as? JsonArray)
                 ?: return Result.failure(IllegalStateException("Provider returned no chapters list."))
             if (arr.isEmpty()) {
                 return Result.failure(IllegalStateException("Provider returned zero chapters."))
@@ -191,7 +209,12 @@ class JsReadingBridge @Inject constructor(
                     .orEmpty()
                 if (url.isEmpty()) return@mapIndexedNotNull null
                 val id = (obj["id"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty().ifBlank { url }
-                val number = (obj["number"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty().ifBlank { "${idx + 1}" }
+                val number = ((obj["number"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["chapter"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["chapterNumber"] as? JsonPrimitive)?.contentOrNull)
+                    ?.trim()
+                    .orEmpty()
+                    .ifBlank { "${idx + 1}" }
                 val title = ((obj["title"] as? JsonPrimitive)?.contentOrNull
                     ?: (obj["name"] as? JsonPrimitive)?.contentOrNull)
                     ?.trim()

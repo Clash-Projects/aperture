@@ -299,4 +299,79 @@ class ReadingManifestContractTest {
         assertEquals("novel", contentManifest.resolvedContentType())
         assertTrue(AddonCapabilityValidator.validateInstallForCategory(contentManifest, AddonContentCategory.NOVELS).isSuccess)
     }
+
+    @Test
+    fun `manga extension repos classify as manga without stream capability and parse clean names`() {
+        val jsRepoJson = """
+            [
+              {
+                "name": "Example Manga Source",
+                "id": "example-manga-en",
+                "lang": "en",
+                "version": "1.2.0",
+                "typeCode": 0,
+                "sourceCodeLanguage": 1,
+                "sourceCodeUrl": "https://example.com/extensions/example.js",
+                "baseUrl": "https://reader.example.com"
+              }
+            ]
+        """.trimIndent()
+        val jsRepo = AddonManifestParser.parse(jsRepoJson, "https://example.com/my-manga-repo/index.json", json).getOrThrow()
+        assertEquals("My manga repo", jsRepo.name)
+        assertTrue("manga" in jsRepo.capabilities)
+        assertTrue("pages" in jsRepo.capabilities)
+        assertFalse("stream" in jsRepo.capabilities)
+        assertEquals("manga", jsRepo.providers.single().contentType)
+        assertEquals("js", jsRepo.providers.single().format)
+
+        val apkRepoJson = """
+            [
+              {
+                "name": "Example Reader",
+                "pkg": "eu.example.extension.en.reader",
+                "apk": "example-reader-v1.0.apk",
+                "lang": "en",
+                "version": "1.0.0",
+                "nsfw": 0,
+                "sources": [
+                  { "name": "Example Reader", "lang": "en", "baseUrl": "https://site.example.org" }
+                ]
+              }
+            ]
+        """.trimIndent()
+        val apkRepo = AddonManifestParser.parse(apkRepoJson, "https://example.com/community-manga/index.min.json", json).getOrThrow()
+        assertEquals("Community manga", apkRepo.name)
+        assertTrue("manga" in apkRepo.capabilities)
+        assertFalse("stream" in apkRepo.capabilities)
+        assertEquals("manga", apkRepo.providers.single().contentType)
+        assertEquals("apk", apkRepo.providers.single().format)
+    }
+
+    @Test
+    fun `raw js manga plugins exporting alternate chapter and page methods auto-detect cleanly`() {
+        val script = """
+            // name: Alt Manga Plugin
+            async function search(q) { return []; }
+            async function findChapters(url) { return []; }
+            async function findChapterPages(url) { return []; }
+        """.trimIndent()
+        val manifest = AddonManifestParser.parse(script, "https://example.com/alt-manga.js", json).getOrThrow()
+        assertEquals("manga", manifest.resolvedContentType())
+        assertTrue("pages" in manifest.capabilities)
+        assertTrue("chapters" in manifest.capabilities)
+        assertFalse("stream" in manifest.capabilities)
+
+        val wrappedChapters = """
+            {
+              "data": {
+                "chapters": [
+                  { "id": "c1", "url": "https://example.com/c/1", "name": "One", "chapter": "12" }
+                ]
+              }
+            }
+        """.trimIndent()
+        val parsed = JsReadingBridge.parseChapters(wrappedChapters, json).getOrThrow()
+        assertEquals(1, parsed.size)
+        assertEquals("12", parsed.single().number)
+    }
 }
