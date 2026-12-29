@@ -633,13 +633,15 @@ class PlaybackProviderManager @Inject constructor(
             title.isNotBlank() &&
             stremioCatalogAddons.isNotEmpty()
         ) {
-            stremioHttpClient.resolveImdbIdByTitle(
-                catalogAddons = stremioCatalogAddons,
-                title = title,
-                isSeries = season > 0 && episode > 0,
-                year = releaseYear.take(4).ifBlank { null },
-                allowNsfwContent = true,
-            )
+            withTimeoutOrNull(4_000L) {
+                stremioHttpClient.resolveImdbIdByTitle(
+                    catalogAddons = stremioCatalogAddons,
+                    title = title,
+                    isSeries = season > 0 && episode > 0,
+                    year = releaseYear.take(4).ifBlank { null },
+                    allowNsfwContent = true,
+                )
+            }
         } else {
             null
         }
@@ -721,7 +723,7 @@ class PlaybackProviderManager @Inject constructor(
             }
             if (hasAnyRepo) {
                 launch {
-                    val repoResults = resolveProviderRepoAddons(
+                    resolveProviderRepoAddons(
                         enabledAddons = scopedEnabledAddons.map { it.manifest },
                         subjectId = resolvedImdbPair?.second ?: subjectId,
                         season = season,
@@ -732,8 +734,8 @@ class PlaybackProviderManager @Inject constructor(
                         allowedCategories = allowedCategories,
                         restrictedAddonId = cleanRestrictedAddonId,
                         restrictedProviderId = cleanRestrictedProviderId,
+                        onResult = { res -> send(res) },
                     )
-                    repoResults.forEach { send(it) }
                 }
             }
         }
@@ -871,6 +873,7 @@ class PlaybackProviderManager @Inject constructor(
         allowedCategories: Set<AddonContentCategory>? = null,
         restrictedAddonId: String? = null,
         restrictedProviderId: String? = null,
+        onResult: (suspend (ProviderResolutionResult) -> Unit)? = null,
     ): List<ProviderResolutionResult> = coroutineScope {
         val jsSemaphore = Semaphore(6)
         val tasks = mutableListOf<kotlinx.coroutines.Deferred<ProviderResolutionResult>>()
@@ -940,7 +943,7 @@ class PlaybackProviderManager @Inject constructor(
                                             year = releaseYear,
                                             timeoutMs = perProviderTimeoutMs,
                                         )
-                                    }
+                                    }.also { onResult?.invoke(it) }
                                 }
                             },
                         )
@@ -972,7 +975,7 @@ class PlaybackProviderManager @Inject constructor(
                                         error = "No streams returned by ${entry.name}",
                                         failureReason = ProviderFailureReason.NO_STREAMS,
                                     )
-                                }
+                                }.also { onResult?.invoke(it) }
                             },
                         )
                     }
@@ -1040,7 +1043,7 @@ class PlaybackProviderManager @Inject constructor(
                                             else -> ProviderFailureReason.NO_STREAMS
                                         },
                                     )
-                                }
+                                }.also { onResult?.invoke(it) }
                             },
                         )
                     }
@@ -1060,7 +1063,7 @@ class PlaybackProviderManager @Inject constructor(
                                                 year = releaseYear,
                                                 timeoutMs = perProviderTimeoutMs,
                                             )
-                                        }
+                                        }.also { onResult?.invoke(it) }
                                     }
                                 },
                             )
@@ -1079,16 +1082,16 @@ class PlaybackProviderManager @Inject constructor(
         if (cs3MetadataOnlyNames.isNotEmpty() && resolved.none { it.streams.isNotEmpty() }) {
             val preview = cs3MetadataOnlyNames.take(3).joinToString(", ")
             val extra = if (cs3MetadataOnlyNames.size > 3) " +${cs3MetadataOnlyNames.size - 3} more" else ""
-            resolved.add(
-                ProviderResolutionResult(
-                    providerId = "compiled_ext_meta",
-                    providerName = "Compiled Package • $preview$extra",
-                    streams = emptyList(),
-                    subtitles = emptyList(),
-                    error = "Compiled package metadata loaded ($preview$extra); pair with an HTTP, Stremio, or JS provider to resolve streams.",
-                    failureReason = ProviderFailureReason.UNSUPPORTED_RUNTIME,
-                ),
+            val metaResult = ProviderResolutionResult(
+                providerId = "compiled_ext_meta",
+                providerName = "Compiled Package • $preview$extra",
+                streams = emptyList(),
+                subtitles = emptyList(),
+                error = "Compiled package metadata loaded ($preview$extra); pair with an HTTP, Stremio, or JS provider to resolve streams.",
+                failureReason = ProviderFailureReason.UNSUPPORTED_RUNTIME,
             )
+            onResult?.invoke(metaResult)
+            resolved.add(metaResult)
         }
         resolved
     }

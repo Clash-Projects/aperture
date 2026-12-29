@@ -11,11 +11,17 @@ import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.domain.model.SkipSegment
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -298,44 +304,70 @@ class StremioHttpClient @Inject constructor(
             .filter { it.isNotEmpty() }
             .ifEmpty { listOf("tt") }
 
-        for (addon in catalogAddons) {
-            if (!addon.isEnabled || !addon.manifest.isStremioHttp || addon.manifest.stremioConfigurationRequired) continue
-            val candidateCatalogs = addon.manifest.stremioCatalogs
-                .filter { it.supportsSearch || it.type.equals(preferredType, ignoreCase = true) }
-                .sortedByDescending { it.type.equals(preferredType, ignoreCase = true) }
-                .take(2)
-            for (cat in candidateCatalogs) {
-                val results = fetchCatalog(
-                    manifest = addon.manifest,
-                    catalog = cat,
-                    searchQuery = cleanTitle,
-                    allowNsfwContent = allowNsfwContent,
-                )
-                val best = results
-                    .filter { cand ->
-                        val lowerId = cand.id.lowercase(Locale.ROOT)
-                        normalizedPrefixes.any { lowerId.startsWith(it) }
-                    }
-                    .maxByOrNull { cand ->
-                        var score = 0
-                        if (cand.title.equals(cleanTitle, ignoreCase = true)) score += 100
-                        else if (cand.title.contains(cleanTitle, ignoreCase = true) ||
-                            cleanTitle.contains(cand.title, ignoreCase = true)
-                        ) {
-                            score += 60
-                        }
-                        if (!year.isNullOrBlank() && cand.releaseYear == year) score += 20
-                        score
-                    }
-                if (best != null) {
-                    val resolvedType = best.detailPath.ifBlank {
-                        stremioTypeForCategory(best.category, fallback = preferredType)
-                    }
-                    return resolvedType to best.id
-                }
+        val eligibleTargets = catalogAddons.flatMap { addon ->
+            if (!addon.isEnabled || !addon.manifest.isStremioHttp || addon.manifest.stremioConfigurationRequired) {
+                emptyList()
+            } else {
+                addon.manifest.stremioCatalogs
+                    .filter { it.supportsSearch || it.type.equals(preferredType, ignoreCase = true) }
+                    .sortedByDescending { it.type.equals(preferredType, ignoreCase = true) }
+                    .take(2)
+                    .map { cat -> addon.manifest to cat }
             }
         }
-        return null
+        if (eligibleTargets.isEmpty()) return null
+
+        val resultRef = java.util.concurrent.atomic.AtomicReference<Pair<String, String>?>(null)
+        val done = CompletableDeferred<Unit>()
+        val sem = Semaphore(4)
+        withTimeoutOrNull(4_000L) {
+            coroutineScope {
+                val worker = launch {
+                    val jobs = eligibleTargets.map { (manifest, cat) ->
+                        launch {
+                            sem.withPermit {
+                                if (done.isCompleted) return@withPermit
+                                val results = fetchCatalog(
+                                    manifest = manifest,
+                                    catalog = cat,
+                                    searchQuery = cleanTitle,
+                                    allowNsfwContent = allowNsfwContent,
+                                )
+                                val best = results
+                                    .filter { cand ->
+                                        val lowerId = cand.id.lowercase(Locale.ROOT)
+                                        normalizedPrefixes.any { lowerId.startsWith(it) }
+                                    }
+                                    .maxByOrNull { cand ->
+                                        var score = 0
+                                        if (cand.title.equals(cleanTitle, ignoreCase = true)) score += 100
+                                        else if (cand.title.contains(cleanTitle, ignoreCase = true) ||
+                                            cleanTitle.contains(cand.title, ignoreCase = true)
+                                        ) {
+                                            score += 60
+                                        }
+                                        if (!year.isNullOrBlank() && cand.releaseYear == year) score += 20
+                                        score
+                                    }
+                                if (best != null) {
+                                    val resolvedType = best.detailPath.ifBlank {
+                                        stremioTypeForCategory(best.category, fallback = preferredType)
+                                    }
+                                    if (resultRef.compareAndSet(null, resolvedType to best.id)) {
+                                        done.complete(Unit)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    jobs.joinAll()
+                    done.complete(Unit)
+                }
+                done.await()
+                worker.cancel()
+            }
+        }
+        return resultRef.get()
     }
 
     suspend fun resolveImdbIdByTitle(
