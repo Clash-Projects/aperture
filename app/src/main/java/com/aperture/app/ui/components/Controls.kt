@@ -2,8 +2,10 @@ package com.aperture.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -71,13 +73,38 @@ fun ApertureChip(
     onLongClick: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
 ) {
+    val useGlass = LocalUseGlassUi.current
     val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val cornerPercent by animateIntAsState(
+        targetValue = if (useGlass && pressed) 32 else 50,
+        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+        label = "chip_corner_morph",
+    )
+    val chipShape = if (useGlass) RoundedCornerShape(percent = cornerPercent) else CircleShape
     val container by animateColorAsState(
-        targetValue = if (selected) ApertureColors.AccentWhite else ApertureColors.CharcoalElevated.copy(alpha = 0.72f),
+        targetValue = when {
+            selected -> ApertureColors.AccentWhite
+            useGlass -> Color.White.copy(alpha = 0.045f)
+            else -> ApertureColors.CharcoalElevated.copy(alpha = 0.72f)
+        },
         animationSpec = ApertureMotion.effectsDefault(),
         label = "chip_container",
     )
     val content = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary
+    // Outline carries the idle glass chip; switching border off when selected avoids a double rim/halo.
+    val chipBorderBrush = if (useGlass && !selected) {
+        remember {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.24f),
+                    Color.White.copy(alpha = 0.08f),
+                ),
+            )
+        }
+    } else {
+        null
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -96,9 +123,16 @@ fun ApertureChip(
     ) {
         Row(
             modifier = Modifier
-                .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp, interactionSource = interaction)
-                .clip(CircleShape)
+                .apertureFocusRing(shape = chipShape, borderWidth = 2.dp, interactionSource = interaction)
+                .clip(chipShape)
                 .background(container)
+                .then(
+                    if (chipBorderBrush != null) {
+                        Modifier.border(width = 0.7.dp, brush = chipBorderBrush, shape = chipShape)
+                    } else {
+                        Modifier
+                    },
+                )
                 .padding(horizontal = 16.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -118,30 +152,56 @@ fun PillButton(
     prominent: Boolean = false,
     enabled: Boolean = true,
 ) {
+    val useGlass = LocalUseGlassUi.current
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val cornerPercent by animateIntAsState(
-        targetValue = if (isExpressive && pressed && enabled) 28 else 50,
+        targetValue = if (useGlass && pressed && enabled) 28 else 50,
         animationSpec = ApertureMotion.spatialExpressiveBounce(),
         label = "pill_button_corner",
     )
-    val buttonShape = if (isExpressive) RoundedCornerShape(percent = cornerPercent) else CircleShape
+    val buttonShape = if (useGlass) RoundedCornerShape(percent = cornerPercent) else CircleShape
+    val secondaryGlassBorder = if (useGlass && !prominent) {
+        remember {
+            BorderStroke(
+                width = 0.75.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.30f),
+                        Color.White.copy(alpha = 0.08f),
+                    ),
+                ),
+            )
+        }
+    } else {
+        null
+    }
     Button(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interaction,
         shape = buttonShape,
+        border = secondaryGlassBorder,
+        elevation = ButtonDefaults.buttonElevation(
+            defaultElevation = 0.dp,
+            pressedElevation = 0.dp,
+            focusedElevation = 0.dp,
+            hoveredElevation = 0.dp,
+        ),
         colors = ButtonDefaults.buttonColors(
             containerColor = when {
                 isExpressive && prominent -> ApertureColors.AccentWhite
-                isExpressive -> ApertureColors.SecondaryContainer.copy(alpha = 0.90f)
+                isExpressive -> ApertureColors.SecondaryContainer.copy(alpha = 0.68f)
+                useGlass && prominent -> ApertureColors.AccentWhite
+                useGlass -> Color.White.copy(alpha = 0.08f)
                 prominent -> Color.White
                 else -> Color.White.copy(alpha = 0.18f)
             },
             contentColor = when {
                 isExpressive && prominent -> ApertureColors.OnAccent
                 isExpressive -> ApertureColors.OnSecondaryContainer
+                useGlass && prominent -> ApertureColors.OnAccent
                 prominent -> Color.Black
                 else -> Color.White
             },

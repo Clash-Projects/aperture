@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -260,15 +261,28 @@ private fun HeroText(
 
 @Composable
 fun RoundIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val useGlass = LocalUseGlassUi.current
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val cornerPercent by animateIntAsState(
-        targetValue = if (isExpressive && pressed) 30 else 50,
+        targetValue = if (useGlass && pressed) 30 else 50,
         animationSpec = ApertureMotion.spatialExpressiveBounce(),
         label = "round_icon_corner",
     )
-    val buttonShape = if (isExpressive) RoundedCornerShape(percent = cornerPercent) else CircleShape
+    val buttonShape = if (useGlass) RoundedCornerShape(percent = cornerPercent) else CircleShape
+    val rimBrush = if (useGlass) {
+        remember {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.34f),
+                    Color.White.copy(alpha = 0.08f),
+                ),
+            )
+        }
+    } else {
+        null
+    }
     IconButton(
         onClick = onClick,
         interactionSource = interaction,
@@ -282,10 +296,17 @@ fun RoundIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modif
                 .size(40.dp)
                 .clip(buttonShape)
                 .background(
-                    if (isExpressive) {
-                        ApertureColors.SecondaryContainer.copy(alpha = 0.86f)
+                    when {
+                        isExpressive -> ApertureColors.SecondaryContainer.copy(alpha = 0.64f)
+                        useGlass -> Color(0x700B0C10)
+                        else -> Color.Black.copy(alpha = 0.62f)
+                    },
+                )
+                .then(
+                    if (rimBrush != null) {
+                        Modifier.border(width = 0.75.dp, brush = rimBrush, shape = buttonShape)
                     } else {
-                        Color.Black.copy(alpha = 0.62f)
+                        Modifier
                     },
                 ),
             contentAlignment = Alignment.Center,

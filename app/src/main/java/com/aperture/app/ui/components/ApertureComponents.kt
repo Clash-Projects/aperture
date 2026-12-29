@@ -614,25 +614,25 @@ fun GlassPanel(
     val isExpressive = uiStyle == ApertureUiStyle.EXPRESSIVE
     val isDefaultBg = backgroundColor == Color.Unspecified || backgroundColor == ApertureColors.GlassSurface
     val isDefaultBorder = borderColor == Color.Unspecified || borderColor == ApertureColors.GlassBorder
-    val resolvedShape = if (isExpressive && shape == RoundedCornerShape(20.dp)) {
-        RoundedCornerShape(26.dp)
-    } else {
-        shape
+    val resolvedShape = when {
+        isExpressive && shape == RoundedCornerShape(20.dp) -> RoundedCornerShape(26.dp)
+        useGlass && shape == RoundedCornerShape(20.dp) -> RoundedCornerShape(22.dp)
+        else -> shape
     }
     val resolvedBackground = when {
-        isExpressive && isDefaultBg -> ApertureColors.ExpressiveSurface.copy(alpha = 0.86f)
-        useGlass && isDefaultBg -> Color(0x880E0F14)
+        isExpressive && isDefaultBg -> ApertureColors.ExpressiveSurface.copy(alpha = 0.78f)
+        useGlass && isDefaultBg -> Color(0x660B0C10)
         isDefaultBg -> ApertureColors.GlassSurface
         else -> backgroundColor
     }
     val topBorderAlpha = when {
-        isExpressive && subtleBlur -> 0.44f
-        useGlass -> 0.38f
+        isExpressive && subtleBlur -> 0.36f
+        useGlass -> 0.30f
         else -> 0.16f
     }
     val bottomBorderAlpha = when {
-        isExpressive && subtleBlur -> 0.22f
-        useGlass -> 0.16f
+        isExpressive && subtleBlur -> 0.16f
+        useGlass -> 0.12f
         else -> 0.08f
     }
     val accentBorderBase = if (isExpressive) ApertureColors.AccentWhite else Color.White
@@ -641,7 +641,7 @@ fun GlassPanel(
             Brush.verticalGradient(
                 colors = listOf(
                     accentBorderBase.copy(alpha = topBorderAlpha),
-                    Color.White.copy(alpha = 0.11f),
+                    Color.White.copy(alpha = 0.07f),
                     accentBorderBase.copy(alpha = bottomBorderAlpha),
                 ),
             )
@@ -653,9 +653,9 @@ fun GlassPanel(
         if (useGlass) {
             Brush.verticalGradient(
                 colors = listOf(
-                    accentBorderBase.copy(alpha = if (isExpressive && subtleBlur) 0.13f else 0.11f),
-                    Color.White.copy(alpha = 0.025f),
-                    accentBorderBase.copy(alpha = if (isExpressive) 0.055f else 0.045f),
+                    accentBorderBase.copy(alpha = if (isExpressive && subtleBlur) 0.10f else 0.085f),
+                    Color.White.copy(alpha = 0.015f),
+                    accentBorderBase.copy(alpha = if (isExpressive) 0.04f else 0.03f),
                 ),
             )
         } else {
@@ -665,7 +665,7 @@ fun GlassPanel(
     val resolvedBorderColor = if (isDefaultBorder) ApertureColors.GlassBorder else borderColor
     val borderModifier = if (cachedBorderBrush != null && isDefaultBorder) {
         Modifier.border(
-            width = if (isExpressive) 0.9.dp else 0.8.dp,
+            width = 0.75.dp,
             brush = cachedBorderBrush,
             shape = resolvedShape,
         )

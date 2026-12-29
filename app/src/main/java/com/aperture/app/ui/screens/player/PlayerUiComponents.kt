@@ -109,29 +109,45 @@ val LocalPlayerUiScale = compositionLocalOf { PlayerUiScale.NORMAL }
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(20.dp),
-    backgroundColor: Color = Color(0xBD101114),
+    backgroundColor: Color = Color(0x9A0B0C10),
     content: @Composable () -> Unit,
 ) {
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    val resolvedBg = if (isExpressive && backgroundColor == Color(0xBD101114)) {
-        ApertureColors.DockSurface
+    val resolvedBg = if (isExpressive && backgroundColor == Color(0x9A0B0C10)) {
+        ApertureColors.DockSurface.copy(alpha = 0.78f)
     } else {
         backgroundColor
     }
-    val borderBrush = Brush.verticalGradient(
-        colors = listOf(
-            (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (isExpressive) 0.32f else 0.24f),
-            Color.White.copy(alpha = 0.08f),
+    val rimBase = if (isExpressive) ApertureColors.AccentWhite else Color.White
+    val borderBrush = remember(rimBase, isExpressive) {
+        Brush.verticalGradient(
+            colors = listOf(
+                rimBase.copy(alpha = if (isExpressive) 0.36f else 0.32f),
+                Color.White.copy(alpha = 0.07f),
+                rimBase.copy(alpha = if (isExpressive) 0.16f else 0.12f),
+            ),
         )
-    )
+    }
+    val sheenBrush = remember(rimBase, isExpressive) {
+        Brush.verticalGradient(
+            colors = listOf(
+                rimBase.copy(alpha = if (isExpressive) 0.09f else 0.075f),
+                Color.White.copy(alpha = 0.01f),
+                rimBase.copy(alpha = 0.025f),
+            ),
+        )
+    }
     Surface(
-        modifier = modifier.border(BorderStroke(if (isExpressive) 0.9.dp else 0.75.dp, borderBrush), shape),
+        modifier = modifier.border(BorderStroke(0.75.dp, borderBrush), shape),
         shape = shape,
         color = resolvedBg,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        content = content,
-    )
+    ) {
+        Box(modifier = Modifier.background(sheenBrush), propagateMinConstraints = true) {
+            content()
+        }
+    }
 }
 
 @Composable

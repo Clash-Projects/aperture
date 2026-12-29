@@ -709,13 +709,13 @@ fun ApertureNavHost(
     }
 }
 
-// Blurs on Android 12+; older versions get the nearly solid fallback tint.
+// Pure obsidian frosted glass on Android 12+; older versions get a translucent dark fallback tint.
 private val DockHaze = HazeStyle(
-    backgroundColor = Color(0xFF0D0E12),
-    tints = listOf(HazeTint(Color(0x7A0D0E12))),
-    blurRadius = 28.dp,
+    backgroundColor = Color(0xFF0A0B0E),
+    tints = listOf(HazeTint(Color(0x520A0B0E))),
+    blurRadius = 32.dp,
     noiseFactor = 0f,
-    fallbackTint = HazeTint(Color(0xE60D0E12)),
+    fallbackTint = HazeTint(Color(0xD80A0B0E)),
 )
 
 @Composable
@@ -746,44 +746,44 @@ private fun ApertureGlassNavigationBar(
         Brush.verticalGradient(
             colors = listOf(
                 Color.Transparent,
-                pureBlackColor.copy(alpha = if (useGlassUi) 0.34f else 0.72f),
-                pureBlackColor.copy(alpha = if (useGlassUi) 0.72f else 0.90f),
+                pureBlackColor.copy(alpha = if (useGlassUi) 0.22f else 0.72f),
+                pureBlackColor.copy(alpha = if (useGlassUi) 0.56f else 0.90f),
             ),
         )
     }
     val dockGlassFill = remember(glassHighlight) {
         Brush.verticalGradient(
             colors = listOf(
-                glassHighlight.copy(alpha = 0.14f),
-                Color.White.copy(alpha = 0.03f),
-                glassHighlight.copy(alpha = 0.06f),
+                glassHighlight.copy(alpha = 0.10f),
+                Color.White.copy(alpha = 0.02f),
+                glassHighlight.copy(alpha = 0.045f),
             ),
         )
     }
     val dockGlassBorder = remember(glassHighlight) {
         Brush.verticalGradient(
             colors = listOf(
-                glassHighlight.copy(alpha = 0.44f),
-                Color.White.copy(alpha = 0.10f),
-                glassHighlight.copy(alpha = 0.22f),
+                glassHighlight.copy(alpha = 0.36f),
+                Color.White.copy(alpha = 0.07f),
+                glassHighlight.copy(alpha = 0.15f),
             ),
         )
     }
     val searchSelectedFill = remember(glassHighlight) {
         Brush.verticalGradient(
             colors = listOf(
-                glassHighlight.copy(alpha = 0.28f),
-                glassHighlight.copy(alpha = 0.14f),
-                glassHighlight.copy(alpha = 0.20f),
+                glassHighlight.copy(alpha = 0.24f),
+                glassHighlight.copy(alpha = 0.10f),
+                glassHighlight.copy(alpha = 0.15f),
             ),
         )
     }
     val searchSelectedBorder = remember(glassHighlight) {
         Brush.verticalGradient(
             colors = listOf(
-                glassHighlight.copy(alpha = 0.66f),
-                Color.White.copy(alpha = 0.18f),
-                glassHighlight.copy(alpha = 0.34f),
+                glassHighlight.copy(alpha = 0.52f),
+                Color.White.copy(alpha = 0.14f),
+                glassHighlight.copy(alpha = 0.24f),
             ),
         )
     }
@@ -821,7 +821,7 @@ private fun ApertureGlassNavigationBar(
                     .clip(CircleShape)
                     .hazeEffect(hazeState, DockHaze)
                     .background(dockGlassFill, shape = CircleShape)
-                    .border(width = 1.dp, brush = dockGlassBorder, shape = CircleShape)
+                    .border(width = 0.8.dp, brush = dockGlassBorder, shape = CircleShape)
             } else {
                 Modifier
                     .weight(1f)
@@ -891,7 +891,7 @@ private fun ApertureGlassNavigationBar(
                         },
                     )
                     .border(
-                        width = if (isSearchSelected && useGlassUi) 1.15.dp else if (useGlassUi) 1.dp else 0.75.dp,
+                        width = if (isSearchSelected && useGlassUi) 0.95.dp else if (useGlassUi) 0.8.dp else 0.75.dp,
                         brush = when {
                             useGlassUi && isSearchSelected -> searchSelectedBorder
                             useGlassUi -> dockGlassBorder
@@ -980,9 +980,9 @@ private fun SlidingNavigationBarContent(
         if (useGlassUi) {
             Brush.verticalGradient(
                 colors = listOf(
-                    glassHighlight.copy(alpha = 0.27f),
-                    glassHighlight.copy(alpha = 0.12f),
-                    glassHighlight.copy(alpha = 0.19f),
+                    glassHighlight.copy(alpha = 0.22f),
+                    glassHighlight.copy(alpha = 0.085f),
+                    glassHighlight.copy(alpha = 0.14f),
                 ),
             )
         } else {
@@ -994,7 +994,7 @@ private fun SlidingNavigationBarContent(
     val pillSheenBrush = remember(useGlassUi, glassHighlight) {
         if (useGlassUi) {
             Brush.radialGradient(
-                colors = listOf(glassHighlight.copy(alpha = 0.15f), Color.Transparent),
+                colors = listOf(glassHighlight.copy(alpha = 0.12f), Color.Transparent),
             )
         } else {
             null
@@ -1004,9 +1004,9 @@ private fun SlidingNavigationBarContent(
         if (useGlassUi) {
             Brush.verticalGradient(
                 colors = listOf(
-                    glassHighlight.copy(alpha = 0.62f),
-                    Color.White.copy(alpha = 0.14f),
-                    glassHighlight.copy(alpha = 0.28f),
+                    glassHighlight.copy(alpha = 0.46f),
+                    Color.White.copy(alpha = 0.10f),
+                    glassHighlight.copy(alpha = 0.18f),
                 ),
             )
         } else {
