@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.domain.model.AudioNightMode
 import com.aperture.app.domain.model.DubTrack
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
@@ -123,15 +125,17 @@ data class QualityOption(
     val groupName: String = "",
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AudioTrackSheet(
     tracks: List<AudioTrackOption>,
     dubs: List<DubTrack>,
     activeSubjectId: String,
     isSwitchingDub: Boolean,
+    audioNightMode: AudioNightMode,
     onSelectTrack: (AudioTrackOption) -> Unit,
     onSelectDub: (DubTrack) -> Unit,
+    onSelectAudioNightMode: (AudioNightMode) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
@@ -216,6 +220,44 @@ fun AudioTrackSheet(
                         selected = isSelected,
                         onClick = { if (!isSwitchingDub) onSelectDub(dub) },
                     )
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+            HorizontalDivider(color = ApertureColors.GlassBorderSubtle)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SheetSectionHeader(Icons.Rounded.GraphicEq, "Night Mode")
+                    Text(
+                        text = audioNightMode.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ApertureColors.TextSecondary,
+                    )
+                }
+                Text(
+                    text = audioNightMode.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ApertureColors.TextSecondary,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AudioNightMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = mode == audioNightMode,
+                            onClick = { onSelectAudioNightMode(mode) },
+                            label = { Text(mode.label) },
+                            colors = expressiveChipColors(),
+                            modifier = Modifier
+                                .apertureFocusRing(shape = RoundedCornerShape(8.dp), borderWidth = 2.dp)
+                                .testTag("sheet_night_mode_${mode.key}"),
+                        )
+                    }
                 }
             }
 

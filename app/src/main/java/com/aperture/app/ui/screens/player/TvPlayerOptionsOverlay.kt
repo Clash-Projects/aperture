@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Remove
@@ -68,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aperture.app.domain.model.AudioNightMode
 import com.aperture.app.domain.model.DubTrack
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
@@ -103,8 +105,10 @@ fun TvPlayerOptionsOverlay(
     dubs: List<DubTrack>,
     activeSubjectId: String,
     isSwitchingDub: Boolean,
+    audioNightMode: AudioNightMode,
     onSelectAudioTrack: (AudioTrackOption) -> Unit,
     onSelectDub: (DubTrack) -> Unit,
+    onSelectAudioNightMode: (AudioNightMode) -> Unit,
     // Quality
     qualityOptions: List<QualityOption>,
     selectedQualityId: String,
@@ -245,9 +249,11 @@ fun TvPlayerOptionsOverlay(
                                     dubs = dubs,
                                     activeSubjectId = activeSubjectId,
                                     isSwitchingDub = isSwitchingDub,
+                                    audioNightMode = audioNightMode,
                                     firstFocusRequester = firstItemRequester,
                                     onSelectTrack = onSelectAudioTrack,
                                     onSelectDub = onSelectDub,
+                                    onSelectNightMode = onSelectAudioNightMode,
                                 )
 
                                 TvPlayerOptionTab.QUALITY -> TvQualityPanelContent(
@@ -265,6 +271,7 @@ fun TvPlayerOptionsOverlay(
                                     videoFpsText = videoFpsText,
                                     currentStream = currentStream,
                                     activeAudioLabel = activeAudioLabel,
+                                    audioNightMode = audioNightMode,
                                     bufferedPercent = bufferedPercent,
                                     aspectMode = aspectMode,
                                     playbackSpeed = playbackSpeed,
@@ -426,15 +433,18 @@ private fun TvSubtitlesPanelContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TvAudioPanelContent(
     tracks: List<AudioTrackOption>,
     dubs: List<DubTrack>,
     activeSubjectId: String,
     isSwitchingDub: Boolean,
+    audioNightMode: AudioNightMode,
     firstFocusRequester: FocusRequester,
     onSelectTrack: (AudioTrackOption) -> Unit,
     onSelectDub: (DubTrack) -> Unit,
+    onSelectNightMode: (AudioNightMode) -> Unit,
 ) {
     if (tracks.isNotEmpty()) {
         TvPanelSectionLabel("Stream Audio Tracks")
@@ -481,6 +491,43 @@ private fun TvAudioPanelContent(
                 selected = selected,
                 focusRequester = if (tracks.isEmpty() && idx == 0) firstFocusRequester else null,
                 onClick = { if (!isSwitchingDub) onSelectDub(dub) },
+            )
+        }
+    }
+
+    Spacer(Modifier.height(4.dp))
+    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(16.dp))
+            TvPanelSectionLabel("Night Mode")
+        }
+        Text(
+            text = audioNightMode.label,
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White,
+        )
+    }
+    Text(
+        text = audioNightMode.description,
+        style = MaterialTheme.typography.bodySmall,
+        color = Color.White.copy(alpha = 0.65f),
+    )
+    val shouldFocusNightMode = tracks.isEmpty() && dubs.size <= 1
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        AudioNightMode.entries.forEachIndexed { idx, mode ->
+            TvGlowChip(
+                label = mode.label,
+                selected = mode == audioNightMode,
+                focusRequester = if (shouldFocusNightMode && idx == 0) firstFocusRequester else null,
+                onClick = { onSelectNightMode(mode) },
             )
         }
     }
@@ -550,6 +597,7 @@ private fun TvInfoPanelContent(
     videoFpsText: String,
     currentStream: StreamSource?,
     activeAudioLabel: String,
+    audioNightMode: AudioNightMode,
     bufferedPercent: Int,
     aspectMode: PlayerAspectMode,
     playbackSpeed: Float,
@@ -589,6 +637,7 @@ private fun TvInfoPanelContent(
         if (currentStream.providerName.isNotBlank()) TvInfoRow("Provider", currentStream.providerName)
     }
     if (activeAudioLabel.isNotBlank()) TvInfoRow("Audio", activeAudioLabel)
+    if (audioNightMode != AudioNightMode.OFF) TvInfoRow("Night Mode", audioNightMode.label)
     TvInfoRow("Buffered", "$bufferedPercent%")
     TvInfoRow("Aspect Mode", aspectMode.label)
     if (!isLive) TvInfoRow("Speed", formatSpeedLabel(playbackSpeed))

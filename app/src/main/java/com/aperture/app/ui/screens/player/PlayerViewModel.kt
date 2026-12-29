@@ -854,6 +854,12 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun updateAudioNightMode(modeKey: String) {
+        viewModelScope.launch {
+            preferencesRepository.updateAudioNightMode(modeKey)
+        }
+    }
+
     fun logPlaybackError(message: String, throwable: Throwable? = null) {
         appLogger.e("PlayerScreen", ClearKeyDrmHelper.redactSensitiveInfo(message), throwable)
     }

@@ -111,6 +111,8 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -119,6 +121,7 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.aperture.app.BuildConfig
 import com.aperture.app.R
+import com.aperture.app.domain.model.AudioNightMode
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.domain.model.PlayerUiScale
@@ -243,6 +246,8 @@ fun PlayerScreen(
             } ?: PlayerAspectMode.FIT
         )
     }
+    var audioNightMode by remember { mutableStateOf(AudioNightMode.fromKey(prefs.audioNightMode)) }
+    val audioNightModeRef = remember { java.util.concurrent.atomic.AtomicReference(audioNightMode) }
     var isLandscape by remember { mutableStateOf(true) }
 
     var videoWidth by remember { mutableIntStateOf(0) }
@@ -403,6 +408,12 @@ fun PlayerScreen(
         subtitleFontSizeSp = prefs.subtitleFontSizeSp
     }
 
+    LaunchedEffect(prefs.audioNightMode) {
+        val mode = AudioNightMode.fromKey(prefs.audioNightMode)
+        audioNightMode = mode
+        audioNightModeRef.set(mode)
+    }
+
     LaunchedEffect(prefs.subtitleEnabled, prefs.subtitleLanguage, activePayload.subtitles) {
         if (!hasUserOverriddenSubtitle && selectedEmbeddedSubTrack == null) {
             selectedSidecarSubIndex = PlaybackPreferenceResolver.selectPreferredSubtitleIndex(
@@ -463,7 +474,18 @@ fun PlayerScreen(
         // Prefer extension renderers (Jellyfin FFmpeg audio decoder) so AC3/EAC3/DTS/TrueHD
         // decode cleanly instead of crashing in broken OEM MediaCodecAudioRenderer implementations.
         // Video remains hardware-accelerated because media3-ffmpeg-decoder is audio-only.
-        val renderersFactory = DefaultRenderersFactory(context)
+        val renderersFactory = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setAudioProcessors(arrayOf(NightModeAudioProcessor { audioNightModeRef.get() }))
+                    .build()
+            }
+        }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
         ExoPlayer.Builder(context, renderersFactory)
@@ -2453,6 +2475,7 @@ fun PlayerScreen(
             dubs = activePayload.dubs,
             activeSubjectId = activePayload.subjectId,
             isSwitchingDub = isSwitchingDub,
+            audioNightMode = audioNightMode,
             onSelectAudioTrack = { track ->
                 handleSelectAudioTrack(track)
                 lastTvFocusTab = activeTvOptionTab
@@ -2464,6 +2487,12 @@ fun PlayerScreen(
                     lastTvFocusTab = activeTvOptionTab
                     activeTvOptionTab = null
                 }
+            },
+            onSelectAudioNightMode = { mode ->
+                audioNightMode = mode
+                audioNightModeRef.set(mode)
+                viewModel.updateAudioNightMode(mode.key)
+                toastMessage = "Night Mode: ${mode.label}"
             },
             qualityOptions = qualityOptions,
             selectedQualityId = selectedQualityId,
@@ -2511,8 +2540,15 @@ fun PlayerScreen(
             dubs = activePayload.dubs,
             activeSubjectId = activePayload.subjectId,
             isSwitchingDub = isSwitchingDub,
+            audioNightMode = audioNightMode,
             onSelectTrack = handleSelectAudioTrack,
             onSelectDub = handleSelectDub,
+            onSelectAudioNightMode = { mode ->
+                audioNightMode = mode
+                audioNightModeRef.set(mode)
+                viewModel.updateAudioNightMode(mode.key)
+                toastMessage = "Night Mode: ${mode.label}"
+            },
             onDismiss = { showAudioSheet = false },
         )
     }

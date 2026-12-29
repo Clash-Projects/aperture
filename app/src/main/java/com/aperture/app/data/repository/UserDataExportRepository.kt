@@ -18,6 +18,7 @@ import com.aperture.app.data.preferences.AddonWatchAttribution
 import com.aperture.app.data.preferences.AddonWatchHistoryRepository
 import com.aperture.app.data.preferences.HiddenCategoriesRepository
 import com.aperture.app.data.preferences.UserPreferencesRepository
+import com.aperture.app.domain.model.AudioNightMode
 import com.aperture.app.domain.model.ExpressiveColorTheme
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.UserPreferences
@@ -128,6 +129,7 @@ data class ExportedPreferences(
     val amoledBlackMode: Boolean,
     val preferredQuality: String,
     val preferredAudioLanguage: String,
+    val audioNightMode: String = AudioNightMode.OFF.key,
     val defaultAspectMode: String,
     val playbackSpeed: Float,
     val subtitleEnabled: Boolean,
@@ -454,6 +456,7 @@ class UserDataExportRepository @Inject constructor(
                     amoledBlackMode = preferences.amoledBlackMode,
                     preferredQuality = preferences.preferredQuality,
                     preferredAudioLanguage = preferences.preferredAudioLanguage,
+                    audioNightMode = preferences.audioNightMode,
                     defaultAspectMode = preferences.defaultAspectMode,
                     playbackSpeed = preferences.defaultPlaybackSpeed,
                     subtitleEnabled = preferences.subtitleEnabled,

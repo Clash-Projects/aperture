@@ -312,10 +312,27 @@ enum class PlayerUiScale(
     }
 }
 
+enum class AudioNightMode(
+    val key: String,
+    val label: String,
+    val description: String,
+) {
+    OFF("off", "Off", "Original dynamic range"),
+    LOW("low", "Low", "Gentle leveling for quiet rooms"),
+    MEDIUM("medium", "Medium", "Clearer dialogue, softer explosions"),
+    HIGH("high", "High", "Strong compression for late-night viewing");
+
+    companion object {
+        fun fromKey(key: String?): AudioNightMode =
+            entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) } ?: OFF
+    }
+}
+
 data class UserPreferences(
     val defaultPlaybackSpeed: Float = 1.0f,
     val preferredQuality: String = "1080p",
     val preferredAudioLanguage: String = "en",
+    val audioNightMode: String = AudioNightMode.OFF.key,
     val defaultAspectMode: String = "Fit",
     val seekStepSeconds: Int = 10,
     val autoEnterPip: Boolean = true,

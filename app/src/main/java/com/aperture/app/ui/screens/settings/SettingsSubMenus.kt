@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
@@ -654,6 +655,7 @@ internal fun PlaybackSubMenu(
     var showPlayerTargetDialog by remember { mutableStateOf(false) }
     var showQualityMenu by remember { mutableStateOf(false) }
     var showAudioLanguageMenu by remember { mutableStateOf(false) }
+    var showNightModeMenu by remember { mutableStateOf(false) }
     var showSpeedMenu by remember { mutableStateOf(false) }
     var showAspectMenu by remember { mutableStateOf(false) }
     var showSubtitleLanguageMenu by remember { mutableStateOf(false) }
@@ -706,6 +708,25 @@ internal fun PlaybackSubMenu(
                     viewModel.setPreferredAudioLanguage(code)
                 },
                 modifier = Modifier.testTag("settings_preferred_audio_language"),
+            )
+            SettingsDivider()
+            val currentNightMode = AudioNightMode.fromKey(prefs.audioNightMode)
+            SettingsDropdownRow(
+                icon = Icons.Rounded.GraphicEq,
+                title = "Audio Night Mode",
+                subtitle = currentNightMode.description,
+                value = currentNightMode.label,
+                expanded = showNightModeMenu,
+                onOpen = { showNightModeMenu = true },
+                onDismiss = { showNightModeMenu = false },
+                options = AudioNightMode.entries.map { it.label },
+                onSelect = { label ->
+                    showNightModeMenu = false
+                    val mode = AudioNightMode.entries
+                        .firstOrNull { it.label == label } ?: AudioNightMode.OFF
+                    viewModel.setAudioNightMode(mode.key)
+                },
+                modifier = Modifier.testTag("settings_audio_night_mode"),
             )
             SettingsDivider()
             SettingsDropdownRow(

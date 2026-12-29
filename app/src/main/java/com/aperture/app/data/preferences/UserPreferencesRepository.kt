@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.aperture.app.BuildConfig
 import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.domain.model.AudioNightMode
 import com.aperture.app.domain.model.ExpressiveColorTheme
 import com.aperture.app.domain.model.PlayerTarget
 import com.aperture.app.domain.model.PlayerUiScale
@@ -32,6 +33,7 @@ class UserPreferencesRepository @Inject constructor(
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val PREFERRED_QUALITY = stringPreferencesKey("preferred_quality")
         val PREFERRED_AUDIO_LANGUAGE = stringPreferencesKey("preferred_audio_language")
+        val AUDIO_NIGHT_MODE = stringPreferencesKey("audio_night_mode")
         val DEFAULT_ASPECT_MODE = stringPreferencesKey("default_aspect_mode")
         val SEEK_STEP_SECONDS = intPreferencesKey("seek_step_seconds")
         val AUTO_ENTER_PIP = booleanPreferencesKey("auto_enter_pip")
@@ -70,6 +72,7 @@ class UserPreferencesRepository @Inject constructor(
             defaultPlaybackSpeed = prefs[Keys.PLAYBACK_SPEED] ?: 1.0f,
             preferredQuality = prefs[Keys.PREFERRED_QUALITY] ?: "1080p",
             preferredAudioLanguage = prefs[Keys.PREFERRED_AUDIO_LANGUAGE] ?: "en",
+            audioNightMode = AudioNightMode.fromKey(prefs[Keys.AUDIO_NIGHT_MODE]).key,
             defaultAspectMode = prefs[Keys.DEFAULT_ASPECT_MODE] ?: "Fit",
             seekStepSeconds = prefs[Keys.SEEK_STEP_SECONDS] ?: 10,
             autoEnterPip = prefs[Keys.AUTO_ENTER_PIP] ?: true,
@@ -108,6 +111,10 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun updatePreferredAudioLanguage(language: String) {
         context.dataStore.edit { it[Keys.PREFERRED_AUDIO_LANGUAGE] = language }
+    }
+
+    suspend fun updateAudioNightMode(mode: String) {
+        context.dataStore.edit { it[Keys.AUDIO_NIGHT_MODE] = AudioNightMode.fromKey(mode).key }
     }
 
     suspend fun updateDefaultAspectMode(mode: String) {

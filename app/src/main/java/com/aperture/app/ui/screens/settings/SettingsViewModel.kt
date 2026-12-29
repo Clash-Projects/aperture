@@ -302,6 +302,10 @@ class SettingsViewModel @Inject constructor(
         preferencesRepository.updatePreferredAudioLanguage(language)
     }
 
+    fun setAudioNightMode(mode: String) = viewModelScope.launch {
+        preferencesRepository.updateAudioNightMode(mode)
+    }
+
     fun setDefaultAspectMode(mode: String) = viewModelScope.launch {
         preferencesRepository.updateDefaultAspectMode(mode)
     }
