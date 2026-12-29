@@ -22,6 +22,8 @@ import com.aperture.app.data.logging.AppLogger
 import com.aperture.app.data.logging.DiagnosticsLogFilter
 import com.aperture.app.data.logging.DiagnosticsLogSummary
 import com.aperture.app.data.preferences.HiddenCategoriesRepository
+import com.aperture.app.data.preferences.RememberedReadingChoice
+import com.aperture.app.data.preferences.RememberedReadingStore
 import com.aperture.app.data.preferences.UserPreferencesRepository
 import com.aperture.app.data.provider.PlaybackProviderManager
 import com.aperture.app.data.repository.ApertureUserDataExport
@@ -58,6 +60,7 @@ import kotlinx.coroutines.launch
 class SettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val preferencesRepository: UserPreferencesRepository,
+    private val rememberedReadingStore: RememberedReadingStore,
     private val hiddenCategoriesRepository: HiddenCategoriesRepository,
     private val providerManager: PlaybackProviderManager,
     private val mediaRepository: MediaRepository,
@@ -324,6 +327,18 @@ class SettingsViewModel @Inject constructor(
 
     fun setMangaPageDim(dim: Float) = viewModelScope.launch {
         preferencesRepository.updateMangaPageDim(dim)
+    }
+
+    val savedReadingPreferences: StateFlow<List<Pair<String, RememberedReadingChoice>>> =
+        rememberedReadingStore.savedTitleEntries
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun clearSavedReadingPreference(prefKeyName: String) = viewModelScope.launch {
+        rememberedReadingStore.clearByPrefKey(prefKeyName)
+    }
+
+    fun clearAllSavedReadingPreferences() = viewModelScope.launch {
+        rememberedReadingStore.clearAll()
     }
 
     fun setMangaPreferredLanguage(languageCode: String) = viewModelScope.launch {

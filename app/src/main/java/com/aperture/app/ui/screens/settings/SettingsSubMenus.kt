@@ -103,6 +103,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.BuildConfig
 import com.aperture.app.R
 import com.aperture.app.data.logging.DiagnosticsLogSummary
@@ -1432,6 +1433,61 @@ internal fun MangaReaderSubMenu(
                 },
                 modifier = Modifier.testTag("settings_manga_preferred_language"),
             )
+        }
+
+        val savedReadingPrefs by viewModel.savedReadingPreferences.collectAsStateWithLifecycle()
+        if (savedReadingPrefs.isNotEmpty()) {
+            SettingsSection(title = "Saved Manga & Novel Preferences") {
+                savedReadingPrefs.forEachIndexed { idx, (prefKeyName, choice) ->
+                    if (idx > 0) SettingsDivider()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = choice.titleLabel.ifBlank { if (choice.isNovel) "Saved Novel" else "Saved Manga" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = ApertureColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = choice.summaryLabel().ifBlank { "Saved preference" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ApertureColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        TextButton(
+                            onClick = { viewModel.clearSavedReadingPreference(prefKeyName) },
+                        ) {
+                            Text("Clear", color = ApertureColors.TextSecondary)
+                        }
+                    }
+                }
+                if (savedReadingPrefs.size > 1) {
+                    SettingsDivider()
+                    Row(
+                        horizontalArrangement = Arrangement.End,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        TextButton(onClick = { viewModel.clearAllSavedReadingPreferences() }) {
+                            Text("Clear all saved", color = ApertureColors.TextSecondary)
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -46,6 +46,10 @@ import com.aperture.app.data.preferences.AddonWatchAttribution
 import com.aperture.app.data.preferences.AddonWatchHistoryRepository
 import com.aperture.app.data.preferences.DefaultPlaybackAddonStore
 import com.aperture.app.data.preferences.PlaybackDefaultCategory
+import com.aperture.app.data.preferences.RememberedReadingChoice
+import com.aperture.app.data.preferences.RememberedReadingMatcher
+import com.aperture.app.data.preferences.RememberedReadingScope
+import com.aperture.app.data.preferences.RememberedReadingStore
 import com.aperture.app.data.preferences.RememberedStreamMatcher
 import com.aperture.app.data.preferences.RememberedStreamScope
 import com.aperture.app.data.preferences.RememberedStreamStore
@@ -218,6 +222,21 @@ data class AddonBrowserUiState(
     val streamPickerSavedLabel: String = "",
     val streamPickerSavedScope: RememberedStreamScope? = null,
 
+    // Manga & novel sources + language picker sheet with per-title & global saving
+    val showReadingPickerSheet: Boolean = false,
+    val isReadingPickerLoading: Boolean = false,
+    val readingPickerItem: MediaItem? = null,
+    val readingPickerChapter: Int = 1,
+    val readingPickerIsNovel: Boolean = false,
+    val readingPickerSources: List<MangaSourceOption> = emptyList(),
+    val readingPickerError: String? = null,
+    val readingPickerInitialLanguage: String = "all",
+    val readingPickerHasRemembered: Boolean = false,
+    val readingPickerSavedLabel: String = "",
+    val readingPickerSavedScope: RememberedReadingScope? = null,
+    val readingPickerSavedSourceKey: String = "",
+    val readingPickerSavedLanguage: String = "",
+
     // Unified native ExoPlayer (PlayerScreen) launch state
     val isResolvingPlayback: Boolean = false,
     val resolvingEpisode: Int = 0,
@@ -286,6 +305,7 @@ class AddonBrowserViewModel @Inject constructor(
     private val addonWatchHistoryRepository: AddonWatchHistoryRepository,
     private val defaultPlaybackAddonStore: DefaultPlaybackAddonStore,
     private val rememberedStreamStore: RememberedStreamStore,
+    private val rememberedReadingStore: RememberedReadingStore,
     private val providerManager: PlaybackProviderManager,
     private val mediaDownloadManager: MediaDownloadManager,
     private val nuvioJsRunner: NuvioJsRunner,
@@ -3105,25 +3125,45 @@ class AddonBrowserViewModel @Inject constructor(
                     )
                 }
 
-                if (isManga && manifest == null) {
+                if ((isManga || isNovel) && manifest == null) {
+                    val targetContentType = if (isNovel) "novel" else "manga"
                     val titlesToTry = listOfNotNull(
                         resolvedMeta?.title,
                         item.title,
                         resolvedMeta?.romajiTitle,
                     ).map { it.trim() }.filter { it.isNotBlank() }.distinctBy { normalizeTitle(it) }
                     val bridgeRes = resolveReadingDetailFromInstalledAddons(
-                        targetContentType = "manga",
+                        targetContentType = targetContentType,
                         titlesToTry = titlesToTry,
                         fallbackTitle = enrichedItem.title,
                     )
                     if (_uiState.value.selectedItem?.id == item.id) {
                         val bridgedDetail = bridgeRes.detail
-                        if (bridgeRes.manifest != null && bridgeRes.provider != null && bridgedDetail != null && bridgedDetail.episodes.isNotEmpty()) {
-                            matchedReadingManifest = bridgeRes.manifest
-                            matchedReadingProvider = bridgeRes.provider
-                            val availableLangs = extractChapterLanguages(bridgedDetail.episodes)
-                            val initialLang = pickInitialChapterLanguage(availableLangs, preferredMangaLang)
-                            val filteredEps = filterChapterEpisodes(bridgedDetail.episodes, initialLang)
+                        if (bridgeRes.allSources.isNotEmpty() && bridgedDetail != null && bridgedDetail.episodes.isNotEmpty()) {
+                            val saved = rememberedReadingStore.getEffective(item.id, isNovel = isNovel)
+                            val matchedSaved = saved?.let { res ->
+                                RememberedReadingMatcher.findBestMatch(
+                                    choice = res.choice,
+                                    sources = bridgeRes.allSources.map {
+                                        RememberedReadingMatcher.SourceCandidate(
+                                            key = it.key,
+                                            providerId = it.provider.id,
+                                            providerName = it.provider.name,
+                                            availableLanguages = extractChapterLanguages(it.detail.episodes),
+                                        )
+                                    },
+                                    strictLanguage = res.scope != RememberedReadingScope.TITLE,
+                                )
+                            }
+                            val activeOption = bridgeRes.allSources.firstOrNull { it.key == matchedSaved?.sourceKey }
+                                ?: bridgeRes.allSources.first()
+                            matchedReadingManifest = activeOption.manifest
+                            matchedReadingProvider = activeOption.provider
+                            val activeDetail = activeOption.detail
+                            val availableLangs = extractChapterLanguages(activeDetail.episodes)
+                            val initialLang = matchedSaved?.language?.takeIf { it == "all" || it in availableLangs }
+                                ?: pickInitialChapterLanguage(availableLangs, preferredMangaLang)
+                            val filteredEps = filterChapterEpisodes(activeDetail.episodes, initialLang)
                             val chMap = filteredEps.associate { ep ->
                                 ep.number to EpisodeMetadata(
                                     seasonNumber = 1,
@@ -3132,12 +3172,11 @@ class AddonBrowserViewModel @Inject constructor(
                                     thumbnailUrl = ep.thumbnailUrl,
                                 )
                             }
-                            val activeKey = "${bridgeRes.manifest.id}:${bridgeRes.provider.id}"
                             _uiState.update { state ->
                                 state.copy(
-                                    jsDetail = bridgedDetail,
+                                    jsDetail = activeDetail,
                                     availableMangaSources = bridgeRes.allSources,
-                                    selectedMangaSourceKey = activeKey,
+                                    selectedMangaSourceKey = activeOption.key,
                                     availableChapterLanguages = availableLangs,
                                     selectedChapterLanguage = initialLang,
                                     seasons = listOf(SeasonInfo(1, filteredEps.size.coerceAtLeast(1), emptyList())),
@@ -5803,7 +5842,7 @@ class AddonBrowserViewModel @Inject constructor(
     }
 
     fun selectChapterLanguage(langCode: String) {
-        val clean = langCode.trim().lowercase().ifBlank { "all" }
+        val clean = RememberedReadingMatcher.normalizeLanguage(langCode)
         val snap = _uiState.value
         val detail = snap.jsDetail ?: return
         val filteredEps = filterChapterEpisodes(detail.episodes, clean)
@@ -5815,9 +5854,6 @@ class AddonBrowserViewModel @Inject constructor(
                 thumbnailUrl = ep.thumbnailUrl,
             )
         }
-        viewModelScope.launch {
-            preferencesRepository.updateMangaPreferredLanguage(clean)
-        }
         _uiState.update { state ->
             state.copy(
                 selectedChapterLanguage = clean,
@@ -5826,6 +5862,247 @@ class AddonBrowserViewModel @Inject constructor(
                 episodeMetadataBySeason = mapOf(1 to chMap),
                 episodeMetadataByEp = chMap,
             )
+        }
+    }
+
+    fun dismissReadingPicker() {
+        _uiState.update {
+            it.copy(
+                showReadingPickerSheet = false,
+                isReadingPickerLoading = false,
+                readingPickerError = null,
+            )
+        }
+    }
+
+    fun forgetRememberedReading(item: MediaItem) {
+        val isNovel = item.category == MediaCategory.NOVEL
+        viewModelScope.launch {
+            rememberedReadingStore.clearEffective(item.id, isNovel = isNovel)
+            val remaining = rememberedReadingStore.getEffective(item.id, isNovel = isNovel)
+            _uiState.update {
+                it.copy(
+                    readingPickerHasRemembered = remaining != null,
+                    readingPickerSavedLabel = remaining?.choice?.summaryLabel().orEmpty(),
+                    readingPickerSavedScope = remaining?.scope,
+                    readingPickerSavedSourceKey = remaining?.choice?.sourceKey.orEmpty(),
+                    readingPickerSavedLanguage = remaining?.choice?.language.orEmpty(),
+                )
+            }
+        }
+    }
+
+    private fun applyReadingSourceAndLanguage(
+        option: MangaSourceOption,
+        languageCode: String,
+    ) {
+        matchedReadingManifest = option.manifest
+        matchedReadingProvider = option.provider
+        val availableLangs = extractChapterLanguages(option.detail.episodes)
+        val cleanLang = RememberedReadingMatcher.normalizeLanguage(languageCode)
+        val effectiveLang = if (cleanLang == "all" || cleanLang in availableLangs) cleanLang else "all"
+        val filteredEps = filterChapterEpisodes(option.detail.episodes, effectiveLang)
+        val chMap = filteredEps.associate { ep ->
+            ep.number to EpisodeMetadata(
+                seasonNumber = 1,
+                episodeNumber = ep.number,
+                title = ep.title,
+                thumbnailUrl = ep.thumbnailUrl,
+            )
+        }
+        _uiState.update { state ->
+            state.copy(
+                jsDetail = option.detail,
+                selectedMangaSourceKey = option.key,
+                availableChapterLanguages = availableLangs,
+                selectedChapterLanguage = effectiveLang,
+                seasons = listOf(SeasonInfo(1, filteredEps.size.coerceAtLeast(1), emptyList())),
+                selectedSeason = 1,
+                episodeMetadataBySeason = mapOf(1 to chMap),
+                episodeMetadataByEp = chMap,
+                matchStatus = AddonMatchStatus.MATCHED,
+                playbackError = null,
+            )
+        }
+    }
+
+    /**
+     * Opens the Manga/Novel addon & language picker sheet (same UX as Movies/Series).
+     * - When [forcePicker] is false and the user has a saved preference for this title (or global),
+     *   auto-selects that matching source & language and jumps straight into the chapter.
+     * - Otherwise (including first Read from AniList, or tapping Sources), shows every matching
+     *   addon source and language so the user can choose and optionally save for the whole title.
+     */
+    fun openReadingPickerForRead(
+        item: MediaItem,
+        chapterNumber: Int,
+        forcePicker: Boolean,
+        onLaunchMangaReader: (MangaReaderPayload) -> Unit,
+        onLaunchNovelReader: (NovelReaderPayload) -> Unit,
+    ) {
+        val snap = _uiState.value
+        val isNovel = item.category == MediaCategory.NOVEL
+        val targetType = if (isNovel) "novel" else "manga"
+        val initialSources = snap.availableMangaSources
+
+        viewModelScope.launch {
+            val saved = rememberedReadingStore.getEffective(item.id, isNovel = isNovel)
+            val savedLabel = saved?.choice?.summaryLabel().orEmpty()
+            val savedScope = saved?.scope
+            val savedKey = saved?.choice?.sourceKey.orEmpty()
+            val savedLang = saved?.choice?.language.orEmpty()
+
+            // Try fast auto-launch when not forcing the picker and a saved preference exists.
+            if (!forcePicker && saved != null && initialSources.isNotEmpty()) {
+                val match = RememberedReadingMatcher.findBestMatch(
+                    choice = saved.choice,
+                    sources = initialSources.map {
+                        RememberedReadingMatcher.SourceCandidate(
+                            key = it.key,
+                            providerId = it.provider.id,
+                            providerName = it.provider.name,
+                            availableLanguages = extractChapterLanguages(it.detail.episodes),
+                        )
+                    },
+                    strictLanguage = saved.scope != RememberedReadingScope.TITLE,
+                )
+                val option = initialSources.firstOrNull { it.key == match?.sourceKey }
+                if (option != null && match != null) {
+                    applyReadingSourceAndLanguage(option, match.language)
+                    openChapterInReader(item, chapterNumber, onLaunchMangaReader, onLaunchNovelReader)
+                    return@launch
+                }
+            }
+
+            // Open the picker sheet immediately with any already-resolved sources while scanning all addons.
+            _uiState.update {
+                it.copy(
+                    showReadingPickerSheet = true,
+                    isReadingPickerLoading = true,
+                    readingPickerItem = item,
+                    readingPickerChapter = chapterNumber,
+                    readingPickerIsNovel = isNovel,
+                    readingPickerSources = initialSources,
+                    readingPickerError = null,
+                    readingPickerInitialLanguage = saved?.choice?.language?.takeIf { l -> l.isNotBlank() }
+                        ?: snap.selectedChapterLanguage.takeIf { l -> l != "all" }
+                        ?: preferredMangaLang,
+                    readingPickerHasRemembered = saved != null,
+                    readingPickerSavedLabel = savedLabel,
+                    readingPickerSavedScope = savedScope,
+                    readingPickerSavedSourceKey = savedKey,
+                    readingPickerSavedLanguage = savedLang,
+                )
+            }
+
+            val titlesToTry = listOfNotNull(
+                snap.selectedAniListMeta?.title,
+                snap.jsDetail?.title,
+                item.title,
+                snap.selectedAniListMeta?.romajiTitle,
+            ).map { it.trim() }.filter { it.isNotBlank() }.distinctBy { normalizeTitle(it) }
+
+            val bridged = resolveReadingDetailFromInstalledAddons(
+                targetContentType = targetType,
+                titlesToTry = titlesToTry,
+                fallbackTitle = snap.selectedAniListMeta?.title?.ifBlank { item.title } ?: item.title,
+            )
+
+            // Merge any direct single-addon source so it is never lost when scanning all enabled addons.
+            val mergedSources = (initialSources + bridged.allSources)
+                .distinctBy { it.key }
+                .sortedByDescending { it.detail.episodes.size }
+
+            // If a saved preference exists and wasn't matched earlier, try auto-launch now that all addons responded.
+            if (!forcePicker && saved != null && mergedSources.isNotEmpty()) {
+                val match = RememberedReadingMatcher.findBestMatch(
+                    choice = saved.choice,
+                    sources = mergedSources.map {
+                        RememberedReadingMatcher.SourceCandidate(
+                            key = it.key,
+                            providerId = it.provider.id,
+                            providerName = it.provider.name,
+                            availableLanguages = extractChapterLanguages(it.detail.episodes),
+                        )
+                    },
+                    strictLanguage = saved.scope != RememberedReadingScope.TITLE,
+                )
+                val option = mergedSources.firstOrNull { it.key == match?.sourceKey }
+                if (option != null && match != null) {
+                    applyReadingSourceAndLanguage(option, match.language)
+                    _uiState.update {
+                        it.copy(
+                            showReadingPickerSheet = false,
+                            isReadingPickerLoading = false,
+                            availableMangaSources = mergedSources,
+                        )
+                    }
+                    openChapterInReader(item, chapterNumber, onLaunchMangaReader, onLaunchNovelReader)
+                    return@launch
+                }
+            }
+
+            _uiState.update { state ->
+                if (!state.showReadingPickerSheet || state.readingPickerItem?.id != item.id) {
+                    state
+                } else {
+                    state.copy(
+                        isReadingPickerLoading = false,
+                        readingPickerSources = mergedSources,
+                        availableMangaSources = if (mergedSources.isNotEmpty()) mergedSources else state.availableMangaSources,
+                        readingPickerError = if (mergedSources.isEmpty()) bridged.error else null,
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectReadingSourceFromPicker(
+        sourceKey: String,
+        languageCode: String,
+        saveScope: RememberedReadingScope?,
+        onLaunchMangaReader: (MangaReaderPayload) -> Unit,
+        onLaunchNovelReader: (NovelReaderPayload) -> Unit,
+    ) {
+        val snap = _uiState.value
+        val item = snap.readingPickerItem ?: snap.selectedItem ?: return
+        val chapterNumber = snap.readingPickerChapter.coerceAtLeast(1)
+        val option = snap.readingPickerSources.firstOrNull { it.key == sourceKey }
+            ?: snap.availableMangaSources.firstOrNull { it.key == sourceKey }
+            ?: return
+        val isNovel = snap.readingPickerIsNovel || item.category == MediaCategory.NOVEL
+        val cleanLang = RememberedReadingMatcher.normalizeLanguage(languageCode)
+
+        applyReadingSourceAndLanguage(option, cleanLang)
+        _uiState.update {
+            it.copy(
+                showReadingPickerSheet = false,
+                isReadingPickerLoading = false,
+            )
+        }
+
+        viewModelScope.launch {
+            if (saveScope != null) {
+                rememberedReadingStore.save(
+                    mediaId = item.id,
+                    choice = RememberedReadingChoice(
+                        sourceKey = option.key,
+                        addonId = option.manifest.id,
+                        addonName = option.manifest.name,
+                        providerId = option.provider.id,
+                        providerName = option.provider.name,
+                        language = cleanLang,
+                        titleLabel = snap.selectedAniListMeta?.title?.ifBlank { item.title } ?: item.title,
+                        isNovel = isNovel,
+                        scope = saveScope.name,
+                    ),
+                    scope = saveScope,
+                )
+                if (saveScope != RememberedReadingScope.TITLE && cleanLang != "all") {
+                    preferencesRepository.updateMangaPreferredLanguage(cleanLang)
+                }
+            }
+            openChapterInReader(item, chapterNumber, onLaunchMangaReader, onLaunchNovelReader)
         }
     }
 
@@ -5941,7 +6218,7 @@ class AddonBrowserViewModel @Inject constructor(
             .sortedByDescending { it.first }
 
         val resolvedSources = coroutineScope {
-            ordered.take(6).map { (_, pair, cand) ->
+            ordered.map { (_, pair, cand) ->
                 async {
                     val (pManifest, prov) = pair
                     val startMs = System.currentTimeMillis()

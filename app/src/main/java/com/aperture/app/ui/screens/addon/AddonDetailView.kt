@@ -88,6 +88,7 @@ import com.aperture.app.data.addon.StremioMetaDetail
 import com.aperture.app.data.local.DownloadEntity
 import com.aperture.app.data.local.LibraryItemEntity
 import com.aperture.app.data.local.WatchProgressEntity
+import com.aperture.app.data.preferences.RememberedReadingMatcher
 import com.aperture.app.data.update.AppUpdateChecker
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.CastMember
@@ -624,16 +625,16 @@ fun AddonDetailView(
                             },
                             modifier = Modifier.testTag("addon_detail_download_button"),
                         )
-                        DetailAction(
-                            icon = Icons.Rounded.Dns,
-                            label = "Sources",
-                            onClick = {
-                                val srcFn = onOpenSourcesForSeasonEpisode
-                                if (srcFn != null) srcFn(targetSeason, targetEpisode) else onOpenSourcesForEpisode(targetEpisode)
-                            },
-                            modifier = Modifier.testTag("addon_detail_sources_button"),
-                        )
                     }
+                    DetailAction(
+                        icon = Icons.Rounded.Dns,
+                        label = "Sources",
+                        onClick = {
+                            val srcFn = onOpenSourcesForSeasonEpisode
+                            if (srcFn != null) srcFn(targetSeason, targetEpisode) else onOpenSourcesForEpisode(targetEpisode)
+                        },
+                        modifier = Modifier.testTag("addon_detail_sources_button"),
+                    )
                     if (isTv) {
                         DetailAction(
                             icon = Icons.Rounded.Info,
@@ -964,7 +965,7 @@ fun AddonDetailView(
                                         )
                                     }
                                     items(chapterLanguages, key = { "lang_$it" }) { code ->
-                                        val display = code.uppercase()
+                                        val display = RememberedReadingMatcher.displayLanguage(code)
                                         ApertureChip(
                                             label = display,
                                             selected = selectedChapterLanguage.equals(code, ignoreCase = true),

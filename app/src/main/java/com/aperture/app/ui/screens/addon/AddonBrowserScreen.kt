@@ -106,6 +106,7 @@ import com.aperture.app.ui.components.LocalCatalogId
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.PlaybackAddonPickerSheet
+import com.aperture.app.ui.components.ReadingSourcesPickerSheet
 import com.aperture.app.ui.components.SkeletonStructuredRow
 import com.aperture.app.ui.components.StatusBarScrim
 import com.aperture.app.ui.components.StreamSourcesPickerSheet
@@ -380,7 +381,13 @@ fun AddonBrowserScreen(
                                 onLaunchNativePlayer = onLaunchPlayer,
                             )
                         } else {
-                            viewModel.openSourcesForEpisode(item, state.selectedDetail, epNum)
+                            viewModel.openReadingPickerForRead(
+                                item = item,
+                                chapterNumber = epNum,
+                                forcePicker = true,
+                                onLaunchMangaReader = onLaunchMangaReader,
+                                onLaunchNovelReader = onLaunchNovelReader,
+                            )
                         }
                     },
                     onOpenSourcesForSeasonEpisode = { sNum, epNum ->
@@ -401,7 +408,13 @@ fun AddonBrowserScreen(
                                 onLaunchNativePlayer = onLaunchPlayer,
                             )
                         } else {
-                            viewModel.openSourcesForEpisode(item, state.selectedDetail, epNum)
+                            viewModel.openReadingPickerForRead(
+                                item = item,
+                                chapterNumber = epNum,
+                                forcePicker = true,
+                                onLaunchMangaReader = onLaunchMangaReader,
+                                onLaunchNovelReader = onLaunchNovelReader,
+                            )
                         }
                     },
                     onDismissSourcesSheet = viewModel::dismissSourcesSheet,
@@ -447,9 +460,10 @@ fun AddonBrowserScreen(
                             item.category == MediaCategory.NOVEL ||
                             state.selectedAniListMeta?.mediaType == AniListMediaType.MANGA
                         if (isReadingItem) {
-                            viewModel.openChapterInReader(
+                            viewModel.openReadingPickerForRead(
                                 item = item,
                                 chapterNumber = epNum,
+                                forcePicker = false,
                                 onLaunchMangaReader = onLaunchMangaReader,
                                 onLaunchNovelReader = onLaunchNovelReader,
                             )
@@ -473,9 +487,10 @@ fun AddonBrowserScreen(
                             item.category == MediaCategory.NOVEL ||
                             state.selectedAniListMeta?.mediaType == AniListMediaType.MANGA
                         if (isReadingItem) {
-                            viewModel.openChapterInReader(
+                            viewModel.openReadingPickerForRead(
                                 item = item,
                                 chapterNumber = epNum,
+                                forcePicker = false,
                                 onLaunchMangaReader = onLaunchMangaReader,
                                 onLaunchNovelReader = onLaunchNovelReader,
                             )
@@ -728,6 +743,40 @@ fun AddonBrowserScreen(
                         viewModel.forgetRememberedStream(pickerItem)
                     },
                     onDismiss = viewModel::dismissStreamPicker,
+                )
+            }
+        }
+
+        if (state.showReadingPickerSheet) {
+            val pickerItem = state.readingPickerItem ?: state.selectedItem
+            if (pickerItem != null) {
+                val chSubtitle = if (state.readingPickerChapter > 0) "Chapter ${state.readingPickerChapter}" else ""
+                ReadingSourcesPickerSheet(
+                    title = pickerItem.title,
+                    subtitle = chSubtitle,
+                    isNovel = state.readingPickerIsNovel,
+                    isLoading = state.isReadingPickerLoading,
+                    sources = state.readingPickerSources,
+                    errorMessage = state.readingPickerError,
+                    initialLanguage = state.readingPickerInitialLanguage,
+                    hasRememberedChoice = state.readingPickerHasRemembered,
+                    savedLabel = state.readingPickerSavedLabel,
+                    savedScope = state.readingPickerSavedScope,
+                    savedSourceKey = state.readingPickerSavedSourceKey,
+                    savedLanguage = state.readingPickerSavedLanguage,
+                    onSelectSource = { srcKey, langCode, saveScope ->
+                        viewModel.selectReadingSourceFromPicker(
+                            sourceKey = srcKey,
+                            languageCode = langCode,
+                            saveScope = saveScope,
+                            onLaunchMangaReader = onLaunchMangaReader,
+                            onLaunchNovelReader = onLaunchNovelReader,
+                        )
+                    },
+                    onForgetRemembered = {
+                        viewModel.forgetRememberedReading(pickerItem)
+                    },
+                    onDismiss = viewModel::dismissReadingPicker,
                 )
             }
         }
