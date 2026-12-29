@@ -2,6 +2,8 @@ package com.aperture.app.ui.screens.reader
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -75,6 +77,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -100,12 +103,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.memory.MemoryCache
 import coil.request.ImageRequest
+import coil.size.Dimension
+import coil.size.Size
 import com.aperture.app.data.provider.ReadingPage
 import com.aperture.app.domain.model.MangaPageAnimation
 import com.aperture.app.domain.model.MangaReaderTheme
@@ -266,7 +272,13 @@ fun MangaReaderScreen(
                     if (pageAnimation == MangaPageAnimation.NONE) {
                         pagerState.scrollToPage(bounded)
                     } else {
-                        pagerState.animateScrollToPage(bounded)
+                        pagerState.animateScrollToPage(
+                            page = bounded,
+                            animationSpec = tween(
+                                durationMillis = if (pageAnimation == MangaPageAnimation.BOOK_FLIP) 420 else 280,
+                                easing = FastOutSlowInEasing,
+                            ),
+                        )
                     }
                 }
             }
@@ -343,6 +355,7 @@ fun MangaReaderScreen(
                         context = context,
                         page = pages[idx],
                         retryToken = "${globalRetryTick}_0",
+                        isVerticalWebtoon = readingMode == MangaReadingModePref.VERTICAL,
                     ),
                 )
             }
@@ -475,7 +488,9 @@ fun MangaReaderScreen(
                                     "chapter_end_next"
                                 }
                             },
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clipToBounds(),
                         ) { spreadIdx ->
                             val rawOffset = (pagerState.currentPage - spreadIdx) + pagerState.currentPageOffsetFraction
                             val pageTurnModifier = Modifier.bookPageTransition(
@@ -483,6 +498,7 @@ fun MangaReaderScreen(
                                 animation = pageAnimation,
                                 isRtl = isRtl,
                                 density = density,
+                                backgroundColor = readerBackground,
                             )
 
                             if (spreadIdx >= spreads.size) {
@@ -670,14 +686,20 @@ fun MangaReaderScreen(
 }
 
 /**
- * Applies a realistic 3D book-page flip, soft depth slide, or instant transition
+ * Applies a physical layered book-page flip, soft depth slide, or instant transition
  * based on the user's selected [MangaPageAnimation].
+ *
+ * In [MangaPageAnimation.BOOK_FLIP]:
+ * - The outgoing turning page stays pinned at the spine edge on top (`zIndex = 2f`),
+ *   rotates smoothly like a rigid sheet of paper, and casts a curved fold shadow + edge highlight.
+ * - The incoming page lies flat directly underneath (`zIndex = 1f`) while the shadow lifts off.
  */
 private fun Modifier.bookPageTransition(
     pageOffset: Float,
     animation: MangaPageAnimation,
     isRtl: Boolean,
     density: Float,
+    backgroundColor: Color,
 ): Modifier {
     if (animation == MangaPageAnimation.NONE) return this
     val clamped = pageOffset.coerceIn(-1f, 1f)
@@ -686,50 +708,70 @@ private fun Modifier.bookPageTransition(
 
     if (animation == MangaPageAnimation.SLIDE) {
         return this.graphicsLayer {
-            alpha = (1f - 0.16f * eased).coerceIn(0f, 1f)
-            scaleX = 1f - 0.025f * eased
-            scaleY = 1f - 0.025f * eased
+            alpha = (1f - 0.14f * eased).coerceIn(0f, 1f)
         }
     }
 
-    // BOOK_FLIP: 3D rotation around the inner spine edge + subtle crease shadow.
-    val pivotX = if (isRtl) {
-        if (clamped >= 0f) 1f else 0f
-    } else {
-        if (clamped >= 0f) 0f else 1f
-    }
-    val rotationAngle = if (isRtl) clamped * 48f else -clamped * 48f
-    val shadowAlpha = (eased * 0.42f).coerceIn(0f, 0.42f)
+    val isTurningOut = if (isRtl) clamped <= 0f else clamped >= 0f
+    val pivotX = if (isRtl) 1f else 0f
 
-    return this
-        .graphicsLayer {
-            cameraDistance = 16f * density
-            transformOrigin = TransformOrigin(pivotX, 0.5f)
-            rotationY = rotationAngle
-            scaleX = 1f - 0.06f * eased
-            scaleY = 1f - 0.06f * eased
-            translationX = clamped * size.width * 0.12f * if (isRtl) -1f else 1f
-            alpha = (1f - 0.30f * eased * eased).coerceIn(0f, 1f)
+    if (isTurningOut) {
+        val signedTurn = absOff.coerceIn(0f, 1f)
+        val rotationAngle = (if (isRtl) 1f else -1f) * signedTurn * 92f
+        val foldShadow = (eased * 0.45f).coerceIn(0f, 0.45f)
+        val pageAlpha = if (signedTurn > 0.88f) {
+            ((1f - signedTurn) / 0.12f).coerceIn(0f, 1f)
+        } else {
+            1f
         }
-        .drawWithContent {
-            drawContent()
-            if (shadowAlpha > 0.01f) {
-                val brush = if (pivotX == 0f) {
-                    Brush.horizontalGradient(
-                        0f to Color.Black.copy(alpha = shadowAlpha),
-                        0.45f to Color.Black.copy(alpha = shadowAlpha * 0.35f),
-                        1f to Color.Transparent,
-                    )
-                } else {
-                    Brush.horizontalGradient(
-                        0f to Color.Transparent,
-                        0.55f to Color.Black.copy(alpha = shadowAlpha * 0.35f),
-                        1f to Color.Black.copy(alpha = shadowAlpha),
-                    )
-                }
-                drawRect(brush = brush)
+        return this
+            .zIndex(2f)
+            .background(backgroundColor)
+            .graphicsLayer {
+                cameraDistance = 22f * density
+                transformOrigin = TransformOrigin(pivotX, 0.5f)
+                translationX = clamped * size.width * if (isRtl) -1f else 1f
+                rotationY = rotationAngle
+                alpha = pageAlpha
             }
-        }
+            .drawWithContent {
+                drawContent()
+                if (foldShadow > 0.01f) {
+                    val brush = if (!isRtl) {
+                        Brush.horizontalGradient(
+                            0f to Color.Black.copy(alpha = foldShadow * 0.55f),
+                            0.72f to Color.Black.copy(alpha = foldShadow * 0.18f),
+                            0.94f to Color.Black.copy(alpha = foldShadow * 0.42f),
+                            1f to Color.White.copy(alpha = foldShadow * 0.25f),
+                        )
+                    } else {
+                        Brush.horizontalGradient(
+                            0f to Color.White.copy(alpha = foldShadow * 0.25f),
+                            0.06f to Color.Black.copy(alpha = foldShadow * 0.42f),
+                            0.28f to Color.Black.copy(alpha = foldShadow * 0.18f),
+                            1f to Color.Black.copy(alpha = foldShadow * 0.55f),
+                        )
+                    }
+                    drawRect(brush = brush)
+                }
+            }
+    } else {
+        val revealShadow = (eased * 0.48f).coerceIn(0f, 0.48f)
+        return this
+            .zIndex(1f)
+            .background(backgroundColor)
+            .graphicsLayer {
+                translationX = clamped * size.width * if (isRtl) -1f else 1f
+                scaleX = 1f - 0.018f * eased
+                scaleY = 1f - 0.018f * eased
+            }
+            .drawWithContent {
+                drawContent()
+                if (revealShadow > 0.01f) {
+                    drawRect(color = Color.Black.copy(alpha = revealShadow))
+                }
+            }
+    }
 }
 
 @Composable
@@ -830,10 +872,14 @@ private fun SpreadHalfPage(
             context = context,
             page = page,
             retryToken = "${globalRetryTick}_$localRetryTick",
+            isVerticalWebtoon = false,
         )
     }
 
-    Box(contentAlignment = alignment, modifier = modifier) {
+    Box(
+        contentAlignment = alignment,
+        modifier = modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+    ) {
         AsyncImage(
             model = request,
             contentDescription = "Page $pageNumber",
@@ -895,6 +941,7 @@ private fun VerticalMangaPageItem(
             context = context,
             page = page,
             retryToken = "${globalRetryTick}_$localRetryTick",
+            isVerticalWebtoon = true,
         )
     }
 
@@ -980,6 +1027,7 @@ private fun ZoomableMangaPageItem(
             context = context,
             page = page,
             retryToken = "${globalRetryTick}_$localRetryTick",
+            isVerticalWebtoon = false,
         )
     }
 
@@ -1091,17 +1139,24 @@ private fun buildPageImageRequest(
     context: android.content.Context,
     page: ReadingPage,
     retryToken: String,
+    isVerticalWebtoon: Boolean = false,
 ): ImageRequest = ImageRequest.Builder(context)
     .data(page.url)
     .memoryCacheKey("${page.url}#$retryToken")
     .apply {
+        if (isVerticalWebtoon) {
+            val widthPx = context.resources.displayMetrics.widthPixels.coerceAtLeast(720)
+            size(Dimension.Pixels(widthPx), Dimension.Undefined)
+        } else {
+            size(Size.ORIGINAL)
+        }
         page.headers.forEach { (key, value) ->
             if (key.isNotBlank() && value.isNotBlank()) {
                 addHeader(key, value)
             }
         }
     }
-    .crossfade(true)
+    .crossfade(140)
     .build()
 
 @Composable
@@ -1125,7 +1180,7 @@ private fun PageLoadingPlaceholder(pageNumber: Int) {
     }
 }
 
-private const val MANGA_PREFETCH_AHEAD = 3
+private const val MANGA_PREFETCH_AHEAD = 4
 private const val MANGA_RETAIN_BEHIND = 2
 private const val MANGA_PAGE_AUTO_RETRIES = 2
 
