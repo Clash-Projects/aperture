@@ -597,7 +597,7 @@ fun LibraryScreen(
                         message = "No downloads yet. Tap the download icon beside Play on any movie, series, or anime to save it to Downloads/Aperture/.",
                         onBrowse = onBrowse,
                     )
-                } else if (isTv) {
+                } else if (LocalIsTv.current) {
                     TvDownloadsShowcase(
                         downloads = downloads,
                         onPlayInApp = { item -> viewModel.playDownloadInApp(item, onPlayDownload) },
@@ -1024,7 +1024,7 @@ private fun TvDownloadsShowcase(
     val selectedItem = downloads.getOrNull(selectedIndex) ?: return
     val entity = selectedItem.entity
     val primaryActionRequester = remember { FocusRequester() }
-    val posterRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    val posterRequesters = remember { mutableMapOf<Long, FocusRequester>() }
     val rowState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
@@ -1063,7 +1063,7 @@ private fun TvDownloadsShowcase(
             val base = if (down.isNotBlank()) "Paused · $down" else "Paused"
             if (!selectedItem.isResumable && selectedItem.bytesDownloaded > 0L) "$base · Restarts on resume" else base
         }
-        DownloadStatus.FAILED -> selectedItem.errorReason?.takeIf { it.isNotBlank() } ?: "Download failed"
+        DownloadStatus.FAILED -> selectedItem.errorMessage.ifBlank { "Download failed" }
         DownloadStatus.SUCCESSFUL -> {
             val total = MediaDownloadManager.formatBytes(selectedItem.totalBytes)
             if (total.isNotBlank()) "Ready to watch · $total" else "Ready to watch"
