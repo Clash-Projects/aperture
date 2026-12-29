@@ -51,12 +51,15 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPInputStream
+import java.util.zip.InflaterInputStream
 import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.SecretKeyFactory
@@ -1865,6 +1868,10 @@ class NuvioJsRunner @Inject constructor(
                             // Preserve exact header value bytes (do NOT trim trailing ISO-8859-1 whitespace such as 0xA0).
                             val v = hdrObj.optString(rawKey, "")
                             if (k.isNotEmpty() && v.isNotEmpty()) {
+                                // Let OkHttp negotiate and transparently decompress Accept-Encoding;
+                                // passing it explicitly disables OkHttp auto-decompression and leaks
+                                // raw compressed bytes into JS response.text()/json().
+                                if (k.equals("Accept-Encoding", ignoreCase = true)) continue
                                 if (k.equals("User-Agent", ignoreCase = true)) hasUserAgent = true
                                 if (k.equals("Content-Type", ignoreCase = true)) explicitContentType = v
                                 if (RawIsoHttpSender.containsNonAsciiIsoByte(v)) {
@@ -1933,18 +1940,22 @@ class NuvioJsRunner @Inject constructor(
                     }
                     response.use { resp ->
                         val rawBytes = resp.body?.bytes() ?: ByteArray(0)
-                        val cappedBytes = if (rawBytes.size > MAX_FETCH_BYTES) {
-                            rawBytes.copyOf(MAX_FETCH_BYTES)
-                        } else {
-                            rawBytes
-                        }
-                        val text = cappedBytes.toString(Charsets.UTF_8)
-                        fetchBuffers[requestId] = FetchBuffer(text = text, rawBytes = cappedBytes)
-                        appLogger.i(TAG, "[JS fetch #$requestId] $method $safeUrl -> HTTP ${resp.code} (${cappedBytes.size} B)")
+                        val contentEncoding = resp.header("Content-Encoding")
+                        val decodedBytes = decodeResponseBody(rawBytes, contentEncoding, MAX_FETCH_BYTES)
+                        val wasDecompressed = decodedBytes !== rawBytes
+                        val text = decodedBytes.toString(Charsets.UTF_8)
+                        fetchBuffers[requestId] = FetchBuffer(text = text, rawBytes = decodedBytes)
+                        appLogger.i(TAG, "[JS fetch #$requestId] $method $safeUrl -> HTTP ${resp.code} (${decodedBytes.size} B)")
                         val finalUrl = resp.request.url.toString()
                         val respHeaders = JSONObject()
                         for (i in 0 until resp.headers.size) {
                             val name = resp.headers.name(i)
+                            if (wasDecompressed &&
+                                (name.equals("Content-Encoding", ignoreCase = true) ||
+                                    name.equals("Content-Length", ignoreCase = true))
+                            ) {
+                                continue
+                            }
                             if (name.equals("Set-Cookie", ignoreCase = true)) {
                                 val existing = respHeaders.optString("set-cookie", "")
                                 val next = resp.headers.value(i)
@@ -2145,6 +2156,45 @@ class NuvioJsRunner @Inject constructor(
         private const val MAX_FETCH_BYTES = 2 * 1024 * 1024 // 2 MiB
         private const val MAX_EXTRACTORS_PER_ADDON = 24
         private const val MAX_SCRIPT_CACHE_ENTRIES = 32
+
+        /**
+         * Safely decodes gzip or deflate response payloads up to [maxBytes],
+         * protecting against zip bombs and falling back to capped raw bytes on failure.
+         */
+        internal fun decodeResponseBody(
+            rawBytes: ByteArray,
+            contentEncoding: String?,
+            maxBytes: Int = MAX_FETCH_BYTES,
+        ): ByteArray {
+            if (rawBytes.isEmpty()) return rawBytes
+            val enc = contentEncoding?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val hasGzipMagic = rawBytes.size >= 2 &&
+                rawBytes[0] == 0x1f.toByte() &&
+                rawBytes[1] == 0x8b.toByte()
+            val isGzip = enc.contains("gzip") || (enc.isEmpty() && hasGzipMagic)
+            val isDeflate = !isGzip && enc.contains("deflate")
+            if (isGzip || isDeflate) {
+                val decoded = runCatching {
+                    val stream = if (isGzip) {
+                        GZIPInputStream(ByteArrayInputStream(rawBytes))
+                    } else {
+                        InflaterInputStream(ByteArrayInputStream(rawBytes))
+                    }
+                    stream.use { input ->
+                        val out = ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        while (out.size() < maxBytes) {
+                            val read = input.read(buf, 0, minOf(buf.size, maxBytes - out.size()))
+                            if (read <= 0) break
+                            out.write(buf, 0, read)
+                        }
+                        out.toByteArray()
+                    }
+                }.getOrNull()
+                if (decoded != null && decoded.isNotEmpty()) return decoded
+            }
+            return if (rawBytes.size > maxBytes) rawBytes.copyOf(maxBytes) else rawBytes
+        }
 
         private val KNOWN_CONTAINERS = setOf(
             "hls", "m3u8", "mp4", "dash", "mpd", "mkv", "webm", "ts", "avi", "flv", "smooth", "ism", "embed", "iframe",
