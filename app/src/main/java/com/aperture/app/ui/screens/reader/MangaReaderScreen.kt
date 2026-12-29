@@ -485,6 +485,8 @@ fun MangaReaderScreen(
                             if (hasNextChapter) {
                                 item(key = "chapter_end_next") {
                                     ChapterEndTile(
+                                        autoAdvanceEnabled = !payload.isLoading && !chapterEndAdvanced,
+                                        autoAdvanceKey = "${payload.title}|${payload.chapterTitle}",
                                         onNextChapter = {
                                             if (!chapterEndAdvanced) {
                                                 chapterEndAdvanced = true
@@ -1261,7 +1263,19 @@ private const val MANGA_PAGE_AUTO_RETRIES = 3
 @Composable
 internal fun ChapterEndTile(
     onNextChapter: () -> Unit,
+    autoAdvanceEnabled: Boolean = false,
+    autoAdvanceKey: Any? = null,
+    autoAdvanceDelayMs: Long = 700L,
 ) {
+    var autoLoading by remember(autoAdvanceKey, autoAdvanceEnabled) { mutableStateOf(false) }
+
+    LaunchedEffect(autoAdvanceKey, autoAdvanceEnabled) {
+        if (!autoAdvanceEnabled) return@LaunchedEffect
+        autoLoading = true
+        delay(autoAdvanceDelayMs.coerceAtLeast(250L))
+        onNextChapter()
+    }
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -1274,8 +1288,16 @@ internal fun ChapterEndTile(
             .clickable(onClick = onNextChapter)
             .padding(24.dp),
     ) {
+        if (autoLoading) {
+            CircularProgressIndicator(
+                color = ApertureColors.AccentWhite,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+        }
         Text(
-            text = "End of chapter",
+            text = if (autoLoading) "Loading next chapter…" else "End of chapter",
             style = MaterialTheme.typography.titleMedium,
             color = ApertureColors.TextPrimary,
             textAlign = TextAlign.Center,

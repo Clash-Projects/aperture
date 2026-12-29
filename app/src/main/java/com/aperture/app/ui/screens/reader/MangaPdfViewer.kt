@@ -328,7 +328,11 @@ fun MangaPdfViewer(
 
                 if (hasNextChapter && progress.isComplete) {
                     item(key = "pdf_next_chapter") {
-                        ChapterEndTile(onNextChapter = onNextChapter)
+                        ChapterEndTile(
+                            autoAdvanceEnabled = true,
+                            autoAdvanceKey = "$mangaTitle|$chapterTitle",
+                            onNextChapter = onNextChapter,
+                        )
                     }
                 }
             }
