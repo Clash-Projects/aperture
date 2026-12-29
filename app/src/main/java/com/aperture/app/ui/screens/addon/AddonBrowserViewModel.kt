@@ -2478,43 +2478,40 @@ class AddonBrowserViewModel @Inject constructor(
         observeDownloadsForSubject(item.id)
 
         viewModelScope.launch {
-            if (isVirtualSimkl) {
-                // Keep SIMKL detail view strictly on SIMKL metadata only.
-                val enriched = simklClient.fetchMediaDetail(item).getOrDefault(item)
+            val existingProgress = runCatching {
+                val p1 = libraryRepository.observeLatestProgress(item.id).first()
+                val embedId = AddonWatchHistoryRepository.embedSubjectId(currentAddonId, item.id)
+                val p2 = if (embedId != item.id) libraryRepository.observeLatestProgress(embedId).first() else null
+                listOfNotNull(p1, p2).maxByOrNull { it.lastWatchedAtMs }
+            }.getOrNull()
+            val resumeSeasonHint = existingProgress?.takeIf { !it.completed && it.season > 0 }?.season
+            val resumeEpHint = existingProgress?.takeIf { !it.completed && it.episode > 0 }?.episode
+
+            if (isVirtualSimkl || isVirtualTrakt || isVirtualMdblist) {
+                val enriched = when {
+                    isVirtualSimkl -> simklClient.fetchMediaDetail(item).getOrDefault(item)
+                    isVirtualTrakt -> traktClient.fetchMediaDetail(item).getOrDefault(item)
+                    else -> mdblistClient.fetchMediaDetail(item).getOrDefault(item)
+                }
                 if (_uiState.value.selectedItem?.id == item.id) {
+                    val isEpisodic = enriched.category != MediaCategory.MOVIE &&
+                        enriched.category != MediaCategory.SPORTS &&
+                        enriched.category != MediaCategory.MANGA &&
+                        enriched.category != MediaCategory.NOVEL
                     _uiState.update {
                         it.copy(
                             selectedItem = enriched,
                             isLoadingDetail = false,
+                            isLoadingEpisodeMeta = isEpisodic,
                             matchStatus = AddonMatchStatus.MATCHED,
                         )
                     }
-                }
-                return@launch
-            }
-            if (isVirtualTrakt) {
-                // Keep Trakt detail view strictly on Trakt metadata only.
-                val enriched = traktClient.fetchMediaDetail(item).getOrDefault(item)
-                if (_uiState.value.selectedItem?.id == item.id) {
-                    _uiState.update {
-                        it.copy(
-                            selectedItem = enriched,
-                            isLoadingDetail = false,
-                            matchStatus = AddonMatchStatus.MATCHED,
-                        )
-                    }
-                }
-                return@launch
-            }
-            if (isVirtualMdblist) {
-                // Keep MDBList detail view strictly on MDBList metadata only (poster, backdrop, overview, genres, rating, runtime).
-                val enriched = mdblistClient.fetchMediaDetail(item).getOrDefault(item)
-                if (_uiState.value.selectedItem?.id == item.id) {
-                    _uiState.update {
-                        it.copy(
-                            selectedItem = enriched,
-                            isLoadingDetail = false,
-                            matchStatus = AddonMatchStatus.MATCHED,
+                    if (isEpisodic) {
+                        loadTrackerSeriesEpisodeMetadata(
+                            selectedId = item.id,
+                            enrichedItem = enriched,
+                            resumeSeasonHint = resumeSeasonHint,
+                            resumeEpHint = resumeEpHint,
                         )
                     }
                 }
@@ -2531,14 +2528,6 @@ class AddonBrowserViewModel @Inject constructor(
                 }
                 return@launch
             }
-            val existingProgress = runCatching {
-                val p1 = libraryRepository.observeLatestProgress(item.id).first()
-                val embedId = AddonWatchHistoryRepository.embedSubjectId(currentAddonId, item.id)
-                val p2 = if (embedId != item.id) libraryRepository.observeLatestProgress(embedId).first() else null
-                listOfNotNull(p1, p2).maxByOrNull { it.lastWatchedAtMs }
-            }.getOrNull()
-            val resumeSeasonHint = existingProgress?.takeIf { !it.completed && it.season > 0 }?.season
-            val resumeEpHint = existingProgress?.takeIf { !it.completed && it.episode > 0 }?.episode
 
             if (isJsItem && manifest != null) {
                 val decoded = decodeJsDetailPath(item.detailPath)
@@ -3244,6 +3233,61 @@ class AddonBrowserViewModel @Inject constructor(
         }
     }
 
+    private suspend fun loadTrackerSeriesEpisodeMetadata(
+        selectedId: String,
+        enrichedItem: MediaItem,
+        resumeSeasonHint: Int?,
+        resumeEpHint: Int?,
+    ) {
+        val discovered = episodeMetadataRepository.getAllSeasonsAndEpisodes(
+            MediaDetail(item = enrichedItem),
+        )
+        if (_uiState.value.selectedItem?.id != selectedId) return
+        if (discovered.isNotEmpty()) {
+            val seasonList = sortSeasonKeys(discovered.keys).map { s ->
+                val epMap = discovered[s].orEmpty()
+                val count = maxOf(
+                    epMap.keys.filter { it > 0 }.maxOrNull() ?: 0,
+                    epMap.size,
+                    1,
+                )
+                SeasonInfo(
+                    seasonNumber = s,
+                    totalEpisodes = count,
+                    resolutions = emptyList(),
+                )
+            }
+            val activeSeason = if (resumeSeasonHint != null && seasonList.any { it.seasonNumber == resumeSeasonHint }) {
+                resumeSeasonHint
+            } else {
+                seasonList.firstOrNull()?.seasonNumber ?: 1
+            }
+            val activeEp = resumeEpHint?.takeIf { activeSeason == resumeSeasonHint } ?: 1
+            _uiState.update { state ->
+                state.copy(
+                    seasons = seasonList,
+                    selectedSeason = activeSeason,
+                    stremioSelectedSeason = activeSeason,
+                    selectedEpisode = activeEp,
+                    episodeMetadataBySeason = discovered,
+                    episodeMetadataByEp = discovered[activeSeason].orEmpty(),
+                    isLoadingEpisodeMeta = false,
+                )
+            }
+            return
+        }
+        // Fallback for anime/series absent from TVMaze (queries Jikan/public metadata only, never streams).
+        loadRichEpisodeMetadataForItem(
+            item = enrichedItem,
+            seasonNumber = resumeSeasonHint ?: 1,
+            totalSeasons = maxOf(resumeSeasonHint ?: 1, 1),
+            totalEpisodes = maxOf(resumeEpHint ?: 1, 1),
+            originalTitle = "",
+            defaultDurationMinutes = 0,
+            seed = emptyMap(),
+        )
+    }
+
     private fun loadRichEpisodeMetadataForItem(
         item: MediaItem,
         seasonNumber: Int,
@@ -3288,7 +3332,28 @@ class AddonBrowserViewModel @Inject constructor(
                     val updatedBySeason = state.episodeMetadataBySeason.toMutableMap().apply {
                         put(seasonNumber, mergedSeasonMap)
                     }
+                    val updatedSeasons = if (mergedSeasonMap.isNotEmpty()) {
+                        val maxDiscovered = maxOf(
+                            mergedSeasonMap.keys.filter { it > 0 }.maxOrNull() ?: 0,
+                            mergedSeasonMap.size,
+                        )
+                        val existingIdx = state.seasons.indexOfFirst { it.seasonNumber == seasonNumber }
+                        if (existingIdx >= 0) {
+                            state.seasons.toMutableList().apply {
+                                val prev = this[existingIdx]
+                                if (maxDiscovered > prev.totalEpisodes) {
+                                    this[existingIdx] = prev.copy(totalEpisodes = maxDiscovered)
+                                }
+                            }
+                        } else {
+                            (state.seasons + SeasonInfo(seasonNumber, maxDiscovered.coerceAtLeast(1), emptyList()))
+                                .sortedBy { it.seasonNumber }
+                        }
+                    } else {
+                        state.seasons
+                    }
                     state.copy(
+                        seasons = updatedSeasons,
                         episodeMetadataBySeason = updatedBySeason,
                         episodeMetadataByEp = if (state.selectedSeason == seasonNumber) mergedSeasonMap else state.episodeMetadataByEp,
                         isLoadingEpisodeMeta = false,
