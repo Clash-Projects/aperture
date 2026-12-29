@@ -1687,7 +1687,7 @@ class NuvioJsRunner @Inject constructor(
                     }
                     const wantSeason = Number(__inv.season || 1);
                     const wantEp = Number(__inv.episode || 1);
-                    const chosen = (targetType === "movie" && eps.length === 1)
+                    let chosen = (targetType === "movie" && eps.length === 1)
                       ? eps[0]
                       : eps.find(function(ep) {
                           if (!ep) return false;
@@ -1696,6 +1696,36 @@ class NuvioJsRunner @Inject constructor(
                           const epSe = Number(ep.season || ep.seasonNumber || 0);
                           return epSe <= 0 || epSe === wantSeason;
                         });
+                    // Some anime/series providers split continuous episode lists (e.g. 1..500)
+                    // into synthetic season buckets (e.g. 12 eps per season), so S1 E16 from
+                    // a tracker may be tagged S2 E16 by the provider. Only match across seasons
+                    // when episode numbers are globally unique (never restarts at 1 per season).
+                    if (!chosen && wantEp > 0) {
+                      const byEpOnly = eps.filter(function(ep) {
+                        if (!ep) return false;
+                        return Number(ep.number || ep.episode || ep.id) === wantEp;
+                      });
+                      if (byEpOnly.length === 1) {
+                        const cand = byEpOnly[0];
+                        const candSe = Number(cand.season || cand.seasonNumber || 0);
+                        let minInCandSeason = Infinity;
+                        const seenNums = {};
+                        let hasDuplicateNum = false;
+                        for (let i = 0; i < eps.length; i++) {
+                          const e = eps[i];
+                          if (!e) continue;
+                          const n = Number(e.number || e.episode || e.id);
+                          if (!isFinite(n) || n <= 0) continue;
+                          if (seenNums[n]) { hasDuplicateNum = true; break; }
+                          seenNums[n] = true;
+                          const se = Number(e.season || e.seasonNumber || 0);
+                          if (se === candSe && n < minInCandSeason) minInCandSeason = n;
+                        }
+                        if (!hasDuplicateNum && candSe > 1 && minInCandSeason > 1) {
+                          chosen = cand;
+                        }
+                      }
+                    }
                     if (!chosen) {
                       window.ApertureBridge.submitResult(JSON.stringify({ streams: [], subtitles: [] }));
                       return;
