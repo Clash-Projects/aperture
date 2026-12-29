@@ -15,6 +15,7 @@ import kotlin.math.exp
 import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
@@ -41,6 +42,7 @@ class NightModeAudioProcessor(
         val releaseMs: Float,
         val makeupDb: Float,
         val voiceBoostDb: Float,
+        val bassCutDb: Float,
         val ceilingDb: Float,
     )
 
@@ -54,16 +56,26 @@ class NightModeAudioProcessor(
     // Pre-allocated per-channel state (updated only in onConfigure / onReset)
     private var z1: FloatArray = FloatArray(0)
     private var z2: FloatArray = FloatArray(0)
+    private var lsZ1: FloatArray = FloatArray(0)
+    private var lsZ2: FloatArray = FloatArray(0)
     private var frameDry: FloatArray = FloatArray(0)
     private var frameWet: FloatArray = FloatArray(0)
 
-    // Biquad peaking EQ coefficients (Direct Form II Transposed)
+    // Biquad peaking EQ coefficients (Direct Form II Transposed) — speech clarity
     private var b0: Float = 1f
     private var b1: Float = 0f
     private var b2: Float = 0f
     private var a1: Float = 0f
     private var a2: Float = 0f
     private var eqEnabled: Boolean = false
+
+    // Biquad low-shelf cut coefficients (Direct Form II Transposed) — bass explosion rumble control
+    private var lsB0: Float = 1f
+    private var lsB1: Float = 0f
+    private var lsB2: Float = 0f
+    private var lsA1: Float = 0f
+    private var lsA2: Float = 0f
+    private var bassShelfEnabled: Boolean = false
 
     // Envelope & gain smoother coefficients
     private var attackCoeff: Float = 0f
@@ -95,11 +107,15 @@ class NightModeAudioProcessor(
         if (z1.size != channelCount) {
             z1 = FloatArray(channelCount)
             z2 = FloatArray(channelCount)
+            lsZ1 = FloatArray(channelCount)
+            lsZ2 = FloatArray(channelCount)
             frameDry = FloatArray(channelCount)
             frameWet = FloatArray(channelCount)
         } else {
             z1.fill(0f)
             z2.fill(0f)
+            lsZ1.fill(0f)
+            lsZ2.fill(0f)
         }
 
         val currentMode = modeProvider()
@@ -174,10 +190,16 @@ class NightModeAudioProcessor(
             compGain = gainSmoothCoeff * compGain + (1f - gainSmoothCoeff) * targetCompGain
             wetMix = mixSmoothCoeff * wetMix + (1f - mixSmoothCoeff) * targetMix
 
-            // Apply compression + dialogue presence EQ per channel and track post-gain peak
+            // Apply compression + bass rumble cut + dialogue presence EQ per channel
             var postPeak = 0f
             for (ch in 0 until channelCount) {
                 var processed = frameDry[ch] * compGain
+                if (bassShelfEnabled) {
+                    val y = lsB0 * processed + lsZ1[ch]
+                    lsZ1[ch] = lsB1 * processed - lsA1 * y + lsZ2[ch]
+                    lsZ2[ch] = lsB2 * processed - lsA2 * y
+                    processed = if (y.isFinite()) y else 0f
+                }
                 if (eqEnabled) {
                     val y = b0 * processed + z1[ch]
                     z1[ch] = b1 * processed - a1 * y + z2[ch]
@@ -218,6 +240,8 @@ class NightModeAudioProcessor(
             resetEnvelopes()
             z1.fill(0f)
             z2.fill(0f)
+            lsZ1.fill(0f)
+            lsZ2.fill(0f)
         }
 
         output.flip()
@@ -227,6 +251,8 @@ class NightModeAudioProcessor(
         // Clear delay lines and envelopes on seek/format flush, keeping user mode & format intact.
         z1.fill(0f)
         z2.fill(0f)
+        lsZ1.fill(0f)
+        lsZ2.fill(0f)
         resetEnvelopes()
         val currentMode = modeProvider()
         lastMode = currentMode
@@ -246,9 +272,12 @@ class NightModeAudioProcessor(
         lastMode = AudioNightMode.OFF
         z1 = FloatArray(0)
         z2 = FloatArray(0)
+        lsZ1 = FloatArray(0)
+        lsZ2 = FloatArray(0)
         frameDry = FloatArray(0)
         frameWet = FloatArray(0)
         eqEnabled = false
+        bassShelfEnabled = false
         wetMix = 0f
         resetEnvelopes()
     }
@@ -274,23 +303,44 @@ class NightModeAudioProcessor(
         if (params.voiceBoostDb <= 0.01f) {
             eqEnabled = false
             b0 = 1f; b1 = 0f; b2 = 0f; a1 = 0f; a2 = 0f
-            return
+        } else {
+            // Audio EQ Cookbook peaking EQ centered at 2.2 kHz (speech intelligibility zone)
+            val centerHz = VOICE_FREQ_HZ.coerceAtMost(sampleRate * 0.4)
+            val a = 10.0.pow(params.voiceBoostDb / 40.0)
+            val w0 = 2.0 * PI * centerHz / sampleRate
+            val cosW0 = cos(w0)
+            val sinW0 = sin(w0)
+            val alpha = sinW0 / (2.0 * VOICE_Q)
+            val a0 = 1.0 + alpha / a
+            b0 = ((1.0 + alpha * a) / a0).toFloat()
+            b1 = ((-2.0 * cosW0) / a0).toFloat()
+            b2 = ((1.0 - alpha * a) / a0).toFloat()
+            a1 = ((-2.0 * cosW0) / a0).toFloat()
+            a2 = ((1.0 - alpha / a) / a0).toFloat()
+            eqEnabled = true
         }
 
-        // Audio EQ Cookbook peaking EQ centered at 2.0 kHz (speech intelligibility zone)
-        val centerHz = VOICE_FREQ_HZ.coerceAtMost(sampleRate * 0.4)
-        val a = 10.0.pow(params.voiceBoostDb / 40.0)
-        val w0 = 2.0 * PI * centerHz / sampleRate
-        val cosW0 = cos(w0)
-        val sinW0 = sin(w0)
-        val alpha = sinW0 / (2.0 * VOICE_Q)
-        val a0 = 1.0 + alpha / a
-        b0 = ((1.0 + alpha * a) / a0).toFloat()
-        b1 = ((-2.0 * cosW0) / a0).toFloat()
-        b2 = ((1.0 - alpha * a) / a0).toFloat()
-        a1 = ((-2.0 * cosW0) / a0).toFloat()
-        a2 = ((1.0 - alpha / a) / a0).toFloat()
-        eqEnabled = true
+        if (abs(params.bassCutDb) <= 0.01f) {
+            bassShelfEnabled = false
+            lsB0 = 1f; lsB1 = 0f; lsB2 = 0f; lsA1 = 0f; lsA2 = 0f
+        } else {
+            // Audio EQ Cookbook low-shelf cut at 130 Hz (tames explosion/rumble boom)
+            val shelfHz = BASS_SHELF_HZ.coerceAtMost(sampleRate * 0.25)
+            val a = 10.0.pow(params.bassCutDb / 40.0)
+            val w0 = 2.0 * PI * shelfHz / sampleRate
+            val cosW0 = cos(w0)
+            val sinW0 = sin(w0)
+            val sqrtA = sqrt(a)
+            val alpha = sinW0 / (2.0 * BASS_SHELF_Q)
+            val twoSqrtAAlpha = 2.0 * sqrtA * alpha
+            val a0 = (a + 1.0) + (a - 1.0) * cosW0 + twoSqrtAAlpha
+            lsB0 = (a * ((a + 1.0) - (a - 1.0) * cosW0 + twoSqrtAAlpha) / a0).toFloat()
+            lsB1 = (2.0 * a * ((a - 1.0) - (a + 1.0) * cosW0) / a0).toFloat()
+            lsB2 = (a * ((a + 1.0) - (a - 1.0) * cosW0 - twoSqrtAAlpha) / a0).toFloat()
+            lsA1 = (-2.0 * ((a - 1.0) + (a + 1.0) * cosW0) / a0).toFloat()
+            lsA2 = (((a + 1.0) + (a - 1.0) * cosW0 - twoSqrtAAlpha) / a0).toFloat()
+            bassShelfEnabled = true
+        }
     }
 
     private fun computeTargetGain(env: Float, params: Params): Float {
@@ -336,19 +386,21 @@ class NightModeAudioProcessor(
         private const val CONTROL_MASK = 7 // Update target gain every 8 frames
         private const val MIX_EPSILON = 0.0005f
 
-        private const val VOICE_FREQ_HZ = 2000.0
-        private const val VOICE_Q = 0.8
+        private const val VOICE_FREQ_HZ = 2200.0
+        private const val VOICE_Q = 0.75
+        private const val BASS_SHELF_HZ = 130.0
+        private const val BASS_SHELF_Q = 0.707
 
-        private const val GAIN_SMOOTH_MS = 3.5f
-        private const val LIMITER_ATTACK_MS = 0.25f
+        private const val GAIN_SMOOTH_MS = 2.5f
+        private const val LIMITER_ATTACK_MS = 0.2f
         private const val LIMITER_RELEASE_MS = 65f
-        private const val MIX_SMOOTH_MS = 20f
+        private const val MIX_SMOOTH_MS = 18f
 
-        private const val NOISE_FLOOR_LOW_DB = -62f
-        private const val NOISE_FLOOR_HIGH_DB = -48f
+        private const val NOISE_FLOOR_LOW_DB = -68f
+        private const val NOISE_FLOOR_HIGH_DB = -54f
 
-        private const val MIN_COMP_GAIN = 0.05f
-        private const val MAX_COMP_GAIN = 4.0f
+        private const val MIN_COMP_GAIN = 0.04f
+        private const val MAX_COMP_GAIN = 8.0f
 
         private const val CLIP_KNEE = 0.95f
         private const val CLIP_HEADROOM = 1f - CLIP_KNEE
@@ -357,36 +409,39 @@ class NightModeAudioProcessor(
             AudioNightMode.OFF,
             AudioNightMode.LOW,
             -> Params(
-                thresholdDb = -18f,
-                ratio = 2.5f,
+                thresholdDb = -22f,
+                ratio = 3.5f,
                 kneeDb = 6f,
-                attackMs = 12f,
+                attackMs = 8f,
                 releaseMs = 180f,
-                makeupDb = 2.5f,
-                voiceBoostDb = 1.5f,
+                makeupDb = 5.0f,
+                voiceBoostDb = 2.5f,
+                bassCutDb = -2.0f,
                 ceilingDb = -1.0f,
             )
 
             AudioNightMode.MEDIUM -> Params(
-                thresholdDb = -24f,
-                ratio = 4.5f,
+                thresholdDb = -30f,
+                ratio = 7.0f,
                 kneeDb = 8f,
-                attackMs = 8f,
-                releaseMs = 240f,
-                makeupDb = 5.5f,
-                voiceBoostDb = 3.0f,
-                ceilingDb = -1.0f,
+                attackMs = 4f,
+                releaseMs = 260f,
+                makeupDb = 10.0f,
+                voiceBoostDb = 4.5f,
+                bassCutDb = -4.0f,
+                ceilingDb = -0.8f,
             )
 
             AudioNightMode.HIGH -> Params(
-                thresholdDb = -30f,
-                ratio = 8.0f,
+                thresholdDb = -38f,
+                ratio = 14.0f,
                 kneeDb = 10f,
-                attackMs = 5f,
-                releaseMs = 320f,
-                makeupDb = 9.0f,
-                voiceBoostDb = 4.5f,
-                ceilingDb = -0.8f,
+                attackMs = 2.5f,
+                releaseMs = 360f,
+                makeupDb = 15.0f,
+                voiceBoostDb = 6.5f,
+                bassCutDb = -6.5f,
+                ceilingDb = -0.6f,
             )
         }
 
