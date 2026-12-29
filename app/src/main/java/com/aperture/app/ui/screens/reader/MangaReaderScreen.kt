@@ -888,7 +888,7 @@ private fun Modifier.bookPageTransition(
 
     if (isTurningOut) {
         val signedTurn = absOff.coerceIn(0f, 1f)
-        val rotationAngle = (if (isRtl) 1f else -1f) * signedTurn * 92f
+        val rotationAngle = (if (isRtl) 1f else -1f) * (signedTurn * 89.5f).coerceIn(0f, 89.5f)
         val foldShadow = (eased * 0.45f).coerceIn(0f, 0.45f)
         val pageAlpha = if (signedTurn > 0.88f) {
             ((1f - signedTurn) / 0.12f).coerceIn(0f, 1f)
@@ -1262,30 +1262,39 @@ internal fun buildPageImageRequest(
     retryToken: String,
     isVerticalWebtoon: Boolean = false,
     isSpreadHalf: Boolean = false,
-): ImageRequest = ImageRequest.Builder(context)
-    .data(page.url)
-    .memoryCacheKey("${page.url}#$retryToken")
-    .apply {
-        val metrics = context.resources.displayMetrics
-        if (isVerticalWebtoon) {
-            val widthPx = metrics.widthPixels.coerceIn(720, 1440)
-            size(Dimension.Pixels(widthPx), Dimension.Undefined)
-        } else {
-            val maxDim = if (isSpreadHalf) {
-                maxOf(metrics.widthPixels / 2, metrics.heightPixels).coerceIn(1080, 1800)
+    crossfadeMs: Int = 140,
+): ImageRequest {
+    val cacheKey = "${page.url}#$retryToken"
+    return ImageRequest.Builder(context)
+        .data(page.url)
+        .memoryCacheKey(cacheKey)
+        .placeholderMemoryCacheKey(cacheKey)
+        .apply {
+            val metrics = context.resources.displayMetrics
+            if (isVerticalWebtoon) {
+                val widthPx = metrics.widthPixels.coerceIn(720, 1440)
+                size(Dimension.Pixels(widthPx), Dimension.Undefined)
             } else {
-                maxOf(metrics.widthPixels, metrics.heightPixels).coerceIn(1280, 2048)
+                val maxDim = if (isSpreadHalf) {
+                    maxOf(metrics.widthPixels / 2, metrics.heightPixels).coerceIn(1080, 1800)
+                } else {
+                    maxOf(metrics.widthPixels, metrics.heightPixels).coerceIn(1280, 2048)
+                }
+                size(Dimension.Pixels(maxDim), Dimension.Pixels(maxDim))
             }
-            size(Dimension.Pixels(maxDim), Dimension.Pixels(maxDim))
-        }
-        page.headers.forEach { (key, value) ->
-            if (key.isNotBlank() && value.isNotBlank()) {
-                addHeader(key, value)
+            page.headers.forEach { (key, value) ->
+                if (key.isNotBlank() && value.isNotBlank()) {
+                    addHeader(key, value)
+                }
+            }
+            if (crossfadeMs > 0) {
+                crossfade(crossfadeMs)
+            } else {
+                crossfade(false)
             }
         }
-    }
-    .crossfade(140)
-    .build()
+        .build()
+}
 
 @Composable
 private fun PageLoadingPlaceholder(pageNumber: Int) {

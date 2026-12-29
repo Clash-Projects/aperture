@@ -14,14 +14,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -33,10 +36,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.imageLoader
 import com.aperture.app.data.provider.ReadingPage
 import kotlin.math.abs
 import kotlin.math.sin
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -47,6 +52,9 @@ import kotlinx.coroutines.launch
 internal object RealBookFlipMath {
     // Fast initial lift, velvety cushioned landing.
     val FlipEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+
+    // Avoid exact ±90° singular projection matrices in HWUI/Skia layers (prevents edge flashes).
+    const val MAX_SAFE_ROTATION_DEG = 89.5f
 
     fun computeFlipDecision(
         progress: Float,
@@ -100,27 +108,39 @@ class RealBookFlipController(
 
     internal var itemCount: Int = 1
     internal var onIndexChanged: ((Int) -> Unit)? = null
+    private var activeAnimJob: Job? = null
 
     val isAnimating: Boolean get() = targetIndex != null
 
     fun syncIndexImmediate(index: Int) {
         val clamped = index.coerceIn(0, (itemCount - 1).coerceAtLeast(0))
         if (targetIndex == null && currentIndex == clamped) return
-        scope.launch {
-            flipProgress.snapTo(0f)
+        activeAnimJob?.cancel()
+        activeAnimJob = null
+        Snapshot.withMutableSnapshot {
             targetIndex = null
             currentIndex = clamped
         }
+        scope.launch {
+            flipProgress.snapTo(0f)
+        }
+    }
+
+    fun cancelActiveAnimation() {
+        activeAnimJob?.cancel()
+        activeAnimJob = null
     }
 
     fun turnNext() {
-        val next = currentIndex + 1
+        val base = targetIndex ?: currentIndex
+        val next = base + 1
         if (next >= itemCount) return
         animateTo(next, forward = true)
     }
 
     fun turnPrevious() {
-        val prev = currentIndex - 1
+        val base = targetIndex ?: currentIndex
+        val prev = base - 1
         if (prev < 0) return
         animateTo(prev, forward = false)
     }
@@ -128,21 +148,30 @@ class RealBookFlipController(
     fun animateTo(destination: Int, forward: Boolean = destination > currentIndex) {
         val bounded = destination.coerceIn(0, (itemCount - 1).coerceAtLeast(0))
         if (bounded == currentIndex && targetIndex == null) return
-        scope.launch {
-            if (targetIndex != null && targetIndex != bounded) {
+        activeAnimJob?.cancel()
+        activeAnimJob = scope.launch {
+            val isSameTarget = targetIndex == bounded
+            if (!isSameTarget) {
                 flipProgress.snapTo(0f)
             }
-            targetIndex = bounded
-            isFlippingForward = forward
+            Snapshot.withMutableSnapshot {
+                targetIndex = bounded
+                isFlippingForward = forward
+            }
             val remaining = (1f - flipProgress.value).coerceIn(0f, 1f)
-            val durationMs = (540f * remaining).toInt().coerceIn(180, 560)
+            val durationMs = (500f * remaining).toInt().coerceIn(160, 520)
             flipProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(durationMillis = durationMs, easing = RealBookFlipMath.FlipEasing),
             )
-            currentIndex = bounded
-            targetIndex = null
+            // Switch atomically to the resting destination page BEFORE resetting progress
+            // so no intermediate frame of the previous page can ever flash.
+            Snapshot.withMutableSnapshot {
+                currentIndex = bounded
+                targetIndex = null
+            }
             flipProgress.snapTo(0f)
+            activeAnimJob = null
             onIndexChanged?.invoke(bounded)
         }
     }
@@ -156,6 +185,8 @@ fun rememberRealBookFlipController(initialIndex: Int = 0): RealBookFlipControlle
 
 /**
  * Manga convenience wrapper around the generic [RealBookFlipSurface].
+ * Pre-warms adjacent spreads into Coil's memory cache with crossfade disabled
+ * so page turns render instantaneously with zero blank or fade flash.
  */
 @Composable
 fun RealBookFlipView(
@@ -175,6 +206,30 @@ fun RealBookFlipView(
     showFlipButtons: Boolean = false,
     zoomController: ReaderZoomController = rememberReaderZoomController(),
 ) {
+    val context = LocalContext.current
+
+    // Keep previous, current, and next two spreads hot in memory with zero crossfade.
+    LaunchedEffect(controller.currentIndex, spreads, globalRetryTick) {
+        if (spreads.isEmpty()) return@LaunchedEffect
+        val loader = context.imageLoader
+        val start = (controller.currentIndex - 1).coerceAtLeast(0)
+        val end = (controller.currentIndex + 2).coerceAtMost(spreads.lastIndex)
+        for (spreadIdx in start..end) {
+            spreads[spreadIdx].forEach { page ->
+                loader.enqueue(
+                    buildPageImageRequest(
+                        context = context,
+                        page = page,
+                        retryToken = "${globalRetryTick}_0",
+                        isVerticalWebtoon = false,
+                        isSpreadHalf = false,
+                        crossfadeMs = 0,
+                    ),
+                )
+            }
+        }
+    }
+
     RealBookFlipSurface(
         spreads = spreads,
         hasNextChapter = hasNextChapter,
@@ -202,14 +257,14 @@ fun RealBookFlipView(
 }
 
 /**
- * Generic physical BookReader-style page turner shared by BOTH Manga and Novel:
- *  - In 2-page spread mode: static left/right outer base pages stay rock-solid while a
- *    two-sided leaf pivots smoothly from the center spine.
- *  - In 1-page mode: the outgoing page hinges cleanly from the spine edge revealing the
- *    incoming page already sitting crisp underneath with dynamic sweeping shadow.
- *  - Supports 1:1 finger dragging with mid-drag reversal, velocity-aware settling,
- *    left/center/right tap zones, translucent `<`/`>` side buttons, AND full zoom/pan
- *    (drag-flipping pauses automatically while zoomed so panning feels natural).
+ * Flicker-free generic physical BookReader-style page turner shared by BOTH Manga and Novel:
+ *  - All animated rotation, alpha, and shadow updates happen strictly in the draw/layer phase
+ *    (`graphicsLayer` / `drawWithContent`) so there is ZERO full-tree recomposition per frame.
+ *  - In 2-page spread mode: both front & back leaves stay mounted throughout the flip and
+ *    swap purely via GPU `alpha` at 50% (never tearing down and remounting images mid-turn).
+ *  - In 1-page mode: the outgoing leaf stays strictly within ±89.5° with GPU gradient shadows
+ *    (no HWUI shadowElevation popping or singular matrix flicker).
+ *  - Atomic snapshot commits prevent any 1-frame flash when landing on the next page.
  */
 @Composable
 fun <T> RealBookFlipSurface(
@@ -246,7 +301,6 @@ fun <T> RealBookFlipSurface(
         }
     }
 
-    // Reset zoom cleanly whenever the user lands on a new spread.
     LaunchedEffect(controller.currentIndex) {
         if (zoomController.isZoomed) {
             zoomController.reset()
@@ -270,6 +324,7 @@ fun <T> RealBookFlipSurface(
                 var activeDragAccum = 0f
                 detectHorizontalDragGestures(
                     onDragStart = {
+                        controller.cancelActiveAnimation()
                         activeDragAccum = 0f
                         dragVelocity = 0f
                     },
@@ -283,9 +338,11 @@ fun <T> RealBookFlipSurface(
                         if (candidate !in 0 until totalCount) {
                             return@detectHorizontalDragGestures
                         }
-                        if (controller.targetIndex != candidate) {
-                            controller.targetIndex = candidate
-                            controller.isFlippingForward = wantsForward
+                        if (controller.targetIndex != candidate || controller.isFlippingForward != wantsForward) {
+                            Snapshot.withMutableSnapshot {
+                                controller.targetIndex = candidate
+                                controller.isFlippingForward = wantsForward
+                            }
                         }
                         val dragFactor = if (useTwoPageSpread) 0.92f else 1.0f
                         val rawProgress = (abs(activeDragAccum) / (widthPx * dragFactor)).coerceIn(0f, 1f)
@@ -311,30 +368,36 @@ fun <T> RealBookFlipSurface(
                                 controller.flipProgress.animateTo(
                                     targetValue = 1f,
                                     animationSpec = tween(
-                                        durationMillis = (420f * remaining).toInt().coerceIn(130, 440),
+                                        durationMillis = (400f * remaining).toInt().coerceIn(120, 420),
                                         easing = RealBookFlipMath.FlipEasing,
                                     ),
                                 )
-                                controller.currentIndex = target
-                                controller.targetIndex = null
+                                Snapshot.withMutableSnapshot {
+                                    controller.currentIndex = target
+                                    controller.targetIndex = null
+                                }
                                 controller.flipProgress.snapTo(0f)
                                 controller.onIndexChanged?.invoke(target)
                             } else {
                                 controller.flipProgress.animateTo(
                                     targetValue = 0f,
                                     animationSpec = tween(
-                                        durationMillis = (300f * progress).toInt().coerceIn(110, 320),
+                                        durationMillis = (280f * progress).toInt().coerceIn(100, 300),
                                         easing = RealBookFlipMath.FlipEasing,
                                     ),
                                 )
-                                controller.targetIndex = null
+                                Snapshot.withMutableSnapshot {
+                                    controller.targetIndex = null
+                                }
                             }
                         }
                     },
                     onDragCancel = {
                         scope.launch {
-                            controller.flipProgress.animateTo(0f, tween(220))
-                            controller.targetIndex = null
+                            controller.flipProgress.animateTo(0f, tween(200))
+                            Snapshot.withMutableSnapshot {
+                                controller.targetIndex = null
+                            }
                         }
                     },
                 )
@@ -360,9 +423,8 @@ fun <T> RealBookFlipSurface(
             Box(modifier = dragModifier) {
                 val fromIdx = controller.currentIndex.coerceIn(0, (totalCount - 1).coerceAtLeast(0))
                 val toIdx = controller.targetIndex
-                val progress = controller.flipProgress.value.coerceIn(0f, 1f)
 
-                if (toIdx == null || progress <= 0.001f) {
+                if (toIdx == null) {
                     GenericSpreadSurface(
                         spreadIdx = fromIdx,
                         spreads = spreads,
@@ -375,8 +437,6 @@ fun <T> RealBookFlipSurface(
                     )
                 } else if (useTwoPageSpread) {
                     val flippingLeftward = if (isRtl) !controller.isFlippingForward else controller.isFlippingForward
-                    val shadowAlpha = RealBookFlipMath.computeLeafShadowAlpha(progress)
-                    val sheenAlpha = RealBookFlipMath.computePaperHighlightAlpha(progress)
 
                     val fromLeft = leftItemOf(fromIdx, spreads, isRtl)
                     val fromRight = rightItemOf(fromIdx, spreads, isRtl)
@@ -388,49 +448,66 @@ fun <T> RealBookFlipSurface(
                     val frontLeaf = if (flippingLeftward) fromRight else fromLeft
                     val backLeaf = if (flippingLeftward) toLeft else toRight
 
-                    // Base layer: static outer halves locked cleanly in place
+                    val staticLeftIsEnd = (if (flippingLeftward) fromIdx else toIdx) >= spreads.size
+                    val staticRightIsEnd = (if (flippingLeftward) toIdx else fromIdx) >= spreads.size
+
+                    // Base layer: static outer halves locked cleanly in place with draw-phase cast shadows.
                     Row(modifier = Modifier.fillMaxSize()) {
-                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                            leafContent(staticLeft, (if (flippingLeftward) fromIdx else toIdx) >= spreads.size)
-                            val leftShadow = if (flippingLeftward && progress > 0.5f) {
-                                shadowAlpha * (1f - (progress - 0.5f) * 0.6f)
-                            } else if (!flippingLeftward && progress < 0.5f) {
-                                shadowAlpha * 0.85f
-                            } else {
-                                0f
-                            }
-                            if (leftShadow > 0.005f) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .drawWithContent {
+                                    drawContent()
+                                    val p = controller.flipProgress.value.coerceIn(0f, 1f)
+                                    val s = RealBookFlipMath.computeLeafShadowAlpha(p)
+                                    val leftShadow = if (flippingLeftward && p > 0.5f) {
+                                        s * (1f - (p - 0.5f) * 0.6f)
+                                    } else if (!flippingLeftward && p < 0.5f) {
+                                        s * 0.85f
+                                    } else {
+                                        0f
+                                    }
+                                    if (leftShadow > 0.005f) {
+                                        drawRect(
                                             Brush.horizontalGradient(
                                                 listOf(Color.Transparent, Color.Black.copy(alpha = leftShadow)),
                                             ),
-                                        ),
-                                )
+                                        )
+                                    }
+                                },
+                        ) {
+                            key(staticLeft, staticLeftIsEnd) {
+                                leafContent(staticLeft, staticLeftIsEnd)
                             }
                         }
 
-                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                            leafContent(staticRight, (if (flippingLeftward) toIdx else fromIdx) >= spreads.size)
-                            val rightShadow = if (flippingLeftward && progress < 0.5f) {
-                                shadowAlpha * 0.85f
-                            } else if (!flippingLeftward && progress > 0.5f) {
-                                shadowAlpha * (1f - (progress - 0.5f) * 0.6f)
-                            } else {
-                                0f
-                            }
-                            if (rightShadow > 0.005f) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .drawWithContent {
+                                    drawContent()
+                                    val p = controller.flipProgress.value.coerceIn(0f, 1f)
+                                    val s = RealBookFlipMath.computeLeafShadowAlpha(p)
+                                    val rightShadow = if (flippingLeftward && p < 0.5f) {
+                                        s * 0.85f
+                                    } else if (!flippingLeftward && p > 0.5f) {
+                                        s * (1f - (p - 0.5f) * 0.6f)
+                                    } else {
+                                        0f
+                                    }
+                                    if (rightShadow > 0.005f) {
+                                        drawRect(
                                             Brush.horizontalGradient(
                                                 listOf(Color.Black.copy(alpha = rightShadow), Color.Transparent),
                                             ),
-                                        ),
-                                )
+                                        )
+                                    }
+                                },
+                        ) {
+                            key(staticRight, staticRightIsEnd) {
+                                leafContent(staticRight, staticRightIsEnd)
                             }
                         }
                     }
@@ -440,168 +517,211 @@ fun <T> RealBookFlipSurface(
                         modifier = Modifier.align(Alignment.Center),
                     )
 
-                    // Moving physical two-sided leaf pivoting straight from the center spine
-                    if (progress < 0.5f) {
-                        val rotY = RealBookFlipMath.computeFrontHalfRotationY(progress, flippingLeftward)
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            if (flippingLeftward) {
-                                Box(modifier = Modifier.weight(1f).fillMaxHeight())
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .graphicsLayer {
-                                        rotationY = rotY
-                                        cameraDistance = cameraDist
-                                        transformOrigin = TransformOrigin(if (flippingLeftward) 0f else 1f, 0.5f)
+                    // Front leaf (mounted for entire flip; hidden cleanly via GPU alpha at 50%).
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        if (flippingLeftward) {
+                            Box(modifier = Modifier.weight(1f).fillMaxHeight())
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .graphicsLayer {
+                                    val p = controller.flipProgress.value.coerceIn(0f, 1f)
+                                    alpha = if (p < 0.5f) 1f else 0f
+                                    rotationY = RealBookFlipMath
+                                        .computeFrontHalfRotationY(p, flippingLeftward)
+                                        .coerceIn(
+                                            -RealBookFlipMath.MAX_SAFE_ROTATION_DEG,
+                                            RealBookFlipMath.MAX_SAFE_ROTATION_DEG,
+                                        )
+                                    cameraDistance = cameraDist
+                                    transformOrigin = TransformOrigin(if (flippingLeftward) 0f else 1f, 0.5f)
+                                }
+                                .background(backgroundColor)
+                                .drawWithContent {
+                                    drawContent()
+                                    val p = controller.flipProgress.value.coerceIn(0f, 1f)
+                                    if (p < 0.5f) {
+                                        val s = RealBookFlipMath.computeLeafShadowAlpha(p)
+                                        val h = RealBookFlipMath.computePaperHighlightAlpha(p)
+                                        if (s > 0.005f || h > 0.005f) {
+                                            drawRect(
+                                                Brush.horizontalGradient(
+                                                    if (flippingLeftward) {
+                                                        listOf(
+                                                            Color.Black.copy(alpha = s * 0.45f),
+                                                            Color.White.copy(alpha = h),
+                                                            Color.Black.copy(alpha = s * 0.55f),
+                                                        )
+                                                    } else {
+                                                        listOf(
+                                                            Color.Black.copy(alpha = s * 0.55f),
+                                                            Color.White.copy(alpha = h),
+                                                            Color.Black.copy(alpha = s * 0.45f),
+                                                        )
+                                                    },
+                                                ),
+                                            )
+                                        }
                                     }
-                                    .background(backgroundColor),
-                            ) {
+                                },
+                        ) {
+                            key(frontLeaf, fromIdx >= spreads.size) {
                                 leafContent(frontLeaf, fromIdx >= spreads.size)
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.horizontalGradient(
-                                                if (flippingLeftward) {
-                                                    listOf(
-                                                        Color.Black.copy(alpha = shadowAlpha * 0.45f),
-                                                        Color.White.copy(alpha = sheenAlpha),
-                                                        Color.Black.copy(alpha = shadowAlpha * 0.55f),
-                                                    )
-                                                } else {
-                                                    listOf(
-                                                        Color.Black.copy(alpha = shadowAlpha * 0.55f),
-                                                        Color.White.copy(alpha = sheenAlpha),
-                                                        Color.Black.copy(alpha = shadowAlpha * 0.45f),
-                                                    )
-                                                },
-                                            ),
-                                        ),
-                                )
-                            }
-                            if (!flippingLeftward) {
-                                Box(modifier = Modifier.weight(1f).fillMaxHeight())
                             }
                         }
-                    } else {
-                        val rotY = RealBookFlipMath.computeBackHalfRotationY(progress, flippingLeftward)
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            if (!flippingLeftward) {
-                                Box(modifier = Modifier.weight(1f).fillMaxHeight())
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .graphicsLayer {
-                                        rotationY = rotY
-                                        cameraDistance = cameraDist
-                                        transformOrigin = TransformOrigin(if (flippingLeftward) 1f else 0f, 0.5f)
+                        if (!flippingLeftward) {
+                            Box(modifier = Modifier.weight(1f).fillMaxHeight())
+                        }
+                    }
+
+                    // Back leaf (mounted for entire flip; revealed cleanly via GPU alpha at 50%).
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        if (!flippingLeftward) {
+                            Box(modifier = Modifier.weight(1f).fillMaxHeight())
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .graphicsLayer {
+                                    val p = controller.flipProgress.value.coerceIn(0f, 1f)
+                                    alpha = if (p >= 0.5f) 1f else 0f
+                                    rotationY = RealBookFlipMath
+                                        .computeBackHalfRotationY(p, flippingLeftward)
+                                        .coerceIn(
+                                            -RealBookFlipMath.MAX_SAFE_ROTATION_DEG,
+                                            RealBookFlipMath.MAX_SAFE_ROTATION_DEG,
+                                        )
+                                    cameraDistance = cameraDist
+                                    transformOrigin = TransformOrigin(if (flippingLeftward) 1f else 0f, 0.5f)
+                                }
+                                .background(backgroundColor)
+                                .drawWithContent {
+                                    drawContent()
+                                    val p = controller.flipProgress.value.coerceIn(0f, 1f)
+                                    if (p >= 0.5f) {
+                                        val s = RealBookFlipMath.computeLeafShadowAlpha(p)
+                                        val h = RealBookFlipMath.computePaperHighlightAlpha(p)
+                                        if (s > 0.005f || h > 0.005f) {
+                                            drawRect(
+                                                Brush.horizontalGradient(
+                                                    if (flippingLeftward) {
+                                                        listOf(
+                                                            Color.Black.copy(alpha = s * 0.5f),
+                                                            Color.White.copy(alpha = h),
+                                                            Color.Black.copy(alpha = s * 0.35f),
+                                                        )
+                                                    } else {
+                                                        listOf(
+                                                            Color.Black.copy(alpha = s * 0.35f),
+                                                            Color.White.copy(alpha = h),
+                                                            Color.Black.copy(alpha = s * 0.5f),
+                                                        )
+                                                    },
+                                                ),
+                                            )
+                                        }
                                     }
-                                    .background(backgroundColor),
-                            ) {
+                                },
+                        ) {
+                            key(backLeaf, toIdx >= spreads.size) {
                                 leafContent(backLeaf, toIdx >= spreads.size)
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.horizontalGradient(
-                                                if (flippingLeftward) {
-                                                    listOf(
-                                                        Color.Black.copy(alpha = shadowAlpha * 0.5f),
-                                                        Color.White.copy(alpha = sheenAlpha),
-                                                        Color.Black.copy(alpha = shadowAlpha * 0.35f),
-                                                    )
-                                                } else {
-                                                    listOf(
-                                                        Color.Black.copy(alpha = shadowAlpha * 0.35f),
-                                                        Color.White.copy(alpha = sheenAlpha),
-                                                        Color.Black.copy(alpha = shadowAlpha * 0.5f),
-                                                    )
-                                                },
-                                            ),
-                                        ),
-                                )
                             }
-                            if (flippingLeftward) {
-                                Box(modifier = Modifier.weight(1f).fillMaxHeight())
-                            }
+                        }
+                        if (flippingLeftward) {
+                            Box(modifier = Modifier.weight(1f).fillMaxHeight())
                         }
                     }
                 } else {
-                    // Single-page physical leaf flip anchored smoothly at the spine edge
+                    // Single-page physical leaf flip (draw-phase animations only, zero shadow pop).
                     val flippingLeftward = if (isRtl) !controller.isFlippingForward else controller.isFlippingForward
-                    val shadowAlpha = RealBookFlipMath.computeLeafShadowAlpha(progress)
-                    val sheenAlpha = RealBookFlipMath.computePaperHighlightAlpha(progress)
-
                     val underneathIdx = if (controller.isFlippingForward) toIdx else fromIdx
                     val turningIdx = if (controller.isFlippingForward) fromIdx else toIdx
-                    val turnT = if (controller.isFlippingForward) progress else (1f - progress)
                     val hingeLeft = !isRtl
-                    val rotY = if (hingeLeft) -92f * turnT else 92f * turnT
 
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        GenericSpreadSurface(
-                            spreadIdx = underneathIdx,
-                            spreads = spreads,
-                            useTwoPageSpread = false,
-                            isRtl = isRtl,
-                            isDarkTheme = isDarkTheme,
-                            backgroundColor = backgroundColor,
-                            onNextChapter = onReachChapterEnd,
-                            leafContent = leafContent,
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        if (flippingLeftward) {
-                                            listOf(Color.Black.copy(alpha = shadowAlpha), Color.Transparent)
-                                        } else {
-                                            listOf(Color.Transparent, Color.Black.copy(alpha = shadowAlpha))
-                                        },
-                                    ),
-                                ),
-                        )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawWithContent {
+                                drawContent()
+                                val p = controller.flipProgress.value.coerceIn(0f, 1f)
+                                val s = RealBookFlipMath.computeLeafShadowAlpha(p)
+                                if (s > 0.005f) {
+                                    drawRect(
+                                        Brush.horizontalGradient(
+                                            if (flippingLeftward) {
+                                                listOf(Color.Black.copy(alpha = s), Color.Transparent)
+                                            } else {
+                                                listOf(Color.Transparent, Color.Black.copy(alpha = s))
+                                            },
+                                        ),
+                                    )
+                                }
+                            },
+                    ) {
+                        key(underneathIdx) {
+                            GenericSpreadSurface(
+                                spreadIdx = underneathIdx,
+                                spreads = spreads,
+                                useTwoPageSpread = false,
+                                isRtl = isRtl,
+                                isDarkTheme = isDarkTheme,
+                                backgroundColor = backgroundColor,
+                                onNextChapter = onReachChapterEnd,
+                                leafContent = leafContent,
+                            )
+                        }
                     }
 
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                rotationY = rotY
+                                val p = controller.flipProgress.value.coerceIn(0f, 1f)
+                                val turnT = if (controller.isFlippingForward) p else (1f - p)
+                                val rawRot = if (hingeLeft) -90f * turnT else 90f * turnT
+                                rotationY = rawRot.coerceIn(
+                                    -RealBookFlipMath.MAX_SAFE_ROTATION_DEG,
+                                    RealBookFlipMath.MAX_SAFE_ROTATION_DEG,
+                                )
                                 cameraDistance = cameraDist
                                 transformOrigin = TransformOrigin(if (hingeLeft) 0f else 1f, 0.5f)
-                                shadowElevation = (sin(turnT * Math.PI).toFloat() * 18f) * density.density
+                                // Fade gently out only in the final 4 degrees so the leaf never pops edge-on.
+                                alpha = if (turnT > 0.94f) ((1f - turnT) / 0.06f).coerceIn(0f, 1f) else 1f
                             }
-                            .background(backgroundColor),
-                    ) {
-                        GenericSpreadSurface(
-                            spreadIdx = turningIdx,
-                            spreads = spreads,
-                            useTwoPageSpread = false,
-                            isRtl = isRtl,
-                            isDarkTheme = isDarkTheme,
-                            backgroundColor = backgroundColor,
-                            onNextChapter = onReachChapterEnd,
-                            leafContent = leafContent,
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            Color.Black.copy(alpha = shadowAlpha * 0.35f),
-                                            Color.White.copy(alpha = sheenAlpha),
-                                            Color.Black.copy(alpha = shadowAlpha * 0.55f),
+                            .background(backgroundColor)
+                            .drawWithContent {
+                                drawContent()
+                                val p = controller.flipProgress.value.coerceIn(0f, 1f)
+                                val s = RealBookFlipMath.computeLeafShadowAlpha(p)
+                                val h = RealBookFlipMath.computePaperHighlightAlpha(p)
+                                if (s > 0.005f || h > 0.005f) {
+                                    drawRect(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                Color.Black.copy(alpha = s * 0.35f),
+                                                Color.White.copy(alpha = h),
+                                                Color.Black.copy(alpha = s * 0.55f),
+                                            ),
                                         ),
-                                    ),
-                                ),
-                        )
+                                    )
+                                }
+                            },
+                    ) {
+                        key(turningIdx) {
+                            GenericSpreadSurface(
+                                spreadIdx = turningIdx,
+                                spreads = spreads,
+                                useTwoPageSpread = false,
+                                isRtl = isRtl,
+                                isDarkTheme = isDarkTheme,
+                                backgroundColor = backgroundColor,
+                                onNextChapter = onReachChapterEnd,
+                                leafContent = leafContent,
+                            )
+                        }
                     }
                 }
             }
@@ -662,10 +782,10 @@ private fun <T> GenericSpreadSurface(
                 val left = if (isRtl) pair[1] else pair[0]
                 val right = if (isRtl) pair[0] else pair[1]
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    leafContent(left, false)
+                    key(left) { leafContent(left, false) }
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    leafContent(right, false)
+                    key(right) { leafContent(right, false) }
                 }
             }
             CenterSpineShadow(
@@ -674,7 +794,9 @@ private fun <T> GenericSpreadSurface(
             )
         }
     } else {
-        leafContent(pair.first(), false)
+        key(pair.first()) {
+            leafContent(pair.first(), false)
+        }
     }
 }
 
@@ -701,6 +823,7 @@ private fun BookLeafSlot(
         }
         return
     }
+    // Disable crossfade & bind placeholderMemoryCacheKey so cached pages render on frame 0 (zero flash).
     val request = remember(page.url, globalRetryTick) {
         buildPageImageRequest(
             context = context,
@@ -708,6 +831,7 @@ private fun BookLeafSlot(
             retryToken = "${globalRetryTick}_0",
             isVerticalWebtoon = false,
             isSpreadHalf = false,
+            crossfadeMs = 0,
         )
     }
     Box(
