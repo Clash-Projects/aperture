@@ -142,6 +142,61 @@ class ReadingManifestContractTest {
     }
 
     @Test
+    fun `JsReadingBridge parses object-wrapped and baseUrl-chapter page payloads without hardcoded hosts`() {
+        val wrappedPages = """
+            {
+              "data": {
+                "headers": { "Referer": "https://src.example.org/" },
+                "pages": [
+                  { "image": "https://cdn.example.org/p1.webp", "index": 0 },
+                  { "href": "https://cdn.example.org/p2.webp", "index": 1 }
+                ]
+              }
+            }
+        """.trimIndent()
+        val parsedWrapped = JsReadingBridge.parsePages(wrappedPages, json).getOrThrow()
+        assertEquals(listOf("https://cdn.example.org/p1.webp", "https://cdn.example.org/p2.webp"), parsedWrapped.map { it.url })
+        assertEquals("https://src.example.org/", parsedWrapped.first().headers["Referer"])
+
+        val serverPayload = """
+            {
+              "data": {
+                "result": "ok",
+                "baseUrl": "https://node.example.net/",
+                "chapter": {
+                  "hash": "abc123",
+                  "data": ["1-a.jpg", "2-b.jpg"],
+                  "dataSaver": ["1-s.jpg"]
+                }
+              }
+            }
+        """.trimIndent()
+        val parsedServer = JsReadingBridge.parsePages(serverPayload, json).getOrThrow()
+        assertEquals(
+            listOf(
+                "https://node.example.net/data/abc123/1-a.jpg",
+                "https://node.example.net/data/abc123/2-b.jpg",
+            ),
+            parsedServer.map { it.url },
+        )
+
+        val saverOnlyPayload = """
+            {
+              "data": {
+                "baseUrl": "https://node.example.net",
+                "chapter": {
+                  "hash": "xyz789",
+                  "data": [],
+                  "dataSaver": ["page1.jpg"]
+                }
+              }
+            }
+        """.trimIndent()
+        val parsedSaver = JsReadingBridge.parsePages(saverOnlyPayload, json).getOrThrow()
+        assertEquals(listOf("https://node.example.net/data-saver/xyz789/page1.jpg"), parsedSaver.map { it.url })
+    }
+
+    @Test
     fun `ReadingCatalogMerger uses allSettled orders by homeRows deduplicates by url and separates empty states`() {
         val itemShared = MediaItem(id = "a1", detailPath = "https://ex.com/title-1", title = "Title One", posterUrl = "", category = MediaCategory.MANGA)
         val itemUnique = MediaItem(id = "b2", detailPath = "https://ex.com/title-2", title = "Title Two", posterUrl = "", category = MediaCategory.MANGA)

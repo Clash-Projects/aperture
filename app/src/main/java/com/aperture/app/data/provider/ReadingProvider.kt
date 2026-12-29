@@ -224,8 +224,9 @@ class JsReadingBridge @Inject constructor(
             val err = (root["error"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
             if (err != null) return Result.failure(IllegalStateException(err))
 
-            val arr = (root["data"] as? JsonArray)
+            val extracted = extractPageArrayAndHeaders(root, baseHeaders)
                 ?: return Result.failure(IllegalStateException("Plugin returned no page list."))
+            val (arr, defaultHeaders, constructedBasePrefix) = extracted
             if (arr.isEmpty()) {
                 return Result.failure(IllegalStateException("Provider returned zero pages."))
             }
@@ -234,30 +235,39 @@ class JsReadingBridge @Inject constructor(
             arr.forEachIndexed { pos, elem ->
                 when (elem) {
                     is JsonPrimitive -> {
-                        val u = elem.contentOrNull?.trim().orEmpty()
-                        if (u.isEmpty()) {
+                        val rawVal = elem.contentOrNull?.trim().orEmpty()
+                        if (rawVal.isEmpty()) {
                             return Result.failure(IllegalStateException("Invalid page at index $pos: missing url."))
                         }
-                        pages.add(ReadingPage(url = u, index = pos, headers = baseHeaders))
+                        val resolvedUrl = if (
+                            constructedBasePrefix != null &&
+                            !rawVal.startsWith("http://", ignoreCase = true) &&
+                            !rawVal.startsWith("https://", ignoreCase = true)
+                        ) {
+                            "${constructedBasePrefix}${rawVal.trimStart('/')}"
+                        } else {
+                            rawVal
+                        }
+                        pages.add(ReadingPage(url = resolvedUrl, index = pos, headers = defaultHeaders))
                     }
                     is JsonObject -> {
-                        val u = ((elem["url"] as? JsonPrimitive)?.contentOrNull
+                        val rawUrl = ((elem["url"] as? JsonPrimitive)?.contentOrNull
                             ?: (elem["imageUrl"] as? JsonPrimitive)?.contentOrNull
-                            ?: (elem["src"] as? JsonPrimitive)?.contentOrNull)
+                            ?: (elem["image"] as? JsonPrimitive)?.contentOrNull
+                            ?: (elem["src"] as? JsonPrimitive)?.contentOrNull
+                            ?: (elem["href"] as? JsonPrimitive)?.contentOrNull
+                            ?: (elem["link"] as? JsonPrimitive)?.contentOrNull)
                             ?.trim()
                             .orEmpty()
-                        if (u.isEmpty()) {
+                        if (rawUrl.isEmpty()) {
                             return Result.failure(IllegalStateException("Invalid page at index $pos: missing url."))
                         }
                         val pageIdx = (elem["index"] as? JsonPrimitive)?.intOrNull ?: pos
-                        val itemHeaders = (elem["headers"] as? JsonObject)?.entries?.mapNotNull { (k, v) ->
-                            val valStr = (v as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-                            if (k.isBlank() || valStr.isEmpty()) null else k.trim() to valStr
-                        }?.toMap().orEmpty()
+                        val itemHeaders = readHeadersObject(elem["headers"] as? JsonObject)
                         val mergedHeaders = linkedMapOf<String, String>()
-                        mergedHeaders.putAll(baseHeaders)
+                        mergedHeaders.putAll(defaultHeaders)
                         mergedHeaders.putAll(itemHeaders)
-                        pages.add(ReadingPage(url = u, index = pageIdx, headers = mergedHeaders))
+                        pages.add(ReadingPage(url = rawUrl, index = pageIdx, headers = mergedHeaders))
                     }
                     else -> {
                         return Result.failure(IllegalStateException("Invalid page entry at index $pos."))
@@ -268,6 +278,67 @@ class JsReadingBridge @Inject constructor(
                 return Result.failure(IllegalStateException("Provider returned zero valid pages."))
             }
             return Result.success(pages.sortedBy { it.index })
+        }
+
+        private data class ExtractedPages(
+            val array: JsonArray,
+            val headers: Map<String, String>,
+            val basePrefix: String? = null,
+        )
+
+        private fun readHeadersObject(obj: JsonObject?): Map<String, String> =
+            obj?.entries?.mapNotNull { (k, v) ->
+                val valStr = (v as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                if (k.isBlank() || valStr.isEmpty()) null else k.trim() to valStr
+            }?.toMap().orEmpty()
+
+        private fun extractPageArrayAndHeaders(
+            root: JsonObject,
+            baseHeaders: Map<String, String>,
+        ): ExtractedPages? {
+            val candidates = buildList {
+                add(root["data"])
+                add(root)
+            }
+            val arrayKeys = listOf("pages", "images", "list", "results", "items", "data")
+
+            for (candidate in candidates) {
+                if (candidate is JsonArray) {
+                    return ExtractedPages(array = candidate, headers = baseHeaders)
+                }
+                if (candidate is JsonObject) {
+                    val objHeaders = linkedMapOf<String, String>().apply {
+                        putAll(baseHeaders)
+                        putAll(readHeadersObject(candidate["headers"] as? JsonObject))
+                    }
+                    for (key in arrayKeys) {
+                        val arr = candidate[key] as? JsonArray
+                        if (arr != null) {
+                            return ExtractedPages(array = arr, headers = objHeaders)
+                        }
+                    }
+                    // Support server-base + chapter hash/file-list payloads strictly from plugin data.
+                    val baseUrl = (candidate["baseUrl"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                    val chapterObj = candidate["chapter"] as? JsonObject
+                    if (baseUrl.isNotEmpty() && chapterObj != null) {
+                        val hash = (chapterObj["hash"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                        val fullData = chapterObj["data"] as? JsonArray
+                        val saverData = chapterObj["dataSaver"] as? JsonArray
+                        val (segment, files) = when {
+                            fullData != null && fullData.isNotEmpty() -> "data" to fullData
+                            saverData != null && saverData.isNotEmpty() -> "data-saver" to saverData
+                            fullData != null -> "data" to fullData
+                            saverData != null -> "data-saver" to saverData
+                            else -> return null
+                        }
+                        if (hash.isNotEmpty()) {
+                            val prefix = "${baseUrl.trimEnd('/')}/$segment/$hash/"
+                            return ExtractedPages(array = files, headers = objHeaders, basePrefix = prefix)
+                        }
+                    }
+                }
+            }
+            return null
         }
 
         internal fun parseNovelContent(
