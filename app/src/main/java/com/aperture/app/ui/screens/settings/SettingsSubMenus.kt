@@ -1854,12 +1854,30 @@ internal fun SettingsDivider() {
 
 @Composable
 internal fun SettingsLeadingIcon(icon: ImageVector) {
-    Icon(
-        imageVector = icon,
-        contentDescription = null,
-        tint = ApertureColors.TextSecondary,
-        modifier = Modifier.padding(horizontal = 4.dp).size(24.dp),
-    )
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    if (isExpressive) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(ApertureColors.SecondaryContainer.copy(alpha = 0.72f)),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = ApertureColors.OnSecondaryContainer,
+                modifier = Modifier.size(21.dp),
+            )
+        }
+    } else {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = ApertureColors.TextSecondary,
+            modifier = Modifier.padding(horizontal = 4.dp).size(24.dp),
+        )
+    }
 }
 
 @Composable
@@ -1875,7 +1893,7 @@ internal fun SettingsToggleRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 66.dp)
+            .defaultMinSize(minHeight = 68.dp)
             .apertureFocusRing(shape = RoundedCornerShape(20.dp))
             .clickable { onCheckedChange(!checked) }
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1901,11 +1919,22 @@ internal fun SettingsToggleRow(
             } else {
                 null
             },
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = ApertureColors.OnAccent,
-                checkedTrackColor = ApertureColors.AccentWhite,
-                checkedIconColor = ApertureColors.OnAccent,
-            ),
+            colors = if (isExpressive) {
+                SwitchDefaults.colors(
+                    checkedThumbColor = ApertureColors.OnAccentContainer,
+                    checkedTrackColor = ApertureColors.AccentContainer,
+                    checkedIconColor = ApertureColors.AccentContainer,
+                    uncheckedThumbColor = ApertureColors.TextSecondary,
+                    uncheckedTrackColor = ApertureColors.SecondaryContainer.copy(alpha = 0.55f),
+                    uncheckedBorderColor = Color.Transparent,
+                )
+            } else {
+                SwitchDefaults.colors(
+                    checkedThumbColor = ApertureColors.OnAccent,
+                    checkedTrackColor = ApertureColors.AccentWhite,
+                    checkedIconColor = ApertureColors.OnAccent,
+                )
+            },
         )
     }
 }
@@ -1921,11 +1950,14 @@ internal fun SettingsValueRow(
     valueColor: Color = Color.Unspecified,
     leadingSlot: (@Composable () -> Unit)? = null,
 ) {
-    val resolvedValueColor = valueColor.takeOrElse { ApertureColors.TextSecondary }
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val resolvedValueColor = valueColor.takeOrElse {
+        if (isExpressive && onClick != null) ApertureColors.OnSecondaryContainer else ApertureColors.TextSecondary
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 66.dp)
+            .defaultMinSize(minHeight = 68.dp)
             .then(
                 if (onClick != null) {
                     Modifier
@@ -1946,14 +1978,34 @@ internal fun SettingsValueRow(
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ApertureColors.TextTertiary)
             }
         }
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelLarge,
-            color = resolvedValueColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 160.dp),
-        )
+        if (isExpressive && onClick != null && value.isNotBlank()) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(ApertureColors.SecondaryContainer.copy(alpha = 0.72f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = resolvedValueColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 144.dp),
+                )
+            }
+        } else {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelLarge,
+                color = resolvedValueColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 160.dp),
+            )
+        }
     }
 }
 
@@ -1982,19 +2034,35 @@ internal fun SettingsDropdownRow(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = onDismiss,
+            shape = RoundedCornerShape(if (isExpressive) 20.dp else 12.dp),
             containerColor = if (isExpressive) ApertureColors.ModalSurface else ApertureColors.CharcoalElevated,
         ) {
             options.forEach { option ->
+                val selected = option == value
                 DropdownMenuItem(
                     text = {
                         Text(
                             text = option,
-                            color = if (option == value) ApertureColors.AccentWhite else ApertureColors.TextSecondary,
-                            fontWeight = if (option == value) FontWeight.SemiBold else FontWeight.Normal,
+                            color = when {
+                                selected && isExpressive -> ApertureColors.OnAccentContainer
+                                selected -> ApertureColors.AccentWhite
+                                else -> ApertureColors.TextSecondary
+                            },
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         )
                     },
                     onClick = { onSelect(option) },
-                    modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp),
+                    modifier = Modifier
+                        .padding(horizontal = if (isExpressive) 6.dp else 0.dp)
+                        .clip(RoundedCornerShape(if (isExpressive) 14.dp else 0.dp))
+                        .background(
+                            if (selected && isExpressive) {
+                                ApertureColors.AccentContainer.copy(alpha = 0.80f)
+                            } else {
+                                Color.Transparent
+                            },
+                        )
+                        .apertureFocusRing(shape = RoundedCornerShape(14.dp), borderWidth = 2.dp),
                 )
             }
         }
