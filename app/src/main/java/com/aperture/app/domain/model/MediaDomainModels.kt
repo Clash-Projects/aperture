@@ -336,7 +336,8 @@ enum class MangaReadingModePref(
 ) {
     VERTICAL("vertical", "Webtoon (Vertical)", "Webtoon", "Continuous vertical scroll"),
     LTR("ltr", "Left to Right", "LTR", "Classic left-to-right book pages"),
-    RTL("rtl", "Right to Left", "RTL", "Traditional manga right-to-left");
+    RTL("rtl", "Right to Left", "RTL", "Traditional manga right-to-left"),
+    PDF("pdf", "PDF Reader (Patched)", "PDF", "Downloads in fast patches & opens as a real PDF");
 
     companion object {
         fun fromKey(key: String?): MangaReadingModePref =

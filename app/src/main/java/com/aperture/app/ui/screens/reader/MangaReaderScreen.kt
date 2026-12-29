@@ -248,7 +248,8 @@ fun MangaReaderScreen(
             .background(readerBackground),
     ) {
         val isWideScreen = maxWidth >= 600.dp || isTv
-        val useTwoPageSpread = readingMode != MangaReadingModePref.VERTICAL && when (spreadMode) {
+        val isVerticalFlow = readingMode == MangaReadingModePref.VERTICAL || readingMode == MangaReadingModePref.PDF
+        val useTwoPageSpread = !isVerticalFlow && when (spreadMode) {
             MangaSpreadMode.AUTO -> isWideScreen
             MangaSpreadMode.SINGLE -> false
             MangaSpreadMode.TWO_PAGE -> true
@@ -288,7 +289,7 @@ fun MangaReaderScreen(
         LaunchedEffect(readingMode, useTwoPageSpread, spreads.size) {
             if (pages.isNotEmpty()) {
                 val targetPage = currentPage.coerceIn(0, pages.lastIndex)
-                if (readingMode == MangaReadingModePref.VERTICAL) {
+                if (isVerticalFlow) {
                     isCurrentPageZoomed = false
                     listState.scrollToItem(targetPage)
                 } else {
@@ -306,7 +307,7 @@ fun MangaReaderScreen(
             chapterEndAdvanced = false
             isCurrentPageZoomed = false
             if (pages.isNotEmpty()) {
-                if (readingMode == MangaReadingModePref.VERTICAL) {
+                if (isVerticalFlow) {
                     listState.scrollToItem(target)
                 } else {
                     pagerState.scrollToPage(spreadIndexForPage(target, spreads, useTwoPageSpread))
@@ -327,7 +328,7 @@ fun MangaReaderScreen(
 
         // Track visible spread in horizontal paged modes, and auto-advance on trailing end page.
         LaunchedEffect(readingMode, pagerState, spreads.size, useTwoPageSpread, hasNextChapter) {
-            if (readingMode != MangaReadingModePref.VERTICAL && spreads.isNotEmpty()) {
+            if (!isVerticalFlow && spreads.isNotEmpty()) {
                 snapshotFlow { pagerState.currentPage }
                     .distinctUntilChanged()
                     .collect { spreadIdx ->
@@ -342,8 +343,8 @@ fun MangaReaderScreen(
         }
 
         // Prefetch upcoming pages and keep a bounded Coil memory cache window.
-        LaunchedEffect(currentPage, pages, globalRetryTick, useTwoPageSpread) {
-            if (pages.isEmpty()) return@LaunchedEffect
+        LaunchedEffect(currentPage, pages, globalRetryTick, useTwoPageSpread, readingMode) {
+            if (pages.isEmpty() || readingMode == MangaReadingModePref.PDF) return@LaunchedEffect
             val prefetchCount = if (useTwoPageSpread) MANGA_PREFETCH_AHEAD * 2 else MANGA_PREFETCH_AHEAD
             val retainCount = if (useTwoPageSpread) MANGA_RETAIN_BEHIND * 2 else MANGA_RETAIN_BEHIND
             val loader = context.imageLoader
@@ -398,12 +399,12 @@ fun MangaReaderScreen(
                         return@onPreviewKeyEvent false
                     }
                     when {
-                        readingMode != MangaReadingModePref.VERTICAL && event.key == Key.DirectionLeft -> {
+                        !isVerticalFlow && event.key == Key.DirectionLeft -> {
                             val delta = if (readingMode == MangaReadingModePref.RTL) 1 else -1
                             turnToSpread(pagerState.currentPage + delta)
                             true
                         }
-                        readingMode != MangaReadingModePref.VERTICAL && event.key == Key.DirectionRight -> {
+                        !isVerticalFlow && event.key == Key.DirectionRight -> {
                             val delta = if (readingMode == MangaReadingModePref.RTL) -1 else 1
                             turnToSpread(pagerState.currentPage + delta)
                             true
@@ -433,6 +434,29 @@ fun MangaReaderScreen(
                 )
             } else {
                 when (readingMode) {
+                    MangaReadingModePref.PDF -> {
+                        MangaPdfViewer(
+                            mangaTitle = payload.title,
+                            chapterTitle = payload.chapterTitle,
+                            pages = pages,
+                            listState = listState,
+                            colorFilter = pageColorFilter,
+                            showActionBar = showHud && !showSettingsBar,
+                            hasNextChapter = hasNextChapter,
+                            onToggleHud = toggleHud,
+                            onCurrentPageChanged = { idx, _ ->
+                                currentPage = idx.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+                            },
+                            onNextChapter = {
+                                if (!chapterEndAdvanced) {
+                                    chapterEndAdvanced = true
+                                    payload.onNextChapter?.invoke()
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
                     MangaReadingModePref.VERTICAL -> {
                         val tapInteraction = remember { MutableInteractionSource() }
                         LazyColumn(
@@ -647,7 +671,7 @@ fun MangaReaderScreen(
                         isScrubbing = false
                         currentPage = target
                         scope.launch {
-                            if (readingMode == MangaReadingModePref.VERTICAL) {
+                            if (isVerticalFlow) {
                                 listState.scrollToItem(target)
                             } else {
                                 val targetSpread = spreadIndexForPage(target, spreads, useTwoPageSpread)
@@ -1235,7 +1259,7 @@ private const val MANGA_RETAIN_BEHIND = 2
 private const val MANGA_PAGE_AUTO_RETRIES = 3
 
 @Composable
-private fun ChapterEndTile(
+internal fun ChapterEndTile(
     onNextChapter: () -> Unit,
 ) {
     Column(
