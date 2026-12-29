@@ -72,7 +72,7 @@ object ExtensionBridgeContract {
     const val BRIDGE_SCRIPT_FORMAT = "aperture_bridge"
     const val BRIDGE_URL_PREFIX = "bridge://"
 
-    val PROVIDER_URI: Uri = Uri.parse("content://$AUTHORITY")
+    val PROVIDER_URI: Uri by lazy { Uri.parse("content://$AUTHORITY") }
 
     fun isBridgeProvider(provider: AddonProviderEntry): Boolean =
         provider.scriptFormat.equals(BRIDGE_SCRIPT_FORMAT, ignoreCase = true) ||
