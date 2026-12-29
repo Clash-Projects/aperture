@@ -12,6 +12,8 @@ import com.aperture.app.data.addon.AddonSeriesDetail
 import com.aperture.app.data.addon.AniListMediaMeta
 import com.aperture.app.data.addon.AniListMediaType
 import com.aperture.app.data.addon.AniListMetadataClient
+import com.aperture.app.data.addon.ExtensionBridgeClient
+import com.aperture.app.data.addon.ExtensionBridgeContract
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.JsCatalogItem
 import com.aperture.app.data.addon.JsMediaDetail
