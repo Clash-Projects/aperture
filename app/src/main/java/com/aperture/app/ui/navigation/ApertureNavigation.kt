@@ -442,13 +442,19 @@ fun ApertureNavHost(
                                         },
                                         onLaunchMangaReader = { payload ->
                                             playbackSessionHolder.currentMangaPayload = payload
-                                            navController.navigate("manga_reader") {
-                                                launchSingleTop = true
+                                            if (navController.currentDestination?.route != "manga_reader") {
+                                                navController.navigate("manga_reader") {
+                                                    launchSingleTop = true
+                                                }
                                             }
                                         },
                                         onLaunchNovelReader = { payload ->
                                             playbackSessionHolder.currentNovelPayload = payload
-                                            navController.navigate("novel_reader")
+                                            if (navController.currentDestination?.route != "novel_reader") {
+                                                navController.navigate("novel_reader") {
+                                                    launchSingleTop = true
+                                                }
+                                            }
                                         },
                                         onDetailOpenChanged = { open -> isHomeDetailOpen = open },
                                     )
@@ -586,17 +592,22 @@ fun ApertureNavHost(
                         if (activeMangaPayload != null) {
                             MangaReaderScreen(
                                 payload = activeMangaPayload,
-                                onBack = { navController.popBackStack() },
+                                onBack = {
+                                    navController.popBackStack("manga_reader", inclusive = true)
+                                },
                             )
                         }
                     }
 
                     composable("novel_reader") {
-                        val novelPayload = playbackSessionHolder.currentNovelPayload
-                        if (novelPayload != null) {
+                        val novelPayload by playbackSessionHolder.novelPayloadFlow.collectAsStateWithLifecycle()
+                        val activeNovelPayload = novelPayload
+                        if (activeNovelPayload != null) {
                             NovelReaderScreen(
-                                payload = novelPayload,
-                                onBack = { navController.popBackStack() },
+                                payload = activeNovelPayload,
+                                onBack = {
+                                    navController.popBackStack("novel_reader", inclusive = true)
+                                },
                             )
                         }
                     }
@@ -639,13 +650,19 @@ fun ApertureNavHost(
                             },
                             onLaunchMangaReader = { payload ->
                                 playbackSessionHolder.currentMangaPayload = payload
-                                navController.navigate("manga_reader") {
-                                    launchSingleTop = true
+                                if (navController.currentDestination?.route != "manga_reader") {
+                                    navController.navigate("manga_reader") {
+                                        launchSingleTop = true
+                                    }
                                 }
                             },
                             onLaunchNovelReader = { payload ->
                                 playbackSessionHolder.currentNovelPayload = payload
-                                navController.navigate("novel_reader")
+                                if (navController.currentDestination?.route != "novel_reader") {
+                                    navController.navigate("novel_reader") {
+                                        launchSingleTop = true
+                                    }
+                                }
                             },
                         )
                     }

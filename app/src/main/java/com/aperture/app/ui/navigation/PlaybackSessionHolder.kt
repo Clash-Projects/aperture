@@ -28,6 +28,7 @@ data class MangaReaderPayload(
     val onSaveProgress: ((pageIndex: Int, totalPages: Int) -> Unit)? = null,
     val onPreviousChapter: (() -> Unit)? = null,
     val onNextChapter: (() -> Unit)? = null,
+    val onPrefetchNextChapter: (() -> Unit)? = null,
     val onRetry: (() -> Unit)? = null,
 )
 
@@ -60,8 +61,14 @@ class PlaybackSessionHolder @Inject constructor() {
             _mangaPayload.value = value
         }
 
-    @Volatile
-    var currentNovelPayload: NovelReaderPayload? = null
+    private val _novelPayload = MutableStateFlow<NovelReaderPayload?>(null)
+    val novelPayloadFlow: StateFlow<NovelReaderPayload?> = _novelPayload.asStateFlow()
+
+    var currentNovelPayload: NovelReaderPayload?
+        get() = _novelPayload.value
+        set(value) {
+            _novelPayload.value = value
+        }
 
     @Volatile
     var pendingAddonItem: PendingAddonItemPayload? = null
