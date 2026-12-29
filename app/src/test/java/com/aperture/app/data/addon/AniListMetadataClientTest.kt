@@ -143,4 +143,17 @@ class AniListMetadataClientTest {
         assertEquals(0, parsed(episodes = 1))
         assertEquals(2, parsed(episodes = 2))
     }
+
+    @Test
+    fun retryHelpers_flagTransientHttpAndNetworkErrors() {
+        assertTrue(AniListMetadataClient.isRetryableHttpCode(429))
+        assertTrue(AniListMetadataClient.isRetryableHttpCode(502))
+        assertTrue(AniListMetadataClient.isRetryableHttpCode(503))
+        assertTrue(AniListMetadataClient.isRetryableHttpCode(504))
+        assertFalse(AniListMetadataClient.isRetryableHttpCode(400))
+        assertFalse(AniListMetadataClient.isRetryableHttpCode(404))
+        assertTrue(AniListMetadataClient.isRetryableException(java.net.SocketTimeoutException("timeout")))
+        assertTrue(AniListMetadataClient.isRetryableException(java.net.UnknownHostException("dns")))
+        assertFalse(AniListMetadataClient.isRetryableException(IllegalArgumentException("bad")))
+    }
 }

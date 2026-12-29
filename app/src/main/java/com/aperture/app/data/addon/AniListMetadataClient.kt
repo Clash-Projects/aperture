@@ -7,7 +7,12 @@ import com.aperture.app.domain.model.HomeSection
 import com.aperture.app.domain.model.MediaCategory
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.domain.model.deduplicatedByName
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -130,6 +135,23 @@ class AniListMetadataClient @Inject constructor(
     private val json: Json,
     private val appLogger: AppLogger,
 ) {
+    private val aniListHttpClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(22, TimeUnit.SECONDS)
+            .callTimeout(30, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
+    private val homeFeedCache = ConcurrentHashMap<String, CachedValue<AniListHomeFeed>>()
+    private val detailCache = ConcurrentHashMap<String, CachedValue<AniListMediaMeta>>()
+
+    private data class CachedValue<T>(
+        val value: T,
+        val timestampMs: Long,
+    )
+
     suspend fun fetchHomeFeed(allowNsfwContent: Boolean): AniListHomeFeed =
         fetchHomeFeed(mediaType = AniListMediaType.ANIME, allowNsfwContent = allowNsfwContent)
 
@@ -137,6 +159,13 @@ class AniListMetadataClient @Inject constructor(
         mediaType: AniListMediaType,
         allowNsfwContent: Boolean,
     ): AniListHomeFeed = withContext(Dispatchers.IO) {
+        val cacheKey = "${mediaType.name}:$allowNsfwContent"
+        val cached = homeFeedCache[cacheKey]
+        val now = System.currentTimeMillis()
+        if (cached != null && now - cached.timestampMs <= HOME_CACHE_FRESH_MS) {
+            return@withContext cached.value
+        }
+
         val metaMap = LinkedHashMap<String, AniListMediaMeta>()
         val sections = mutableListOf<HomeSection>()
         var lastError: String? = null
@@ -223,12 +252,21 @@ class AniListMetadataClient @Inject constructor(
             "Could not load anime catalog from AniList."
         }
 
-        AniListHomeFeed(
+        val feed = AniListHomeFeed(
             banners = banners,
             sections = sections,
             metaById = metaMap,
             error = if (sections.isEmpty()) (lastError ?: defaultError) else null,
         )
+        if (sections.isNotEmpty()) {
+            homeFeedCache[cacheKey] = CachedValue(feed, System.currentTimeMillis())
+            feed
+        } else if (cached != null && System.currentTimeMillis() - cached.timestampMs <= HOME_CACHE_STALE_MS) {
+            appLogger.w(TAG, "AniList home feed unavailable; serving cached copy for $cacheKey")
+            cached.value
+        } else {
+            feed
+        }
     }
 
     suspend fun fetchAllAnimePage(
@@ -370,6 +408,12 @@ class AniListMetadataClient @Inject constructor(
         mediaType: AniListMediaType? = null,
     ): AniListMediaMeta? = withContext(Dispatchers.IO) {
         if (anilistId <= 0) return@withContext null
+        val cacheKey = "${mediaType?.name ?: "ANY"}:$anilistId:$allowNsfwContent"
+        val cached = detailCache[cacheKey]
+        val now = System.currentTimeMillis()
+        if (cached != null && now - cached.timestampMs <= DETAIL_CACHE_FRESH_MS) {
+            return@withContext cached.value
+        }
         val payload = buildJsonObject {
             put("query", buildDetailQuery(mediaType))
             put(
@@ -380,8 +424,15 @@ class AniListMetadataClient @Inject constructor(
             )
         }.toString()
 
-        val body = executeGraphQl(payload) ?: return@withContext null
-        parseDetailResponse(body, allowNsfwContent, json)
+        val body = executeGraphQl(payload)
+            ?: return@withContext cached?.takeIf { now - it.timestampMs <= DETAIL_CACHE_STALE_MS }?.value
+        val parsed = parseDetailResponse(body, allowNsfwContent, json)
+        if (parsed != null) {
+            detailCache[cacheKey] = CachedValue(parsed, System.currentTimeMillis())
+            parsed
+        } else {
+            cached?.takeIf { now - it.timestampMs <= DETAIL_CACHE_STALE_MS }?.value
+        }
     }
 
     private suspend fun queryPage(
@@ -431,43 +482,51 @@ class AniListMetadataClient @Inject constructor(
     }
 
     private suspend fun executeGraphQl(jsonBody: String): String? {
-        for (attempt in 0..1) {
-            val outcome = runCatching {
+        for (attempt in 0..MAX_GRAPHQL_RETRIES) {
+            var retryDelayMs: Long? = null
+            val body = try {
                 val req = Request.Builder()
                     .url(GRAPHQL_ENDPOINT)
                     .header("Accept", "application/json")
                     .header("Content-Type", "application/json")
                     .post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
                     .build()
-                okHttpClient.newCall(req).execute().use { resp ->
+                aniListHttpClient.newCall(req).execute().use { resp ->
                     val code = resp.code
                     val retryAfterSec = resp.header("Retry-After")?.trim()?.toLongOrNull()
                     if (!resp.isSuccessful) {
                         appLogger.w(TAG, "AniList GraphQL HTTP $code (attempt ${attempt + 1})")
-                        val retryable = code == 429 || code == 502 || code == 503 || code == 504
-                        return@use GraphQlCallResult(
-                            body = null,
-                            retryDelayMs = if (retryable) {
-                                ((retryAfterSec ?: 1L) * 1000L).coerceIn(450L, 1500L)
-                            } else {
-                                null
-                            },
-                        )
+                        if (isRetryableHttpCode(code)) {
+                            retryDelayMs = ((retryAfterSec ?: 1L) * 1000L)
+                                .coerceIn(450L, 2_000L) * (attempt + 1)
+                        }
+                        null
+                    } else {
+                        val text = resp.body?.string()
+                        if (!text.isNullOrBlank() && text.contains("\"errors\"")) {
+                            appLogger.w(TAG, "AniList GraphQL returned errors payload: ${text.take(200)}")
+                        }
+                        text
                     }
-                    val text = resp.body?.string()
-                    if (!text.isNullOrBlank() && text.contains("\"errors\"")) {
-                        appLogger.w(TAG, "AniList GraphQL returned errors payload: ${text.take(200)}")
-                    }
-                    GraphQlCallResult(body = text, retryDelayMs = null)
                 }
-            }.onFailure { err ->
-                appLogger.w(TAG, "AniList GraphQL failed: ${err.javaClass.simpleName}")
-            }.getOrNull()
+            } catch (err: IOException) {
+                appLogger.w(TAG, "AniList GraphQL failed (attempt ${attempt + 1}): ${err.javaClass.simpleName}")
+                if (isRetryableException(err)) {
+                    retryDelayMs = if (err is SocketTimeoutException) {
+                        900L * (attempt + 1)
+                    } else {
+                        650L * (attempt + 1)
+                    }
+                }
+                null
+            } catch (err: Throwable) {
+                appLogger.w(TAG, "AniList GraphQL error (attempt ${attempt + 1}): ${err.javaClass.simpleName}")
+                null
+            }
 
-            if (outcome?.body != null) return outcome.body
-            val waitMs = outcome?.retryDelayMs
-            if (attempt == 0 && waitMs != null) {
-                delay(waitMs)
+            if (body != null) return body
+            if (attempt < MAX_GRAPHQL_RETRIES && retryDelayMs != null) {
+                delay(retryDelayMs.coerceAtMost(2_500L))
             } else {
                 break
             }
@@ -475,13 +534,21 @@ class AniListMetadataClient @Inject constructor(
         return null
     }
 
-    private data class GraphQlCallResult(
-        val body: String?,
-        val retryDelayMs: Long?,
-    )
-
     companion object {
         private const val TAG = "AniListMetadataClient"
+        private const val MAX_GRAPHQL_RETRIES = 2
+        private const val HOME_CACHE_FRESH_MS = 5 * 60 * 1000L
+        private const val HOME_CACHE_STALE_MS = 30 * 60 * 1000L
+        private const val DETAIL_CACHE_FRESH_MS = 10 * 60 * 1000L
+        private const val DETAIL_CACHE_STALE_MS = 60 * 60 * 1000L
+
+        internal fun isRetryableHttpCode(code: Int): Boolean =
+            code == 429 || code == 502 || code == 503 || code == 504
+
+        internal fun isRetryableException(error: Throwable): Boolean =
+            error is SocketTimeoutException ||
+                error is UnknownHostException ||
+                error is IOException
         const val GRAPHQL_ENDPOINT = "https://graphql.anilist.co"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
