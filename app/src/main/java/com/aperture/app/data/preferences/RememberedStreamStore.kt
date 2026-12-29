@@ -198,12 +198,13 @@ object RememberedStreamMatcher {
             if (targetLang.isNotBlank()) {
                 pool.firstOrNull { matchesQualityLabel(it) && matchesLanguage(it) }?.let { return it }
                 pool.firstOrNull { matchesResolution(it) && matchesLanguage(it) }?.let { return it }
+                if (strictLanguageAndQuality) {
+                    // For global defaults with a saved language, keep the same language at another
+                    // available resolution instead of silently switching languages.
+                    return pool.firstOrNull { matchesLanguage(it) }
+                }
             }
             if (targetRes > 0 || choice.qualityLabel.isNotBlank()) {
-                if (strictLanguageAndQuality && targetLang.isNotBlank()) {
-                    // For global defaults with a saved language, do not silently switch languages.
-                    return null
-                }
                 pool.firstOrNull { matchesQualityLabel(it) }?.let { return it }
                 pool.firstOrNull { matchesResolution(it) }?.let { return it }
             }
