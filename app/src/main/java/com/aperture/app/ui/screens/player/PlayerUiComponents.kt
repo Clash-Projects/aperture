@@ -38,6 +38,8 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.BrightnessHigh
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
@@ -333,6 +335,8 @@ fun PlayerTopBar(
     onQualityClick: () -> Unit,
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isCasting: Boolean = false,
+    onCastClick: (() -> Unit)? = null,
 ) {
     val uiScale = LocalPlayerUiScale.current.factor
     Row(
@@ -411,6 +415,18 @@ fun PlayerTopBar(
                 visualSize = 38.dp,
                 modifier = Modifier.testTag("player_audio_button"),
             )
+
+            if (onCastClick != null) {
+                ExpressivePlayerIconButton(
+                    icon = if (isCasting) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
+                    contentDescription = "Cast or mirror",
+                    onClick = onCastClick,
+                    iconSize = 22.dp,
+                    visualSize = 38.dp,
+                    tint = if (isCasting) ApertureColors.AccentWhite else Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.testTag("player_cast_button"),
+                )
+            }
 
             ExpressivePlayerIconButton(
                 icon = Icons.Rounded.MoreVert,

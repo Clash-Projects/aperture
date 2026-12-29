@@ -282,7 +282,15 @@ fun PlayerScreen(
     var showQualitySheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
+    var showCastDialog by remember { mutableStateOf(false) }
+    val castController = remember { ActiveCastController() }
     var showEpisodesPanel by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            castController.releaseImmediate()
+        }
+    }
 
     // TV-specific floating options state & focus anchors
     var activeTvOptionTab by remember { mutableStateOf<TvPlayerOptionTab?>(null) }
@@ -665,6 +673,7 @@ fun PlayerScreen(
             showQualitySheet -> showQualitySheet = false
             showSpeedSheet -> showSpeedSheet = false
             showMoreSheet -> showMoreSheet = false
+            showCastDialog -> showCastDialog = false
             isLocked -> showUnlockControls = true
             else -> {
                 viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration, isLive = isLivePlayback)
@@ -1179,7 +1188,7 @@ fun PlayerScreen(
     }
 
     // Auto-hide controls after inactivity
-    val anySheetOpen = showAudioSheet || showSubtitleSheet || showQualitySheet || showSpeedSheet || showMoreSheet || showEpisodesPanel || activeTvOptionTab != null
+    val anySheetOpen = showAudioSheet || showSubtitleSheet || showQualitySheet || showSpeedSheet || showMoreSheet || showCastDialog || showEpisodesPanel || activeTvOptionTab != null
     LaunchedEffect(controlsVisible, interactionNonce, isPlaying, anySheetOpen, isLocked, isScrubbing, prefs.controlsAutoHideMs) {
         if (controlsVisible && isPlaying && !anySheetOpen && !isLocked && !isScrubbing) {
             delay(prefs.controlsAutoHideMs.coerceIn(1500L, 10_000L))
@@ -2166,6 +2175,8 @@ fun PlayerScreen(
                     onSubtitleClick = { showSubtitleSheet = true },
                     onQualityClick = { showQualitySheet = true },
                     onMoreClick = { showMoreSheet = true },
+                    isCasting = castController.isActive,
+                    onCastClick = if (!isTv) ({ showCastDialog = true }) else null,
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
 
@@ -2678,6 +2689,20 @@ fun PlayerScreen(
                 }
             },
             onDismiss = { showMoreSheet = false },
+        )
+    }
+
+    if (!isTv && showCastDialog) {
+        CastMirrorDialog(
+            title = activePayload.title,
+            stream = currentStream,
+            currentPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L),
+            controller = castController,
+            onPauseLocalPlayer = {
+                exoPlayer.playWhenReady = false
+            },
+            onStatusToast = { msg -> toastMessage = msg },
+            onDismiss = { showCastDialog = false },
         )
     }
 }
