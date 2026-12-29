@@ -223,6 +223,8 @@ fun ApertureWavyProgressBar(
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
     trackColor: Color = Color.Unspecified,
+    bufferedProgress: Float? = null,
+    bufferedColor: Color = Color.Unspecified,
     height: Dp = 10.dp,
     strokeWidth: Dp = 3.2.dp,
     waveAmplitude: Dp = 2.6.dp,
@@ -235,6 +237,11 @@ fun ApertureWavyProgressBar(
         if (uiStyle == ApertureUiStyle.EXPRESSIVE) ApertureColors.AccentContainer.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.18f)
     } else {
         trackColor
+    }
+    val resolvedBufferedColor = if (bufferedColor == Color.Unspecified) {
+        resolvedColor.copy(alpha = 0.36f)
+    } else {
+        bufferedColor
     }
     if (uiStyle != ApertureUiStyle.EXPRESSIVE) {
         if (progress != null) {
@@ -312,7 +319,7 @@ fun ApertureWavyProgressBar(
         val activeStartX = pad + startFrac * usableWidth
         val activeEndX = pad + endFrac * usableWidth
 
-        // Inactive glass track
+        // Inactive M3 Expressive track (with optional inline buffered segment)
         if (progress != null) {
             val trackStart = (activeEndX + strokePx * 1.4f).coerceAtMost(size.width - pad)
             if (trackStart < size.width - pad) {
@@ -323,6 +330,19 @@ fun ApertureWavyProgressBar(
                     strokeWidth = strokePx,
                     cap = StrokeCap.Round,
                 )
+                if (bufferedProgress != null) {
+                    val bufEndX = (pad + bufferedProgress.coerceIn(0f, 1f) * usableWidth)
+                        .coerceAtMost(size.width - pad)
+                    if (bufEndX > trackStart + 1f) {
+                        drawLine(
+                            color = resolvedBufferedColor,
+                            start = Offset(trackStart, cy),
+                            end = Offset(bufEndX, cy),
+                            strokeWidth = strokePx,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                }
             }
             // M3 Expressive end-of-track stop dot
             if (animatedDeterminate < 0.985f) {

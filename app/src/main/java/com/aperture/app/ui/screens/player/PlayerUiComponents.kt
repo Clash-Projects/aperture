@@ -163,7 +163,12 @@ fun ExpressivePlayerIconButton(
         )
         animated
     }
-    val glassShape = if (isExpressive) RoundedCornerShape((16f * uiScale).dp) else CircleShape
+    val expressiveCornerPercent by animateIntAsState(
+        targetValue = if (pressed && enabled) 30 else 50,
+        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+        label = "icon_expressive_corner",
+    )
+    val glassShape = if (isExpressive) RoundedCornerShape(percent = expressiveCornerPercent) else CircleShape
 
     IconButton(
         onClick = onClick,
@@ -181,27 +186,27 @@ fun ExpressivePlayerIconButton(
                 .clip(glassShape)
                 .then(
                     if (showGlassCircle) {
-                        Modifier
-                            .background(
-                                if (isExpressive) {
-                                    ApertureColors.SecondaryContainer.copy(alpha = 0.45f)
-                                } else {
-                                    Color.White.copy(alpha = 0.12f)
-                                },
+                        if (isExpressive) {
+                            Modifier.background(
+                                ApertureColors.SecondaryContainer.copy(alpha = if (enabled) 0.90f else 0.42f),
                             )
-                            .border(
-                                if (isExpressive) 0.85.dp else 0.75.dp,
-                                Brush.verticalGradient(
-                                    listOf(
-                                        (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (isExpressive) 0.42f else 0.28f),
-                                        Color.White.copy(alpha = 0.08f),
-                                    )
-                                ),
-                                glassShape,
-                            )
+                        } else {
+                            Modifier
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .border(
+                                    0.75.dp,
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.28f),
+                                            Color.White.copy(alpha = 0.08f),
+                                        ),
+                                    ),
+                                    glassShape,
+                                )
+                        }
                     } else {
                         Modifier
-                    }
+                    },
                 ),
         ) {
             Icon(
@@ -445,8 +450,8 @@ fun PlayerCenterControls(
         label = "play_shape_morph",
     )
     val playButtonShape = RoundedCornerShape(percent = playCornerPercent)
-    val playButtonSize = (if (isExpressive) 74f else 70f).times(uiScale).dp
-    val centerGap = (if (isSeries) 8f else 18f).times(uiScale).dp
+    val playButtonSize = (if (isExpressive) 82f else 70f).times(uiScale).dp
+    val centerGap = (if (isSeries) 10f else 20f).times(uiScale).dp
 
     Row(
         modifier = modifier.padding(horizontal = 8.dp),
@@ -459,9 +464,10 @@ fun PlayerCenterControls(
                 contentDescription = "Previous Episode",
                 enabled = hasPrevEpisode,
                 onClick = onPrevEpisode,
-                iconSize = 26.dp,
-                visualSize = 44.dp,
+                iconSize = if (isExpressive) 28.dp else 26.dp,
+                visualSize = if (isExpressive) 48.dp else 44.dp,
                 showGlassCircle = true,
+                tint = if (isExpressive) ApertureColors.OnSecondaryContainer else Color.White,
                 modifier = Modifier.testTag("player_prev_episode_button"),
             )
         }
@@ -475,9 +481,10 @@ fun PlayerCenterControls(
             },
             contentDescription = "Rewind $seekStepSeconds seconds",
             onClick = onRewind10,
-            iconSize = 28.dp,
-            visualSize = 48.dp,
+            iconSize = if (isExpressive) 31.dp else 28.dp,
+            visualSize = if (isExpressive) 54.dp else 48.dp,
             showGlassCircle = true,
+            tint = if (isExpressive) ApertureColors.OnSecondaryContainer else Color.White,
             modifier = Modifier.testTag("player_rewind_button"),
         )
 
@@ -490,30 +497,23 @@ fun PlayerCenterControls(
                 .then(if (playPauseFocusRequester != null) Modifier.focusRequester(playPauseFocusRequester) else Modifier)
                 .apertureFocusRing(shape = playButtonShape, borderWidth = 3.dp)
                 .clip(playButtonShape)
-                .background(
-                    Brush.verticalGradient(
-                        if (isExpressive) {
-                            listOf(
-                                ApertureColors.AccentContainer.copy(alpha = 0.84f),
-                                ApertureColors.SecondaryContainer.copy(alpha = 0.72f),
+                .then(
+                    if (isExpressive) {
+                        Modifier.background(ApertureColors.AccentContainer.copy(alpha = 0.94f))
+                    } else {
+                        Modifier
+                            .background(Color.White.copy(alpha = 0.20f))
+                            .border(
+                                1.dp,
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.45f),
+                                        Color.White.copy(alpha = 0.14f),
+                                    ),
+                                ),
+                                playButtonShape,
                             )
-                        } else {
-                            listOf(
-                                Color.White.copy(alpha = 0.20f),
-                                Color.White.copy(alpha = 0.20f),
-                            )
-                        },
-                    ),
-                )
-                .border(
-                    1.dp,
-                    Brush.verticalGradient(
-                        listOf(
-                            (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (isExpressive) 0.65f else 0.45f),
-                            Color.White.copy(alpha = 0.14f),
-                        )
-                    ),
-                    playButtonShape,
+                    },
                 )
                 .testTag("player_play_pause_button"),
         ) {
@@ -521,7 +521,7 @@ fun PlayerCenterControls(
                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = if (isPlaying) "Pause" else "Play",
                 tint = if (isExpressive) ApertureColors.OnAccentContainer else Color.White,
-                modifier = Modifier.size((38f * uiScale).dp),
+                modifier = Modifier.size((if (isExpressive) 42f else 38f).times(uiScale).dp),
             )
         }
 
@@ -534,9 +534,10 @@ fun PlayerCenterControls(
             },
             contentDescription = "Forward $seekStepSeconds seconds",
             onClick = onForward10,
-            iconSize = 28.dp,
-            visualSize = 48.dp,
+            iconSize = if (isExpressive) 31.dp else 28.dp,
+            visualSize = if (isExpressive) 54.dp else 48.dp,
             showGlassCircle = true,
+            tint = if (isExpressive) ApertureColors.OnSecondaryContainer else Color.White,
             modifier = Modifier.testTag("player_forward_button"),
         )
 
@@ -546,9 +547,10 @@ fun PlayerCenterControls(
                 contentDescription = "Next Episode",
                 enabled = hasNextEpisode,
                 onClick = onNextEpisode,
-                iconSize = 26.dp,
-                visualSize = 44.dp,
+                iconSize = if (isExpressive) 28.dp else 26.dp,
+                visualSize = if (isExpressive) 48.dp else 44.dp,
                 showGlassCircle = true,
+                tint = if (isExpressive) ApertureColors.OnSecondaryContainer else Color.White,
                 modifier = Modifier.testTag("player_next_episode_button"),
             )
         }
@@ -793,39 +795,42 @@ fun PlayerBottomBar(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .height((34f * uiScale).dp),
+                .height((if (isExpressive) 38f else 34f).times(uiScale).dp),
         ) {
-            // Base + Buffered track
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = (6f * uiScale).dp)
-                    .height(trackHeight)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.20f)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(bufFraction)
-                        .fillMaxHeight()
-                        .background(Color.White.copy(alpha = 0.36f)),
-                )
-            }
-
             if (isExpressive && !isLive) {
+                // Single unified M3 Expressive wavy seekbar with inline buffered segment (no stacked gray bar).
                 ApertureWavyProgressBar(
                     progress = posFraction,
+                    bufferedProgress = bufFraction,
                     animateWave = isPlaying && !isScrubbing,
-                    height = (14f * uiScale).dp,
-                    strokeWidth = (if (isScrubbing) 4f else 3.2f).times(uiScale).dp,
-                    waveAmplitude = (if (isScrubbing) 1.4f else 2.5f).times(uiScale).dp,
-                    wavelength = (24f * uiScale).dp,
+                    height = (18f * uiScale).dp,
+                    strokeWidth = (if (isScrubbing) 4.8f else 4.0f).times(uiScale).dp,
+                    waveAmplitude = (if (isScrubbing) 1.6f else 3.0f).times(uiScale).dp,
+                    wavelength = (28f * uiScale).dp,
                     color = ApertureColors.AccentWhite,
-                    trackColor = Color.Transparent,
+                    trackColor = ApertureColors.AccentContainer.copy(alpha = 0.45f),
+                    bufferedColor = ApertureColors.AccentWhite.copy(alpha = 0.34f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = (5f * uiScale).dp),
+                        .padding(horizontal = (6f * uiScale).dp),
                 )
+            } else {
+                // Classic linear base + buffered track
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = (6f * uiScale).dp)
+                        .height(trackHeight)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.20f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(bufFraction)
+                            .fillMaxHeight()
+                            .background(Color.White.copy(alpha = 0.36f)),
+                    )
+                }
             }
 
             Slider(
@@ -844,12 +849,12 @@ fun PlayerBottomBar(
                 thumb = {
                     if (isExpressive) {
                         val handleHeight by animateFloatAsState(
-                            targetValue = (if (isScrubbing) 26f else 21f) * uiScale,
+                            targetValue = (if (isScrubbing) 31f else 26f) * uiScale,
                             animationSpec = ApertureMotion.spatialExpressiveBounce(),
                             label = "expressive_thumb_height",
                         )
                         val handleWidth by animateFloatAsState(
-                            targetValue = (if (isScrubbing) 6.5f else 4.5f) * uiScale,
+                            targetValue = (if (isScrubbing) 7.5f else 5.5f) * uiScale,
                             animationSpec = ApertureMotion.spatialExpressiveBounce(),
                             label = "expressive_thumb_width",
                         )
@@ -857,8 +862,8 @@ fun PlayerBottomBar(
                             modifier = Modifier
                                 .size(width = handleWidth.dp, height = handleHeight.dp)
                                 .clip(CircleShape)
-                                .background(Color.White)
-                                .border(0.75.dp, Color.Black.copy(alpha = 0.30f), CircleShape),
+                                .background(ApertureColors.AccentWhite)
+                                .border(0.75.dp, Color.Black.copy(alpha = 0.22f), CircleShape),
                         )
                     } else {
                         val thumbSize by animateFloatAsState(
