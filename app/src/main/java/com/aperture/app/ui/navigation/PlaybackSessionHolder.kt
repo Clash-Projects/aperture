@@ -8,6 +8,9 @@ import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 data class PendingAddonItemPayload(
     val addonId: String,
@@ -20,9 +23,12 @@ data class MangaReaderPayload(
     val chapterTitle: String,
     val pages: List<ReadingPage>,
     val initialPage: Int = 0,
+    val isLoading: Boolean = false,
+    val error: String? = null,
     val onSaveProgress: ((pageIndex: Int, totalPages: Int) -> Unit)? = null,
     val onPreviousChapter: (() -> Unit)? = null,
     val onNextChapter: (() -> Unit)? = null,
+    val onRetry: (() -> Unit)? = null,
 )
 
 data class NovelReaderPayload(
@@ -45,8 +51,14 @@ class PlaybackSessionHolder @Inject constructor() {
     @Volatile
     var currentEmbedPayload: EmbedPlaybackPayload? = null
 
-    @Volatile
-    var currentMangaPayload: MangaReaderPayload? = null
+    private val _mangaPayload = MutableStateFlow<MangaReaderPayload?>(null)
+    val mangaPayloadFlow: StateFlow<MangaReaderPayload?> = _mangaPayload.asStateFlow()
+
+    var currentMangaPayload: MangaReaderPayload?
+        get() = _mangaPayload.value
+        set(value) {
+            _mangaPayload.value = value
+        }
 
     @Volatile
     var currentNovelPayload: NovelReaderPayload? = null

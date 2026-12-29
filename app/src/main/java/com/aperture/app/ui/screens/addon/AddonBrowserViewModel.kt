@@ -5198,6 +5198,21 @@ class AddonBrowserViewModel @Inject constructor(
                     ),
                 )
             } else {
+                val retryAction: () -> Unit = {
+                    openChapterInReader(item, chapter.number, onLaunchMangaReader, onLaunchNovelReader)
+                }
+                val resolvedTitle = jsDetail.title.ifBlank { item.title }
+                onLaunchMangaReader(
+                    MangaReaderPayload(
+                        title = resolvedTitle,
+                        chapterTitle = chapter.title,
+                        pages = emptyList(),
+                        isLoading = true,
+                        onPreviousChapter = launchPrev,
+                        onNextChapter = launchNext,
+                        onRetry = retryAction,
+                    ),
+                )
                 val res = jsReadingBridge.fetchMangaPages(manifest, prov, chapter.url)
                 val latencyMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
                 _uiState.update { it.copy(isResolvingPlayback = false, resolvingEpisode = 0) }
@@ -5206,9 +5221,10 @@ class AddonBrowserViewModel @Inject constructor(
                     addonRepository.recordProviderSuccess(manifest.id, prov.id, latencyMs)
                     onLaunchMangaReader(
                         MangaReaderPayload(
-                            title = jsDetail.title.ifBlank { item.title },
+                            title = resolvedTitle,
                             chapterTitle = chapter.title,
                             pages = pages,
+                            isLoading = false,
                             onSaveProgress = { pageIndex, totalPages ->
                                 if (totalPages > 0 && pageIndex >= totalPages - 1) {
                                     viewModelScope.launch {
@@ -5224,6 +5240,7 @@ class AddonBrowserViewModel @Inject constructor(
                             },
                             onPreviousChapter = launchPrev,
                             onNextChapter = launchNext,
+                            onRetry = retryAction,
                         ),
                     )
                 } else {
@@ -5238,6 +5255,18 @@ class AddonBrowserViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(playbackError = errMsg)
                     }
+                    onLaunchMangaReader(
+                        MangaReaderPayload(
+                            title = resolvedTitle,
+                            chapterTitle = chapter.title,
+                            pages = emptyList(),
+                            isLoading = false,
+                            error = errMsg,
+                            onPreviousChapter = launchPrev,
+                            onNextChapter = launchNext,
+                            onRetry = retryAction,
+                        ),
+                    )
                 }
             }
         }

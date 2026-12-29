@@ -214,14 +214,37 @@ fun MangaReaderScreen(
         }
     }
 
+    LaunchedEffect(payload.title, payload.chapterTitle, pages.size) {
+        currentPage = safeInitialPage
+        scrubValue = safeInitialPage.toFloat()
+        chapterEndAdvanced = false
+        isCurrentPageZoomed = false
+        if (pages.isNotEmpty()) {
+            if (readingMode == MangaReadingMode.VERTICAL) {
+                listState.scrollToItem(safeInitialPage)
+            } else {
+                pagerState.scrollToPage(safeInitialPage)
+            }
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(ApertureColors.PureBlack),
     ) {
-        if (pages.isEmpty()) {
+        if (payload.isLoading) {
+            MangaLoadingState(
+                chapterTitle = payload.chapterTitle.ifBlank { payload.title },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (pages.isEmpty()) {
             MangaEmptyState(
-                onRetry = { globalRetryTick += 1 },
+                errorMessage = payload.error,
+                onRetry = {
+                    val retry = payload.onRetry
+                    if (retry != null) retry() else globalRetryTick += 1
+                },
                 onBack = onBack,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -713,7 +736,43 @@ private fun PageErrorPlaceholder(
 }
 
 @Composable
+private fun MangaLoadingState(
+    chapterTitle: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier.padding(32.dp),
+    ) {
+        CircularProgressIndicator(
+            color = ApertureColors.AccentWhite,
+            strokeWidth = 3.dp,
+            modifier = Modifier.size(40.dp),
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = "Loading pages…",
+            style = MaterialTheme.typography.titleMedium,
+            color = ApertureColors.TextPrimary,
+        )
+        if (chapterTitle.isNotBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = chapterTitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = ApertureColors.TextSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
 private fun MangaEmptyState(
+    errorMessage: String? = null,
     onRetry: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -737,7 +796,8 @@ private fun MangaEmptyState(
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "The source did not return any readable pages for this chapter.",
+            text = errorMessage?.takeIf { it.isNotBlank() }
+                ?: "The source did not return any readable pages for this chapter.",
             style = MaterialTheme.typography.bodyMedium,
             color = ApertureColors.TextSecondary,
             textAlign = TextAlign.Center,

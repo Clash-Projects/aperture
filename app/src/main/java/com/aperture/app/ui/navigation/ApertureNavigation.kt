@@ -85,6 +85,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -441,7 +442,9 @@ fun ApertureNavHost(
                                         },
                                         onLaunchMangaReader = { payload ->
                                             playbackSessionHolder.currentMangaPayload = payload
-                                            navController.navigate("manga_reader")
+                                            navController.navigate("manga_reader") {
+                                                launchSingleTop = true
+                                            }
                                         },
                                         onLaunchNovelReader = { payload ->
                                             playbackSessionHolder.currentNovelPayload = payload
@@ -572,10 +575,11 @@ fun ApertureNavHost(
                     }
 
                     composable("manga_reader") {
-                        val mangaPayload = playbackSessionHolder.currentMangaPayload
-                        if (mangaPayload != null) {
+                        val mangaPayload by playbackSessionHolder.mangaPayloadFlow.collectAsStateWithLifecycle()
+                        val activeMangaPayload = mangaPayload
+                        if (activeMangaPayload != null) {
                             MangaReaderScreen(
-                                payload = mangaPayload,
+                                payload = activeMangaPayload,
                                 onBack = { navController.popBackStack() },
                             )
                         }
@@ -629,7 +633,9 @@ fun ApertureNavHost(
                             },
                             onLaunchMangaReader = { payload ->
                                 playbackSessionHolder.currentMangaPayload = payload
-                                navController.navigate("manga_reader")
+                                navController.navigate("manga_reader") {
+                                    launchSingleTop = true
+                                }
                             },
                             onLaunchNovelReader = { payload ->
                                 playbackSessionHolder.currentNovelPayload = payload
