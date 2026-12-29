@@ -431,6 +431,29 @@ fun StreamSourcesPickerSheet(
                             .fillMaxWidth()
                             .heightIn(max = 380.dp),
                     ) {
+                        if (isLoading) {
+                            item(key = "stream_still_loading") {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                ) {
+                                    ApertureLoadingIndicator(
+                                        size = 15.dp,
+                                        color = Color.White,
+                                        strokeWidth = 2.dp,
+                                    )
+                                    Text(
+                                        text = "Ready to play · checking other addons…",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ApertureColors.TextSecondary,
+                                    )
+                                }
+                            }
+                        }
+
                         visibleGroups.forEachIndexed { groupIdx, group ->
                             val isCollapsed = activeFilterKey == null && (collapsedGroups[group.groupKey] == true)
                             item(key = "header_${group.groupKey}") {

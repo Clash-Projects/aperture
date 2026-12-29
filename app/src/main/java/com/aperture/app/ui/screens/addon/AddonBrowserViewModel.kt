@@ -96,6 +96,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -3818,8 +3821,42 @@ class AddonBrowserViewModel @Inject constructor(
                     }
                 val metaSkips = extractStremioMetaSkips(stremioMeta, effSeason, effEp, isSeries)
                 val embeddedStreams = epItem?.streams.orEmpty()
+                val resultsMutex = Mutex()
+
+                suspend fun publishResult(res: ProviderResolutionResult) {
+                    val snapshot = resultsMutex.withLock {
+                        val existingIdx = results.indexOfFirst {
+                            res.providerId.isNotBlank() && it.providerId == res.providerId
+                        }
+                        if (existingIdx >= 0) {
+                            if (res.streams.isNotEmpty() || results[existingIdx].streams.isEmpty()) {
+                                results[existingIdx] = res
+                            }
+                        } else {
+                            results.add(res)
+                        }
+                        if (res.streams.isNotEmpty()) {
+                            results.filter { it.streams.isNotEmpty() }
+                        } else {
+                            null
+                        }
+                    }
+                    if (snapshot != null && !willAutoTry) {
+                        _uiState.update { state ->
+                            if (!state.showStreamPickerSheet || state.streamPickerItem?.id != item.id) {
+                                state
+                            } else {
+                                state.copy(
+                                    streamPickerResults = snapshot,
+                                    streamPickerError = null,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (embeddedStreams.isNotEmpty()) {
-                    results.add(
+                    publishResult(
                         ProviderResolutionResult(
                             providerId = activeManifest?.id ?: "stremio_meta",
                             providerName = activeManifest?.let { "${it.resolvedEcosystem.displayName} • ${it.name}" } ?: "Addon Meta",
@@ -3830,38 +3867,44 @@ class AddonBrowserViewModel @Inject constructor(
                     )
                 }
 
-                if (stremioStreamAddons.isNotEmpty()) {
-                    val stremioRes = coroutineScope {
-                        stremioStreamAddons.map { streamManifest ->
-                            async {
-                                val candidateBase = epItem?.videoId?.ifBlank { null }
-                                    ?: stremioMeta?.defaultVideoId?.takeIf { it.isNotBlank() }
-                                    ?: item.detailPath.takeIf { it.startsWith("tt", true) }
-                                    ?: item.id
-                                val prefixMatches = streamManifest.stremioIdPrefixes.isEmpty() ||
-                                    streamManifest.stremioIdPrefixes.any { candidateBase.startsWith(it, ignoreCase = true) }
-                                val targetPair: Pair<String, String>? = when {
-                                    prefixMatches && (candidateBase.startsWith("tt", ignoreCase = true) || candidateBase.contains(':') || streamManifest.stremioIdPrefixes.isEmpty()) ->
-                                        rawType to StremioHttpClient.formatVideoId(candidateBase, effSeason.coerceAtLeast(1), effEp.coerceAtLeast(1), isSeries)
-                                    baseVideoId != null && (streamManifest.stremioIdPrefixes.isEmpty() ||
-                                        streamManifest.stremioIdPrefixes.any { baseVideoId.startsWith(it, ignoreCase = true) }) ->
-                                        rawType to baseVideoId
-                                    stremioCatalogAddons.isNotEmpty() && streamManifest.stremioIdPrefixes.isNotEmpty() -> {
-                                        stremioHttpClient.resolveIdByTitle(
-                                            catalogAddons = stremioCatalogAddons,
-                                            title = resolvedTitle,
-                                            isSeries = isSeries,
-                                            year = resolvedYear,
-                                            allowNsfwContent = safe,
-                                            preferredPrefixes = streamManifest.stremioIdPrefixes,
-                                        )?.let { (t, id) -> t to StremioHttpClient.formatVideoId(id, effSeason.coerceAtLeast(1), effEp.coerceAtLeast(1), isSeries) }
-                                    }
-                                    else -> null
+                val bridgeAddons = scopedAddons.map { it.manifest }.filter {
+                    it.supportsRestStreamBridge &&
+                        (lockToActiveAddon || isStreamCategoryCompatible(targetCategories, it.supportedCategories()))
+                }
+
+                // Launch every addon pool concurrently and push each playable result the instant it arrives!
+                coroutineScope {
+                    stremioStreamAddons.forEach { streamManifest ->
+                        launch {
+                            val candidateBase = epItem?.videoId?.ifBlank { null }
+                                ?: stremioMeta?.defaultVideoId?.takeIf { it.isNotBlank() }
+                                ?: item.detailPath.takeIf { it.startsWith("tt", true) }
+                                ?: item.id
+                            val prefixMatches = streamManifest.stremioIdPrefixes.isEmpty() ||
+                                streamManifest.stremioIdPrefixes.any { candidateBase.startsWith(it, ignoreCase = true) }
+                            val targetPair: Pair<String, String>? = when {
+                                prefixMatches && (candidateBase.startsWith("tt", ignoreCase = true) || candidateBase.contains(':') || streamManifest.stremioIdPrefixes.isEmpty()) ->
+                                    rawType to StremioHttpClient.formatVideoId(candidateBase, effSeason.coerceAtLeast(1), effEp.coerceAtLeast(1), isSeries)
+                                baseVideoId != null && (streamManifest.stremioIdPrefixes.isEmpty() ||
+                                    streamManifest.stremioIdPrefixes.any { baseVideoId.startsWith(it, ignoreCase = true) }) ->
+                                    rawType to baseVideoId
+                                stremioCatalogAddons.isNotEmpty() && streamManifest.stremioIdPrefixes.isNotEmpty() -> {
+                                    stremioHttpClient.resolveIdByTitle(
+                                        catalogAddons = stremioCatalogAddons,
+                                        title = resolvedTitle,
+                                        isSeries = isSeries,
+                                        year = resolvedYear,
+                                        allowNsfwContent = safe,
+                                        preferredPrefixes = streamManifest.stremioIdPrefixes,
+                                    )?.let { (t, id) -> t to StremioHttpClient.formatVideoId(id, effSeason.coerceAtLeast(1), effEp.coerceAtLeast(1), isSeries) }
                                 }
-                                if (targetPair == null || !streamManifest.supportsStremioResource("stream", targetPair.first, targetPair.second)) {
-                                    return@async null
-                                }
-                                val res = stremioHttpClient.fetchStreams(streamManifest, targetPair.first, targetPair.second)
+                                else -> null
+                            }
+                            if (targetPair == null || !streamManifest.supportsStremioResource("stream", targetPair.first, targetPair.second)) {
+                                return@launch
+                            }
+                            val res = stremioHttpClient.fetchStreams(streamManifest, targetPair.first, targetPair.second)
+                            publishResult(
                                 ProviderResolutionResult(
                                     providerId = streamManifest.id,
                                     providerName = streamManifest.name,
@@ -3874,115 +3917,102 @@ class AddonBrowserViewModel @Inject constructor(
                                         !res.httpError.isNullOrBlank() -> res.httpError
                                         else -> "No streams found on ${streamManifest.name}"
                                     },
-                                )
-                            }
-                        }.awaitAll().filterNotNull()
-                    }
-                    results.addAll(stremioRes)
-
-                    // Fetch external subtitles using the first direct stream's filename/size hints when available.
-                    if (baseVideoId != null) {
-                        val firstDirect = results.flatMap { it.streams }.firstOrNull {
-                            !it.format.equals("MAGNET", ignoreCase = true) &&
-                                !it.format.equals("EXTERNAL", ignoreCase = true)
-                        }
-                        val fileHint = firstDirect?.codec?.substringBefore(" • ")
-                            ?.takeIf { it.isNotBlank() && it != "notWebReady" }
-                            .orEmpty()
-                        val sizeHint = firstDirect?.sizeBytes ?: 0L
-                        val subAddons = enabledAddons.map { it.manifest }.filter {
-                            it.supportsStremioSubtitlesFor(rawType, baseVideoId) &&
-                                isStreamCategoryCompatible(targetCategories, it.supportedCategories())
-                        }
-                        if (subAddons.isNotEmpty()) {
-                            val extSubs = coroutineScope {
-                                subAddons.map { subManifest ->
-                                    async {
-                                        runCatching {
-                                            stremioHttpClient.fetchSubtitles(
-                                                manifest = subManifest,
-                                                type = rawType,
-                                                videoId = baseVideoId,
-                                                filename = fileHint,
-                                                videoSize = sizeHint,
-                                            )
-                                        }.getOrDefault(emptyList())
-                                    }
-                                }.awaitAll().flatten().distinctBy { it.url }
-                            }
-                            if (extSubs.isNotEmpty()) {
-                                results.add(
-                                    ProviderResolutionResult(
-                                        providerId = "stremio_subtitles",
-                                        providerName = "External Subtitles",
-                                        streams = emptyList(),
-                                        subtitles = extSubs,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                val bridgeAddons = scopedAddons.map { it.manifest }.filter {
-                    it.supportsRestStreamBridge &&
-                        (lockToActiveAddon || isStreamCategoryCompatible(targetCategories, it.supportedCategories()))
-                }
-                if (bridgeAddons.isNotEmpty()) {
-                    val bridgeRes = coroutineScope {
-                        bridgeAddons.map { bridgeManifest ->
-                            async {
-                                restEmbedAddonClient.fetchBridgeStreams(
-                                    manifest = bridgeManifest,
-                                    subjectId = effDetail?.animeId?.ifBlank { item.id } ?: item.detailPath.ifBlank { item.id },
-                                    season = effSeason,
-                                    episode = effEp,
-                                    title = resolvedTitle,
-                                )
-                            }
-                        }.awaitAll().filterNotNull().filter { it.streams.isNotEmpty() }
-                    }
-                    results.addAll(bridgeRes)
-                }
-
-                val repoResults = if (lockToActiveAddon) {
-                    emptyList()
-                } else {
-                    providerManager.resolveProviderRepoAddons(
-                        enabledAddons = enabledAddons.map { it.manifest },
-                        subjectId = baseVideoId?.substringBefore(':') ?: item.detailPath.ifBlank { item.id },
-                        season = effSeason,
-                        episode = effEp,
-                        title = resolvedTitle,
-                        releaseYear = resolvedYear.orEmpty(),
-                        allowedCategories = targetCategories,
-                    ).filter { it.streams.isNotEmpty() }
-                }
-                results.addAll(repoResults)
-
-                // Direct Aperture catalog addon fallback (tracker catalogs only).
-                if (!isSportsItem && !lockToActiveAddon && activeManifest == null) {
-                    val nativeRes = resolveNativeEpisode(
-                        item = item,
-                        detail = effDetail,
-                        epNumber = effEp.coerceAtLeast(1),
-                        seasonNumber = effSeason.coerceAtLeast(1),
-                        meta = stateSnap.selectedAniListMeta ?: aniListMetaCache[item.id],
-                        preferredLang = stateSnap.preferredLanguage,
-                        allowNsfw = safe,
-                        allowedCategories = targetCategories,
-                    ).getOrNull()
-                    if (nativeRes != null && nativeRes.streams.isNotEmpty()) {
-                        nativeRes.streams.groupBy { it.providerName.ifBlank { "Aperture Catalog" } }.forEach { (pName, pStreams) ->
-                            results.add(
-                                ProviderResolutionResult(
-                                    providerId = pStreams.firstOrNull()?.providerId ?: "native",
-                                    providerName = pName,
-                                    streams = pStreams,
-                                    subtitles = nativeRes.subtitles,
-                                    skipSegments = nativeRes.skipSegments,
                                 ),
                             )
+                        }
+                    }
+
+                    if (baseVideoId != null && stremioStreamAddons.isNotEmpty()) {
+                        launch {
+                            val subAddons = enabledAddons.map { it.manifest }.filter {
+                                it.supportsStremioSubtitlesFor(rawType, baseVideoId) &&
+                                    isStreamCategoryCompatible(targetCategories, it.supportedCategories())
+                            }
+                            if (subAddons.isNotEmpty()) {
+                                val extSubs = coroutineScope {
+                                    subAddons.map { subManifest ->
+                                        async {
+                                            runCatching {
+                                                stremioHttpClient.fetchSubtitles(
+                                                    manifest = subManifest,
+                                                    type = rawType,
+                                                    videoId = baseVideoId,
+                                                    filename = "",
+                                                    videoSize = 0L,
+                                                )
+                                            }.getOrDefault(emptyList())
+                                        }
+                                    }.awaitAll().flatten().distinctBy { it.url }
+                                }
+                                if (extSubs.isNotEmpty()) {
+                                    publishResult(
+                                        ProviderResolutionResult(
+                                            providerId = "stremio_subtitles",
+                                            providerName = "External Subtitles",
+                                            streams = emptyList(),
+                                            subtitles = extSubs,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    bridgeAddons.forEach { bridgeManifest ->
+                        launch {
+                            val res = restEmbedAddonClient.fetchBridgeStreams(
+                                manifest = bridgeManifest,
+                                subjectId = effDetail?.animeId?.ifBlank { item.id } ?: item.detailPath.ifBlank { item.id },
+                                season = effSeason,
+                                episode = effEp,
+                                title = resolvedTitle,
+                            )
+                            if (res != null && res.streams.isNotEmpty()) {
+                                publishResult(res)
+                            }
+                        }
+                    }
+
+                    if (!lockToActiveAddon) {
+                        launch {
+                            providerManager.resolveProviderRepoAddons(
+                                enabledAddons = enabledAddons.map { it.manifest },
+                                subjectId = baseVideoId?.substringBefore(':') ?: item.detailPath.ifBlank { item.id },
+                                season = effSeason,
+                                episode = effEp,
+                                title = resolvedTitle,
+                                releaseYear = resolvedYear.orEmpty(),
+                                allowedCategories = targetCategories,
+                                onResult = { res -> publishResult(res) },
+                            )
+                        }
+                    }
+
+                    if (!isSportsItem && !lockToActiveAddon && activeManifest == null) {
+                        launch {
+                            val nativeRes = resolveNativeEpisode(
+                                item = item,
+                                detail = effDetail,
+                                epNumber = effEp.coerceAtLeast(1),
+                                seasonNumber = effSeason.coerceAtLeast(1),
+                                meta = stateSnap.selectedAniListMeta ?: aniListMetaCache[item.id],
+                                preferredLang = stateSnap.preferredLanguage,
+                                allowNsfw = safe,
+                                allowedCategories = targetCategories,
+                            ).getOrNull()
+                            if (nativeRes != null && nativeRes.streams.isNotEmpty()) {
+                                nativeRes.streams.groupBy { it.providerName.ifBlank { "Aperture Catalog" } }.forEach { (pName, pStreams) ->
+                                    publishResult(
+                                        ProviderResolutionResult(
+                                            providerId = pStreams.firstOrNull()?.providerId ?: "native",
+                                            providerName = pName,
+                                            streams = pStreams,
+                                            subtitles = nativeRes.subtitles,
+                                            skipSegments = nativeRes.skipSegments,
+                                        ),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -3995,7 +4025,7 @@ class AddonBrowserViewModel @Inject constructor(
                                 "No playable live sports streams returned for \"${item.title}\"."
                             activeManifest != null && activeManifest.isStremioHttp && !activeManifest.supportsStremioStream && stremioStreamAddons.isEmpty() ->
                                 "${activeManifest.name} only provides catalog & info (no streams). Install a stream addon in Settings → Addons."
-                            stremioStreamAddons.isEmpty() && bridgeAddons.isEmpty() && repoResults.isEmpty() ->
+                            stremioStreamAddons.isEmpty() && bridgeAddons.isEmpty() ->
                                 "No stream addon enabled. Install a stream addon in Settings → Addons to play \"${item.title}\"."
                             else ->
                                 "No playable streams found. Check your enabled addons in Settings → Addons."
@@ -4063,6 +4093,9 @@ class AddonBrowserViewModel @Inject constructor(
         saveScope: RememberedStreamScope?,
         onLaunchNativePlayer: (PlaybackLaunchPayload) -> Unit,
     ) {
+        // Stop any remaining background stream fetches immediately once the user picks one.
+        streamPickerJob?.cancel()
+        streamPickerJob = null
         val snap = _uiState.value
         val item = snap.streamPickerItem ?: snap.selectedItem ?: return
         val detail = snap.streamPickerDetail ?: snap.selectedDetail
@@ -6066,10 +6099,29 @@ class AddonBrowserViewModel @Inject constructor(
                 snap.selectedAniListMeta?.romajiTitle,
             ).map { it.trim() }.filter { it.isNotBlank() }.distinctBy { normalizeTitle(it) }
 
+            val streamListMutex = Mutex()
+            val streamedSources = initialSources.toMutableList()
             val bridged = resolveReadingDetailFromInstalledAddons(
                 targetContentType = targetType,
                 titlesToTry = titlesToTry,
                 fallbackTitle = snap.selectedAniListMeta?.title?.ifBlank { item.title } ?: item.title,
+                onSourceFound = { found ->
+                    val snapshot = streamListMutex.withLock {
+                        val idx = streamedSources.indexOfFirst { it.key == found.key }
+                        if (idx >= 0) streamedSources[idx] = found else streamedSources.add(found)
+                        streamedSources.sortedByDescending { it.detail.episodes.size }
+                    }
+                    _uiState.update { state ->
+                        if (!state.showReadingPickerSheet || state.readingPickerItem?.id != item.id) {
+                            state
+                        } else {
+                            state.copy(
+                                readingPickerSources = snapshot,
+                                readingPickerError = null,
+                            )
+                        }
+                    }
+                },
             )
 
             // Merge any direct single-addon source so it is never lost when scanning all enabled addons.
@@ -6128,6 +6180,9 @@ class AddonBrowserViewModel @Inject constructor(
         onLaunchMangaReader: (MangaReaderPayload) -> Unit,
         onLaunchNovelReader: (NovelReaderPayload) -> Unit,
     ) {
+        // Stop remaining background addon scans as soon as the user picks a source.
+        readingPickerJob?.cancel()
+        readingPickerJob = null
         val snap = _uiState.value
         val item = snap.readingPickerItem ?: snap.selectedItem ?: return
         val chapterNumber = snap.readingPickerChapter.coerceAtLeast(1)
@@ -6224,6 +6279,7 @@ class AddonBrowserViewModel @Inject constructor(
         targetContentType: String,
         titlesToTry: List<String>,
         fallbackTitle: String,
+        onSourceFound: (suspend (MangaSourceOption) -> Unit)? = null,
     ): ReadingAddonResolution {
         val providers = findEnabledReadingProviders(targetContentType)
         if (providers.isEmpty()) {
@@ -6343,12 +6399,14 @@ class AddonBrowserViewModel @Inject constructor(
                             prov.id,
                             (System.currentTimeMillis() - startMs).coerceAtLeast(1L),
                         )
-                        MangaSourceOption(
+                        val option = MangaSourceOption(
                             key = "${pManifest.id}:${prov.id}",
                             manifest = pManifest,
                             provider = prov,
                             detail = fetched,
-                        ) to null
+                        )
+                        onSourceFound?.invoke(option)
+                        option to null
                     } else {
                         null to localError
                     }
