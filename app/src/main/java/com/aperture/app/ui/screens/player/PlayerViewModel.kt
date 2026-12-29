@@ -174,6 +174,15 @@ class PlayerViewModel @Inject constructor(
         activeSubjectIds.value = payload.subjectId to payload.sourceItemId
         payload.episodePlaybackHints.forEach { (k, v) -> discoveredHints[k] = v }
 
+        val syncKey = "${payload.subjectId}|${payload.sourceItemId}|${payload.addonId}|${payload.detailPath}"
+        val isNewSeries = lastSyncedSeriesKey != null && lastSyncedSeriesKey != syncKey
+        if (isNewSeries) {
+            _seasons.value = emptyList()
+            _episodeMetadataBySeason.value = emptyMap()
+            attemptedSeasonLookups.clear()
+            discoveredHints.clear()
+        }
+
         val seedSeasons = payload.seasons.ifEmpty {
             if (payload.season > 0) {
                 listOf(
@@ -210,9 +219,10 @@ class PlayerViewModel @Inject constructor(
         }
         _episodeMetadataBySeason.value = mergedMeta
 
-        val syncKey = "${payload.subjectId}|${payload.sourceItemId}|${payload.addonId}|${payload.detailPath}"
         if (payload.season <= 0 && payload.seasons.isEmpty()) return
-        if (lastSyncedSeriesKey == syncKey && _seasons.value.isNotEmpty()) {
+        val hasSparseStructure = _seasons.value.size <= 1 &&
+            (_seasons.value.firstOrNull()?.totalEpisodes ?: 0) <= 1
+        if (lastSyncedSeriesKey == syncKey && _seasons.value.isNotEmpty() && !hasSparseStructure) {
             // Still ensure active season has titles if empty
             if (payload.season > 0) loadSeasonEpisodesIfNeeded(payload, payload.season)
             return
@@ -221,15 +231,24 @@ class PlayerViewModel @Inject constructor(
         seriesSyncJob?.cancel()
         seriesSyncJob = viewModelScope.launch {
             val prefs = preferencesRepository.preferences.first()
-            val needsFullSeasonDiscovery = payload.seasons.size <= 1
+            val needsFullSeasonDiscovery = payload.seasons.size <= 1 ||
+                payload.seasons.all { it.totalEpisodes <= 1 } ||
+                hasSparseStructure
             if (needsFullSeasonDiscovery) {
-                enrichSeriesStructure(payload, allowNsfw = prefs.allowNsfwContent)
+                _isLoadingSeasonEpisodes.value = true
+                runCatching {
+                    enrichSeriesStructure(payload, allowNsfw = prefs.allowNsfwContent)
+                }
+                _isLoadingSeasonEpisodes.value = false
             }
             if (payload.season > 0) {
                 loadSeasonEpisodesIfNeeded(payload, payload.season)
             }
         }
     }
+
+    private fun hasMeaningfulSeasons(list: List<SeasonInfo>): Boolean =
+        list.size > 1 || list.any { it.totalEpisodes > 1 }
 
     private suspend fun enrichSeriesStructure(
         payload: PlaybackLaunchPayload,
@@ -271,12 +290,12 @@ class PlayerViewModel @Inject constructor(
                         _episodeMetadataBySeason.value,
                         jsMeta,
                     )
-                    return
+                    if (hasMeaningfulSeasons(_seasons.value)) return
                 }
             }
         }
 
-        val stremioTargetId = listOf(payload.sourceItemId, payload.subjectId)
+        val stremioTargetId = listOf(payload.sourceItemId, payload.subjectId, payload.detailPath)
             .firstOrNull { it.contains(":") || it.startsWith("tt", ignoreCase = true) }
         val stremioMetaAddons = buildList {
             val primary = enabledAddons.firstOrNull { it.manifest.id == payload.addonId && it.manifest.supportsStremioMeta }
@@ -317,7 +336,7 @@ class PlayerViewModel @Inject constructor(
                         _episodeMetadataBySeason.value,
                         metaMap,
                     )
-                    return
+                    if (hasMeaningfulSeasons(_seasons.value)) return
                 }
             }
         }
@@ -331,16 +350,21 @@ class PlayerViewModel @Inject constructor(
             ).getOrNull()
             if (detail != null && detail.seasons.isNotEmpty()) {
                 _seasons.value = PlayerSeriesNavigation.mergeSeasons(_seasons.value, detail.seasons)
-                return
+                if (hasMeaningfulSeasons(_seasons.value)) return
             }
         }
 
-        if (payload.title.isNotBlank() && _seasons.value.isEmpty()) {
+        if (payload.title.isNotBlank() && !hasMeaningfulSeasons(_seasons.value)) {
             val pseudoDetail = buildPseudoMediaDetail(payload, _seasons.value)
             val discovered = episodeMetadataRepository.getAllSeasonsAndEpisodes(pseudoDetail)
-            if (discovered.size > 1) {
+            if (discovered.isNotEmpty()) {
                 val discoveredSeasons = PlayerSeriesNavigation.sortSeasonKeys(discovered.keys).map { s ->
-                    SeasonInfo(s, discovered[s]?.size?.coerceAtLeast(1) ?: 1, emptyList())
+                    val count = maxOf(
+                        discovered[s]?.keys?.filter { it > 0 }?.maxOrNull() ?: 0,
+                        discovered[s]?.size ?: 0,
+                        1,
+                    )
+                    SeasonInfo(s, count, emptyList())
                 }
                 _seasons.value = PlayerSeriesNavigation.mergeSeasons(_seasons.value, discoveredSeasons)
                 _episodeMetadataBySeason.value = PlayerSeriesNavigation.mergeEpisodeMetadataBySeason(
@@ -377,6 +401,15 @@ class PlayerViewModel @Inject constructor(
                 )
             }.onSuccess { fetched ->
                 if (fetched.isNotEmpty()) {
+                    val discoveredCount = maxOf(
+                        expectedCount,
+                        fetched.keys.filter { it > 0 }.maxOrNull() ?: 0,
+                        fetched.size,
+                    )
+                    _seasons.value = PlayerSeriesNavigation.mergeSeasons(
+                        _seasons.value,
+                        listOf(SeasonInfo(seasonNumber, discoveredCount, emptyList())),
+                    )
                     _episodeMetadataBySeason.value = PlayerSeriesNavigation.mergeEpisodeMetadataBySeason(
                         _episodeMetadataBySeason.value,
                         mapOf(seasonNumber to fetched),

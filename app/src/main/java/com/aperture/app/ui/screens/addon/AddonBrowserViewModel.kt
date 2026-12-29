@@ -3010,6 +3010,12 @@ class AddonBrowserViewModel @Inject constructor(
                             listOf(SeasonInfo(1, epTotal.coerceAtLeast(1), emptyList()))
                         }
                     }
+                    discoveredSeasons.size == 1 &&
+                        (discoveredSeasons.values.firstOrNull()?.size ?: 0) > epTotal -> {
+                        val (sNum, epMap) = discoveredSeasons.entries.first()
+                        val count = maxOf(epMap.keys.filter { it > 0 }.maxOrNull() ?: 0, epMap.size, epTotal)
+                        listOf(SeasonInfo(sNum, count, emptyList()))
+                    }
                     !isMovieEntry -> listOf(SeasonInfo(1, epTotal.coerceAtLeast(1), emptyList()))
                     else -> emptyList()
                 }
@@ -3918,11 +3924,16 @@ class AddonBrowserViewModel @Inject constructor(
         onLaunchNativePlayer: (PlaybackLaunchPayload) -> Unit,
     ) {
         val snap = _uiState.value
+        val sameSelectedItem = snap.selectedItem?.id == item.id
         val allStreams = allResults.flatMap { it.streams }.distinctBy { it.url }
         val allSubs = allResults.flatMap { it.subtitles }.distinctBy { it.url }
         val chosenIdx = allStreams.indexOfFirst { it.id == stream.id || it.url == stream.url }.coerceAtLeast(0)
-        val stremioMeta = snap.stremioMeta
-        val meta = snap.selectedAniListMeta ?: aniListMetaCache[item.id]
+        val stremioMeta = if (sameSelectedItem) snap.stremioMeta else null
+        val jsDetail = if (sameSelectedItem) snap.jsDetail else null
+        val snapSeasons = if (sameSelectedItem) snap.seasons else emptyList()
+        val snapMetaBySeason = if (sameSelectedItem) snap.episodeMetadataBySeason else emptyMap()
+        val snapMetaByEp = if (sameSelectedItem) snap.episodeMetadataByEp else emptyMap()
+        val meta = (if (sameSelectedItem) snap.selectedAniListMeta else null) ?: aniListMetaCache[item.id]
         val isSeries = season > 0
         val metaSkips = extractStremioMetaSkips(stremioMeta, season, episode, isSeries)
         val allSkips = SkipSegmentParser.merge(
@@ -3931,26 +3942,26 @@ class AddonBrowserViewModel @Inject constructor(
             metaSkips,
         )
         val totalEps = maxOf(
-            snap.seasons.firstOrNull { it.seasonNumber == season }?.totalEpisodes ?: 0,
+            snapSeasons.firstOrNull { it.seasonNumber == season }?.totalEpisodes ?: 0,
             stremioMeta?.seasons?.get(season)?.size ?: 0,
             detail?.totalEpisodes ?: 0,
             meta?.episodes ?: 0,
-            if (isSeries) snap.jsDetail?.episodes?.count { it.season == season } ?: 0 else 0,
+            if (isSeries) jsDetail?.episodes?.count { it.season == season } ?: 0 else 0,
         )
         val episodeTitles = if (isSeries) {
             buildMap {
                 stremioMeta?.seasons?.get(season).orEmpty()
                     .forEach { if (it.title.isNotBlank()) put(it.episode, it.title) }
-                snap.episodeMetadataBySeason[season].orEmpty()
+                snapMetaBySeason[season].orEmpty()
                     .forEach { (ep, epMeta) -> if (epMeta.title.isNotBlank()) put(ep, epMeta.title) }
-                snap.episodeMetadataByEp
+                snapMetaByEp
                     .forEach { (ep, epMeta) -> if (epMeta.title.isNotBlank()) put(ep, epMeta.title) }
             }
         } else {
             emptyMap()
         }
         val resolvedSeasons = if (isSeries) {
-            snap.seasons.ifEmpty {
+            snapSeasons.ifEmpty {
                 stremioMeta?.seasons?.keys?.let(::sortSeasonKeys)?.map { s ->
                     SeasonInfo(
                         seasonNumber = s,
@@ -3970,31 +3981,31 @@ class AddonBrowserViewModel @Inject constructor(
         } else {
             emptyList()
         }
-        val allSeasonMeta = if (isSeries) {
+        val allSeasonMeta = if (isSeries && sameSelectedItem) {
             buildAllSeasonMetadata(
                 snap = snap,
                 activeSeason = season,
-                activeSeasonMap = snap.episodeMetadataBySeason[season].orEmpty() + snap.episodeMetadataByEp,
+                activeSeasonMap = snapMetaBySeason[season].orEmpty() + snapMetaByEp,
             )
         } else {
             emptyMap()
         }
-        val playbackHints = if (isSeries) buildEpisodePlaybackHints(snap) else emptyMap()
+        val playbackHints = if (isSeries && sameSelectedItem) buildEpisodePlaybackHints(snap) else emptyMap()
         observeDownloadsForSubject(item.id)
         onLaunchNativePlayer(
             PlaybackLaunchPayload(
                 subjectId = item.id,
                 detailPath = item.detailPath.ifBlank { item.id },
                 title = stremioMeta?.title?.ifBlank { item.title }
-                    ?: snap.jsDetail?.title?.ifBlank { item.title }
+                    ?: jsDetail?.title?.ifBlank { item.title }
                     ?: meta?.title?.ifBlank { item.title }
                     ?: item.title,
                 posterUrl = stremioMeta?.posterUrl?.ifBlank { item.posterUrl }
-                    ?: snap.jsDetail?.cover?.ifBlank { item.posterUrl }
+                    ?: jsDetail?.cover?.ifBlank { item.posterUrl }
                     ?: meta?.posterUrl?.ifBlank { item.posterUrl }
                     ?: item.posterUrl,
                 backdropUrl = stremioMeta?.backdropUrl?.ifBlank { item.backdropUrl }
-                    ?: snap.jsDetail?.backdrop?.ifBlank { item.backdropUrl }
+                    ?: jsDetail?.backdrop?.ifBlank { item.backdropUrl }
                     ?: meta?.backdropUrl?.ifBlank { item.backdropUrl }
                     ?: item.backdropUrl,
                 categoryValue = item.category.subjectTypeValue,
@@ -4004,7 +4015,7 @@ class AddonBrowserViewModel @Inject constructor(
                 streams = allStreams.ifEmpty { listOf(stream) },
                 subtitles = allSubs,
                 initialStreamIndex = chosenIdx,
-                dubs = snap.dubs,
+                dubs = if (sameSelectedItem) snap.dubs else emptyList(),
                 skipSegments = allSkips,
                 episodeTitles = episodeTitles,
                 addonId = providerId.ifBlank { stream.providerId }.ifBlank { snap.addon?.manifest?.id ?: snap.addonId },
