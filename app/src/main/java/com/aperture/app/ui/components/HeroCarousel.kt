@@ -475,12 +475,15 @@ private fun HeroButtons(
         val share = if (fill) Modifier.weight(1f) else Modifier
         PillButton(playLabel, Icons.Rounded.PlayArrow, onClick = { onPlay(item) }, modifier = share, prominent = true)
         if (isTv) {
+            val isExpressive = LocalUiStyle.current == com.aperture.app.domain.model.ApertureUiStyle.EXPRESSIVE
+            val tonalBg = if (isExpressive) ApertureColors.SecondaryContainer.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.18f)
+            val tonalFg = if (isExpressive) ApertureColors.OnSecondaryContainer else Color.White
             FilledTonalIconButton(
                 onClick = { actions.toggleWatchlist(item, catalogId) },
                 shape = CircleShape,
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = Color.White.copy(alpha = 0.18f),
-                    contentColor = Color.White,
+                    containerColor = tonalBg,
+                    contentColor = tonalFg,
                 ),
                 modifier = Modifier
                     .size(48.dp)
@@ -498,8 +501,8 @@ private fun HeroButtons(
                     onClick = { onOpen(item) },
                     shape = CircleShape,
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = Color.White.copy(alpha = 0.18f),
-                        contentColor = Color.White,
+                        containerColor = tonalBg,
+                        contentColor = tonalFg,
                     ),
                     modifier = Modifier
                         .size(48.dp)

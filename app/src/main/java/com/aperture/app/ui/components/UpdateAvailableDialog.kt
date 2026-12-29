@@ -300,7 +300,15 @@ fun UpdateAvailableDialog(
 
                     OutlinedButton(
                         onClick = onOpenGitHub,
-                        border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                        border = if (isExpressive) null else BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                        colors = if (isExpressive) {
+                            ButtonDefaults.outlinedButtonColors(
+                                containerColor = ApertureColors.SecondaryContainer.copy(alpha = 0.88f),
+                                contentColor = ApertureColors.OnSecondaryContainer,
+                            )
+                        } else {
+                            ButtonDefaults.outlinedButtonColors()
+                        },
                         shape = RoundedCornerShape(if (isExpressive) 50 else 12),
                         modifier = Modifier
                             .defaultMinSize(minHeight = 48.dp)
@@ -310,13 +318,13 @@ fun UpdateAvailableDialog(
                         Icon(
                             imageVector = Icons.Rounded.OpenInNew,
                             contentDescription = null,
-                            tint = ApertureColors.AccentWhite,
+                            tint = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.AccentWhite,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(5.dp))
                         Text(
                             text = "GitHub",
-                            color = ApertureColors.AccentWhite,
+                            color = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.AccentWhite,
                             maxLines = 1,
                         )
                     }

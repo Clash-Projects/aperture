@@ -2,6 +2,7 @@ package com.aperture.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -9,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,6 +52,8 @@ import androidx.compose.material.icons.rounded.RemoveDone
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
+import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.ui.theme.ApertureMotion
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -256,20 +260,42 @@ private fun HeroText(
 
 @Composable
 fun RoundIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val cornerPercent by animateIntAsState(
+        targetValue = if (isExpressive && pressed) 30 else 50,
+        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+        label = "round_icon_corner",
+    )
+    val buttonShape = if (isExpressive) RoundedCornerShape(percent = cornerPercent) else CircleShape
     IconButton(
         onClick = onClick,
+        interactionSource = interaction,
         modifier = modifier
             .size(48.dp)
-            .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp),
+            .aperturePressScale(interaction)
+            .apertureFocusRing(shape = buttonShape, borderWidth = 2.dp),
     ) {
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.62f)),
+                .clip(buttonShape)
+                .background(
+                    if (isExpressive) {
+                        ApertureColors.SecondaryContainer.copy(alpha = 0.86f)
+                    } else {
+                        Color.Black.copy(alpha = 0.62f)
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(22.dp))
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = if (isExpressive) ApertureColors.OnSecondaryContainer else Color.White,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }
@@ -281,7 +307,15 @@ fun DetailPlayButton(
     modifier: Modifier = Modifier,
     busyLabel: String? = null,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val cornerPercent by animateIntAsState(
+        targetValue = if (isExpressive && pressed && busyLabel == null) 28 else 50,
+        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+        label = "detail_play_corner",
+    )
+    val buttonShape = if (isExpressive) RoundedCornerShape(percent = cornerPercent) else CircleShape
     val focusRequester = remember { FocusRequester() }
     val isTv = LocalIsTv.current
     // Saved, so scrolling back up to the button does not pull focus to it again.
@@ -297,16 +331,21 @@ fun DetailPlayButton(
         // Stays enabled while busy: a disabled button would drop the TV focus.
         onClick = { if (busyLabel == null) onClick() },
         interactionSource = interaction,
-        shape = CircleShape,
+        shape = buttonShape,
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (busyLabel == null) Color.White else Color.White.copy(alpha = 0.75f),
-            contentColor = Color.Black,
+            containerColor = when {
+                isExpressive && busyLabel == null -> ApertureColors.AccentWhite
+                isExpressive -> ApertureColors.AccentWhite.copy(alpha = 0.78f)
+                busyLabel == null -> Color.White
+                else -> Color.White.copy(alpha = 0.75f)
+            },
+            contentColor = if (isExpressive) ApertureColors.OnAccent else Color.Black,
         ),
         modifier = modifier
             .fillMaxWidth()
             .height(54.dp)
             .aperturePressScale(interaction)
-            .apertureFocusRing(shape = CircleShape)
+            .apertureFocusRing(shape = buttonShape)
             .focusRequester(focusRequester),
     ) {
         if (busyLabel != null) {

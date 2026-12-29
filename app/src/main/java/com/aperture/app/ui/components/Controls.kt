@@ -1,10 +1,12 @@
 package com.aperture.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.ui.theme.ApertureMotion
 
 /** Filter, tab and season chip. The tap target stays 48dp although the pill is drawn smaller. */
@@ -115,21 +118,39 @@ fun PillButton(
     prominent: Boolean = false,
     enabled: Boolean = true,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val cornerPercent by animateIntAsState(
+        targetValue = if (isExpressive && pressed && enabled) 28 else 50,
+        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+        label = "pill_button_corner",
+    )
+    val buttonShape = if (isExpressive) RoundedCornerShape(percent = cornerPercent) else CircleShape
     Button(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interaction,
-        shape = CircleShape,
+        shape = buttonShape,
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (prominent) Color.White else Color.White.copy(alpha = 0.18f),
-            contentColor = if (prominent) Color.Black else Color.White,
+            containerColor = when {
+                isExpressive && prominent -> ApertureColors.AccentWhite
+                isExpressive -> ApertureColors.SecondaryContainer.copy(alpha = 0.90f)
+                prominent -> Color.White
+                else -> Color.White.copy(alpha = 0.18f)
+            },
+            contentColor = when {
+                isExpressive && prominent -> ApertureColors.OnAccent
+                isExpressive -> ApertureColors.OnSecondaryContainer
+                prominent -> Color.Black
+                else -> Color.White
+            },
         ),
         contentPadding = PaddingValues(horizontal = 20.dp),
         modifier = modifier
             .height(48.dp)
             .aperturePressScale(interaction)
-            .apertureFocusRing(shape = CircleShape),
+            .apertureFocusRing(shape = buttonShape),
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(21.dp))

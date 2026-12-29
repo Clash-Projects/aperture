@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material3.ButtonDefaults
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.ContentSafetyFilter
 import com.aperture.app.domain.model.EpisodeQueryParser
@@ -232,11 +233,22 @@ fun DetailsScreen(
                             )
                             OutlinedButton(
                                 onClick = { onFallbackToSearch(fallbackQuery) },
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, ApertureColors.GlassBorder),
+                                shape = RoundedCornerShape(if (isExpressive) 50 else 12),
+                                border = if (isExpressive) null else BorderStroke(1.dp, ApertureColors.GlassBorder),
+                                colors = if (isExpressive) {
+                                    ButtonDefaults.outlinedButtonColors(
+                                        containerColor = ApertureColors.SecondaryContainer.copy(alpha = 0.88f),
+                                        contentColor = ApertureColors.OnSecondaryContainer,
+                                    )
+                                } else {
+                                    ButtonDefaults.outlinedButtonColors()
+                                },
                                 modifier = Modifier.testTag("details_open_search_button"),
                             ) {
-                                Text("Search \"$fallbackQuery\"", color = ApertureColors.TextPrimary)
+                                Text(
+                                    "Search \"$fallbackQuery\"",
+                                    color = if (isExpressive) ApertureColors.OnSecondaryContainer else ApertureColors.TextPrimary,
+                                )
                             }
                         }
                     }
