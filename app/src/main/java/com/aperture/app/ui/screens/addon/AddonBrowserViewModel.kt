@@ -113,6 +113,16 @@ enum class AddonMatchStatus {
     FALLBACK,
 }
 
+data class MangaSourceOption(
+    val key: String,
+    val manifest: AddonManifest,
+    val provider: AddonProviderEntry,
+    val detail: JsMediaDetail,
+) {
+    val displayName: String get() = provider.name.ifBlank { manifest.name }
+    val chapterCount: Int get() = detail.episodes.size
+}
+
 data class AddonBrowserUiState(
     val addonId: String = "",
     val hasLoadedAddons: Boolean = false,
@@ -178,6 +188,10 @@ data class AddonBrowserUiState(
     val matchStatus: AddonMatchStatus = AddonMatchStatus.IDLE,
     val preferredLanguage: String = "sub",
     val preferredQuality: String = "auto",
+    val availableMangaSources: List<MangaSourceOption> = emptyList(),
+    val selectedMangaSourceKey: String = "",
+    val availableChapterLanguages: List<String> = emptyList(),
+    val selectedChapterLanguage: String = "all",
 
     // Multi-ecosystem playback sources inspection sheet
     val isResolvingSources: Boolean = false,
@@ -325,6 +339,8 @@ class AddonBrowserViewModel @Inject constructor(
     private var allowNsfwContent: Boolean = false
     @Volatile
     private var preferredSubtitleLang: String = "English"
+    @Volatile
+    private var preferredMangaLang: String = "en"
     @Volatile
     private var latestAttributions: Map<String, AddonWatchAttribution> = emptyMap()
     private var loadedFeedForAddonId: String? = null
@@ -553,6 +569,12 @@ class AddonBrowserViewModel @Inject constructor(
         }
 
     init {
+        viewModelScope.launch {
+            preferencesRepository.preferences
+                .map { it.mangaPreferredLanguage }
+                .distinctUntilChanged()
+                .collect { lang -> preferredMangaLang = lang.trim().lowercase().ifBlank { "en" } }
+        }
         viewModelScope.launch {
             preferencesRepository.preferences
                 .map { Triple(it.allowNsfwContent, it.preferredQuality, it.subtitleLanguage) }
@@ -2429,6 +2451,10 @@ class AddonBrowserViewModel @Inject constructor(
                 isLoadingEpisodeMeta = false,
                 isLoadingDetail = true,
                 playbackError = null,
+                availableMangaSources = emptyList(),
+                selectedMangaSourceKey = "",
+                availableChapterLanguages = emptyList(),
+                selectedChapterLanguage = "all",
                 matchStatus = if (useAniList && (!isVirtual || isManga)) AddonMatchStatus.RESOLVING else AddonMatchStatus.IDLE,
                 showSourcesSheet = false,
                 availableSourceResults = emptyList(),
@@ -2683,10 +2709,49 @@ class AddonBrowserViewModel @Inject constructor(
                             ?: metaBySeason[activeSeason]?.keys?.minOrNull()
                             ?: 1
                         val initialCast = fetchedJs?.cast.orEmpty().deduplicatedByName()
+                        val directLangs = if (isManga || isNovel) {
+                            extractChapterLanguages(fetchedJs?.episodes.orEmpty())
+                        } else {
+                            emptyList()
+                        }
+                        val directInitialLang = if (isManga || isNovel) {
+                            pickInitialChapterLanguage(directLangs, preferredMangaLang)
+                        } else {
+                            "all"
+                        }
+                        val directSources = if ((isManga || isNovel) && fetchedJs != null && fetchedJs.episodes.isNotEmpty()) {
+                            listOf(
+                                MangaSourceOption(
+                                    key = "${manifest.id}:${targetProv.id}",
+                                    manifest = manifest,
+                                    provider = targetProv,
+                                    detail = fetchedJs,
+                                ),
+                            )
+                        } else {
+                            emptyList()
+                        }
+                        if ((isManga || isNovel) && directInitialLang != "all" && fetchedJs != null) {
+                            val filteredDirect = filterChapterEpisodes(fetchedJs.episodes, directInitialLang)
+                            val filteredMap = filteredDirect.associate { ep ->
+                                ep.number to EpisodeMetadata(
+                                    seasonNumber = 1,
+                                    episodeNumber = ep.number,
+                                    title = ep.title,
+                                    thumbnailUrl = ep.thumbnailUrl,
+                                )
+                            }
+                            metaBySeason[1] = filteredMap
+                            jsSeasons = listOf(SeasonInfo(1, filteredDirect.size.coerceAtLeast(1), emptyList()))
+                        }
 
                         _uiState.update { state ->
                             state.copy(
                                 jsDetail = fetchedJs,
+                                availableMangaSources = directSources,
+                                selectedMangaSourceKey = directSources.firstOrNull()?.key.orEmpty(),
+                                availableChapterLanguages = directLangs,
+                                selectedChapterLanguage = directInitialLang,
                                 seasons = jsSeasons,
                                 selectedSeason = activeSeason,
                                 stremioSelectedSeason = activeSeason,
@@ -3025,7 +3090,10 @@ class AddonBrowserViewModel @Inject constructor(
                         if (bridgeRes.manifest != null && bridgeRes.provider != null && bridgedDetail != null && bridgedDetail.episodes.isNotEmpty()) {
                             matchedReadingManifest = bridgeRes.manifest
                             matchedReadingProvider = bridgeRes.provider
-                            val chMap = bridgedDetail.episodes.associate { ep ->
+                            val availableLangs = extractChapterLanguages(bridgedDetail.episodes)
+                            val initialLang = pickInitialChapterLanguage(availableLangs, preferredMangaLang)
+                            val filteredEps = filterChapterEpisodes(bridgedDetail.episodes, initialLang)
+                            val chMap = filteredEps.associate { ep ->
                                 ep.number to EpisodeMetadata(
                                     seasonNumber = 1,
                                     episodeNumber = ep.number,
@@ -3033,10 +3101,15 @@ class AddonBrowserViewModel @Inject constructor(
                                     thumbnailUrl = ep.thumbnailUrl,
                                 )
                             }
+                            val activeKey = "${bridgeRes.manifest.id}:${bridgeRes.provider.id}"
                             _uiState.update { state ->
                                 state.copy(
                                     jsDetail = bridgedDetail,
-                                    seasons = listOf(SeasonInfo(1, bridgedDetail.episodes.size, emptyList())),
+                                    availableMangaSources = bridgeRes.allSources,
+                                    selectedMangaSourceKey = activeKey,
+                                    availableChapterLanguages = availableLangs,
+                                    selectedChapterLanguage = initialLang,
+                                    seasons = listOf(SeasonInfo(1, filteredEps.size.coerceAtLeast(1), emptyList())),
                                     selectedSeason = 1,
                                     episodeMetadataBySeason = mapOf(1 to chMap),
                                     episodeMetadataByEp = chMap,
@@ -5173,8 +5246,88 @@ class AddonBrowserViewModel @Inject constructor(
         val manifest: AddonManifest? = null,
         val provider: AddonProviderEntry? = null,
         val detail: JsMediaDetail? = null,
+        val allSources: List<MangaSourceOption> = emptyList(),
         val error: String? = null,
     )
+
+    private fun extractChapterLanguages(episodes: List<com.aperture.app.data.addon.JsEpisodeItem>): List<String> =
+        episodes.mapNotNull { it.language.trim().lowercase().takeIf(String::isNotBlank) }
+            .distinct()
+            .sorted()
+
+    private fun pickInitialChapterLanguage(available: List<String>, preferred: String): String {
+        val cleanPref = preferred.trim().lowercase()
+        if (available.isEmpty() || cleanPref.isBlank() || cleanPref == "all") return "all"
+        return if (cleanPref in available) cleanPref else "all"
+    }
+
+    private fun filterChapterEpisodes(
+        episodes: List<com.aperture.app.data.addon.JsEpisodeItem>,
+        langCode: String,
+    ): List<com.aperture.app.data.addon.JsEpisodeItem> {
+        val clean = langCode.trim().lowercase()
+        if (clean.isBlank() || clean == "all") return episodes
+        val filtered = episodes.filter { it.language.trim().equals(clean, ignoreCase = true) }
+        return if (filtered.isNotEmpty()) filtered else episodes
+    }
+
+    fun selectMangaSource(sourceKey: String) {
+        val snap = _uiState.value
+        val option = snap.availableMangaSources.firstOrNull { it.key == sourceKey } ?: return
+        matchedReadingManifest = option.manifest
+        matchedReadingProvider = option.provider
+        val availableLangs = extractChapterLanguages(option.detail.episodes)
+        val initialLang = pickInitialChapterLanguage(availableLangs, preferredMangaLang)
+        val filteredEps = filterChapterEpisodes(option.detail.episodes, initialLang)
+        val chMap = filteredEps.associate { ep ->
+            ep.number to EpisodeMetadata(
+                seasonNumber = 1,
+                episodeNumber = ep.number,
+                title = ep.title,
+                thumbnailUrl = ep.thumbnailUrl,
+            )
+        }
+        _uiState.update { state ->
+            state.copy(
+                jsDetail = option.detail,
+                selectedMangaSourceKey = option.key,
+                availableChapterLanguages = availableLangs,
+                selectedChapterLanguage = initialLang,
+                seasons = listOf(SeasonInfo(1, filteredEps.size.coerceAtLeast(1), emptyList())),
+                selectedSeason = 1,
+                episodeMetadataBySeason = mapOf(1 to chMap),
+                episodeMetadataByEp = chMap,
+                playbackError = null,
+            )
+        }
+    }
+
+    fun selectChapterLanguage(langCode: String) {
+        val clean = langCode.trim().lowercase().ifBlank { "all" }
+        val snap = _uiState.value
+        val detail = snap.jsDetail ?: return
+        val filteredEps = filterChapterEpisodes(detail.episodes, clean)
+        val chMap = filteredEps.associate { ep ->
+            ep.number to EpisodeMetadata(
+                seasonNumber = 1,
+                episodeNumber = ep.number,
+                title = ep.title,
+                thumbnailUrl = ep.thumbnailUrl,
+            )
+        }
+        viewModelScope.launch {
+            preferencesRepository.updateMangaPreferredLanguage(clean)
+        }
+        _uiState.update { state ->
+            state.copy(
+                selectedChapterLanguage = clean,
+                seasons = listOf(SeasonInfo(1, filteredEps.size.coerceAtLeast(1), emptyList())),
+                selectedSeason = 1,
+                episodeMetadataBySeason = mapOf(1 to chMap),
+                episodeMetadataByEp = chMap,
+            )
+        }
+    }
 
     private suspend fun findEnabledReadingProviders(
         targetContentType: String,
@@ -5271,65 +5424,86 @@ class AddonBrowserViewModel @Inject constructor(
             .distinctBy { (_, pair, cand) -> "${pair.first.id}:${pair.second.id}:${cand.url}" }
             .sortedByDescending { it.first }
 
-        for ((_, pair, cand) in ordered.take(4)) {
-            val (pManifest, prov) = pair
-            val startMs = System.currentTimeMillis()
-            val detailRes = runCatching {
-                nuvioJsRunner.fetchJsDetail(pManifest, prov, cand.url, fallbackTitle = fallbackTitle)
-            }.getOrElse { Result.failure(it) }
-            var fetched = detailRes.getOrNull()
-            if (fetched == null || fetched.episodes.isEmpty()) {
-                val chRes = jsReadingBridge.fetchChapters(pManifest, prov, cand.url)
-                val chItems = chRes.getOrNull().orEmpty()
-                if (chItems.isNotEmpty()) {
-                    val mappedEps = chItems.mapIndexed { idx, ch ->
-                        com.aperture.app.data.addon.JsEpisodeItem(
-                            id = ch.id,
-                            title = ch.name,
-                            number = ch.number.toDoubleOrNull()?.toInt()?.coerceAtLeast(1) ?: (idx + 1),
-                            url = ch.url,
-                            season = 1,
-                            volume = ch.volume,
-                            date = ch.date,
-                        )
+        val resolvedSources = coroutineScope {
+            ordered.take(6).map { (_, pair, cand) ->
+                async {
+                    val (pManifest, prov) = pair
+                    val startMs = System.currentTimeMillis()
+                    val detailRes = runCatching {
+                        nuvioJsRunner.fetchJsDetail(pManifest, prov, cand.url, fallbackTitle = fallbackTitle)
+                    }.getOrElse { Result.failure(it) }
+                    var fetched = detailRes.getOrNull()
+                    var localError: String? = null
+                    if (fetched == null || fetched.episodes.isEmpty()) {
+                        val chRes = jsReadingBridge.fetchChapters(pManifest, prov, cand.url)
+                        val chItems = chRes.getOrNull().orEmpty()
+                        if (chItems.isNotEmpty()) {
+                            val mappedEps = chItems.mapIndexed { idx, ch ->
+                                com.aperture.app.data.addon.JsEpisodeItem(
+                                    id = ch.id,
+                                    title = ch.name,
+                                    number = ch.number.toDoubleOrNull()?.toInt()?.coerceAtLeast(1) ?: (idx + 1),
+                                    url = ch.url,
+                                    season = 1,
+                                    volume = ch.volume,
+                                    date = ch.date,
+                                    language = ch.language,
+                                    scanlator = ch.scanlator,
+                                )
+                            }
+                            fetched = (fetched ?: JsMediaDetail(
+                                id = cand.id,
+                                title = cand.title.ifBlank { fallbackTitle },
+                                url = cand.url,
+                                cover = cand.cover,
+                                backdrop = cand.cover,
+                                description = "",
+                            )).copy(episodes = mappedEps)
+                        } else {
+                            localError = chRes.exceptionOrNull()?.message
+                                ?: detailRes.exceptionOrNull()?.message
+                                ?: "${prov.name} returned zero chapters."
+                            addonRepository.recordProviderFailureAndAutoDisable(
+                                addonId = pManifest.id,
+                                providerId = prov.id,
+                                url = cand.url,
+                                status = localError,
+                                reason = ProviderFailureReason.NETWORK_ERROR,
+                            )
+                        }
                     }
-                    fetched = (fetched ?: JsMediaDetail(
-                        id = cand.id,
-                        title = cand.title.ifBlank { fallbackTitle },
-                        url = cand.url,
-                        cover = cand.cover,
-                        backdrop = cand.cover,
-                        description = "",
-                    )).copy(episodes = mappedEps)
-                } else {
-                    lastError = chRes.exceptionOrNull()?.message
-                        ?: detailRes.exceptionOrNull()?.message
-                        ?: "${prov.name} returned zero chapters."
-                    addonRepository.recordProviderFailureAndAutoDisable(
-                        addonId = pManifest.id,
-                        providerId = prov.id,
-                        url = cand.url,
-                        status = lastError,
-                        reason = ProviderFailureReason.NETWORK_ERROR,
-                    )
+                    if (fetched != null && fetched.episodes.isNotEmpty()) {
+                        addonRepository.recordProviderSuccess(
+                            pManifest.id,
+                            prov.id,
+                            (System.currentTimeMillis() - startMs).coerceAtLeast(1L),
+                        )
+                        MangaSourceOption(
+                            key = "${pManifest.id}:${prov.id}",
+                            manifest = pManifest,
+                            provider = prov,
+                            detail = fetched,
+                        ) to null
+                    } else {
+                        null to localError
+                    }
                 }
-            }
-            if (fetched != null && fetched.episodes.isNotEmpty()) {
-                addonRepository.recordProviderSuccess(
-                    pManifest.id,
-                    prov.id,
-                    (System.currentTimeMillis() - startMs).coerceAtLeast(1L),
-                )
-                return ReadingAddonResolution(
-                    manifest = pManifest,
-                    provider = prov,
-                    detail = fetched,
-                )
-            }
+            }.awaitAll()
         }
 
+        val validSources = resolvedSources.mapNotNull { it.first }
+        if (validSources.isNotEmpty()) {
+            val primary = validSources.first()
+            return ReadingAddonResolution(
+                manifest = primary.manifest,
+                provider = primary.provider,
+                detail = primary.detail,
+                allSources = validSources,
+            )
+        }
+        val firstErr = resolvedSources.mapNotNull { it.second }.firstOrNull()
         return ReadingAddonResolution(
-            error = lastError ?: "Matched title returned zero chapters.",
+            error = firstErr ?: lastError ?: "Matched title returned zero chapters.",
         )
     }
 
@@ -5416,7 +5590,10 @@ class AddonBrowserViewModel @Inject constructor(
                 jsDetail = bridged.detail
                 matchedReadingManifest = manifest
                 matchedReadingProvider = prov
-                val chMap = jsDetail.episodes.associate { ep ->
+                val availableLangs = extractChapterLanguages(jsDetail.episodes)
+                val initialLang = pickInitialChapterLanguage(availableLangs, preferredMangaLang)
+                val filteredEps = filterChapterEpisodes(jsDetail.episodes, initialLang)
+                val chMap = filteredEps.associate { ep ->
                     ep.number to EpisodeMetadata(
                         seasonNumber = 1,
                         episodeNumber = ep.number,
@@ -5428,7 +5605,11 @@ class AddonBrowserViewModel @Inject constructor(
                     if (state.selectedItem?.id == item.id) {
                         state.copy(
                             jsDetail = jsDetail,
-                            seasons = listOf(SeasonInfo(1, jsDetail.episodes.size, emptyList())),
+                            availableMangaSources = bridged.allSources,
+                            selectedMangaSourceKey = "${manifest.id}:${prov.id}",
+                            availableChapterLanguages = availableLangs,
+                            selectedChapterLanguage = initialLang,
+                            seasons = listOf(SeasonInfo(1, filteredEps.size.coerceAtLeast(1), emptyList())),
                             episodeMetadataBySeason = mapOf(1 to chMap),
                             episodeMetadataByEp = chMap,
                             matchStatus = AddonMatchStatus.MATCHED,
@@ -5439,7 +5620,7 @@ class AddonBrowserViewModel @Inject constructor(
                 }
             }
 
-            val chapterList = jsDetail.episodes
+            val chapterList = filterChapterEpisodes(jsDetail.episodes, _uiState.value.selectedChapterLanguage)
             val chapterIndex = chapterList.indexOfFirst { it.number == chapterNumber }
                 .takeIf { it >= 0 }
                 ?: (chapterNumber - 1).takeIf { it in chapterList.indices }

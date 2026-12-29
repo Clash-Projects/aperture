@@ -192,6 +192,12 @@ fun AddonDetailView(
     onDownloadEpisode: (Int) -> Unit = {},
     onSelectLanguage: (String) -> Unit,
     onSelectQuality: (String) -> Unit,
+    mangaSources: List<MangaSourceOption> = emptyList(),
+    selectedMangaSourceKey: String = "",
+    onSelectMangaSource: (String) -> Unit = {},
+    chapterLanguages: List<String> = emptyList(),
+    selectedChapterLanguage: String = "all",
+    onSelectChapterLanguage: (String) -> Unit = {},
     onPlayEpisode: (Int) -> Unit,
     onPlaySeasonEpisode: ((season: Int, episode: Int) -> Unit)? = null,
     onSetEpisodesWatched: (episodes: List<Int>, watched: Boolean) -> Unit = { _, _ -> },
@@ -920,6 +926,51 @@ fun AddonDetailView(
                                         tint = if (isEpisodeSearchOpen) ApertureColors.AccentWhite else ApertureColors.TextSecondary,
                                         modifier = Modifier.size(20.dp),
                                     )
+                                }
+                            }
+                        }
+                    }
+
+                    if (isMangaItem && (mangaSources.isNotEmpty() || chapterLanguages.isNotEmpty())) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            if (mangaSources.isNotEmpty()) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    items(mangaSources, key = { it.key }) { src ->
+                                        val selected = src.key == selectedMangaSourceKey
+                                        ApertureChip(
+                                            label = "${src.displayName} · ${src.chapterCount} ch",
+                                            selected = selected,
+                                            onClick = { onSelectMangaSource(src.key) },
+                                        )
+                                    }
+                                }
+                            }
+                            if (chapterLanguages.isNotEmpty()) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    item(key = "lang_all") {
+                                        ApertureChip(
+                                            label = "All Languages",
+                                            selected = selectedChapterLanguage.equals("all", ignoreCase = true),
+                                            onClick = { onSelectChapterLanguage("all") },
+                                        )
+                                    }
+                                    items(chapterLanguages, key = { "lang_$it" }) { code ->
+                                        val display = code.uppercase()
+                                        ApertureChip(
+                                            label = display,
+                                            selected = selectedChapterLanguage.equals(code, ignoreCase = true),
+                                            onClick = { onSelectChapterLanguage(code) },
+                                        )
+                                    }
                                 }
                             }
                         }
