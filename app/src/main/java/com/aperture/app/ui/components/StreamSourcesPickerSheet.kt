@@ -175,6 +175,8 @@ fun StreamSourcesPickerSheet(
                             val addonLabel = if (groupedEntries.size == 1) "1 addon" else "${groupedEntries.size} addons"
                             val streamLabel = if (totalStreams == 1) "1 stream" else "$totalStreams streams"
                             add("$streamLabel · $addonLabel")
+                        } else if (isLoading) {
+                            add("Checking addons…")
                         }
                     }.joinToString(" • ")
                     if (combinedSubtitle.isNotBlank()) {
@@ -390,24 +392,30 @@ fun StreamSourcesPickerSheet(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(160.dp),
+                            .height(172.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            ApertureLoadingIndicator(size = 32.dp, color = Color.White, strokeWidth = 2.dp)
+                            ApertureLoadingIndicator(size = 34.dp, color = Color.White, strokeWidth = 2.2.dp)
                             Text(
-                                text = "Finding playable streams…",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ApertureColors.TextSecondary,
+                                text = "Checking your addons for streams…",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White,
+                            )
+                            Text(
+                                text = "Confirmed streams will appear here automatically.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ApertureColors.TextTertiary,
                             )
                         }
                     }
                 }
 
-                groupedEntries.isEmpty() -> {
+                !isLoading && groupedEntries.isEmpty() -> {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -446,7 +454,7 @@ fun StreamSourcesPickerSheet(
                                         strokeWidth = 2.dp,
                                     )
                                     Text(
-                                        text = "Ready to play · checking other addons…",
+                                        text = "$totalStreams confirmed · checking other addons…",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ApertureColors.TextSecondary,
                                     )

@@ -1414,21 +1414,21 @@ fun AddonDetailView(
                                     strokeWidth = 2.dp,
                                 )
                                 Text(
-                                    text = "Checking Stremio, Nuvio, CloudStream, Zangetsu & Aperture providers...",
+                                    text = "Checking installed providers for streams…",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ApertureColors.TextSecondary,
                                 )
                             }
                         }
                     }
-                    if (!sourcesError.isNullOrBlank()) {
+                    if (!isResolvingSources && !sourcesError.isNullOrBlank()) {
                         Text(
                             text = sourcesError,
                             style = MaterialTheme.typography.bodySmall,
                             color = ApertureColors.ErrorRed,
                         )
                     }
-                    availableSourceResults.forEach { res ->
+                    availableSourceResults.filter { !isResolvingSources || it.streams.isNotEmpty() }.forEach { res ->
                         Text(
                             text = res.providerName,
                             style = MaterialTheme.typography.titleSmall,

@@ -586,6 +586,15 @@ class DetailsViewModel @Inject constructor(
                     title = detail.item.title,
                     releaseYear = detail.item.releaseYear,
                     allowedCategories = addonContentCategoriesFor(detail.item.category).primaryCategory()?.let(::setOf),
+                    onResult = { res ->
+                        if (res.streams.isNotEmpty()) {
+                            _uiState.value = _uiState.value.copy(
+                                providerResults = (_uiState.value.providerResults + res)
+                                    .distinctBy { it.providerId.ifBlank { it.providerName } },
+                                sourceError = null,
+                            )
+                        }
+                    },
                 )
             }
 
