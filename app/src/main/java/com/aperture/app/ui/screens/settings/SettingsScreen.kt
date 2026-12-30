@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
@@ -65,7 +66,10 @@ import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -198,6 +202,7 @@ fun SettingsScreen(
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var showClearSearchesDialog by remember { mutableStateOf(false) }
     var showHiddenCategoriesDialog by remember { mutableStateOf(false) }
+    var showMoreSettingsMenu by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
@@ -274,6 +279,7 @@ fun SettingsScreen(
             showClearHistoryDialog = false
             showClearSearchesDialog = false
             showHiddenCategoriesDialog = false
+            showMoreSettingsMenu = false
             pendingBackup = null
             statusBanner = null
             dragOffsetPx = 0f
@@ -445,14 +451,6 @@ fun SettingsScreen(
                             trailingValue = MangaReaderTheme.fromKey(prefs.mangaReaderTheme).shortLabel,
                             onClick = { activeMenu = SettingsSubMenu.MANGA_READER },
                         ),
-                        HubBoxSpec(
-                            title = "Gestures and timing",
-                            summary = "$activeGestureCount on, ${prefs.seekStepSeconds}s seek step",
-                            icon = Icons.Rounded.TouchApp,
-                            testTag = "settings_box_gestures",
-                            trailingValue = "${prefs.seekStepSeconds}s",
-                            onClick = { activeMenu = SettingsSubMenu.GESTURES },
-                        ),
                     ),
                 ),
             )
@@ -460,105 +458,22 @@ fun SettingsScreen(
                 HubGroupSpec(
                     key = "group_addons",
                     tagTitle = "Addons",
-                    items = buildList {
-                        add(
-                            HubBoxSpec(
-                                title = "Addons and repositories",
-                                summary = if (installedAddons.isEmpty()) {
-                                    "Add sources for films, series, anime, manga, novels and sports"
-                                } else {
-                                    "$enabledAddonsCount of ${installedAddons.size} enabled"
-                                },
-                                icon = Icons.Rounded.Extension,
-                                testTag = "settings_box_addons",
-                                trailingValue = if (installedAddons.isNotEmpty()) {
-                                    "$enabledAddonsCount/${installedAddons.size}"
-                                } else {
-                                    null
-                                },
-                                onClick = { activeMenu = SettingsSubMenu.ADDONS },
-                            ),
-                        )
-                        if (!BuildConfig.SAFE_ONLY) {
-                            add(
-                                HubBoxSpec(
-                                    title = "Content safety",
-                                    summary = if (prefs.allowNsfwContent) {
-                                        "18+ content is shown"
-                                    } else {
-                                        "18+ content is hidden"
-                                    },
-                                    icon = Icons.Rounded.Shield,
-                                    testTag = "settings_box_safety",
-                                    trailingValue = if (prefs.allowNsfwContent) "18+ on" else "Filtered",
-                                    onClick = { activeMenu = SettingsSubMenu.SAFETY },
-                                ),
-                            )
-                        }
-                    },
-                ),
-            )
-            add(
-                HubGroupSpec(
-                    key = "group_storage",
-                    tagTitle = "Storage & Backup",
                     items = listOf(
                         HubBoxSpec(
-                            title = "Storage and backup",
-                            summary = "Cache, watch history, hidden rows and JSON backups",
-                            icon = Icons.Rounded.Storage,
-                            testTag = "settings_box_storage",
-                            trailingValue = cacheSize,
-                            onClick = { activeMenu = SettingsSubMenu.STORAGE },
-                        ),
-                    ),
-                ),
-            )
-            add(
-                HubGroupSpec(
-                    key = "group_debug_dev",
-                    tagTitle = "Debug & Developer",
-                    items = listOf(
-                        HubBoxSpec(
-                            title = "Debug and logs",
-                            summary = if (hubIssueCount > 0) {
-                                "${logSummary.crashes} crashes • ${logSummary.errors} errors • ${logSummary.warnings} warnings"
+                            title = "Addons and repositories",
+                            summary = if (installedAddons.isEmpty()) {
+                                "Add sources for films, series, anime, manga, novels and sports"
                             } else {
-                                "Crash logs, diagnostics and build info"
+                                "$enabledAddonsCount of ${installedAddons.size} enabled"
                             },
-                            icon = Icons.Rounded.BugReport,
-                            testTag = "settings_box_debug",
-                            trailingValue = if (hubIssueCount > 0) "$hubIssueCount issues" else logSize,
-                            trailingValueColor = if (hubIssueCount > 0) {
-                                ApertureColors.ErrorRed
+                            icon = Icons.Rounded.Extension,
+                            testTag = "settings_box_addons",
+                            trailingValue = if (installedAddons.isNotEmpty()) {
+                                "$enabledAddonsCount/${installedAddons.size}"
                             } else {
-                                ApertureColors.TextSecondary
+                                null
                             },
-                            onClick = {
-                                viewModel.refreshLogs()
-                                activeMenu = SettingsSubMenu.DEBUG
-                            },
-                        ),
-                        HubBoxSpec(
-                            title = "About and developer",
-                            summary = if (updateState is UpdateCheckState.UpdateAvailable) {
-                                "Update v${(updateState as UpdateCheckState.UpdateAvailable).info.latestVersion} is available"
-                            } else {
-                                "Updates, GitHub and creator links"
-                            },
-                            icon = Icons.Rounded.Info,
-                            testTag = "settings_box_about",
-                            trailingValue = if (updateState is UpdateCheckState.UpdateAvailable) {
-                                "Update"
-                            } else {
-                                "v${BuildConfig.VERSION_NAME}"
-                            },
-                            trailingValueColor = if (updateState is UpdateCheckState.UpdateAvailable) {
-                                ApertureColors.AccentWhite
-                            } else {
-                                ApertureColors.TextSecondary
-                            },
-                            onClick = { activeMenu = SettingsSubMenu.ABOUT },
+                            onClick = { activeMenu = SettingsSubMenu.ADDONS },
                         ),
                     ),
                 ),
@@ -924,6 +839,174 @@ fun SettingsScreen(
         ) { menu ->
             if (menu == SettingsSubMenu.HUB) {
                 val showTvSettingsHeader = isTv && LocalTvNavMenu.current != null
+                val moreMenuButton: @Composable () -> Unit = {
+                    Box {
+                        IconButton(
+                            onClick = { showMoreSettingsMenu = true },
+                            modifier = Modifier
+                                .apertureFocusRing(CircleShape)
+                                .testTag("settings_more_menu_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "More settings",
+                                tint = ApertureColors.TextPrimary,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showMoreSettingsMenu,
+                            onDismissRequest = { showMoreSettingsMenu = false },
+                            containerColor = ApertureColors.CharcoalElevated,
+                        ) {
+                            Text(
+                                text = "Controls & Safety",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ApertureColors.TextTertiary,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.TouchApp, contentDescription = null, tint = ApertureColors.TextPrimary)
+                                },
+                                text = {
+                                    Column {
+                                        Text("Gestures and timing", color = ApertureColors.TextPrimary)
+                                        Text(
+                                            "$activeGestureCount on · ${prefs.seekStepSeconds}s seek",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ApertureColors.TextSecondary,
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showMoreSettingsMenu = false
+                                    activeMenu = SettingsSubMenu.GESTURES
+                                },
+                                modifier = Modifier.testTag("settings_box_gestures"),
+                            )
+                            if (!BuildConfig.SAFE_ONLY) {
+                                DropdownMenuItem(
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = ApertureColors.TextPrimary)
+                                    },
+                                    text = {
+                                        Column {
+                                            Text("Content safety", color = ApertureColors.TextPrimary)
+                                            Text(
+                                                if (prefs.allowNsfwContent) "18+ on" else "Filtered",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ApertureColors.TextSecondary,
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        showMoreSettingsMenu = false
+                                        activeMenu = SettingsSubMenu.SAFETY
+                                    },
+                                    modifier = Modifier.testTag("settings_box_safety"),
+                                )
+                            }
+
+                            HorizontalDivider(
+                                color = ApertureColors.GlassBorderSubtle,
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            )
+                            Text(
+                                text = "Data & Backup",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ApertureColors.TextTertiary,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Storage, contentDescription = null, tint = ApertureColors.TextPrimary)
+                                },
+                                text = {
+                                    Column {
+                                        Text("Storage and backup", color = ApertureColors.TextPrimary)
+                                        Text(
+                                            "Cache $cacheSize · History · Backups",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ApertureColors.TextSecondary,
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showMoreSettingsMenu = false
+                                    activeMenu = SettingsSubMenu.STORAGE
+                                },
+                                modifier = Modifier.testTag("settings_box_storage"),
+                            )
+
+                            HorizontalDivider(
+                                color = ApertureColors.GlassBorderSubtle,
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            )
+                            Text(
+                                text = "Developer & App",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ApertureColors.TextTertiary,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.BugReport,
+                                        contentDescription = null,
+                                        tint = if (hubIssueCount > 0) ApertureColors.ErrorRed else ApertureColors.TextPrimary,
+                                    )
+                                },
+                                text = {
+                                    Column {
+                                        Text("Debug and logs", color = ApertureColors.TextPrimary)
+                                        Text(
+                                            if (hubIssueCount > 0) "$hubIssueCount issues · $logSize" else logSize,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (hubIssueCount > 0) ApertureColors.ErrorRed else ApertureColors.TextSecondary,
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showMoreSettingsMenu = false
+                                    viewModel.refreshLogs()
+                                    activeMenu = SettingsSubMenu.DEBUG
+                                },
+                                modifier = Modifier.testTag("settings_box_debug"),
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Info, contentDescription = null, tint = ApertureColors.TextPrimary)
+                                },
+                                text = {
+                                    Column {
+                                        Text("About and developer", color = ApertureColors.TextPrimary)
+                                        Text(
+                                            if (updateState is UpdateCheckState.UpdateAvailable) {
+                                                "Update v${(updateState as UpdateCheckState.UpdateAvailable).info.latestVersion}"
+                                            } else {
+                                                "v${BuildConfig.VERSION_NAME}"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (updateState is UpdateCheckState.UpdateAvailable) {
+                                                ApertureColors.AccentWhite
+                                            } else {
+                                                ApertureColors.TextSecondary
+                                            },
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showMoreSettingsMenu = false
+                                    activeMenu = SettingsSubMenu.ABOUT
+                                },
+                                modifier = Modifier.testTag("settings_box_about"),
+                            )
+                        }
+                    }
+                }
                 Column(modifier = Modifier.fillMaxSize()) {
                     if (showTvSettingsHeader) {
                         Row(
@@ -939,7 +1022,9 @@ fun SettingsScreen(
                                 text = "Settings",
                                 style = MaterialTheme.typography.headlineLarge,
                                 color = ApertureColors.TextPrimary,
+                                modifier = Modifier.weight(1f),
                             )
+                            moreMenuButton()
                         }
                     }
                     LazyColumn(
@@ -957,12 +1042,20 @@ fun SettingsScreen(
                     ) {
                         if (!showTvSettingsHeader) {
                             item(key = "settings_header") {
-                                Text(
-                                    text = "Settings",
-                                    style = MaterialTheme.typography.headlineLarge,
-                                    color = ApertureColors.TextPrimary,
-                                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "Settings",
+                                        style = MaterialTheme.typography.headlineLarge,
+                                        color = ApertureColors.TextPrimary,
+                                    )
+                                    moreMenuButton()
+                                }
                             }
                         }
 
