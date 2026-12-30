@@ -1062,7 +1062,7 @@ fun SettingsScreen(
                         summary = if (connectedNames.isNotEmpty()) {
                             "${connectedNames.joinToString(", ")} connected"
                         } else {
-                            "Aperture, Trakt, MDBList & SIMKL"
+                            "Aperture, Trakt, MDBList, SIMKL, AniList & IMDb"
                         },
                         previewDescription = "Manage your Aperture account, watch profiles, and connected trackers (Trakt, MDBList, SIMKL, AniList, IMDb).",
                         icon = Icons.Rounded.AccountCircle,
@@ -2009,6 +2009,7 @@ fun SettingsScreen(
                             if (isTv) {
                                 showLogsDialog = false
                                 showTvLinkDialog = true
+                                viewModel.triggerSendLogsToMobile()
                             } else {
                                 viewModel.exportLogsForSharing { result ->
                                     result.onSuccess { file ->

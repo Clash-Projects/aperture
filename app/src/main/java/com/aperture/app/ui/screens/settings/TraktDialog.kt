@@ -61,7 +61,7 @@ fun TraktDialog(
                 onClick = onDismiss,
                 modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(50)),
             ) {
-                Text("Close", color = ApertureColors.TextSecondary)
+                Text("Close", color = Color.White.copy(alpha = 0.72f))
             }
         },
     ) {
@@ -76,7 +76,7 @@ fun TraktDialog(
         if (session.isConnected) {
             Text(
                 text = "Your Watch History, Currently Watching, Watch Later, Favorites, Collection, Rated, Recommendations, and Custom Lists sync automatically and appear on Home and Saved.",
-                color = ApertureColors.TextSecondary,
+                color = Color.White.copy(alpha = 0.72f),
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
             )
@@ -106,12 +106,12 @@ fun TraktDialog(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 ApertureLoadingIndicator(size = 20.dp, color = Color.White, strokeWidth = 2.dp)
-                Text("Waiting for authorization…", color = ApertureColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                Text("Waiting for authorization…", color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodyMedium)
             }
         } else {
             Text(
                 text = "Sign in to sync Watch History, Watchlist, Favorites, Collection, and Lists automatically across Aperture.",
-                color = ApertureColors.TextSecondary,
+                color = Color.White.copy(alpha = 0.72f),
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
             )
@@ -131,7 +131,7 @@ fun TraktDialog(
         }
         Text(
             text = "Aperture uses Trakt but is not endorsed or certified by Trakt.",
-            color = ApertureColors.TextTertiary,
+            color = Color.White.copy(alpha = 0.50f),
             style = MaterialTheme.typography.labelSmall,
             textAlign = TextAlign.Center,
         )

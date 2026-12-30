@@ -49,21 +49,24 @@ class ImdbCsvImporter @Inject constructor(
                 }
 
                 val profileKey = activeProfileStore.currentKey()
+                val existingById = libraryRepository.getAllLibraryItemsForProfile(profileKey)
+                    .associateBy { it.subjectId }
                 val now = System.currentTimeMillis()
                 val entities = entries.mapIndexed { idx, entry ->
+                    val existing = existingById[entry.imdbId]
                     LibraryItemEntity(
                         subjectId = entry.imdbId,
-                        detailPath = entry.imdbId,
-                        title = entry.title,
-                        posterUrl = "",
-                        backdropUrl = "",
-                        releaseYear = entry.year,
-                        rating = entry.rating,
-                        categoryValue = entry.category.subjectTypeValue,
-                        genresCsv = entry.genresCsv,
+                        detailPath = existing?.detailPath?.ifBlank { entry.imdbId } ?: entry.imdbId,
+                        title = existing?.title?.ifBlank { entry.title } ?: entry.title,
+                        posterUrl = existing?.posterUrl.orEmpty(),
+                        backdropUrl = existing?.backdropUrl.orEmpty(),
+                        releaseYear = existing?.releaseYear?.ifBlank { entry.year } ?: entry.year,
+                        rating = existing?.rating?.ifBlank { entry.rating } ?: entry.rating,
+                        categoryValue = existing?.categoryValue ?: entry.category.subjectTypeValue,
+                        genresCsv = existing?.genresCsv?.ifBlank { entry.genresCsv } ?: entry.genresCsv,
                         inWatchlist = true,
-                        isFavorite = false,
-                        addedAtMs = now - idx,
+                        isFavorite = existing?.isFavorite ?: false,
+                        addedAtMs = existing?.addedAtMs ?: (now - idx),
                         profileId = profileKey,
                     )
                 }

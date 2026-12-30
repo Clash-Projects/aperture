@@ -88,13 +88,13 @@ fun ImdbDialog(
                 onClick = onDismiss,
                 modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(50)),
             ) {
-                Text("Close", color = ApertureColors.TextSecondary)
+                Text("Close", color = Color.White.copy(alpha = 0.72f))
             }
         },
     ) {
         Text(
             text = "IMDb does not provide a free public OAuth login API (only paid enterprise access on developer.imdb.com). Export your Watchlist or Ratings as CSV from imdb.com and import it directly here — no API key needed.",
-            color = ApertureColors.TextSecondary,
+            color = Color.White.copy(alpha = 0.72f),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
         )
@@ -137,7 +137,7 @@ fun ImdbDialog(
 
         Text(
             text = "Tip: For automatic cloud syncing of IMDb lists, connect MDBList in Settings.",
-            color = ApertureColors.TextTertiary,
+            color = Color.White.copy(alpha = 0.50f),
             style = MaterialTheme.typography.labelSmall,
             textAlign = TextAlign.Center,
         )

@@ -257,7 +257,6 @@ class SettingsViewModel @Inject constructor(
                 Coil.imageLoader(context).diskCache?.clear()
             }
             context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
-            runCatching { addonRepository.clearSavedRepositories() }
             refreshCacheSize()
         }
     }

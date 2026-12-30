@@ -80,9 +80,9 @@ fun SimklDialog(
                     onClick = onCancelSignIn,
                     modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(50)),
                 ) {
-                    Text("Cancel", color = ApertureColors.TextSecondary)
+                    Text("Cancel", color = Color.White.copy(alpha = 0.72f))
                 }
-            } else {
+            } else if (BuildConfig.SIMKL_CLIENT_ID.isBlank()) {
                 TextButton(
                     onClick = {
                         onSaveClientId(clientIdInput)
@@ -97,7 +97,7 @@ fun SimklDialog(
                 onClick = onDismiss,
                 modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(50)),
             ) {
-                Text("Close", color = ApertureColors.TextSecondary)
+                Text("Close", color = Color.White.copy(alpha = 0.72f))
             }
         },
     ) {
@@ -113,7 +113,7 @@ fun SimklDialog(
         if (session.isConnected) {
             Text(
                 text = "Your Watch History, Continue Watching, Watch Later, Watching, On Hold, and Dropped lists sync automatically and appear on Home and Saved.",
-                color = ApertureColors.TextSecondary,
+                color = Color.White.copy(alpha = 0.72f),
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
             )
@@ -152,7 +152,7 @@ fun SimklDialog(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
                         focusedLabelColor = Color.White,
-                        unfocusedLabelColor = ApertureColors.TextSecondary,
+                        unfocusedLabelColor = Color.White.copy(alpha = 0.72f),
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -160,7 +160,7 @@ fun SimklDialog(
             if (!isTv && BuildConfig.SIMKL_CLIENT_ID.isBlank()) {
                 Text(
                     text = "Redirect URI: aperture://simkl/callback",
-                    color = ApertureColors.TextTertiary,
+                    color = Color.White.copy(alpha = 0.50f),
                     style = MaterialTheme.typography.labelSmall,
                     textAlign = TextAlign.Center,
                 )
@@ -178,7 +178,7 @@ fun SimklDialog(
                 ) {
                     Text(
                         text = "Open ${session.deviceVerificationUrl ?: "https://simkl.com/pin"}",
-                        color = ApertureColors.TextSecondary,
+                        color = Color.White.copy(alpha = 0.72f),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
@@ -192,7 +192,7 @@ fun SimklDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         ApertureLoadingIndicator(size = 18.dp, color = Color.White, strokeWidth = 2.dp)
-                        Text("Waiting for approval…", color = ApertureColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+                        Text("Waiting for approval…", color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             } else if (session.isSigningIn) {
@@ -201,12 +201,12 @@ fun SimklDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     ApertureLoadingIndicator(size = 20.dp, color = Color.White, strokeWidth = 2.dp)
-                    Text("Waiting for browser authorization…", color = ApertureColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                    Text("Waiting for browser authorization…", color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodyMedium)
                 }
             } else {
                 Text(
                     text = "Sign in to sync Watch History, Watchlist, Watching, On Hold, and Dropped lists automatically across Aperture.",
-                    color = ApertureColors.TextSecondary,
+                    color = Color.White.copy(alpha = 0.72f),
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                 )

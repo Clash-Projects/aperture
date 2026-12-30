@@ -113,14 +113,14 @@ fun MdblistDialog(
                     onClick = onCancelSignIn,
                     modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(50)),
                 ) {
-                    Text("Cancel", color = ApertureColors.TextSecondary)
+                    Text("Cancel", color = Color.White.copy(alpha = 0.72f))
                 }
             }
             TextButton(
                 onClick = onDismiss,
                 modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(50)),
             ) {
-                Text("Close", color = ApertureColors.TextSecondary)
+                Text("Close", color = Color.White.copy(alpha = 0.72f))
             }
         },
     ) {
@@ -137,7 +137,7 @@ fun MdblistDialog(
         if (session.isConnected) {
             Text(
                 text = "Your Watch History, Currently Watching, Watch Later, Collection, Rated, and custom lists sync automatically and appear on Home and Saved.",
-                color = ApertureColors.TextSecondary,
+                color = Color.White.copy(alpha = 0.72f),
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
             )
@@ -174,7 +174,7 @@ fun MdblistDialog(
                 ) {
                     Text(
                         text = "Open ${session.deviceVerificationUrl.orEmpty()}",
-                        color = ApertureColors.TextSecondary,
+                        color = Color.White.copy(alpha = 0.72f),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
@@ -188,7 +188,7 @@ fun MdblistDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         ApertureLoadingIndicator(size = 18.dp, color = Color.White, strokeWidth = 2.dp)
-                        Text("Waiting for approval…", color = ApertureColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+                        Text("Waiting for approval…", color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             } else if (session.isSigningIn) {
@@ -197,12 +197,12 @@ fun MdblistDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     ApertureLoadingIndicator(size = 20.dp, color = Color.White, strokeWidth = 2.dp)
-                    Text("Waiting for authorization…", color = ApertureColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                    Text("Waiting for authorization…", color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodyMedium)
                 }
             } else {
                 Text(
                     text = "Sign in to sync Watch History, Watchlist, Collection, Rated, and custom lists automatically across Aperture.",
-                    color = ApertureColors.TextSecondary,
+                    color = Color.White.copy(alpha = 0.72f),
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                 )
@@ -252,7 +252,7 @@ fun MdblistDialog(
                 ) {
                     Text(
                         text = apiKeyInput.ifBlank { "Or paste API key…" },
-                        color = if (apiKeyInput.isBlank()) ApertureColors.TextTertiary else Color.White,
+                        color = if (apiKeyInput.isBlank()) Color.White.copy(alpha = 0.50f) else Color.White,
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                     )
@@ -270,7 +270,7 @@ fun MdblistDialog(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
                         focusedLabelColor = Color.White,
-                        unfocusedLabelColor = ApertureColors.TextSecondary,
+                        unfocusedLabelColor = Color.White.copy(alpha = 0.72f),
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
