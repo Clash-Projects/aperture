@@ -147,6 +147,26 @@ fun SearchScreen(
     }
 
     CompositionLocalProvider(LocalCatalogId provides if (state.isDirectRestTarget) "" else state.activeAddonId) {
+    if (isTv) {
+        TvSearchContent(
+            state = state,
+            recentSearches = recentSearches,
+            popularSuggestions = popularSuggestions,
+            showCategoryChips = showCategoryChips,
+            categories = categories,
+            hasVoiceSearch = voiceIntent != null,
+            onVoiceSearch = { voiceIntent?.let { intent -> runCatching { voiceLauncher.launch(intent) } } },
+            onQueryChange = viewModel::onQueryChange,
+            onSubmitSearch = viewModel::submitSearch,
+            onSelectCategory = viewModel::selectCategory,
+            onSelectSort = viewModel::selectSort,
+            onClearRecent = viewModel::clearRecentSearches,
+            onItemClick = openItem,
+            onLoadMore = viewModel::loadNextPage,
+            onOpenSettings = onOpenSettings,
+        )
+        return@CompositionLocalProvider
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
