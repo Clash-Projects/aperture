@@ -56,7 +56,7 @@ import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.theme.ApertureColors
 
 /**
- * Full-screen translucent overlay shared by tracker integrations (Trakt, MDBList, SIMKL).
+ * Full-screen solid dark overlay shared by tracker integrations (Trakt, MDBList, SIMKL).
  * Gives every integration generous breathing room on both Android TV and mobile/tablet,
  * with a centered logo header, calm typography, and zero cramped dialog boxes.
  */
@@ -99,15 +99,7 @@ internal fun IntegrationFullScreenOverlay(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFF1B1F2B).copy(alpha = 0.96f),
-                            Color(0xFF0A0B0F).copy(alpha = 0.98f),
-                            ApertureColors.PureBlack,
-                        ),
-                    ),
-                )
+                .background(if (isTv) Color(0xFF0C0E14) else ApertureColors.PureBlack)
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
