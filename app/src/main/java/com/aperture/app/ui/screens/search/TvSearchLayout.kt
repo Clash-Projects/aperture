@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.components.ApertureLoadingIndicator
@@ -313,35 +314,35 @@ internal fun TvSearchContent(
 
             Spacer(Modifier.height(14.dp))
 
-            // 3) Split Body: Left = On-screen keyboard | Right = Live refreshing suggestions & results
+            // 3) Split Body: Left = Compact on-screen keyboard | Right = Live refreshing suggestions & results
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .padding(bottom = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                // LEFT PORTION: Borderless translucent TV Keyboard
+                // LEFT PORTION: Compact borderless translucent TV Keyboard
                 Column(
                     modifier = Modifier
-                        .weight(0.37f)
-                        .fillMaxHeight()
+                        .width(256.dp)
                         .focusGroup()
                         .testTag("tv_search_keyboard"),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text(
                         text = "KEYBOARD",
                         style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.4.sp,
+                        letterSpacing = 1.2.sp,
                         color = Color.White.copy(alpha = 0.36f),
-                        modifier = Modifier.padding(start = 6.dp, bottom = 2.dp),
+                        modifier = Modifier.padding(start = 4.dp, bottom = 3.dp),
                     )
                     TV_KEY_ROWS.forEachIndexed { rowIdx, rowKeys ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             rowKeys.forEachIndexed { colIdx, keyLabel ->
                                 TvKeyButton(
@@ -358,36 +359,38 @@ internal fun TvSearchContent(
 
                     Spacer(Modifier.height(4.dp))
 
-                    // Action row: Space, Backspace, Clear, Search
+                    // Action row: Space, Backspace, Clear, Go
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         TvActionKey(
                             icon = Icons.Rounded.SpaceBar,
-                            label = "Space",
+                            label = null,
+                            contentDescription = "Space",
                             onClick = {
                                 if (state.query.isNotEmpty() && !state.query.endsWith(" ")) {
                                     onQueryChange(state.query + " ")
                                 }
                             },
-                            modifier = Modifier.weight(1.35f),
+                            modifier = Modifier.weight(1.15f),
                         )
                         TvActionKey(
                             icon = Icons.AutoMirrored.Rounded.Backspace,
                             label = null,
+                            contentDescription = "Backspace",
                             onClick = {
                                 if (state.query.isNotEmpty()) {
                                     onQueryChange(state.query.dropLast(1))
                                 }
                             },
-                            modifier = Modifier.weight(0.9f),
+                            modifier = Modifier.weight(0.95f),
                         )
                         TvActionKey(
                             icon = null,
                             label = "Clear",
                             onClick = { onQueryChange("") },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1.1f),
                         )
                         TvActionKey(
                             icon = Icons.Rounded.Search,
@@ -395,7 +398,7 @@ internal fun TvSearchContent(
                             emphasize = true,
                             onClick = onSubmitSearch,
                             modifier = Modifier
-                                .weight(1.1f)
+                                .weight(1.2f)
                                 .testTag("search_submit_button"),
                         )
                     }
@@ -405,8 +408,9 @@ internal fun TvSearchContent(
                         Text(
                             text = "Press Go to search ${state.activeAddonName}",
                             style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
                             color = Color.White.copy(alpha = 0.42f),
-                            modifier = Modifier.padding(start = 6.dp),
+                            modifier = Modifier.padding(start = 4.dp),
                         )
                     }
                 }
@@ -432,7 +436,7 @@ internal fun TvSearchContent(
                 // RIGHT PORTION: Live suggestions refreshing on every word + live results grid
                 Column(
                     modifier = Modifier
-                        .weight(0.63f)
+                        .weight(1f)
                         .fillMaxHeight()
                         .testTag("tv_search_results_pane"),
                 ) {
@@ -624,17 +628,17 @@ private fun TvKeyButton(
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.24f else 1f,
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (isFocused) 1.18f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
         label = "tv_key_scale",
     )
     val bgAlpha by animateFloatAsState(
-        targetValue = if (isFocused) 0.14f else 0f,
+        targetValue = if (isFocused) 0.16f else 0f,
         animationSpec = tween(120, easing = FastOutSlowInEasing),
         label = "tv_key_bg",
     )
     val textColor by animateColorAsState(
-        targetValue = if (isFocused) Color.White else Color.White.copy(alpha = 0.60f),
+        targetValue = if (isFocused) Color.White else Color.White.copy(alpha = 0.62f),
         animationSpec = tween(120, easing = FastOutSlowInEasing),
         label = "tv_key_color",
     )
@@ -642,11 +646,12 @@ private fun TvKeyButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .height(44.dp)
+            .height(34.dp)
+            .zIndex(if (isFocused) 1f else 0f)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(Color.White.copy(alpha = bgAlpha))
             .clickable(
                 interactionSource = interactionSource,
@@ -656,9 +661,12 @@ private fun TvKeyButton(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.bodyMedium,
+            fontSize = 14.sp,
             fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
             color = textColor,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -669,62 +677,66 @@ private fun TvActionKey(
     label: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    contentDescription: String? = null,
     emphasize: Boolean = false,
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.12f else 1f,
-        animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (isFocused) 1.09f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
         label = "tv_action_key_scale",
     )
     val bgAlpha by animateFloatAsState(
         targetValue = when {
             isFocused && emphasize -> 0.24f
-            isFocused -> 0.14f
+            isFocused -> 0.16f
             emphasize -> 0.10f
-            else -> 0.04f
+            else -> 0.05f
         },
         animationSpec = tween(120, easing = FastOutSlowInEasing),
         label = "tv_action_key_bg",
     )
     val contentColor by animateColorAsState(
-        targetValue = if (isFocused || emphasize) Color.White else Color.White.copy(alpha = 0.65f),
+        targetValue = if (isFocused || emphasize) Color.White else Color.White.copy(alpha = 0.68f),
         animationSpec = tween(120, easing = FastOutSlowInEasing),
         label = "tv_action_key_fg",
     )
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
         modifier = modifier
-            .height(42.dp)
+            .height(34.dp)
+            .zIndex(if (isFocused) 1f else 0f)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(Color.White.copy(alpha = bgAlpha))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 5.dp),
     ) {
         if (icon != null) {
             Icon(
                 imageVector = icon,
-                contentDescription = label ?: "Action",
+                contentDescription = contentDescription ?: label ?: "Action",
                 tint = contentColor,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(15.dp),
             )
         }
         if (!label.isNullOrBlank()) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
+                fontSize = 11.sp,
                 fontWeight = if (isFocused || emphasize) FontWeight.SemiBold else FontWeight.Medium,
                 color = contentColor,
                 maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -758,6 +770,7 @@ private fun TvSuggestionItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
+            .zIndex(if (isFocused) 1f else 0f)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .onFocusChanged { isFocused = it.isFocused }
             .clip(RoundedCornerShape(50))
@@ -813,6 +826,7 @@ private fun TvMinimalTextToggle(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
+            .zIndex(if (isFocused) 1f else 0f)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .onFocusChanged { isFocused = it.isFocused }
             .clip(RoundedCornerShape(50))
