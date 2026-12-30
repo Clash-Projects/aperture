@@ -1953,12 +1953,12 @@ internal fun SettingsPanel(
     val isIos = LocalUiStyle.current == ApertureUiStyle.IOS
     if (isIos) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(22.dp),
             color = ApertureColors.Charcoal,
-            border = BorderStroke(0.5.dp, Color(0x22FFFFFF)),
+            border = BorderStroke(0.5.dp, Color(0x1EFFFFFF)),
             modifier = modifier.fillMaxWidth(),
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) { content() }
+            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) { content() }
         }
     } else {
         GlassPanel(
@@ -1993,15 +1993,15 @@ internal fun SettingsLeadingIcon(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(iosBadgeColor),
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(Color.White.copy(alpha = 0.08f)),
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(19.dp),
                 )
             }
         }
@@ -2075,10 +2075,10 @@ internal fun SettingsToggleRow(
             },
             colors = when {
                 isIos -> SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = Color(0xFF30D158),
-                    uncheckedThumbColor = Color.White,
-                    uncheckedTrackColor = Color(0xFF39393D),
+                    checkedThumbColor = ApertureColors.OnAccent,
+                    checkedTrackColor = ApertureColors.AccentWhite,
+                    uncheckedThumbColor = Color.White.copy(alpha = 0.9f),
+                    uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
                     uncheckedBorderColor = Color.Transparent,
                 )
                 isExpressive -> SwitchDefaults.colors(

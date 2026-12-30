@@ -662,32 +662,32 @@ private fun iosPaletteFor(
     context: Context?,
 ): AperturePalette {
     val base = expressivePaletteFor(colorTheme = colorTheme, amoledBlack = amoledBlack, context = context)
-    val accent = when (colorTheme) {
-        ExpressiveColorTheme.BLACK,
-        ExpressiveColorTheme.GRAY,
-        -> Color(0xFF0A84FF)
-        else -> base.accentWhite
-    }
+    val isNeutral = colorTheme == ExpressiveColorTheme.BLACK || colorTheme == ExpressiveColorTheme.GRAY
+    val accent = if (isNeutral) Color(0xFFF5F5F7) else base.accentWhite
+    val onAccent = if (isNeutral) Color(0xFF0A0A0C) else base.onAccent
     return base.copy(
         pureBlack = if (amoledBlack) Color(0xFF000000) else base.pureBlack,
-        charcoal = if (colorTheme == ExpressiveColorTheme.BLACK) Color(0xFF1C1C1E) else base.charcoal,
-        charcoalElevated = if (colorTheme == ExpressiveColorTheme.BLACK) Color(0xFF2C2C2E) else base.charcoalElevated,
+        charcoal = if (colorTheme == ExpressiveColorTheme.BLACK) Color(0xFF16161A) else base.charcoal,
+        charcoalElevated = if (colorTheme == ExpressiveColorTheme.BLACK) Color(0xFF232329) else base.charcoalElevated,
+        glassSurface = if (colorTheme == ExpressiveColorTheme.BLACK) Color(0xC81A1A20) else base.glassSurface,
+        glassBorder = Color(0x28FFFFFF),
+        glassBorderSubtle = Color(0x16FFFFFF),
         textPrimary = Color(0xFFFFFFFF),
-        textSecondary = Color(0xA6EBEBF5),
-        textTertiary = Color(0x66EBEBF5),
+        textSecondary = Color(0xB3EBEBF5),
+        textTertiary = Color(0x70EBEBF5),
         accentWhite = accent,
-        onAccent = if (accent == Color(0xFF0A84FF)) Color.White else base.onAccent,
-        errorRed = Color(0xFFFF453A),
+        onAccent = onAccent,
+        errorRed = Color(0xFFFF5C61),
         ratingGold = Color(0xFFFFD60A),
     )
 }
 
 private val ApertureIosShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(22.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 @Composable

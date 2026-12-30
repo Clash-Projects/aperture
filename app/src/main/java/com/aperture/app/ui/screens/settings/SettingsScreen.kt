@@ -2066,24 +2066,15 @@ private fun SettingsHubRow(
 ) {
     val resolvedTrailingColor = trailingValueColor.takeOrElse { ApertureColors.TextSecondary }
     val isIos = LocalUiStyle.current == ApertureUiStyle.IOS
-    val shape = RoundedCornerShape(if (isIos) 12.dp else 22.dp)
-    val iosIconBg = when (title) {
-        "Accounts & sync" -> Color(0xFF0A84FF)
-        "Theme and layout" -> Color(0xFFAF52DE)
-        "Playback and subtitles" -> Color(0xFFFF9F0A)
-        "Manga & Novel reader" -> Color(0xFFFF375F)
-        "Addons and repositories" -> Color(0xFF30D158)
-        "Link to TV" -> Color(0xFF5E5CE6)
-        else -> Color(0xFF8E8E93)
-    }
+    val shape = RoundedCornerShape(22.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = if (isIos) 60.dp else 76.dp)
+            .defaultMinSize(minHeight = if (isIos) 68.dp else 76.dp)
             .apertureFocusRing(shape = shape)
             .clip(shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = if (isIos) 14.dp else 16.dp, vertical = if (isIos) 10.dp else 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (isIos) 14.dp else 16.dp),
     ) {
@@ -2092,12 +2083,12 @@ private fun SettingsHubRow(
         } else if (isIos) {
             Box(
                 modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(iosIconBg),
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.08f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
         } else {
             Box(

@@ -432,6 +432,7 @@ fun ApertureNavHost(
                                             navController.navigate("addon_browser/$encoded?openItem=true")
                                         },
                                         onSearchClick = { navigateToTopDestination(TopDestination.SEARCH) },
+                                        onOpenLibrary = { navigateToTopDestination(TopDestination.LIBRARY) },
                                         onAddonClick = { addonId ->
                                             val encoded = android.net.Uri.encode(addonId)
                                             navController.navigate("addon_browser/$encoded")
@@ -839,6 +840,30 @@ private fun ApertureGlassNavigationBar(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (isIos) {
+                // Single frosted 4-tab capsule where the active tab expands into icon + label
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(62.dp)
+                        .shadow(
+                            elevation = 8.dp,
+                            shape = CircleShape,
+                            ambientColor = Color.Black.copy(alpha = 0.55f),
+                            spotColor = Color.Black.copy(alpha = 0.72f),
+                        )
+                        .clip(CircleShape)
+                        .hazeEffect(hazeState, DockHaze)
+                        .background(dockGlassFill, shape = CircleShape)
+                        .border(width = 0.85.dp, brush = dockGlassBorder, shape = CircleShape),
+                ) {
+                    IosExpandingCapsuleDock(
+                        currentDest = currentDest,
+                        accountSession = accountSession,
+                        onSelect = onSelect,
+                    )
+                }
+            } else {
             val dockModifier = if (useGlassUi) {
                 Modifier
                     .weight(1f)
@@ -949,6 +974,98 @@ private fun ApertureGlassNavigationBar(
                     },
                     modifier = Modifier.size(24.dp),
                 )
+            }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IosExpandingCapsuleDock(
+    currentDest: TopDestination,
+    accountSession: AccountSessionState,
+    onSelect: (TopDestination) -> Unit,
+) {
+    val accent = ApertureColors.AccentWhite
+    val activeBg = accent.copy(alpha = 0.16f)
+    val activeBorder = accent.copy(alpha = 0.30f)
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TopDestination.entries.forEach { dest ->
+            val selected = dest == currentDest
+            val interactionSource = remember { MutableInteractionSource() }
+            val tabWeight by animateFloatAsState(
+                targetValue = if (selected) 1.65f else 1f,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+                label = "ios_nav_weight",
+            )
+            val padHorizontal by animateDpAsState(
+                targetValue = if (selected) 14.dp else 8.dp,
+                animationSpec = spring(dampingRatio = 0.76f, stiffness = 420f),
+                label = "ios_nav_pad",
+            )
+            val tint = if (selected) Color.White else ApertureColors.TextSecondary.copy(alpha = 0.72f)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+                modifier = Modifier
+                    .height(50.dp)
+                    .weight(tabWeight)
+                    .aperturePressScale(interactionSource = interactionSource, pressedScale = 0.92f)
+                    .clip(CircleShape)
+                    .then(
+                        if (selected) {
+                            Modifier
+                                .background(activeBg, CircleShape)
+                                .border(0.75.dp, activeBorder, CircleShape)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = { onSelect(dest) },
+                    )
+                    .padding(horizontal = padHorizontal)
+                    .testTag("nav_${dest.route}"),
+            ) {
+                if (dest == TopDestination.SETTINGS && accountSession.signedIn) {
+                    ProfileAvatar(
+                        avatarData = accountSession.effectiveAvatar,
+                        name = accountSession.effectiveDisplayName,
+                        accentColorHex = accountSession.effectiveAccentHex,
+                        size = 22.dp,
+                        showBorder = selected,
+                        contentDescriptionText = "Profile and Settings",
+                    )
+                } else {
+                    Icon(
+                        imageVector = dest.icon,
+                        contentDescription = dest.label,
+                        tint = tint,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                if (selected) {
+                    Text(
+                        text = if (dest == TopDestination.SETTINGS && accountSession.signedIn) {
+                            accountSession.effectiveDisplayName.substringBefore(' ').take(10)
+                        } else {
+                            dest.label
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
