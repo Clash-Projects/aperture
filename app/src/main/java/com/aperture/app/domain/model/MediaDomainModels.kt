@@ -233,6 +233,11 @@ enum class ApertureUiStyle(
         key = "classic",
         label = "Classic",
         description = "Original crisp dark charcoal cards & flat surfaces",
+    ),
+    IOS(
+        key = "ios",
+        label = "iOS",
+        description = "Apple-inspired dark grouped cards, system blue tint, crisp hairlines & liquid glass nav",
     );
 
     companion object {

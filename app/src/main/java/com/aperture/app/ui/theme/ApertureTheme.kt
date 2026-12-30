@@ -500,6 +500,48 @@ private val ApertureExpressiveShapes = Shapes(
     extraLarge = RoundedCornerShape(34.dp),
 )
 
+private fun iosPaletteFor(amoledBlack: Boolean): AperturePalette = AperturePalette(
+    pureBlack = if (amoledBlack) Color(0xFF000000) else Color(0xFF0D0D10),
+    surfaceDark = if (amoledBlack) Color(0xFF0A0A0C) else Color(0xFF141418),
+    charcoal = Color(0xFF1C1C1E),
+    charcoalElevated = Color(0xFF2C2C2E),
+    expressiveSurface = Color(0xDC1C1C1E),
+    expressiveContainer = Color(0xE82C2C2E),
+    glassSurface = Color(0xC41C1C1E),
+    glassBorder = Color(0x2EFFFFFF),
+    glassBorderSubtle = Color(0x18FFFFFF),
+    textPrimary = Color(0xFFFFFFFF),
+    textSecondary = Color(0x99EBEBF5),
+    textTertiary = Color(0x5CEBEBF5),
+    accentWhite = Color(0xFF0A84FF),
+    onAccent = Color(0xFFFFFFFF),
+    expressiveSilver = Color(0xFFE5E5EA),
+    expressiveGlow = Color(0x240A84FF),
+    accentContainer = Color(0xFF1A2F4A),
+    onAccentContainer = Color(0xFFD1E7FF),
+    secondaryAccent = Color(0xFF30D158),
+    secondaryContainer = Color(0xFF1C2E22),
+    onSecondaryContainer = Color(0xFFCFF7DA),
+    tertiaryAccent = Color(0xFF5E5CE6),
+    tertiaryContainer = Color(0xFF26263F),
+    onTertiaryContainer = Color(0xFFE0DFFF),
+    heroTopScrim = if (amoledBlack) Color(0xFF000000) else Color(0xFF0D0D10),
+    heroBottomScrim = if (amoledBlack) Color(0xFF000000) else Color(0xFF0A0A0D),
+    dockSurface = Color(0xB81C1C1E),
+    modalSurface = Color(0xFF1C1C1E),
+    cardSurfaceTranslucent = Color(0xC81C1C1E),
+    errorRed = Color(0xFFFF453A),
+    ratingGold = Color(0xFFFFD60A),
+)
+
+private val ApertureIosShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(22.dp),
+)
+
 @Composable
 fun ApertureTheme(
     amoledBlack: Boolean = true,
@@ -509,14 +551,17 @@ fun ApertureTheme(
 ) {
     val context = LocalContext.current
     val isExpressive = uiStyle == ApertureUiStyle.EXPRESSIVE
-    val palette = if (isExpressive) {
-        expressivePaletteFor(
+    val isIos = uiStyle == ApertureUiStyle.IOS
+    val palette = when (uiStyle) {
+        ApertureUiStyle.IOS -> iosPaletteFor(amoledBlack = amoledBlack)
+        ApertureUiStyle.EXPRESSIVE -> expressivePaletteFor(
             colorTheme = expressiveColorTheme,
             amoledBlack = amoledBlack,
             context = context,
         )
-    } else {
-        classicPaletteFor(amoledBlack = amoledBlack)
+        ApertureUiStyle.GLASS,
+        ApertureUiStyle.CLASSIC,
+        -> classicPaletteFor(amoledBlack = amoledBlack)
     }
     val scheme = colorSchemeFromPalette(palette = palette, isExpressive = isExpressive)
 
@@ -524,7 +569,11 @@ fun ApertureTheme(
         MaterialTheme(
             colorScheme = scheme,
             typography = ApertureTypography,
-            shapes = if (isExpressive) ApertureExpressiveShapes else ApertureClassicShapes,
+            shapes = when {
+                isIos -> ApertureIosShapes
+                isExpressive -> ApertureExpressiveShapes
+                else -> ApertureClassicShapes
+            },
             content = content,
         )
     }

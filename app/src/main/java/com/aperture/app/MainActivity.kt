@@ -392,7 +392,7 @@ class MainActivity : ComponentActivity() {
                     LocalAllowNsfw provides prefs.allowNsfwContent,
                     LocalUiStyle provides uiStyle,
                     LocalExpressiveColorTheme provides expressiveColorTheme,
-                    LocalUseGlassUi provides (uiStyle == ApertureUiStyle.EXPRESSIVE || uiStyle == ApertureUiStyle.GLASS),
+                    LocalUseGlassUi provides (uiStyle == ApertureUiStyle.EXPRESSIVE || uiStyle == ApertureUiStyle.GLASS || uiStyle == ApertureUiStyle.IOS),
                     LocalSubtleBlur provides prefs.subtleBlurEnabled,
                 ) {
                     if (!startupState.isInitialized) {

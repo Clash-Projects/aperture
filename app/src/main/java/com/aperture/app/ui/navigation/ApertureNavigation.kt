@@ -751,7 +751,9 @@ private fun ApertureGlassNavigationBar(
     onSelect: (TopDestination) -> Unit,
 ) {
     val useGlassUi = LocalUseGlassUi.current
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val uiStyle = LocalUiStyle.current
+    val isExpressive = uiStyle == ApertureUiStyle.EXPRESSIVE
+    val isIos = uiStyle == ApertureUiStyle.IOS
     val dockTabs = remember { listOf(TopDestination.HOME, TopDestination.LIBRARY, TopDestination.SETTINGS) }
     val currentPage by remember(pagerState) { derivedStateOf { pagerState.currentPage } }
     val currentDest = TopDestination.entries.getOrNull(currentPage) ?: TopDestination.HOME
@@ -762,8 +764,12 @@ private fun ApertureGlassNavigationBar(
     val pureBlackColor = ApertureColors.PureBlack
     val glassBorderColor = ApertureColors.GlassBorder
     val glassBorderSubtleColor = ApertureColors.GlassBorderSubtle
-    val glassHighlight = remember(isExpressive, accentColor) {
-        if (isExpressive) lerp(Color.White, accentColor, 0.28f) else Color.White
+    val glassHighlight = remember(isExpressive, isIos, accentColor) {
+        when {
+            isIos -> Color(0xFF0A84FF)
+            isExpressive -> lerp(Color.White, accentColor, 0.28f)
+            else -> Color.White
+        }
     }
 
     // Cache all static glass brushes so page swipes allocate zero gradients
@@ -865,6 +871,7 @@ private fun ApertureGlassNavigationBar(
                     accountSession = accountSession,
                     useGlassUi = useGlassUi,
                     isExpressive = isExpressive,
+                    isIos = isIos,
                     glassHighlight = glassHighlight,
                     onSelect = onSelect,
                 )
@@ -966,6 +973,7 @@ private fun SlidingNavigationBarContent(
     accountSession: AccountSessionState,
     useGlassUi: Boolean,
     isExpressive: Boolean,
+    isIos: Boolean = false,
     glassHighlight: Color,
     onSelect: (TopDestination) -> Unit,
 ) {
@@ -1224,7 +1232,7 @@ private fun SlidingNavigationBarContent(
                 val interactionSource = remember { MutableInteractionSource() }
                 val liftPx = with(density) { 1.5.dp.toPx() }
                 val itemTint = if (isHighlighted) {
-                    Color.White
+                    if (isIos) Color(0xFF0A84FF) else Color.White
                 } else {
                     ApertureColors.TextSecondary.copy(alpha = 0.80f)
                 }

@@ -149,6 +149,7 @@ private enum class SettingsSubMenu(
     STORAGE("Storage and backup", "Cache, history, backups and logs"),
     DEBUG("Debug and logs", "Crash logs, diagnostics and build info"),
     ABOUT("About and developer", "Version, updates and links"),
+    DATA_DEVELOPER("Data & developer", "Cache, downloads, logs and about"),
 }
 
 @Composable
@@ -401,20 +402,20 @@ fun SettingsScreen(
                         HubBoxSpec(
                             title = "Accounts & sync",
                             summary = if (connectedNames.isNotEmpty()) {
-                                "${connectedNames.joinToString(", ")} · Tap to manage all 4 logins"
+                                "${connectedNames.joinToString(", ")} · Tap to manage all logins"
                             } else {
                                 "Aperture, Trakt, MDBList, SIMKL, AniList & IMDb"
                             },
                             icon = Icons.Rounded.AccountCircle,
                             testTag = "settings_box_account",
-                            trailingValue = "$connectedAccountsCount/5 connected",
+                            trailingValue = "$connectedAccountsCount/5",
                             leadingSlot = if (accountSession.signedIn) {
                                 {
                                     ProfileAvatar(
                                         avatarData = accountSession.effectiveAvatar,
                                         name = accountSession.effectiveDisplayName,
                                         accentColorHex = accountSession.effectiveAccentHex,
-                                        size = 44.dp,
+                                        size = if (currentUiStyle == ApertureUiStyle.IOS) 34.dp else 44.dp,
                                         showBorder = true,
                                         contentDescriptionText = "Active profile avatar",
                                     )
@@ -429,8 +430,8 @@ fun SettingsScreen(
             )
             add(
                 HubGroupSpec(
-                    key = "group_appearance",
-                    tagTitle = "Appearance",
+                    key = "group_ui",
+                    tagTitle = "UI",
                     items = listOf(
                         HubBoxSpec(
                             title = "Theme and layout",
@@ -454,12 +455,20 @@ fun SettingsScreen(
                     items = listOf(
                         HubBoxSpec(
                             title = "Playback and subtitles",
-                            summary = "${prefs.playerTargetName}, ${prefs.preferredQuality} quality",
+                            summary = "${prefs.preferredQuality} · Gestures · Safety",
                             icon = Icons.Rounded.PlayCircleOutline,
                             testTag = "settings_box_playback",
                             trailingValue = prefs.preferredQuality,
                             onClick = { activeMenu = SettingsSubMenu.PLAYBACK },
                         ),
+                    ),
+                ),
+            )
+            add(
+                HubGroupSpec(
+                    key = "group_reading",
+                    tagTitle = "Manga & Novel",
+                    items = listOf(
                         HubBoxSpec(
                             title = "Manga & Novel reader",
                             summary = "${MangaReaderTheme.fromKey(prefs.mangaReaderTheme).label} · ${MangaPageAnimation.fromKey(prefs.mangaPageAnimation).shortLabel}",
@@ -474,7 +483,7 @@ fun SettingsScreen(
             add(
                 HubGroupSpec(
                     key = "group_addons",
-                    tagTitle = "Addons",
+                    tagTitle = "Addons & Extensions",
                     items = listOf(
                         HubBoxSpec(
                             title = "Addons and repositories",
@@ -492,23 +501,51 @@ fun SettingsScreen(
                             },
                             onClick = { activeMenu = SettingsSubMenu.ADDONS },
                         ),
+                    ),
+                ),
+            )
+            add(
+                HubGroupSpec(
+                    key = "group_link_tv",
+                    tagTitle = "TV",
+                    items = listOf(
                         HubBoxSpec(
                             title = "Link to TV",
-                            summary = if (isTv) {
-                                "Show QR code & 6-digit code to receive all addons from phone"
-                            } else {
-                                "Enter your TV's code to send all addons (including .cs3)"
-                            },
-                            icon = if (isTv) Icons.Rounded.QrCode2 else Icons.Rounded.CastConnected,
+                            summary = "Send all addons (including .cs3) using your TV's code",
+                            icon = Icons.Rounded.CastConnected,
                             testTag = "settings_box_link_to_tv",
-                            trailingValue = if (isTv) "QR & Code" else "Enter Code",
+                            trailingValue = "Full Screen",
                             onClick = {
-                                if (isTv) {
-                                    showTvLinkDialog = true
-                                } else {
-                                    viewModel.resetLinkToTvState()
-                                    showLinkToTvSenderDialog = true
-                                }
+                                viewModel.resetLinkToTvState()
+                                showLinkToTvSenderDialog = true
+                            },
+                        ),
+                    ),
+                ),
+            )
+            add(
+                HubGroupSpec(
+                    key = "group_data_dev",
+                    tagTitle = "Data & Developer",
+                    items = listOf(
+                        HubBoxSpec(
+                            title = "Storage, logs & about",
+                            summary = if (hubIssueCount > 0) {
+                                "Cache $cacheSize · $hubIssueCount issues · v${BuildConfig.VERSION_NAME}"
+                            } else {
+                                "Cache $cacheSize · Logs · v${BuildConfig.VERSION_NAME}"
+                            },
+                            icon = Icons.Rounded.Storage,
+                            testTag = "settings_box_data_developer",
+                            trailingValue = if (updateState is UpdateCheckState.UpdateAvailable) {
+                                "Update"
+                            } else {
+                                "v${BuildConfig.VERSION_NAME}"
+                            },
+                            trailingValueColor = if (hubIssueCount > 0) ApertureColors.ErrorRed else Color.Unspecified,
+                            onClick = {
+                                viewModel.refreshLogs()
+                                activeMenu = SettingsSubMenu.DATA_DEVELOPER
                             },
                         ),
                     ),
@@ -715,10 +752,29 @@ fun SettingsScreen(
                 }
 
                 SettingsSubMenu.PLAYBACK -> {
-                    PlaybackSubMenu(
-                        prefs = prefs,
-                        viewModel = viewModel,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        PlaybackSubMenu(
+                            prefs = prefs,
+                            viewModel = viewModel,
+                        )
+                        GesturesSubMenu(
+                            prefs = prefs,
+                            viewModel = viewModel,
+                        )
+                        if (!BuildConfig.SAFE_ONLY) {
+                            SafetySubMenu(
+                                prefs = prefs,
+                                onToggleNsfw = { enabled ->
+                                    viewModel.setAllowNsfwContent(enabled)
+                                    statusBanner = if (enabled) {
+                                        "NSFW / 18+ content enabled"
+                                    } else {
+                                        "Strict safety active — NSFW posters & playback blocked"
+                                    }
+                                },
+                            )
+                        }
+                    }
                 }
 
                 SettingsSubMenu.MANGA_READER -> {
@@ -873,6 +929,98 @@ fun SettingsScreen(
 
                 SettingsSubMenu.ABOUT -> {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        AboutDeveloperSubMenu(
+                            autoCheckUpdates = prefs.autoCheckUpdates,
+                            updateState = updateState,
+                            onCheckUpdates = {
+                                viewModel.checkForUpdates(isTv = isTv) { res ->
+                                    statusBanner = when (res) {
+                                        is UpdateCheckState.UpdateAvailable ->
+                                            "Update v${res.info.latestVersion} available"
+                                        is UpdateCheckState.UpToDate ->
+                                            "You are on the latest version (v${res.currentVersion})"
+                                        is UpdateCheckState.Error -> res.message
+                                        else -> null
+                                    }
+                                }
+                            },
+                            onToggleAutoCheckUpdates = viewModel::setAutoCheckUpdates,
+                        )
+                        Text(
+                            text = "Aperture uses Trakt but is not endorsed or certified by Trakt.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ApertureColors.TextTertiary,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                }
+
+                SettingsSubMenu.DATA_DEVELOPER -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        StorageSubMenu(
+                            cacheSize = cacheSize,
+                            logSize = logSize,
+                            hiddenCount = hiddenCategories.size,
+                            onRefreshCache = viewModel::refreshCacheSize,
+                            onClearCache = {
+                                viewModel.clearAllCaches()
+                                statusBanner = "Cache cleared"
+                            },
+                            onOpenClearHistory = { showClearHistoryDialog = true },
+                            onOpenClearSearches = { showClearSearchesDialog = true },
+                            onOpenHiddenCategories = { showHiddenCategoriesDialog = true },
+                            onSaveDataJson = {
+                                runCatching {
+                                    exportJsonLauncher.launch(viewModel.suggestedExportFileName())
+                                }.onFailure {
+                                    statusBanner = "File picker unavailable on this device — use Share Data JSON"
+                                }
+                            },
+                            onShareDataJson = {
+                                viewModel.exportUserDataForSharing { result ->
+                                    result.onSuccess { (file, summary) ->
+                                        val launched = shareCacheFile(
+                                            context = context,
+                                            file = file,
+                                            mimeType = "application/json",
+                                            subject = "Aperture Data Export v${BuildConfig.VERSION_NAME}",
+                                            chooserTitle = "Share Aperture Data JSON",
+                                        )
+                                        statusBanner = if (launched) {
+                                            "Exported ${summary.watchHistoryCount} history, ${summary.watchlistCount} watchlist items"
+                                        } else {
+                                            "Unable to open share sheet"
+                                        }
+                                    }.onFailure { err ->
+                                        statusBanner = err.message ?: "Failed to export data"
+                                    }
+                                }
+                            },
+                            onRestoreData = {
+                                runCatching { importJsonLauncher.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }
+                                    .onFailure { statusBanner = "No file picker on this device" }
+                            },
+                            onOpenLogs = {
+                                viewModel.refreshLogs()
+                                showLogsDialog = true
+                            },
+                        )
+                        DebugDiagnosticsSubMenu(
+                            logSize = logSize,
+                            logSummary = logSummary,
+                            onOpenLogs = {
+                                viewModel.refreshLogs()
+                                showLogsDialog = true
+                            },
+                            onRefreshLogs = {
+                                viewModel.refreshLogs()
+                                statusBanner = "Logs refreshed"
+                            },
+                            onClearLogs = {
+                                viewModel.clearLogs()
+                                statusBanner = "Diagnostic logs cleared"
+                            },
+                        )
                         AboutDeveloperSubMenu(
                             autoCheckUpdates = prefs.autoCheckUpdates,
                             updateState = updateState,
@@ -1356,7 +1504,6 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.headlineLarge,
                                         color = ApertureColors.TextPrimary,
                                     )
-                                    moreMenuButton()
                                 }
                             }
                         }
@@ -1921,20 +2068,40 @@ private fun SettingsHubRow(
     leadingSlot: (@Composable () -> Unit)? = null,
 ) {
     val resolvedTrailingColor = trailingValueColor.takeOrElse { ApertureColors.TextSecondary }
-    val shape = RoundedCornerShape(22.dp)
+    val isIos = LocalUiStyle.current == ApertureUiStyle.IOS
+    val shape = RoundedCornerShape(if (isIos) 12.dp else 22.dp)
+    val iosIconBg = when (title) {
+        "Accounts & sync" -> Color(0xFF0A84FF)
+        "Theme and layout" -> Color(0xFFAF52DE)
+        "Playback and subtitles" -> Color(0xFFFF9F0A)
+        "Manga & Novel reader" -> Color(0xFFFF375F)
+        "Addons and repositories" -> Color(0xFF30D158)
+        "Link to TV" -> Color(0xFF5E5CE6)
+        else -> Color(0xFF8E8E93)
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 76.dp)
+            .defaultMinSize(minHeight = if (isIos) 60.dp else 76.dp)
             .apertureFocusRing(shape = shape)
             .clip(shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = if (isIos) 14.dp else 16.dp, vertical = if (isIos) 10.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (isIos) 14.dp else 16.dp),
     ) {
         if (leadingSlot != null) {
             leadingSlot()
+        } else if (isIos) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(iosIconBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+            }
         } else {
             Box(
                 modifier = Modifier
