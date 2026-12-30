@@ -773,6 +773,7 @@ private fun ApertureGlassNavigationBar(
         }
     }
 
+    val isLightPalette = ApertureColors.IsLight
     // Cache all static glass brushes so page swipes allocate zero gradients
     val scrimBrush = remember(useGlassUi, pureBlackColor) {
         Brush.verticalGradient(
@@ -783,41 +784,59 @@ private fun ApertureGlassNavigationBar(
             ),
         )
     }
-    val dockGlassFill = remember(glassHighlight) {
-        Brush.verticalGradient(
-            colors = listOf(
-                glassHighlight.copy(alpha = 0.10f),
-                Color.White.copy(alpha = 0.02f),
-                glassHighlight.copy(alpha = 0.045f),
-            ),
-        )
+    val dockGlassFill = remember(glassHighlight, isIos, isLightPalette) {
+        if (isIos && isLightPalette) {
+            Brush.verticalGradient(colors = listOf(Color(0xF0FFFFFF), Color(0xE6FFFFFF)))
+        } else if (isIos) {
+            Brush.verticalGradient(colors = listOf(Color(0xD61A1A20), Color(0xCC141419)))
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    glassHighlight.copy(alpha = 0.10f),
+                    Color.White.copy(alpha = 0.02f),
+                    glassHighlight.copy(alpha = 0.045f),
+                ),
+            )
+        }
     }
-    val dockGlassBorder = remember(glassHighlight) {
-        Brush.verticalGradient(
-            colors = listOf(
-                glassHighlight.copy(alpha = 0.36f),
-                Color.White.copy(alpha = 0.07f),
-                glassHighlight.copy(alpha = 0.15f),
-            ),
-        )
+    val dockGlassBorder = remember(glassHighlight, isIos, isLightPalette) {
+        if (isIos && isLightPalette) {
+            Brush.verticalGradient(colors = listOf(Color(0x22000000), Color(0x14000000)))
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    glassHighlight.copy(alpha = 0.36f),
+                    Color.White.copy(alpha = 0.07f),
+                    glassHighlight.copy(alpha = 0.15f),
+                ),
+            )
+        }
     }
-    val searchSelectedFill = remember(glassHighlight) {
-        Brush.verticalGradient(
-            colors = listOf(
-                glassHighlight.copy(alpha = 0.24f),
-                glassHighlight.copy(alpha = 0.10f),
-                glassHighlight.copy(alpha = 0.15f),
-            ),
-        )
+    val searchSelectedFill = remember(glassHighlight, isIos, isLightPalette) {
+        if (isIos && isLightPalette) {
+            Brush.verticalGradient(colors = listOf(Color(0xFF111216), Color(0xFF1D1F26)))
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    glassHighlight.copy(alpha = 0.24f),
+                    glassHighlight.copy(alpha = 0.10f),
+                    glassHighlight.copy(alpha = 0.15f),
+                ),
+            )
+        }
     }
-    val searchSelectedBorder = remember(glassHighlight) {
-        Brush.verticalGradient(
-            colors = listOf(
-                glassHighlight.copy(alpha = 0.52f),
-                Color.White.copy(alpha = 0.14f),
-                glassHighlight.copy(alpha = 0.24f),
-            ),
-        )
+    val searchSelectedBorder = remember(glassHighlight, isIos, isLightPalette) {
+        if (isIos && isLightPalette) {
+            Brush.verticalGradient(colors = listOf(Color(0x33000000), Color(0x22000000)))
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    glassHighlight.copy(alpha = 0.52f),
+                    Color.White.copy(alpha = 0.14f),
+                    glassHighlight.copy(alpha = 0.24f),
+                ),
+            )
+        }
     }
     val fallbackBorder = remember(glassBorderColor, glassBorderSubtleColor) {
         Brush.verticalGradient(
@@ -841,48 +860,20 @@ private fun ApertureGlassNavigationBar(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (isIos) {
-                val isLight = ApertureColors.IsLight
-                val iosCapsuleFill = if (isLight) Color(0xECFFFFFF) else Color(0xCC18181D)
-                val iosCapsuleBorder = if (isLight) Color(0x18000000) else Color(0x2AFFFFFF)
-                val iosShadowColor = if (isLight) Color.Black.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.72f)
-                // Single frosted 4-tab capsule where the active tab expands into icon + label
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(62.dp)
-                        .shadow(
-                            elevation = if (isLight) 14.dp else 8.dp,
-                            shape = CircleShape,
-                            ambientColor = iosShadowColor,
-                            spotColor = iosShadowColor,
-                        )
-                        .clip(CircleShape)
-                        .hazeEffect(hazeState, DockHaze)
-                        .background(iosCapsuleFill, shape = CircleShape)
-                        .border(width = if (isLight) 0.6.dp else 0.85.dp, color = iosCapsuleBorder, shape = CircleShape),
-                ) {
-                    IosExpandingCapsuleDock(
-                        currentDest = currentDest,
-                        accountSession = accountSession,
-                        onSelect = onSelect,
-                    )
-                }
-            } else {
-            val dockModifier = if (useGlassUi) {
+            val dockModifier = if (useGlassUi || isIos) {
                 Modifier
                     .weight(1f)
                     .height(barHeight)
                     .shadow(
-                        elevation = 6.dp,
+                        elevation = if (isIos && isLightPalette) 12.dp else 6.dp,
                         shape = CircleShape,
-                        ambientColor = Color.Black.copy(alpha = 0.55f),
-                        spotColor = Color.Black.copy(alpha = 0.72f),
+                        ambientColor = Color.Black.copy(alpha = if (isIos && isLightPalette) 0.16f else 0.55f),
+                        spotColor = Color.Black.copy(alpha = if (isIos && isLightPalette) 0.20f else 0.72f),
                     )
                     .clip(CircleShape)
                     .hazeEffect(hazeState, DockHaze)
                     .background(dockGlassFill, shape = CircleShape)
-                    .border(width = 0.8.dp, brush = dockGlassBorder, shape = CircleShape)
+                    .border(width = if (isIos && isLightPalette) 0.6.dp else 0.8.dp, brush = dockGlassBorder, shape = CircleShape)
             } else {
                 Modifier
                     .weight(1f)
@@ -923,12 +914,12 @@ private fun ApertureGlassNavigationBar(
                         scaleY = searchActiveScale
                     }
                     .then(
-                        if (useGlassUi) {
+                        if (useGlassUi || isIos) {
                             Modifier.shadow(
-                                elevation = 6.dp,
+                                elevation = if (isIos && isLightPalette) 12.dp else 6.dp,
                                 shape = searchShape,
-                                ambientColor = Color.Black.copy(alpha = 0.55f),
-                                spotColor = Color.Black.copy(alpha = 0.72f),
+                                ambientColor = Color.Black.copy(alpha = if (isIos && isLightPalette) 0.16f else 0.55f),
+                                spotColor = Color.Black.copy(alpha = if (isIos && isLightPalette) 0.20f else 0.72f),
                             )
                         } else {
                             Modifier
@@ -938,10 +929,10 @@ private fun ApertureGlassNavigationBar(
                     .apertureFocusRing(shape = searchShape, focusedScale = 1.04f)
                     .clip(searchShape)
                     .then(
-                        if (useGlassUi) Modifier.hazeEffect(hazeState, DockHaze) else Modifier.background(Color(0xEB0E0E12)),
+                        if (useGlassUi || isIos) Modifier.hazeEffect(hazeState, DockHaze) else Modifier.background(Color(0xEB0E0E12)),
                     )
                     .then(
-                        if (useGlassUi) {
+                        if (useGlassUi || isIos) {
                             Modifier.background(
                                 brush = if (isSearchSelected) searchSelectedFill else dockGlassFill,
                                 shape = searchShape,
@@ -953,10 +944,10 @@ private fun ApertureGlassNavigationBar(
                         },
                     )
                     .border(
-                        width = if (isSearchSelected && useGlassUi) 0.95.dp else if (useGlassUi) 0.8.dp else 0.75.dp,
+                        width = if (isSearchSelected && (useGlassUi || isIos)) 0.95.dp else if (useGlassUi || isIos) 0.8.dp else 0.75.dp,
                         brush = when {
-                            useGlassUi && isSearchSelected -> searchSelectedBorder
-                            useGlassUi -> dockGlassBorder
+                            (useGlassUi || isIos) && isSearchSelected -> searchSelectedBorder
+                            useGlassUi || isIos -> dockGlassBorder
                             else -> fallbackBorder
                         },
                         shape = searchShape,
@@ -972,108 +963,13 @@ private fun ApertureGlassNavigationBar(
                 Icon(
                     imageVector = TopDestination.SEARCH.icon,
                     contentDescription = TopDestination.SEARCH.label,
-                    tint = if (isSearchSelected) {
-                        Color.White
-                    } else {
-                        ApertureColors.TextSecondary.copy(alpha = 0.86f)
+                    tint = when {
+                        isSearchSelected -> Color.White
+                        isIos && isLightPalette -> Color(0xFF3E424E)
+                        else -> ApertureColors.TextSecondary.copy(alpha = 0.86f)
                     },
                     modifier = Modifier.size(24.dp),
                 )
-            }
-            }
-        }
-    }
-}
-
-@Composable
-private fun IosExpandingCapsuleDock(
-    currentDest: TopDestination,
-    accountSession: AccountSessionState,
-    onSelect: (TopDestination) -> Unit,
-) {
-    val isLight = ApertureColors.IsLight
-    val accent = ApertureColors.AccentWhite
-    val activeBg = if (isLight) accent.copy(alpha = 0.10f) else accent.copy(alpha = 0.16f)
-    val activeBorder = if (isLight) accent.copy(alpha = 0.16f) else accent.copy(alpha = 0.30f)
-    val activeFg = if (isLight) accent else Color.White
-    val inactiveFg = if (isLight) Color(0xFF6B6F7B) else ApertureColors.TextSecondary.copy(alpha = 0.72f)
-    Row(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 6.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TopDestination.entries.forEach { dest ->
-            val selected = dest == currentDest
-            val interactionSource = remember { MutableInteractionSource() }
-            val tabWeight by animateFloatAsState(
-                targetValue = if (selected) 1.65f else 1f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
-                label = "ios_nav_weight",
-            )
-            val padHorizontal by animateDpAsState(
-                targetValue = if (selected) 14.dp else 8.dp,
-                animationSpec = spring(dampingRatio = 0.76f, stiffness = 420f),
-                label = "ios_nav_pad",
-            )
-            val tint = if (selected) activeFg else inactiveFg
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
-                modifier = Modifier
-                    .height(50.dp)
-                    .weight(tabWeight)
-                    .aperturePressScale(interactionSource = interactionSource, pressedScale = 0.92f)
-                    .clip(CircleShape)
-                    .then(
-                        if (selected) {
-                            Modifier
-                                .background(activeBg, CircleShape)
-                                .border(0.75.dp, activeBorder, CircleShape)
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = { onSelect(dest) },
-                    )
-                    .padding(horizontal = padHorizontal)
-                    .testTag("nav_${dest.route}"),
-            ) {
-                if (dest == TopDestination.SETTINGS && accountSession.signedIn) {
-                    ProfileAvatar(
-                        avatarData = accountSession.effectiveAvatar,
-                        name = accountSession.effectiveDisplayName,
-                        accentColorHex = accountSession.effectiveAccentHex,
-                        size = 22.dp,
-                        showBorder = selected,
-                        contentDescriptionText = "Profile and Settings",
-                    )
-                } else {
-                    Icon(
-                        imageVector = dest.icon,
-                        contentDescription = dest.label,
-                        tint = tint,
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
-                if (selected) {
-                    Text(
-                        text = if (dest == TopDestination.SETTINGS && accountSession.signedIn) {
-                            accountSession.effectiveDisplayName.substringBefore(' ').take(10)
-                        } else {
-                            dest.label
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = activeFg,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
         }
     }
@@ -1148,33 +1044,38 @@ private fun SlidingNavigationBarContent(
     val charcoalElevated = ApertureColors.CharcoalElevated
     val glassBorderSubtle = ApertureColors.GlassBorderSubtle
 
+    val isLightPalette = ApertureColors.IsLight
     // Cache sliding lens brushes so dragging never allocates Gradient objects
-    val pillFillBrush = remember(useGlassUi, glassHighlight, charcoalElevated) {
-        if (useGlassUi) {
-            Brush.verticalGradient(
+    val pillFillBrush = remember(useGlassUi, isIos, isLightPalette, glassHighlight, charcoalElevated) {
+        when {
+            isIos && isLightPalette -> Brush.verticalGradient(
+                colors = listOf(Color(0x18000000), Color(0x10000000)),
+            )
+            useGlassUi || isIos -> Brush.verticalGradient(
                 colors = listOf(
                     glassHighlight.copy(alpha = 0.25f),
                     glassHighlight.copy(alpha = 0.08f),
                     glassHighlight.copy(alpha = 0.16f),
                 ),
             )
-        } else {
-            Brush.verticalGradient(
+            else -> Brush.verticalGradient(
                 colors = listOf(charcoalElevated, charcoalElevated),
             )
         }
     }
-    val pillBorderBrush = remember(useGlassUi, glassHighlight, glassBorderSubtle) {
-        if (useGlassUi) {
-            Brush.verticalGradient(
+    val pillBorderBrush = remember(useGlassUi, isIos, isLightPalette, glassHighlight, glassBorderSubtle) {
+        when {
+            isIos && isLightPalette -> Brush.verticalGradient(
+                colors = listOf(Color(0x20000000), Color(0x10000000)),
+            )
+            useGlassUi || isIos -> Brush.verticalGradient(
                 colors = listOf(
                     glassHighlight.copy(alpha = 0.56f),
                     Color.White.copy(alpha = 0.10f),
                     glassHighlight.copy(alpha = 0.24f),
                 ),
             )
-        } else {
-            Brush.verticalGradient(
+            else -> Brush.verticalGradient(
                 colors = listOf(glassBorderSubtle, glassBorderSubtle),
             )
         }
