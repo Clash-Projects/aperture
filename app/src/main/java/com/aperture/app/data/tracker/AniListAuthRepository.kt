@@ -337,7 +337,7 @@ class AniListAuthRepository @Inject constructor(
 
     companion object {
         const val REDIRECT_HOST = "anilist"
-        const val REDIRECT_URI = "aperture://anilist/callback"
+        const val REDIRECT_URI = "https://ayush9942.github.io/aperture-auth/anilist/callback.html"
         private const val TAG = "AniListAuth"
 
         private val KEY_CLIENT_ID = stringPreferencesKey("client_id")
