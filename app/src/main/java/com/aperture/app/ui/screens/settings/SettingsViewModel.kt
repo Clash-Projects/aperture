@@ -324,11 +324,9 @@ class SettingsViewModel @Inject constructor(
                 )
                 return@launch
             }
-            val initialSeq = tvAddonTransferClient.fetchStatus(session)
-                .getOrNull()?.logTransferSeq ?: 0L
             _linkToTvState.value = LinkToTvUiState(
                 pairedSession = session,
-                lastHandledLogSeq = initialSeq,
+                lastHandledLogSeq = 0L,
             )
             startTvStatusPolling(session)
         }
@@ -339,13 +337,17 @@ class SettingsViewModel @Inject constructor(
         linkToTvPollJob = viewModelScope.launch {
             var consecutiveFailures = 0
             while (true) {
-                kotlinx.coroutines.delay(600)
+                val delayMs = if (consecutiveFailures == 0) {
+                    600L
+                } else {
+                    (600L * (1 shl minOf(consecutiveFailures, 4))).coerceAtMost(10_000L)
+                }
+                kotlinx.coroutines.delay(delayMs)
                 val currentSession = _linkToTvState.value.pairedSession
                 if (currentSession == null || currentSession.token != session.token) break
                 val status = tvAddonTransferClient.fetchStatus(session).getOrNull()
                 if (status == null) {
                     consecutiveFailures++
-                    if (consecutiveFailures >= 8) break
                     continue
                 }
                 consecutiveFailures = 0
@@ -434,7 +436,8 @@ class SettingsViewModel @Inject constructor(
 
     fun sendAllAddonsToTv(code: String, manualAddress: String = "") {
         val existing = _linkToTvState.value.pairedSession
-        if (existing != null) {
+        val hasNewTarget = code.any { it.isDigit() } || manualAddress.isNotBlank()
+        if (existing != null && !hasNewTarget) {
             sendAddonsToPairedTv()
             return
         }
@@ -456,11 +459,9 @@ class SettingsViewModel @Inject constructor(
                 )
                 return@launch
             }
-            val initialSeq = tvAddonTransferClient.fetchStatus(session)
-                .getOrNull()?.logTransferSeq ?: 0L
             _linkToTvState.value = _linkToTvState.value.copy(
                 pairedSession = session,
-                lastHandledLogSeq = initialSeq,
+                lastHandledLogSeq = 0L,
             )
             startTvStatusPolling(session)
 

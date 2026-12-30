@@ -365,11 +365,7 @@ class TvAddonTransferClient @Inject constructor(
         val selfOctet = raw[3].toInt() and 0xFF
         val found = AtomicBoolean(false)
         val semaphore = Semaphore(64)
-        val ports = listOf(
-            TvTransferSecurity.DEFAULT_PAIR_PORT,
-            TvTransferSecurity.DEFAULT_PAIR_PORT + 1,
-            TvTransferSecurity.DEFAULT_PAIR_PORT + 2,
-        )
+        val ports = (TvTransferSecurity.DEFAULT_PAIR_PORT..(TvTransferSecurity.DEFAULT_PAIR_PORT + 9)).toList()
 
         val tasks = (1..254).filter { it != selfOctet }.map { octet ->
             async(Dispatchers.IO) {

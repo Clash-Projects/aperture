@@ -331,6 +331,8 @@ class TvAddonTransferServer @Inject constructor(
     @Volatile
     private var activePort: Int = 0
     private val failedPairAttempts = AtomicInteger(0)
+    private val approvingNative = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val activeSockets = java.util.concurrent.ConcurrentHashMap.newKeySet<Socket>()
     private val pendingNativeTransfers = CopyOnWriteArrayList<StagedNativeTransfer>()
     private var scope: CoroutineScope? = null
     private var acceptJob: Job? = null
@@ -385,6 +387,7 @@ class TvAddonTransferServer @Inject constructor(
                         break
                     }
                     newScope.launch {
+                        activeSockets.add(client)
                         handleClient(client)
                     }
                 }
@@ -469,6 +472,8 @@ class TvAddonTransferServer @Inject constructor(
         discoverySocket = null
         runCatching { serverSocket?.close() }
         serverSocket = null
+        activeSockets.forEach { runCatching { it.close() } }
+        activeSockets.clear()
         scope?.cancel()
         scope = null
         sessionToken = ""
@@ -476,6 +481,7 @@ class TvAddonTransferServer @Inject constructor(
         activeHost = ""
         activePort = 0
         failedPairAttempts.set(0)
+        approvingNative.set(false)
         pendingNativeTransfers.clear()
         _state.value = TvTransferState(phase = TvTransferPhase.STOPPED)
     }
@@ -510,9 +516,12 @@ class TvAddonTransferServer @Inject constructor(
      */
     fun approvePendingNativeTransfers() {
         val currentScope = scope ?: return
-        if (_state.value.isApprovingNative) return
+        if (!approvingNative.compareAndSet(false, true)) return
         val staged = pendingNativeTransfers.toList()
-        if (staged.isEmpty()) return
+        if (staged.isEmpty()) {
+            approvingNative.set(false)
+            return
+        }
         _state.update {
             it.copy(
                 isApprovingNative = true,
@@ -521,6 +530,7 @@ class TvAddonTransferServer @Inject constructor(
             )
         }
         currentScope.launch {
+            try {
             var installedCount = 0
             val addedItems = mutableListOf<TvTransferInstalledItem>()
             for (item in staged) {
@@ -566,8 +576,14 @@ class TvAddonTransferServer @Inject constructor(
                 )
             }
             _state.update { cur ->
+                val nextPhase = when {
+                    remainingPending.isNotEmpty() -> if (cur.connectedCount > 0) TvTransferPhase.CONNECTED else TvTransferPhase.WAITING
+                    installedCount > 0 || cur.installedItems.isNotEmpty() -> TvTransferPhase.INSTALLED
+                    cur.connectedCount > 0 -> TvTransferPhase.CONNECTED
+                    else -> TvTransferPhase.ERROR
+                }
                 cur.copy(
-                    phase = TvTransferPhase.INSTALLED,
+                    phase = nextPhase,
                     isApprovingNative = false,
                     pendingNativeItems = remainingPending,
                     installedItems = (cur.installedItems + addedItems).takeLast(30),
@@ -577,6 +593,9 @@ class TvAddonTransferServer @Inject constructor(
                         "No extension packages could be installed"
                     },
                 )
+            }
+            } finally {
+                approvingNative.set(false)
             }
         }
     }
@@ -613,8 +632,24 @@ class TvAddonTransferServer @Inject constructor(
             }
             val input = BufferedInputStream(socket.getInputStream(), 32 * 1024)
             val output = java.io.BufferedOutputStream(socket.getOutputStream(), 32 * 1024)
-            val req = readHttpRequest(input) ?: run {
+            val req = readHttpRequest(input, expectedToken = sessionToken) ?: run {
                 writeResponse(output, 400, "Bad Request", "application/json; charset=utf-8", """{"error":"Malformed request"}""")
+                return
+            }
+
+            if (req.unauthorized) {
+                writeResponse(
+                    output,
+                    403,
+                    "Forbidden",
+                    "application/json; charset=utf-8",
+                    """{"error":"Invalid or expired QR session. Rescan the code on your TV."}""",
+                )
+                return
+            }
+
+            if (req.unsupportedEncoding) {
+                writeResponse(output, 501, "Not Implemented", "application/json; charset=utf-8", """{"error":"Unsupported Transfer-Encoding"}""")
                 return
             }
 
@@ -740,6 +775,7 @@ class TvAddonTransferServer @Inject constructor(
         } catch (_: Exception) {
             // Client disconnected or timed out — ignore cleanly
         } finally {
+            activeSockets.remove(socket)
             runCatching { socket.close() }
         }
     }
@@ -754,11 +790,12 @@ class TvAddonTransferServer @Inject constructor(
                     logFile.readBytes()
                 } else {
                     java.io.RandomAccessFile(logFile, "r").use { raf ->
-                        raf.seek(fileLen - maxLogBytes)
-                        val tail = ByteArray(maxLogBytes.toInt())
-                        val read = raf.read(tail)
+                        val toRead = minOf(fileLen, maxLogBytes).toInt()
+                        raf.seek(fileLen - toRead)
+                        val tail = ByteArray(toRead)
+                        raf.readFully(tail)
                         val notice = "--- Log truncated to latest 8 MB ---\n".toByteArray(StandardCharsets.UTF_8)
-                        if (read > 0) notice + tail.copyOf(read) else notice
+                        notice + tail
                     }
                 }
             } else {
@@ -1179,12 +1216,14 @@ class TvAddonTransferServer @Inject constructor(
             enabled = enableImmediately,
             timestampMs = System.currentTimeMillis(),
         )
-        val nextItems = (_state.value.installedItems + summaryItem).takeLast(12)
-        _state.value = _state.value.copy(
-            phase = TvTransferPhase.INSTALLED,
-            statusDetail = "Installed $displayName ($count source${if (count == 1) "" else "s"})",
-            installedItems = nextItems,
-        )
+        _state.update { cur ->
+            val nextItems = (cur.installedItems + summaryItem).takeLast(30)
+            cur.copy(
+                phase = TvTransferPhase.INSTALLED,
+                statusDetail = "Installed $displayName ($count source${if (count == 1) "" else "s"})",
+                installedItems = nextItems,
+            )
+        }
 
         val okJson = buildJsonObject {
             put("ok", true)
@@ -1204,9 +1243,11 @@ class TvAddonTransferServer @Inject constructor(
         val headers: Map<String, String>,
         val body: String,
         val tooLarge: Boolean = false,
+        val unauthorized: Boolean = false,
+        val unsupportedEncoding: Boolean = false,
     )
 
-    private fun readHttpRequest(input: BufferedInputStream): ParsedHttpRequest? {
+    private fun readHttpRequest(input: BufferedInputStream, expectedToken: String): ParsedHttpRequest? {
         val headerBytes = ByteArrayOutputStream()
         var matched = 0
         while (true) {
@@ -1248,16 +1289,32 @@ class TvAddonTransferServer @Inject constructor(
             }
         }
 
-        val contentLength = headers["content-length"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-        val maxAllowedBytes = if (path == "/api/transfer/addon") {
-            MAX_TRANSFER_ADDON_BODY_BYTES
-        } else if (path == "/api/transfer/repos") {
-            MAX_TRANSFER_REPOS_BODY_BYTES
-        } else {
-            MAX_BODY_BYTES
+        if (headers["transfer-encoding"]?.isNotBlank() == true) {
+            return ParsedHttpRequest(method, path, queryParams, headers, "", unsupportedEncoding = true)
         }
-        if (contentLength > maxAllowedBytes) {
-            return ParsedHttpRequest(method, path, queryParams, headers, "", tooLarge = true)
+        // Validate session token BEFORE allocating/reading large request bodies to prevent LAN OOM DoS.
+        val isPairVerify = method == "GET" && path == "/api/pair/verify"
+        if (!isPairVerify) {
+            val providedToken = headers["x-session-token"] ?: queryParams["token"]
+            if (!TvTransferSecurity.tokensMatch(expectedToken, providedToken)) {
+                return ParsedHttpRequest(method, path, queryParams, headers, "", unauthorized = true)
+            }
+        }
+        val rawContentLen = headers["content-length"]
+        val contentLength = if (rawContentLen == null) {
+            0
+        } else {
+            val parsed = rawContentLen.toLongOrNull() ?: return null
+            if (parsed < 0L) return null
+            val maxAllowedBytesLong = when (path) {
+                "/api/transfer/addon" -> MAX_TRANSFER_ADDON_BODY_BYTES.toLong()
+                "/api/transfer/repos" -> MAX_TRANSFER_REPOS_BODY_BYTES.toLong()
+                else -> MAX_BODY_BYTES.toLong()
+            }
+            if (parsed > maxAllowedBytesLong) {
+                return ParsedHttpRequest(method, path, queryParams, headers, "", tooLarge = true)
+            }
+            parsed.toInt()
         }
         val bodyBytes = ByteArray(contentLength)
         var readTotal = 0

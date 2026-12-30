@@ -485,7 +485,7 @@ fun LinkToTvDialog(
                     }
 
                     // Live progress
-                    if (uiState.isSending && uiState.progress != null) {
+                    if ((uiState.isPairing || uiState.isSending || uiState.isDownloadingLogs) && uiState.progress != null) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
