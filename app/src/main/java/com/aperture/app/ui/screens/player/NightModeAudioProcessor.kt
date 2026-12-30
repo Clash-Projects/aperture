@@ -19,15 +19,19 @@ import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
- * Pure-Kotlin real-time dynamic range compressor (Audio Night Mode) for Media3/ExoPlayer.
+ * Pure-Kotlin real-time Dialogue Clarity & Dynamic Range Compressor (Audio Night Mode)
+ * for Media3/ExoPlayer.
  *
- * Designed for movie watching:
- * - Linked-channel peak envelope follower preserves stereo/surround imaging.
- * - Soft-knee downward compression tames sudden loud sounds (explosions, gunfire, swells).
- * - Noise-floor-gated makeup gain lifts quiet dialogue without pumping hiss in silence.
- * - Gentle 2 kHz peaking presence EQ enhances speech clarity.
- * - Fast peak limiter + transparent soft-clipper prevents digital clipping on transients.
- * - Smooth bypass/preset crossfade avoids clicks when toggling live during playback.
+ * Specifically tuned so movie dialogue stays crisp and understandable over loud music,
+ * explosions, gunfire, and rumble:
+ * - Stereo Mid/Side dialogue focus: lifts centered speech (Mid) while pulling back wide
+ *   stereo music & effects (Side).
+ * - Surround 5.1/7.1 channel balance: boosts the Center dialogue channel (ch 2) while
+ *   attenuating LFE rumble (ch 3) and rear/surround ambience (ch 4+).
+ * - 3-band speech EQ: low-shelf rumble cut (200 Hz), vocal-presence boost (2.3 kHz),
+ *   and high-shelf harshness control (6 kHz).
+ * - Fast linked-channel soft-knee compressor + peak limiter + transparent soft clipper.
+ * - Click-free live switching & bypass crossfade.
  */
 @OptIn(UnstableApi::class)
 class NightModeAudioProcessor(
@@ -43,6 +47,12 @@ class NightModeAudioProcessor(
         val makeupDb: Float,
         val voiceBoostDb: Float,
         val bassCutDb: Float,
+        val trebleCutDb: Float,
+        val midBoostDb: Float,
+        val sideCutDb: Float,
+        val centerBoostDb: Float,
+        val lfeCutDb: Float,
+        val surroundCutDb: Float,
         val ceilingDb: Float,
     )
 
@@ -53,15 +63,17 @@ class NightModeAudioProcessor(
     private var lastMode: AudioNightMode = AudioNightMode.OFF
     private var activeParams: Params = paramsFor(AudioNightMode.MEDIUM)
 
-    // Pre-allocated per-channel state (updated only in onConfigure / onReset)
+    // Pre-allocated per-channel state (allocated only in onConfigure / onReset)
     private var z1: FloatArray = FloatArray(0)
     private var z2: FloatArray = FloatArray(0)
     private var lsZ1: FloatArray = FloatArray(0)
     private var lsZ2: FloatArray = FloatArray(0)
+    private var hsZ1: FloatArray = FloatArray(0)
+    private var hsZ2: FloatArray = FloatArray(0)
     private var frameDry: FloatArray = FloatArray(0)
     private var frameWet: FloatArray = FloatArray(0)
 
-    // Biquad peaking EQ coefficients (Direct Form II Transposed) — speech clarity
+    // Biquad peaking EQ (speech presence @ 2.3 kHz)
     private var b0: Float = 1f
     private var b1: Float = 0f
     private var b2: Float = 0f
@@ -69,13 +81,28 @@ class NightModeAudioProcessor(
     private var a2: Float = 0f
     private var eqEnabled: Boolean = false
 
-    // Biquad low-shelf cut coefficients (Direct Form II Transposed) — bass explosion rumble control
+    // Biquad low-shelf cut (rumble / explosion control @ 200 Hz)
     private var lsB0: Float = 1f
     private var lsB1: Float = 0f
     private var lsB2: Float = 0f
     private var lsA1: Float = 0f
     private var lsA2: Float = 0f
     private var bassShelfEnabled: Boolean = false
+
+    // Biquad high-shelf cut (hiss / cymbal / gunshot sizzle @ 6 kHz)
+    private var hsB0: Float = 1f
+    private var hsB1: Float = 0f
+    private var hsB2: Float = 0f
+    private var hsA1: Float = 0f
+    private var hsA2: Float = 0f
+    private var highShelfEnabled: Boolean = false
+
+    // Spatial dialogue-focus linear gains
+    private var midBoostLin: Float = 1f
+    private var sideCutLin: Float = 1f
+    private var centerBoostLin: Float = 1f
+    private var lfeCutLin: Float = 1f
+    private var surroundCutLin: Float = 1f
 
     // Envelope & gain smoother coefficients
     private var attackCoeff: Float = 0f
@@ -109,13 +136,12 @@ class NightModeAudioProcessor(
             z2 = FloatArray(channelCount)
             lsZ1 = FloatArray(channelCount)
             lsZ2 = FloatArray(channelCount)
+            hsZ1 = FloatArray(channelCount)
+            hsZ2 = FloatArray(channelCount)
             frameDry = FloatArray(channelCount)
             frameWet = FloatArray(channelCount)
         } else {
-            z1.fill(0f)
-            z2.fill(0f)
-            lsZ1.fill(0f)
-            lsZ2.fill(0f)
+            clearFilterStates()
         }
 
         val currentMode = modeProvider()
@@ -161,6 +187,8 @@ class NightModeAudioProcessor(
         val bytesPerSample = if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
         val frameSize = channelCount * bytesPerSample
         val isFloat = encoding == C.ENCODING_PCM_FLOAT
+        val isStereo = channelCount == 2
+        val isSurround = channelCount >= 6
 
         while (inputBuffer.remaining() >= frameSize) {
             var peak = 0f
@@ -172,28 +200,50 @@ class NightModeAudioProcessor(
                 }
                 val safeSample = if (sample.isFinite()) sample else 0f
                 frameDry[ch] = safeSample
-                val absSample = abs(safeSample)
-                if (absSample > peak) peak = absSample
+                // Ignore LFE subwoofer channel when tracking dialogue/mix envelope
+                if (!isSurround || ch != 3) {
+                    val absSample = abs(safeSample)
+                    if (absSample > peak) peak = absSample
+                }
             }
 
-            // Linked-channel envelope follower (keeps stereo/surround image stable)
+            // Linked-channel envelope follower (keeps imaging solid)
             val envCoeff = if (peak > envelope) attackCoeff else releaseCoeff
             envelope = envCoeff * envelope + (1f - envCoeff) * peak
 
-            // Update compressor target gain at control rate (~0.17 ms at 48 kHz)
             if (controlCounter == 0) {
                 targetCompGain = computeTargetGain(envelope, activeParams)
             }
             controlCounter = (controlCounter + 1) and CONTROL_MASK
 
-            // Smooth gain and bypass mix per frame to eliminate zipper noise / clicks
             compGain = gainSmoothCoeff * compGain + (1f - gainSmoothCoeff) * targetCompGain
             wetMix = mixSmoothCoeff * wetMix + (1f - mixSmoothCoeff) * targetMix
 
-            // Apply compression + bass rumble cut + dialogue presence EQ per channel
+            // Stage 1: Spatial dialogue separation (Mid/Side for stereo; Center boost / LFE & surround cut for 5.1/7.1)
+            if (isStereo) {
+                val mid = 0.5f * (frameDry[0] + frameDry[1]) * midBoostLin
+                val side = 0.5f * (frameDry[0] - frameDry[1]) * sideCutLin
+                frameWet[0] = (mid + side) * compGain
+                frameWet[1] = (mid - side) * compGain
+            } else {
+                for (ch in 0 until channelCount) {
+                    val chGain = if (isSurround) {
+                        when (ch) {
+                            2 -> centerBoostLin // Center dialogue channel
+                            3 -> lfeCutLin      // LFE explosion rumble
+                            else -> if (ch >= 4) surroundCutLin else 1f // Surrounds / background music
+                        }
+                    } else {
+                        1f
+                    }
+                    frameWet[ch] = frameDry[ch] * chGain * compGain
+                }
+            }
+
+            // Stage 2: 3-band speech clarity EQ + peak measurement
             var postPeak = 0f
             for (ch in 0 until channelCount) {
-                var processed = frameDry[ch] * compGain
+                var processed = frameWet[ch]
                 if (bassShelfEnabled) {
                     val y = lsB0 * processed + lsZ1[ch]
                     lsZ1[ch] = lsB1 * processed - lsA1 * y + lsZ2[ch]
@@ -206,17 +256,23 @@ class NightModeAudioProcessor(
                     z2[ch] = b2 * processed - a2 * y
                     processed = if (y.isFinite()) y else 0f
                 }
+                if (highShelfEnabled) {
+                    val y = hsB0 * processed + hsZ1[ch]
+                    hsZ1[ch] = hsB1 * processed - hsA1 * y + hsZ2[ch]
+                    hsZ2[ch] = hsB2 * processed - hsA2 * y
+                    processed = if (y.isFinite()) y else 0f
+                }
                 frameWet[ch] = processed
                 val absProc = abs(processed)
                 if (absProc > postPeak) postPeak = absProc
             }
 
-            // Fast lookahead-free peak limiter
+            // Stage 3: Fast lookahead-free peak limiter
             val desiredLim = if (postPeak > ceilingLin) ceilingLin / postPeak else 1f
             val limCoeff = if (desiredLim < limiterGain) limAttackCoeff else limReleaseCoeff
             limiterGain = limCoeff * limiterGain + (1f - limCoeff) * desiredLim
 
-            // Blend dry/wet and apply final transparent soft-clip safety ceiling
+            // Stage 4: Blend dry/wet and apply transparent soft-clip ceiling
             val mix = wetMix
             for (ch in 0 until channelCount) {
                 val wet = frameWet[ch] * limiterGain
@@ -230,7 +286,7 @@ class NightModeAudioProcessor(
             }
         }
 
-        // Always drain any unexpected trailing partial bytes so the pipeline can never wedge.
+        // Always drain any trailing partial bytes to uphold Media3's contract.
         while (inputBuffer.hasRemaining()) {
             output.put(inputBuffer.get())
         }
@@ -238,21 +294,14 @@ class NightModeAudioProcessor(
         if (targetMix == 0f && wetMix <= MIX_EPSILON) {
             wetMix = 0f
             resetEnvelopes()
-            z1.fill(0f)
-            z2.fill(0f)
-            lsZ1.fill(0f)
-            lsZ2.fill(0f)
+            clearFilterStates()
         }
 
         output.flip()
     }
 
     override fun onFlush() {
-        // Clear delay lines and envelopes on seek/format flush, keeping user mode & format intact.
-        z1.fill(0f)
-        z2.fill(0f)
-        lsZ1.fill(0f)
-        lsZ2.fill(0f)
+        clearFilterStates()
         resetEnvelopes()
         val currentMode = modeProvider()
         lastMode = currentMode
@@ -274,12 +323,24 @@ class NightModeAudioProcessor(
         z2 = FloatArray(0)
         lsZ1 = FloatArray(0)
         lsZ2 = FloatArray(0)
+        hsZ1 = FloatArray(0)
+        hsZ2 = FloatArray(0)
         frameDry = FloatArray(0)
         frameWet = FloatArray(0)
         eqEnabled = false
         bassShelfEnabled = false
+        highShelfEnabled = false
         wetMix = 0f
         resetEnvelopes()
+    }
+
+    private fun clearFilterStates() {
+        z1.fill(0f)
+        z2.fill(0f)
+        lsZ1.fill(0f)
+        lsZ2.fill(0f)
+        hsZ1.fill(0f)
+        hsZ2.fill(0f)
     }
 
     private fun resetEnvelopes() {
@@ -300,11 +361,17 @@ class NightModeAudioProcessor(
         mixSmoothCoeff = timeCoeff(MIX_SMOOTH_MS, sampleRate)
         ceilingLin = dbToLinear(params.ceilingDb)
 
-        if (params.voiceBoostDb <= 0.01f) {
+        midBoostLin = dbToLinear(params.midBoostDb)
+        sideCutLin = dbToLinear(params.sideCutDb)
+        centerBoostLin = dbToLinear(params.centerBoostDb)
+        lfeCutLin = dbToLinear(params.lfeCutDb)
+        surroundCutLin = dbToLinear(params.surroundCutDb)
+
+        // Peaking EQ @ 2.3 kHz (vocal clarity / consonant intelligibility)
+        if (abs(params.voiceBoostDb) <= 0.01f) {
             eqEnabled = false
             b0 = 1f; b1 = 0f; b2 = 0f; a1 = 0f; a2 = 0f
         } else {
-            // Audio EQ Cookbook peaking EQ centered at 2.2 kHz (speech intelligibility zone)
             val centerHz = VOICE_FREQ_HZ.coerceAtMost(sampleRate * 0.4)
             val a = 10.0.pow(params.voiceBoostDb / 40.0)
             val w0 = 2.0 * PI * centerHz / sampleRate
@@ -320,18 +387,18 @@ class NightModeAudioProcessor(
             eqEnabled = true
         }
 
+        // Low-shelf cut @ 200 Hz (tames booming bass, explosions, muddy music masking speech)
         if (abs(params.bassCutDb) <= 0.01f) {
             bassShelfEnabled = false
             lsB0 = 1f; lsB1 = 0f; lsB2 = 0f; lsA1 = 0f; lsA2 = 0f
         } else {
-            // Audio EQ Cookbook low-shelf cut at 130 Hz (tames explosion/rumble boom)
             val shelfHz = BASS_SHELF_HZ.coerceAtMost(sampleRate * 0.25)
             val a = 10.0.pow(params.bassCutDb / 40.0)
             val w0 = 2.0 * PI * shelfHz / sampleRate
             val cosW0 = cos(w0)
             val sinW0 = sin(w0)
             val sqrtA = sqrt(a)
-            val alpha = sinW0 / (2.0 * BASS_SHELF_Q)
+            val alpha = sinW0 / (2.0 * SHELF_Q)
             val twoSqrtAAlpha = 2.0 * sqrtA * alpha
             val a0 = (a + 1.0) + (a - 1.0) * cosW0 + twoSqrtAAlpha
             lsB0 = (a * ((a + 1.0) - (a - 1.0) * cosW0 + twoSqrtAAlpha) / a0).toFloat()
@@ -340,6 +407,28 @@ class NightModeAudioProcessor(
             lsA1 = (-2.0 * ((a - 1.0) + (a + 1.0) * cosW0) / a0).toFloat()
             lsA2 = (((a + 1.0) + (a - 1.0) * cosW0 - twoSqrtAAlpha) / a0).toFloat()
             bassShelfEnabled = true
+        }
+
+        // High-shelf cut @ 6 kHz (softens harsh sizzle, hiss, cymbals & gunfire crack)
+        if (abs(params.trebleCutDb) <= 0.01f) {
+            highShelfEnabled = false
+            hsB0 = 1f; hsB1 = 0f; hsB2 = 0f; hsA1 = 0f; hsA2 = 0f
+        } else {
+            val shelfHz = HIGH_SHELF_HZ.coerceAtMost(sampleRate * 0.42)
+            val a = 10.0.pow(params.trebleCutDb / 40.0)
+            val w0 = 2.0 * PI * shelfHz / sampleRate
+            val cosW0 = cos(w0)
+            val sinW0 = sin(w0)
+            val sqrtA = sqrt(a)
+            val alpha = sinW0 / (2.0 * SHELF_Q)
+            val twoSqrtAAlpha = 2.0 * sqrtA * alpha
+            val a0 = (a + 1.0) - (a - 1.0) * cosW0 + twoSqrtAAlpha
+            hsB0 = (a * ((a + 1.0) + (a - 1.0) * cosW0 + twoSqrtAAlpha) / a0).toFloat()
+            hsB1 = (-2.0 * a * ((a - 1.0) + (a + 1.0) * cosW0) / a0).toFloat()
+            hsB2 = (a * ((a + 1.0) + (a - 1.0) * cosW0 - twoSqrtAAlpha) / a0).toFloat()
+            hsA1 = (2.0 * ((a - 1.0) - (a + 1.0) * cosW0) / a0).toFloat()
+            hsA2 = (((a + 1.0) - (a - 1.0) * cosW0 - twoSqrtAAlpha) / a0).toFloat()
+            highShelfEnabled = true
         }
     }
 
@@ -359,7 +448,7 @@ class NightModeAudioProcessor(
             }
         }
 
-        // Taper makeup gain off in near-silence so background hiss is never amplified.
+        // Taper makeup gain off in near-silence so background hiss is never pumped.
         val makeupScale = when {
             envDb <= NOISE_FLOOR_LOW_DB -> 0f
             envDb >= NOISE_FLOOR_HIGH_DB -> 1f
@@ -383,26 +472,27 @@ class NightModeAudioProcessor(
     companion object {
         private const val INV_SHORT_MAX = 1f / 32768f
         private const val SHORT_MAX = 32767f
-        private const val CONTROL_MASK = 7 // Update target gain every 8 frames
+        private const val CONTROL_MASK = 7
         private const val MIX_EPSILON = 0.0005f
 
-        private const val VOICE_FREQ_HZ = 2200.0
-        private const val VOICE_Q = 0.75
-        private const val BASS_SHELF_HZ = 130.0
-        private const val BASS_SHELF_Q = 0.707
+        private const val VOICE_FREQ_HZ = 2300.0
+        private const val VOICE_Q = 0.72
+        private const val BASS_SHELF_HZ = 200.0
+        private const val HIGH_SHELF_HZ = 6000.0
+        private const val SHELF_Q = 0.707
 
         private const val GAIN_SMOOTH_MS = 2.5f
         private const val LIMITER_ATTACK_MS = 0.2f
         private const val LIMITER_RELEASE_MS = 65f
         private const val MIX_SMOOTH_MS = 18f
 
-        private const val NOISE_FLOOR_LOW_DB = -68f
-        private const val NOISE_FLOOR_HIGH_DB = -54f
+        private const val NOISE_FLOOR_LOW_DB = -66f
+        private const val NOISE_FLOOR_HIGH_DB = -52f
 
         private const val MIN_COMP_GAIN = 0.04f
-        private const val MAX_COMP_GAIN = 8.0f
+        private const val MAX_COMP_GAIN = 6.0f
 
-        private const val CLIP_KNEE = 0.95f
+        private const val CLIP_KNEE = 0.94f
         private const val CLIP_HEADROOM = 1f - CLIP_KNEE
 
         private fun paramsFor(mode: AudioNightMode): Params = when (mode) {
@@ -410,37 +500,55 @@ class NightModeAudioProcessor(
             AudioNightMode.LOW,
             -> Params(
                 thresholdDb = -22f,
-                ratio = 3.5f,
+                ratio = 4.0f,
                 kneeDb = 6f,
-                attackMs = 8f,
+                attackMs = 6f,
                 releaseMs = 180f,
-                makeupDb = 5.0f,
-                voiceBoostDb = 2.5f,
-                bassCutDb = -2.0f,
+                makeupDb = 3.5f,
+                voiceBoostDb = 3.5f,
+                bassCutDb = -3.5f,
+                trebleCutDb = -1.5f,
+                midBoostDb = 1.5f,
+                sideCutDb = -1.5f,
+                centerBoostDb = 3.0f,
+                lfeCutDb = -3.5f,
+                surroundCutDb = -1.5f,
                 ceilingDb = -1.0f,
             )
 
             AudioNightMode.MEDIUM -> Params(
-                thresholdDb = -30f,
-                ratio = 7.0f,
+                thresholdDb = -28f,
+                ratio = 7.5f,
                 kneeDb = 8f,
-                attackMs = 4f,
-                releaseMs = 260f,
-                makeupDb = 10.0f,
-                voiceBoostDb = 4.5f,
-                bassCutDb = -4.0f,
+                attackMs = 3.5f,
+                releaseMs = 240f,
+                makeupDb = 6.5f,
+                voiceBoostDb = 6.0f,
+                bassCutDb = -7.0f,
+                trebleCutDb = -3.0f,
+                midBoostDb = 3.0f,
+                sideCutDb = -3.5f,
+                centerBoostDb = 6.0f,
+                lfeCutDb = -7.0f,
+                surroundCutDb = -3.5f,
                 ceilingDb = -0.8f,
             )
 
             AudioNightMode.HIGH -> Params(
-                thresholdDb = -38f,
+                thresholdDb = -34f,
                 ratio = 14.0f,
                 kneeDb = 10f,
-                attackMs = 2.5f,
-                releaseMs = 360f,
-                makeupDb = 15.0f,
-                voiceBoostDb = 6.5f,
-                bassCutDb = -6.5f,
+                attackMs = 2.0f,
+                releaseMs = 320f,
+                makeupDb = 9.0f,
+                voiceBoostDb = 8.5f,
+                bassCutDb = -11.0f,
+                trebleCutDb = -4.5f,
+                midBoostDb = 4.5f,
+                sideCutDb = -6.0f,
+                centerBoostDb = 9.0f,
+                lfeCutDb = -11.0f,
+                surroundCutDb = -6.0f,
                 ceilingDb = -0.6f,
             )
         }
