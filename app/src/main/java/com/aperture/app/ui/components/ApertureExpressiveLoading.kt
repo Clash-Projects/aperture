@@ -239,21 +239,48 @@ fun ApertureWavyProgressBar(
         trackColor
     }
     val resolvedBufferedColor = if (bufferedColor == Color.Unspecified) {
-        resolvedColor.copy(alpha = 0.36f)
+        resolvedColor.copy(alpha = 0.58f)
     } else {
         bufferedColor
     }
     if (uiStyle != ApertureUiStyle.EXPRESSIVE) {
         if (progress != null) {
-            LinearProgressIndicator(
-                progress = { progress.coerceIn(0f, 1f) },
-                color = resolvedColor,
-                trackColor = resolvedTrackColor,
+            val clampedProgress = progress.coerceIn(0f, 1f)
+            val clampedBuffered = bufferedProgress?.coerceIn(0f, 1f)
+            Canvas(
                 modifier = modifier
                     .fillMaxWidth()
                     .height(4.dp)
                     .clip(CircleShape),
-            )
+            ) {
+                val cy = size.height / 2f
+                val strokePx = size.height
+                drawLine(
+                    color = resolvedTrackColor,
+                    start = Offset(0f, cy),
+                    end = Offset(size.width, cy),
+                    strokeWidth = strokePx,
+                    cap = StrokeCap.Round,
+                )
+                if (clampedBuffered != null && clampedBuffered > 0f) {
+                    drawLine(
+                        color = resolvedBufferedColor,
+                        start = Offset(0f, cy),
+                        end = Offset(size.width * clampedBuffered, cy),
+                        strokeWidth = strokePx,
+                        cap = StrokeCap.Round,
+                    )
+                }
+                if (clampedProgress > 0f) {
+                    drawLine(
+                        color = resolvedColor,
+                        start = Offset(0f, cy),
+                        end = Offset(size.width * clampedProgress, cy),
+                        strokeWidth = strokePx,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
         } else {
             LinearProgressIndicator(
                 color = resolvedColor,

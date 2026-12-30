@@ -594,6 +594,17 @@ fun TvPlayerBottomDock(
                             .padding(horizontal = 6.dp, vertical = 3.dp)
                             .testTag("player_time_display"),
                     )
+                    val loadedPct = (bufFraction * 100f).toInt().coerceIn(0, 100)
+                    if (durationMs > 0L && bufferedPosMs > displayPosMs + 1_000L && loadedPct > 0) {
+                        Text(
+                            text = "· $loadedPct% loaded",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = Color.White.copy(alpha = 0.68f),
+                        )
+                    }
                 }
             }
 
@@ -843,9 +854,9 @@ fun TvPlayerBottomDock(
                     }
                 }
 
-                // Single-pass Canvas for track, skip-segment markers, buffer, played fill, and glowing thumb
-                val trackBgColor = Color.White.copy(alpha = if (seekFocused) 0.30f else 0.20f)
-                val bufferColor = Color.White.copy(alpha = if (seekFocused) 0.44f else 0.34f)
+                // Single-pass Canvas for track, skip-segment markers, high-contrast buffer, played fill, and glowing thumb
+                val trackBgColor = Color.White.copy(alpha = if (seekFocused) 0.22f else 0.15f)
+                val bufferColor = Color.White.copy(alpha = if (seekFocused) 0.68f else 0.56f)
                 val playedColor = if (isLive) Color(0xFFE53935) else Color.White
                 val glowColor = if (isLive) Color(0xFFFF5252) else Color.White
 

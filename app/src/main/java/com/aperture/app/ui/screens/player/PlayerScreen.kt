@@ -1932,7 +1932,7 @@ fun PlayerScreen(
             )
         }
 
-        // Screen Lock Overlay
+        // Screen Lock Overlay (keeps read-only seekbar & loaded progress visible)
         if (!inPipMode) {
             ScreenLockOverlay(
                 isLocked = isLocked,
@@ -1945,6 +1945,11 @@ fun PlayerScreen(
                 onTapLockBadge = {
                     showUnlockControls = !showUnlockControls
                 },
+                currentPosMs = currentPosMs,
+                bufferedPosMs = bufferedPosMs,
+                durationMs = durationMs,
+                isLive = isLivePlayback,
+                isPlaying = isPlaying,
             )
         }
 

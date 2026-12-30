@@ -83,6 +83,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -797,6 +798,19 @@ fun PlayerBottomBar(
                         color = Color.White.copy(alpha = 0.92f),
                     )
                 }
+                val loadedPct = (bufFraction * 100f).toInt().coerceIn(0, 100)
+                if (durationMs > 0L && bufferedPosMs > displayPosMs + 1_000L && loadedPct > 0) {
+                    Text(
+                        text = "· $loadedPct% loaded",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = (10.5f * uiScale).sp,
+                            lineHeight = (14f * uiScale).sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = Color.White.copy(alpha = 0.66f),
+                        modifier = Modifier.padding(start = (4f * uiScale).dp),
+                    )
+                }
             }
 
             Row(
@@ -857,7 +871,7 @@ fun PlayerBottomBar(
                 .height((if (isExpressive) 38f else 34f).times(uiScale).dp),
         ) {
             if (isExpressive && !isLive) {
-                // Single unified M3 Expressive wavy seekbar with inline buffered segment (no stacked gray bar).
+                // Single unified M3 Expressive wavy seekbar with high-contrast inline buffered segment.
                 ApertureWavyProgressBar(
                     progress = posFraction,
                     bufferedProgress = bufFraction,
@@ -867,27 +881,27 @@ fun PlayerBottomBar(
                     waveAmplitude = (if (isScrubbing) 1.6f else 3.0f).times(uiScale).dp,
                     wavelength = (28f * uiScale).dp,
                     color = ApertureColors.AccentWhite,
-                    trackColor = ApertureColors.AccentContainer.copy(alpha = 0.45f),
-                    bufferedColor = ApertureColors.AccentWhite.copy(alpha = 0.34f),
+                    trackColor = Color.White.copy(alpha = 0.16f),
+                    bufferedColor = ApertureColors.AccentWhite.copy(alpha = 0.60f),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = (6f * uiScale).dp),
                 )
             } else {
-                // Classic linear base + buffered track
+                // Classic linear base + high-contrast buffered track
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = (6f * uiScale).dp)
                         .height(trackHeight)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.20f)),
+                        .background(Color.White.copy(alpha = 0.16f)),
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(bufFraction)
                             .fillMaxHeight()
-                            .background(Color.White.copy(alpha = 0.36f)),
+                            .background(Color.White.copy(alpha = 0.58f)),
                     )
                 }
             }
@@ -1022,12 +1036,22 @@ fun ScreenLockOverlay(
     onUnlock: () -> Unit,
     onTapLockBadge: () -> Unit,
     modifier: Modifier = Modifier,
+    currentPosMs: Long = 0L,
+    bufferedPosMs: Long = 0L,
+    durationMs: Long = 0L,
+    isLive: Boolean = false,
+    isPlaying: Boolean = false,
 ) {
     if (!isLocked) return
     val uiScale = LocalPlayerUiScale.current.factor
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val posFraction = if (durationMs > 0L) (currentPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val bufFraction = if (durationMs > 0L) (bufferedPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val showLockedSeekbar = durationMs > 0L || isLive
+    val bottomBarOffset = if (showLockedSeekbar) (62f * uiScale).dp else (18f * uiScale).dp
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Persistent small lock indicator in bottom-start corner
+        // Persistent small lock indicator sitting cleanly above the locked seekbar
         val badgeAlpha by animateFloatAsState(
             targetValue = if (showUnlockControls) 0.95f else 0.42f,
             label = "lock_badge_alpha",
@@ -1036,7 +1060,7 @@ fun ScreenLockOverlay(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .navigationBarsPadding()
-                .padding(start = (18f * uiScale).dp, bottom = (18f * uiScale).dp),
+                .padding(start = (18f * uiScale).dp, bottom = bottomBarOffset),
         ) {
             LiquidGlassSurface(
                 shape = CircleShape,
@@ -1069,7 +1093,7 @@ fun ScreenLockOverlay(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = (26f * uiScale).dp),
+                .padding(bottom = bottomBarOffset + (8f * uiScale).dp),
         ) {
             LiquidGlassSurface(
                 shape = RoundedCornerShape(50),
@@ -1102,6 +1126,100 @@ fun ScreenLockOverlay(
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
                     )
+                }
+            }
+        }
+
+        // Persistent read-only seekbar visible even while screen lock is turned on (shows loaded progress)
+        if (showLockedSeekbar) {
+            val barAlpha by animateFloatAsState(
+                targetValue = if (showUnlockControls) 0.96f else 0.72f,
+                label = "locked_seekbar_alpha",
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = (18f * uiScale).dp, vertical = (10f * uiScale).dp)
+                    .graphicsLayer { alpha = barAlpha }
+                    .testTag("player_locked_seekbar"),
+                verticalArrangement = Arrangement.spacedBy((4f * uiScale).dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val leftLabel = if (isLive && durationMs <= 0L) {
+                        "LIVE"
+                    } else {
+                        "${formatPlayerTime(currentPosMs)} / ${formatPlayerTime(durationMs)}"
+                    }
+                    Text(
+                        text = leftLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = (11f * uiScale).sp,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.90f),
+                    )
+                    val loadedPct = (bufFraction * 100f).toInt().coerceIn(0, 100)
+                    if (!isLive && durationMs > 0L && loadedPct > 0) {
+                        Text(
+                            text = "$loadedPct% loaded",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = (10.5f * uiScale).sp,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = Color.White.copy(alpha = 0.72f),
+                        )
+                    }
+                }
+                if (isLive && durationMs <= 0L) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height((3.5f * uiScale).dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFE53935).copy(alpha = 0.85f)),
+                    )
+                } else if (isExpressive && !isLive) {
+                    ApertureWavyProgressBar(
+                        progress = posFraction,
+                        bufferedProgress = bufFraction,
+                        animateWave = isPlaying,
+                        height = (12f * uiScale).dp,
+                        strokeWidth = (3.4f * uiScale).dp,
+                        waveAmplitude = (2.2f * uiScale).dp,
+                        wavelength = (24f * uiScale).dp,
+                        color = ApertureColors.AccentWhite,
+                        trackColor = Color.White.copy(alpha = 0.16f),
+                        bufferedColor = ApertureColors.AccentWhite.copy(alpha = 0.60f),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height((3.5f * uiScale).dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.16f)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(bufFraction)
+                                .fillMaxHeight()
+                                .background(Color.White.copy(alpha = 0.58f)),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(posFraction)
+                                .fillMaxHeight()
+                                .background(if (isLive) Color(0xFFE53935) else Color.White),
+                        )
+                    }
                 }
             }
         }
