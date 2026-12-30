@@ -68,6 +68,7 @@ jobs:
       - name: Run unit tests & build Standard Debug APK
         env:
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+          ANILIST_CLIENT_ID: ${{ secrets.ANILIST_CLIENT_ID }}
         run: |
           chmod +x gradlew
           ./gradlew :app:testMobileDebugUnitTest assembleMobileDebug --console=plain
@@ -139,6 +140,7 @@ jobs:
       - name: Run unit tests & build TV Debug APK
         env:
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+          ANILIST_CLIENT_ID: ${{ secrets.ANILIST_CLIENT_ID }}
         run: |
           chmod +x gradlew
           ./gradlew :app:testTvDebugUnitTest assembleTvDebug --console=plain
@@ -214,6 +216,7 @@ jobs:
       - name: Run unit tests & build Safe Debug APK
         env:
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+          ANILIST_CLIENT_ID: ${{ secrets.ANILIST_CLIENT_ID }}
         run: |
           chmod +x gradlew
           ./gradlew :app:testMobileDebugUnitTest assembleMobileDebug -PsafeOnly=true --console=plain

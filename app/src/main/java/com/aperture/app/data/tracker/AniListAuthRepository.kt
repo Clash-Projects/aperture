@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.aperture.app.BuildConfig
 import com.aperture.app.data.addon.AniListMetadataClient
 import com.aperture.app.data.logging.AppLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -38,6 +39,9 @@ private val Context.aniListAuthStore: DataStore<Preferences> by preferencesDataS
 
 data class AniListSessionState(
     val clientId: String = "",
+    val hasBuiltInClientId: Boolean = BuildConfig.ANILIST_CLIENT_ID.trim().let {
+        it.isNotBlank() && it.all(Char::isDigit)
+    },
     val isConnected: Boolean = false,
     val isSigningIn: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -89,16 +93,21 @@ class AniListAuthRepository @Inject constructor(
 
     fun saveClientId(rawClientId: String) {
         val trimmed = rawClientId.trim()
+        _sessionState.value = _sessionState.value.copy(clientId = trimmed, errorMessage = null)
         scope.launch {
             context.aniListAuthStore.edit { prefs ->
                 prefs[KEY_CLIENT_ID] = trimmed
             }
-            _sessionState.value = _sessionState.value.copy(clientId = trimmed, errorMessage = null)
         }
     }
 
+    private fun effectiveClientId(): String {
+        val custom = _sessionState.value.clientId.trim()
+        return custom.ifBlank { BuildConfig.ANILIST_CLIENT_ID.trim() }
+    }
+
     fun startBrowserSignIn(activityContext: Context) {
-        val clientId = _sessionState.value.clientId.trim()
+        val clientId = effectiveClientId()
         if (clientId.isBlank() || !clientId.all { it.isDigit() }) {
             _sessionState.value = _sessionState.value.copy(
                 errorMessage = "Enter your numeric AniList Client ID from anilist.co/settings/developer first.",
@@ -130,9 +139,13 @@ class AniListAuthRepository @Inject constructor(
         if (uri == null || uri.scheme != "aperture" || uri.host != REDIRECT_HOST) return
         val fragment = uri.fragment.orEmpty()
         val params = parseFragmentParams(fragment)
-        val token = params["access_token"].orEmpty().trim()
+        val token = (params["access_token"] ?: uri.getQueryParameter("access_token")).orEmpty().trim()
         if (token.isBlank()) {
-            val err = params["error_description"] ?: params["error"] ?: "AniList did not return an access token."
+            val err = params["error_description"]
+                ?: params["error"]
+                ?: uri.getQueryParameter("error_description")
+                ?: uri.getQueryParameter("error")
+                ?: "AniList did not return an access token."
             _sessionState.value = _sessionState.value.copy(
                 isSigningIn = false,
                 errorMessage = err,

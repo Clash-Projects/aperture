@@ -106,6 +106,7 @@ jobs:
       - name: Build debug APK (${{ inputs.mode == 'tv-player' && 'tv' || inputs.device }})
         env:
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+          ANILIST_CLIENT_ID: ${{ secrets.ANILIST_CLIENT_ID }}
         run: |
           chmod +x gradlew .github/scripts/run_tv_player_check.sh
           if [ "${{ inputs.mode }}" = "tv-player" ]; then

@@ -53,7 +53,11 @@ fun AniListDialog(
 ) {
     val isTv = LocalIsTv.current
     var clientIdInput by remember(session.clientId) { mutableStateOf(session.clientId) }
+    var showCustomClientId by remember { mutableStateOf(false) }
     var tokenInput by remember { mutableStateOf("") }
+    val needsClientIdInput = !session.hasBuiltInClientId || showCustomClientId
+    val canSignInWithBrowser = session.hasBuiltInClientId ||
+        (clientIdInput.trim().isNotBlank() && clientIdInput.trim().all { it.isDigit() })
 
     IntegrationFullScreenOverlay(
         title = "AniList",
@@ -154,16 +158,41 @@ fun AniListDialog(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-            } else {
+            } else if (!session.hasBuiltInClientId || showCustomClientId) {
                 Text(
                     text = "Create a free client at anilist.co/settings/developer with Redirect URL:\n${AniListAuthRepository.REDIRECT_URI}",
                     color = ApertureColors.TextSecondary,
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,
                 )
+            } else {
+                Text(
+                    text = "Sign in with your AniList account in your browser. Aperture will verify and connect automatically.",
+                    color = ApertureColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                )
             }
 
-            if (!isTv) {
+            if (session.hasBuiltInClientId || !isTv) {
+                Button(
+                    onClick = {
+                        if (needsClientIdInput) onSaveClientId(clientIdInput)
+                        onConnectBrowser()
+                    },
+                    enabled = canSignInWithBrowser && !session.isSigningIn,
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                    modifier = Modifier
+                        .fillMaxWidth(0.8f)
+                        .heightIn(min = 50.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(50)),
+                ) {
+                    Text("Sign in with AniList", fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            if (!isTv && needsClientIdInput) {
                 OutlinedTextField(
                     value = clientIdInput,
                     onValueChange = {
@@ -184,20 +213,12 @@ fun AniListDialog(
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Button(
-                    onClick = {
-                        onSaveClientId(clientIdInput)
-                        onConnectBrowser()
-                    },
-                    enabled = clientIdInput.trim().isNotBlank() && !session.isSigningIn,
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                    modifier = Modifier
-                        .fillMaxWidth(0.8f)
-                        .heightIn(min = 50.dp)
-                        .apertureFocusRing(shape = RoundedCornerShape(50)),
+            } else if (!isTv && session.hasBuiltInClientId) {
+                TextButton(
+                    onClick = { showCustomClientId = true },
+                    modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(50)),
                 ) {
-                    Text("Sign in with AniList", fontWeight = FontWeight.SemiBold)
+                    Text("Use custom Client ID", color = ApertureColors.TextSecondary)
                 }
             }
 

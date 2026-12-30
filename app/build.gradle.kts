@@ -28,6 +28,8 @@ android {
         buildConfigField("String", "TRAKT_CLIENT_ID", "\"${traktClientId.replace("\"", "\\\"")}\"")
         val simklEnvClientId = System.getenv("SIMKL_CLIENT_ID")?.trim().orEmpty()
         buildConfigField("String", "SIMKL_CLIENT_ID", "\"${simklEnvClientId.replace("\"", "\\\"")}\"")
+        val aniListEnvClientId = System.getenv("ANILIST_CLIENT_ID")?.trim().orEmpty()
+        buildConfigField("String", "ANILIST_CLIENT_ID", "\"${aniListEnvClientId.replace("\"", "\\\"")}\"")
         buildConfigField("boolean", "IS_TV_BUILD", "false")
     }
 
