@@ -202,6 +202,7 @@ class MdblistClient @Inject constructor(
                     val parsed = parseSingleObject(obj, fallback = base) ?: base
                     // Only stop early if we actually got richer artwork/description back.
                     if (parsed.posterUrl.isNotBlank() || parsed.backdropUrl.isNotBlank() || parsed.description.isNotBlank()) {
+                        if (detailCache.size > 200) detailCache.clear()
                         detailCache[cacheKey] = parsed
                     }
                     parsed

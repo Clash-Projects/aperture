@@ -246,7 +246,7 @@ fun UpdateAvailableDialog(
                         Text(
                             text = "Download complete. Tap Install Update to finish.",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF81C784),
+                            color = if (ApertureColors.IsLight) Color(0xFF1E7E34) else Color(0xFF81C784),
                         )
                     }
                     is UpdateDownloadState.Error -> {

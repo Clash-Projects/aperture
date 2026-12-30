@@ -226,6 +226,10 @@ class EpisodeMetadataRepository @Inject constructor(
             }
             val castJson = httpGetString("https://api.tvmaze.com/shows/$showId/cast") ?: return@withContext emptyList()
             val parsed = parseTvMazeCast(castJson, json)
+            if (tvMazeCastCache.size > 120) {
+                tvMazeCastCache.entries.removeIf { it.value.second <= now }
+                if (tvMazeCastCache.size > 120) tvMazeCastCache.clear()
+            }
             tvMazeCastCache[showId] = parsed to (now + cacheTtlMs)
             parsed
         } catch (ce: CancellationException) {
@@ -280,6 +284,7 @@ class EpisodeMetadataRepository @Inject constructor(
         val episodesJson = httpGetString("https://api.tvmaze.com/shows/$showId/episodes")
         val parsed = if (episodesJson != null) parseTvMazeEpisodes(episodesJson) else emptyMap()
         val cached = CachedTvMazeShow(showId, parsed, now + cacheTtlMs)
+        if (tvMazeCache.size > 120) tvMazeCache.clear()
         tvMazeCache[cacheKey] = cached
         return cached
     }
@@ -356,6 +361,7 @@ class EpisodeMetadataRepository @Inject constructor(
                 lastPage = 1,
                 expiresAtMs = now + cacheTtlMs,
             )
+            if (jikanCache.size > 120) jikanCache.clear()
             jikanCache[cacheKey] = cached
         }
 

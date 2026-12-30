@@ -259,6 +259,7 @@ class AniListMetadataClient @Inject constructor(
             error = if (sections.isEmpty()) (lastError ?: defaultError) else null,
         )
         if (sections.isNotEmpty()) {
+            if (homeFeedCache.size > 40) homeFeedCache.clear()
             homeFeedCache[cacheKey] = CachedValue(feed, System.currentTimeMillis())
             feed
         } else if (cached != null && System.currentTimeMillis() - cached.timestampMs <= HOME_CACHE_STALE_MS) {
@@ -428,6 +429,7 @@ class AniListMetadataClient @Inject constructor(
             ?: return@withContext cached?.takeIf { now - it.timestampMs <= DETAIL_CACHE_STALE_MS }?.value
         val parsed = parseDetailResponse(body, allowNsfwContent, json)
         if (parsed != null) {
+            if (detailCache.size > 200) detailCache.clear()
             detailCache[cacheKey] = CachedValue(parsed, System.currentTimeMillis())
             parsed
         } else {

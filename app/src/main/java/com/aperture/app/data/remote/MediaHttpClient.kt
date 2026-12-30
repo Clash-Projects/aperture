@@ -357,12 +357,22 @@ class MediaHttpClient @Inject constructor(
                     }
                 }
                 executeWithFallback(binding, "GET", fullPath, body = null, customHostPool = customHostPool).also { fresh ->
+                    if (responseCache.size > 150) {
+                        val now = System.currentTimeMillis()
+                        responseCache.entries.removeIf { it.value.expiresAtMs <= now }
+                        if (responseCache.size > 150) responseCache.clear()
+                    }
                     responseCache[fullPath] = CacheEntry(fresh, System.currentTimeMillis() + cacheTtlMs)
                 }
             }
         } else {
             executeWithFallback(binding, "GET", fullPath, body = null, customHostPool = customHostPool).also { fresh ->
                 if (useCache) {
+                    if (responseCache.size > 150) {
+                        val now = System.currentTimeMillis()
+                        responseCache.entries.removeIf { it.value.expiresAtMs <= now }
+                        if (responseCache.size > 150) responseCache.clear()
+                    }
                     responseCache[fullPath] = CacheEntry(fresh, System.currentTimeMillis() + cacheTtlMs)
                 }
             }
@@ -515,6 +525,11 @@ class MediaHttpClient @Inject constructor(
                 }
                 recordHostSuccess(cleanHost)
                 val result = ResolvedPlayResult(data = data, referer = playbackStreamReferer, rawJson = dataJson)
+                if (streamCache.size > 120) {
+                    val now = System.currentTimeMillis()
+                    streamCache.entries.removeIf { it.value.expiresAtMs <= now }
+                    if (streamCache.size > 120) streamCache.clear()
+                }
                 streamCache[cacheKey] = PlayCacheEntry(result, System.currentTimeMillis() + streamCacheTtlMs)
                 return@withContext result
             } catch (e: IOException) {
