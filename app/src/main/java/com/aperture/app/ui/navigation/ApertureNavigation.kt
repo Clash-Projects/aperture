@@ -833,9 +833,10 @@ private fun ApertureGlassNavigationBar(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
+        val isWideTablet = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
         Row(
             modifier = Modifier
-                .widthIn(max = 396.dp)
+                .widthIn(max = if (isIos && isWideTablet) 480.dp else 396.dp)
                 .fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,

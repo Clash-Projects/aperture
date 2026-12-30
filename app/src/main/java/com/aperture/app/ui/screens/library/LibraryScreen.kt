@@ -319,21 +319,12 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             lazyRowItemsIndexed(tabs, key = { _, title -> "saved_tab_$title" }) { index, title ->
-                if (!LocalIsTv.current && LocalUiStyle.current == ApertureUiStyle.IOS) {
-                    com.aperture.app.ui.screens.ios.IosPillChip(
-                        label = title,
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        modifier = Modifier.testTag("saved_tab_${title.lowercase()}"),
-                    )
-                } else {
-                    ApertureChip(
-                        label = title,
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        modifier = Modifier.testTag("saved_tab_${title.lowercase()}"),
-                    )
-                }
+                ApertureChip(
+                    label = title,
+                    selected = selectedTab == index,
+                    onClick = { selectedTab = index },
+                    modifier = Modifier.testTag("saved_tab_${title.lowercase()}"),
+                )
             }
         }
 

@@ -74,16 +74,22 @@ fun ApertureChip(
     onLongClickLabel: String? = null,
 ) {
     val useGlass = LocalUseGlassUi.current
+    val isIos = LocalUiStyle.current == ApertureUiStyle.IOS
+    val isLight = ApertureColors.IsLight
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val cornerPercent by animateIntAsState(
-        targetValue = if (useGlass && pressed) 32 else 50,
+        targetValue = if (!isIos && useGlass && pressed) 32 else 50,
         animationSpec = ApertureMotion.spatialExpressiveBounce(),
         label = "chip_corner_morph",
     )
-    val chipShape = if (useGlass) RoundedCornerShape(percent = cornerPercent) else CircleShape
+    val chipShape = if (!isIos && useGlass) RoundedCornerShape(percent = cornerPercent) else CircleShape
     val container by animateColorAsState(
         targetValue = when {
+            isIos && selected && isLight -> Color(0xFF111216)
+            isIos && selected -> ApertureColors.AccentWhite
+            isIos && isLight -> Color(0xFFECEEF2)
+            isIos -> Color(0xFF1E1E24)
             selected -> ApertureColors.AccentWhite
             useGlass -> Color.White.copy(alpha = 0.045f)
             else -> ApertureColors.CharcoalElevated.copy(alpha = 0.72f)
@@ -91,9 +97,15 @@ fun ApertureChip(
         animationSpec = ApertureMotion.effectsDefault(),
         label = "chip_container",
     )
-    val content = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary
-    // Outline carries the idle glass chip; switching border off when selected avoids a double rim/halo.
-    val chipBorderBrush = if (useGlass && !selected) {
+    val content = when {
+        isIos && selected && isLight -> Color.White
+        isIos && selected -> ApertureColors.OnAccent
+        isIos -> ApertureColors.TextPrimary
+        selected -> ApertureColors.OnAccent
+        else -> ApertureColors.TextSecondary
+    }
+    // Outline carries the idle glass chip; iOS uses flat borderless pills matching the reference aesthetic.
+    val chipBorderBrush = if (!isIos && useGlass && !selected) {
         remember {
             Brush.verticalGradient(
                 colors = listOf(
@@ -153,16 +165,19 @@ fun PillButton(
     enabled: Boolean = true,
 ) {
     val useGlass = LocalUseGlassUi.current
-    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val uiStyle = LocalUiStyle.current
+    val isExpressive = uiStyle == ApertureUiStyle.EXPRESSIVE
+    val isIos = uiStyle == ApertureUiStyle.IOS
+    val isLight = ApertureColors.IsLight
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val cornerPercent by animateIntAsState(
-        targetValue = if (useGlass && pressed && enabled) 28 else 50,
+        targetValue = if (!isIos && useGlass && pressed && enabled) 28 else 50,
         animationSpec = ApertureMotion.spatialExpressiveBounce(),
         label = "pill_button_corner",
     )
-    val buttonShape = if (useGlass) RoundedCornerShape(percent = cornerPercent) else CircleShape
-    val secondaryGlassBorder = if (useGlass && !prominent) {
+    val buttonShape = if (!isIos && useGlass) RoundedCornerShape(percent = cornerPercent) else CircleShape
+    val secondaryGlassBorder = if (!isIos && useGlass && !prominent) {
         remember {
             BorderStroke(
                 width = 0.75.dp,
@@ -191,6 +206,10 @@ fun PillButton(
         ),
         colors = ButtonDefaults.buttonColors(
             containerColor = when {
+                isIos && prominent && isLight -> Color(0xFF111216)
+                isIos && prominent -> ApertureColors.AccentWhite
+                isIos && isLight -> Color(0xFFECEEF2)
+                isIos -> Color(0xFF23232A)
                 isExpressive && prominent -> ApertureColors.AccentWhite
                 isExpressive -> ApertureColors.SecondaryContainer.copy(alpha = 0.68f)
                 useGlass && prominent -> ApertureColors.AccentWhite
@@ -199,6 +218,9 @@ fun PillButton(
                 else -> Color.White.copy(alpha = 0.18f)
             },
             contentColor = when {
+                isIos && prominent && isLight -> Color.White
+                isIos && prominent -> ApertureColors.OnAccent
+                isIos -> ApertureColors.TextPrimary
                 isExpressive && prominent -> ApertureColors.OnAccent
                 isExpressive -> ApertureColors.OnSecondaryContainer
                 useGlass && prominent -> ApertureColors.OnAccent

@@ -149,7 +149,6 @@ import com.aperture.app.ui.navigation.MangaReaderPayload
 import com.aperture.app.ui.navigation.NovelReaderPayload
 import com.aperture.app.ui.screens.addon.AddonBrowserScreen
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
-import com.aperture.app.ui.screens.ios.IosHomeContent
 import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
 import com.aperture.app.ui.screens.settings.TvQrTransferDialog
 import com.aperture.app.ui.screens.settings.ecosystemAccentColor
@@ -203,7 +202,6 @@ fun HomeScreen(
     val hiddenCategoryKeys by viewModel.hiddenCategoryKeys.collectAsStateWithLifecycle()
     val tvTransferState by viewModel.tvTransferState.collectAsStateWithLifecycle()
     val isTv = LocalIsTv.current
-    val isIosHome = !isTv && LocalUiStyle.current == ApertureUiStyle.IOS
     val haptic = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -428,31 +426,6 @@ fun HomeScreen(
                         onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
                     )
                 }
-            }
-
-            isIosHome -> {
-                IosHomeContent(
-                    addonName = activeAddonName,
-                    logoRes = activeAddonLogoRes,
-                    logoUrl = activeAddonLogoUrl,
-                    feed = uiState.feed,
-                    isLoading = uiState.isLoading,
-                    error = uiState.error,
-                    filterChips = visibleFilterChips,
-                    selectedFilter = uiState.selectedFilter,
-                    filteredItems = uiState.filteredItems,
-                    isLoadingFilter = uiState.isLoadingFilter,
-                    continueWatching = continueWatching,
-                    recentlyWatched = recentlyWatched,
-                    watchlist = watchlist,
-                    onSelectFilter = { chip -> viewModel.selectFilter(tabId, chip) },
-                    onSourceClick = { showAddonSwitcher = true },
-                    onOpenLibrary = onOpenLibrary,
-                    onOpenSettings = onOpenSettings,
-                    onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
-                    onMediaClick = handleMediaClick,
-                    onResumeClick = handleResumeClick,
-                )
             }
 
             else -> {
@@ -1257,6 +1230,10 @@ internal fun ActiveAddonPill(
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val isIosPill = LocalUiStyle.current == ApertureUiStyle.IOS
+    val pillBg = if (isIosPill && ApertureColors.IsLight) Color(0xD9FFFFFF) else Color.Black.copy(alpha = 0.65f)
+    val pillBorder = if (isIosPill && ApertureColors.IsLight) Color(0x18000000) else Color.White.copy(alpha = 0.28f)
+    val pillFg = if (isIosPill && ApertureColors.IsLight) ApertureColors.TextPrimary else Color.White
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -1273,8 +1250,8 @@ internal fun ActiveAddonPill(
             modifier = Modifier
                 .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp, interactionSource = interaction)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.65f))
-                .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                .background(pillBg)
+                .border(0.75.dp, pillBorder, CircleShape)
                 .heightIn(min = 40.dp)
                 .padding(start = 12.dp, end = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1294,7 +1271,7 @@ internal fun ActiveAddonPill(
             Text(
                 text = addonName,
                 style = MaterialTheme.typography.labelLarge,
-                color = Color.White,
+                color = pillFg,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 170.dp),

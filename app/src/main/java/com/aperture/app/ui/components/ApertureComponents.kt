@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
@@ -612,32 +613,37 @@ fun GlassPanel(
     val uiStyle = LocalUiStyle.current
     val subtleBlur = LocalSubtleBlur.current
     val isExpressive = uiStyle == ApertureUiStyle.EXPRESSIVE
+    val isIos = uiStyle == ApertureUiStyle.IOS
     val isDefaultBg = backgroundColor == Color.Unspecified || backgroundColor == ApertureColors.GlassSurface
     val isDefaultBorder = borderColor == Color.Unspecified || borderColor == ApertureColors.GlassBorder
     val resolvedShape = when {
+        isIos && shape == RoundedCornerShape(20.dp) -> RoundedCornerShape(22.dp)
         isExpressive && shape == RoundedCornerShape(20.dp) -> RoundedCornerShape(26.dp)
         useGlass && shape == RoundedCornerShape(20.dp) -> RoundedCornerShape(22.dp)
         else -> shape
     }
     val resolvedBackground = when {
+        isIos && isDefaultBg -> ApertureColors.Charcoal
         isExpressive && isDefaultBg -> ApertureColors.ExpressiveSurface.copy(alpha = 0.78f)
         useGlass && isDefaultBg -> Color(0x660B0C10)
         isDefaultBg -> ApertureColors.GlassSurface
         else -> backgroundColor
     }
     val topBorderAlpha = when {
+        isIos -> 0.08f
         isExpressive && subtleBlur -> 0.36f
         useGlass -> 0.30f
         else -> 0.16f
     }
     val bottomBorderAlpha = when {
+        isIos -> 0.05f
         isExpressive && subtleBlur -> 0.16f
         useGlass -> 0.12f
         else -> 0.08f
     }
     val accentBorderBase = if (isExpressive) ApertureColors.AccentWhite else Color.White
-    val cachedBorderBrush = remember(useGlass, isExpressive, subtleBlur, accentBorderBase) {
-        if (useGlass) {
+    val cachedBorderBrush = remember(useGlass, isExpressive, isIos, subtleBlur, accentBorderBase) {
+        if (!isIos && useGlass) {
             Brush.verticalGradient(
                 colors = listOf(
                     accentBorderBase.copy(alpha = topBorderAlpha),
@@ -649,8 +655,8 @@ fun GlassPanel(
             null
         }
     }
-    val cachedSheenBrush = remember(useGlass, isExpressive, subtleBlur, accentBorderBase) {
-        if (useGlass) {
+    val cachedSheenBrush = remember(useGlass, isExpressive, isIos, subtleBlur, accentBorderBase) {
+        if (!isIos && useGlass) {
             Brush.verticalGradient(
                 colors = listOf(
                     accentBorderBase.copy(alpha = if (isExpressive && subtleBlur) 0.10f else 0.085f),
@@ -662,7 +668,11 @@ fun GlassPanel(
             null
         }
     }
-    val resolvedBorderColor = if (isDefaultBorder) ApertureColors.GlassBorder else borderColor
+    val resolvedBorderColor = when {
+        isIos && isDefaultBorder -> ApertureColors.GlassBorderSubtle
+        isDefaultBorder -> ApertureColors.GlassBorder
+        else -> borderColor
+    }
     val borderModifier = if (cachedBorderBrush != null && isDefaultBorder) {
         Modifier.border(
             width = 0.75.dp,
@@ -670,7 +680,7 @@ fun GlassPanel(
             shape = resolvedShape,
         )
     } else {
-        Modifier.border(BorderStroke(0.7.dp, resolvedBorderColor), resolvedShape)
+        Modifier.border(BorderStroke(if (isIos) 0.5.dp else 0.7.dp, resolvedBorderColor), resolvedShape)
     }
 
     // Crisp layered glass border + top-edge specular sheen gives cleaner depth than heavy RenderNode shadows
@@ -883,6 +893,72 @@ fun ApertureSearchResultCard(
     if (!allowNsfw && !ContentSafetyFilter.isSafe(item)) return
     val actions = LocalTitleActions.current
     val catalogId = LocalCatalogId.current
+    val isIos = LocalUiStyle.current == ApertureUiStyle.IOS
+    if (isIos) {
+        val isLight = ApertureColors.IsLight
+        val shape = RoundedCornerShape(16.dp)
+        val interactionSource = remember { MutableInteractionSource() }
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .aperturePressScale(interactionSource = interactionSource, pressedScale = 0.985f)
+                .clip(shape)
+                .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.material3.ripple(),
+                    onLongClickLabel = "More options",
+                    onLongClick = { actions.showMenu(item, catalogId, onClick) },
+                    onClick = onClick,
+                )
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ApertureColors.CharcoalElevated),
+            ) {
+                ArtworkImage(
+                    url = item.posterUrl,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    tvWidthPx = 160,
+                    tvHeightPx = 160,
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ApertureColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                TitleMetaLine(item, maxGenres = 1)
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(if (isLight) Color(0xFFECEEF2) else Color.White.copy(alpha = 0.08f))
+                    .clickable { actions.showMenu(item, catalogId, onClick) },
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = "More options",
+                    tint = ApertureColors.TextSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        return
+    }
     val shape = RoundedCornerShape(22.dp)
     val interactionSource = remember { MutableInteractionSource() }
     Row(
