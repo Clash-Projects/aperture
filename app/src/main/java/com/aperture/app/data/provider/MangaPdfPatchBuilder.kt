@@ -194,6 +194,12 @@ object MangaPdfPatchBuilder {
                 }
             }
 
+            // Promote last snapshot if finalPdf wasn't produced yet, before cleaning snapshots
+            val snap = activeSnapshot
+            if ((!finalPdf.exists() || finalPdf.length() <= 0L) && snap != null && snap.exists() && snap.length() > 0L) {
+                runCatching { snap.copyTo(finalPdf, overwrite = true) }
+            }
+
             // Clean temporary patch snapshots & downloaded page bytes
             patchDir.deleteRecursively()
             cacheDir.listFiles { f ->
@@ -201,10 +207,10 @@ object MangaPdfPatchBuilder {
             }?.forEach { it.delete() }
             pruneOldCachedPdfs(cacheDir, keepFile = finalPdf)
 
-            val resultFile = when {
-                finalPdf.exists() && finalPdf.length() > 0L -> finalPdf
-                activeSnapshot != null && activeSnapshot!!.exists() -> activeSnapshot!!
-                else -> return@withContext Result.failure(
+            val resultFile = if (finalPdf.exists() && finalPdf.length() > 0L) {
+                finalPdf
+            } else {
+                return@withContext Result.failure(
                     IllegalStateException("Could not download any pages to build the PDF."),
                 )
             }

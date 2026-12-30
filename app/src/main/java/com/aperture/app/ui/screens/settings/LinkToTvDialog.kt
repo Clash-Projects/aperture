@@ -260,7 +260,7 @@ fun LinkToTvDialog(
                                 Text(
                                     text = "Saved ${downloadedLog.fileName} (${downloadedLog.sizeBytes / 1024} KB) → ${downloadedLog.savedLocation}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF8CF0B2),
+                                    color = if (ApertureColors.IsLight) Color(0xFF0E7A3A) else Color(0xFF8CF0B2),
                                 )
                             }
                             Row(
@@ -536,13 +536,13 @@ fun LinkToTvDialog(
                                 Icon(
                                     imageVector = Icons.Rounded.ErrorOutline,
                                     contentDescription = null,
-                                    tint = Color(0xFFFF8E8E),
+                                    tint = ApertureColors.ErrorRed,
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Text(
                                     text = errMsg,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFFFFC1C1),
+                                    color = if (ApertureColors.IsLight) ApertureColors.ErrorRed else Color(0xFFFFC1C1),
                                 )
                             }
                         }

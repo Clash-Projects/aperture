@@ -231,6 +231,8 @@ fun PlayerScreen(
     var bufferedPercent by remember { mutableIntStateOf(0) }
     var showRemainingTime by remember { mutableStateOf(false) }
     val isLivePlayback = currentStream?.isLive == true || isCurrentTimelineLive
+    val latestIsLivePlayback by rememberUpdatedState(isLivePlayback)
+    val latestAutoPlayNextEpisode by rememberUpdatedState(prefs.autoPlayNextEpisode)
 
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubPosMs by remember { mutableLongStateOf(0L) }
@@ -652,7 +654,7 @@ fun PlayerScreen(
             if (event == Lifecycle.Event.ON_PAUSE) {
                 resetWindowBrightness(activity)
                 if (!currentlyInPip) {
-                    viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration, isLive = isLivePlayback)
+                    viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration, isLive = latestIsLivePlayback)
                     exoPlayer.pause()
                 }
             }
@@ -894,7 +896,7 @@ fun PlayerScreen(
                         sleepTimerOption = SleepTimerOption.OFF
                         sleepRemainingSeconds = 0
                         exoPlayer.pause()
-                    } else if (!liveNow && prefs.autoPlayNextEpisode && !nextEpisodeDismissed) {
+                    } else if (!liveNow && latestAutoPlayNextEpisode && !nextEpisodeDismissed) {
                         latestNextEpisode?.let { (season, episode) -> triggerEpisodeSwitch(episode, season) }
                     }
                 }
@@ -1116,7 +1118,7 @@ fun PlayerScreen(
         }
         exoPlayer.addListener(listener)
         onDispose {
-            viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration, isLive = isLivePlayback)
+            viewModel.saveProgress(activePayload, exoPlayer.currentPosition, exoPlayer.duration, isLive = latestIsLivePlayback)
             exoPlayer.removeListener(listener)
             mediaSession.release()
             exoPlayer.release()

@@ -100,7 +100,7 @@ internal fun IntegrationFullScreenOverlay(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(if (isTv) Color(0xFF0C0E14) else ApertureColors.PureBlack)
+                .background(Color(0xFF0C0E14))
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {

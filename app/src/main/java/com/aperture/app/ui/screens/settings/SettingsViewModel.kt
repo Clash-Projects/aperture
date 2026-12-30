@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 @HiltViewModel
@@ -145,6 +146,7 @@ class SettingsViewModel @Inject constructor(
 
     private var linkToTvJob: kotlinx.coroutines.Job? = null
     private var linkToTvPollJob: kotlinx.coroutines.Job? = null
+    private var logDownloadJob: kotlinx.coroutines.Job? = null
 
     private val _addonTestResults = MutableStateFlow<Map<String, AddonTestResult>>(emptyMap())
     val addonTestResults: StateFlow<Map<String, AddonTestResult>> = _addonTestResults.asStateFlow()
@@ -336,13 +338,22 @@ class SettingsViewModel @Inject constructor(
     private fun startTvStatusPolling(session: com.aperture.app.data.addon.TvPairedSession) {
         linkToTvPollJob?.cancel()
         linkToTvPollJob = viewModelScope.launch {
+            var consecutiveFailures = 0
             while (true) {
                 kotlinx.coroutines.delay(1500)
-                val status = tvAddonTransferClient.fetchStatus(session).getOrNull() ?: continue
+                val currentSession = _linkToTvState.value.pairedSession
+                if (currentSession == null || currentSession.token != session.token) break
+                val status = tvAddonTransferClient.fetchStatus(session).getOrNull()
+                if (status == null) {
+                    consecutiveFailures++
+                    if (consecutiveFailures >= 8) break
+                    continue
+                }
+                consecutiveFailures = 0
                 val cur = _linkToTvState.value
-                if (cur.pairedSession == null) break
+                if (cur.pairedSession?.token != session.token) break
                 if (status.logTransferSeq > cur.lastHandledLogSeq && !cur.isDownloadingLogs) {
-                    _linkToTvState.value = cur.copy(lastHandledLogSeq = status.logTransferSeq)
+                    _linkToTvState.update { it.copy(lastHandledLogSeq = status.logTransferSeq) }
                     downloadLogsFromPairedTv()
                 }
             }
@@ -381,30 +392,43 @@ class SettingsViewModel @Inject constructor(
     fun downloadLogsFromPairedTv() {
         val session = _linkToTvState.value.pairedSession ?: return
         if (_linkToTvState.value.isDownloadingLogs) return
-        viewModelScope.launch {
-            _linkToTvState.value = _linkToTvState.value.copy(
-                isDownloadingLogs = true,
-                errorMessage = null,
-                downloadedLog = null,
-            )
+        logDownloadJob?.cancel()
+        logDownloadJob = viewModelScope.launch {
+            _linkToTvState.update {
+                it.copy(
+                    isDownloadingLogs = true,
+                    errorMessage = null,
+                    downloadedLog = null,
+                )
+            }
             val result = tvAddonTransferClient.downloadLogsFromTv(
                 session = session,
                 onProgress = { progress ->
-                    _linkToTvState.value = _linkToTvState.value.copy(progress = progress)
+                    _linkToTvState.update { cur ->
+                        if (cur.pairedSession?.token == session.token) cur.copy(progress = progress) else cur
+                    }
                 },
             )
             result.onSuccess { downloaded ->
-                _linkToTvState.value = _linkToTvState.value.copy(
-                    isDownloadingLogs = false,
-                    progress = null,
-                    downloadedLog = downloaded,
-                )
+                _linkToTvState.update { cur ->
+                    if (cur.pairedSession?.token == session.token) {
+                        cur.copy(
+                            isDownloadingLogs = false,
+                            progress = null,
+                            downloadedLog = downloaded,
+                        )
+                    } else cur
+                }
             }.onFailure { err ->
-                _linkToTvState.value = _linkToTvState.value.copy(
-                    isDownloadingLogs = false,
-                    progress = null,
-                    errorMessage = err.message ?: "Could not download TV logs.",
-                )
+                _linkToTvState.update { cur ->
+                    if (cur.pairedSession?.token == session.token) {
+                        cur.copy(
+                            isDownloadingLogs = false,
+                            progress = null,
+                            errorMessage = err.message ?: "Could not download TV logs.",
+                        )
+                    } else cur
+                }
             }
         }
     }
@@ -466,6 +490,8 @@ class SettingsViewModel @Inject constructor(
         linkToTvJob = null
         linkToTvPollJob?.cancel()
         linkToTvPollJob = null
+        logDownloadJob?.cancel()
+        logDownloadJob = null
         _linkToTvState.value = LinkToTvUiState()
     }
 
