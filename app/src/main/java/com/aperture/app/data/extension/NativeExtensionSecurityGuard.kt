@@ -632,7 +632,17 @@ class ExtensionNetworkClient(
                     .build()
                 dohClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@use emptyList()
-                    val body = resp.body?.string().orEmpty()
+                    val bodyStream = resp.body?.byteStream() ?: return@use emptyList()
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(4096)
+                    var total = 0
+                    while (total < 64 * 1024) {
+                        val read = bodyStream.read(buf, 0, minOf(buf.size, 64 * 1024 - total))
+                        if (read <= 0) break
+                        out.write(buf, 0, read)
+                        total += read
+                    }
+                    val body = out.toString(Charsets.UTF_8.name())
                     ipv4Regex.findAll(body)
                         .map { it.groupValues[1] }
                         .distinct()
@@ -713,10 +723,13 @@ class ExtensionNetworkClient(
             chain.proceed(req)
         } catch (err: java.io.IOException) {
             val hostKey = req.url.host.lowercase(Locale.ROOT)
-            val isDnsOrTimeout = err is java.net.SocketTimeoutException ||
-                err is java.net.ConnectException ||
-                err is java.net.UnknownHostException
-            if (isDnsOrTimeout && !dohOverrides.containsKey(hostKey)) {
+            val now = System.currentTimeMillis()
+            val hasFreshOverride = dohOverrides[hostKey]?.let { it.expiresAtMs > now } == true
+            val isIdempotent = (req.method.equals("GET", ignoreCase = true) || req.method.equals("HEAD", ignoreCase = true)) &&
+                (req.body == null || !req.body!!.isOneShot())
+            val isConnectFailure = err is java.net.ConnectException ||
+                (err is java.net.SocketTimeoutException && err.message?.contains("connect", ignoreCase = true) == true)
+            if (isConnectFailure && isIdempotent && !hasFreshOverride) {
                 val dohAddrs = resolveViaDoh(req.url.host)
                 val systemAddrs = runCatching { okhttp3.Dns.SYSTEM.lookup(req.url.host).toSet() }.getOrDefault(emptySet())
                 if (dohAddrs.isNotEmpty() && dohAddrs.any { it !in systemAddrs }) {

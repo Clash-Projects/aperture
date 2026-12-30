@@ -479,6 +479,21 @@ fun PlayerScreen(
     val mediaExtractorsFactory = remember {
         DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
     }
+    val loadErrorPolicy = remember {
+        object : DefaultLoadErrorHandlingPolicy(1) {
+            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+                val cause = generateSequence<Throwable>(loadErrorInfo.exception) { it.cause }
+                    .firstOrNull {
+                        it is java.net.SocketTimeoutException ||
+                            it is java.net.ConnectException ||
+                            it is java.net.UnknownHostException
+                    }
+                if (cause != null) return C.TIME_UNSET
+                val delay = super.getRetryDelayMsFor(loadErrorInfo)
+                return if (delay == C.TIME_UNSET) C.TIME_UNSET else minOf(delay, 500L)
+            }
+        }
+    }
     var activeDrmSessionManager by remember { mutableStateOf<DefaultDrmSessionManager?>(null) }
     var streamPreparedAtMs by remember { mutableLongStateOf(0L) }
     val scopedCookieStore = remember(currentStream?.id) { ScopedPlaybackCookieStore() }
@@ -511,19 +526,6 @@ fun PlayerScreen(
             .setBackBuffer(20_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
-        val loadErrorPolicy = object : DefaultLoadErrorHandlingPolicy(1) {
-            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-                val cause = generateSequence<Throwable>(loadErrorInfo.exception) { it.cause }
-                    .firstOrNull {
-                        it is java.net.SocketTimeoutException ||
-                            it is java.net.ConnectException ||
-                            it is java.net.UnknownHostException
-                    }
-                if (cause != null) return C.TIME_UNSET
-                val delay = super.getRetryDelayMsFor(loadErrorInfo)
-                return if (delay == C.TIME_UNSET) C.TIME_UNSET else minOf(delay, 500L)
-            }
-        }
         ExoPlayer.Builder(context, renderersFactory)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(
@@ -838,6 +840,7 @@ fun PlayerScreen(
         activeDrmSessionManager = null
         val clearKeys = stream.resolvedClearKeys
         val mediaSourceFactory = DefaultMediaSourceFactory(streamMediaDataSourceFactory, mediaExtractorsFactory)
+            .setLoadErrorHandlingPolicy(loadErrorPolicy)
         if (clearKeys.isNotEmpty()) {
             val drmManager = ClearKeyDrmHelper.buildClearKeyDrmSessionManager(clearKeys)
             if (drmManager != null) {
@@ -865,7 +868,8 @@ fun PlayerScreen(
     LaunchedEffect(useExoFallbackSubtitle, selectedEmbeddedSubTrack) {
         val paramsBuilder = exoPlayer.trackSelectionParameters.buildUpon()
         if (selectedEmbeddedSubTrack != null) {
-            val (gIdx, tIdx) = selectedEmbeddedSubTrack!!
+            val selectedSub = selectedEmbeddedSubTrack ?: return@LaunchedEffect
+            val (gIdx, tIdx) = selectedSub
             val group = exoPlayer.currentTracks.groups.getOrNull(gIdx)?.mediaTrackGroup
             paramsBuilder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             if (group != null) {

@@ -456,6 +456,8 @@ internal class LoadedCloudStreamPlugin(
                     throw report.primaryError
                 }
                 report.sections
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
             }
         }
 

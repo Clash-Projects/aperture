@@ -183,7 +183,7 @@ internal object RawIsoHttpSender {
 
             if (sock is SSLSocket) {
                 val strippedHost = targetHost.removePrefix("[").removeSuffix("]")
-                val isIpLiteral = strippedHost.contains(':') || strippedHost.all { it.isDigit() || it == '.' }
+                val isIpLiteral = strippedHost.contains(':') || (strippedHost.isNotEmpty() && strippedHost.all { it.isDigit() || it == '.' })
                 val sslParams = sock.sslParameters
                 if (!isIpLiteral) {
                     sslParams.serverNames = listOf(SNIHostName(targetHost))

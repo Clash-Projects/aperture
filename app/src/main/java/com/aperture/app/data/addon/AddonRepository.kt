@@ -1547,6 +1547,8 @@ class AddonRepository @Inject constructor(
                 }
                 out.toByteArray()
             } ?: return@withContext Result.failure(IllegalArgumentException("Unable to open selected file."))
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             return@withContext Result.failure(IllegalStateException("Could not read selected file."))
         }

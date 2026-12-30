@@ -38,12 +38,17 @@ import com.aperture.app.ui.screens.details.EpisodePlaybackHint
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -554,10 +559,12 @@ class PlayerViewModel @Inject constructor(
                     }
                     SubtitleParser.parse(body)
                 }.onFailure { err ->
+                    if (err is CancellationException) throw err
                     appLogger.w("PlayerViewModel", "Client subtitle parse failed for ${track.url}: ${err.message}")
                 }.getOrNull()
             }
 
+            currentCoroutineContext().ensureActive()
             if (parsed != null && parsed.isNotEmpty()) {
                 if (subtitleCueCache.size >= 8) {
                     val firstKey = subtitleCueCache.keys.firstOrNull()
@@ -582,7 +589,7 @@ class PlayerViewModel @Inject constructor(
     ) {
         val streamIsLive = isLive || payload.streams.getOrNull(payload.initialStreamIndex)?.isLive == true
         if (streamIsLive || durationMs <= 0L || positionMs < 0L) return
-        viewModelScope.launch {
+        progressSaveScope.launch {
             val effectiveAddonId = payload.addonId.ifBlank {
                 addonRepository.activeCatalogAddonId.first()
             }
@@ -899,5 +906,9 @@ class PlayerViewModel @Inject constructor(
 
     fun logPlaybackError(message: String, throwable: Throwable? = null) {
         appLogger.e("PlayerScreen", ClearKeyDrmHelper.redactSensitiveInfo(message), throwable)
+    }
+
+    companion object {
+        private val progressSaveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }

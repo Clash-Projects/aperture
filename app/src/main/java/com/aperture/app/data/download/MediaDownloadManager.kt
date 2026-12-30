@@ -375,19 +375,31 @@ class MediaDownloadManager @Inject constructor(
         }
 
         val call = downloadHttpClient.newCall(requestBuilder.build())
+        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) call.cancel()
+        }
         val response = try {
             call.execute()
         } catch (err: Exception) {
+            cancelHandle?.dispose()
             currentCoroutineContext().ensureActive()
             throw err
         }
 
         var shouldRetryFromZero = false
+        val contentRangeTotal = response.header("Content-Range")
+            ?.substringAfter('/', "")
+            ?.trim()
+            ?.toLongOrNull()
         val alreadyCompleteFrom416 = response.code == 416 &&
             startBytes > 0L &&
-            (totalBytes <= 0L || startBytes >= totalBytes)
+            (
+                (contentRangeTotal != null && contentRangeTotal > 0L && startBytes == contentRangeTotal) ||
+                    (totalBytes > 0L && startBytes == totalBytes)
+                )
 
-        response.use { res ->
+        try {
+            response.use { res ->
             if (alreadyCompleteFrom416) {
                 return@use
             }
@@ -485,6 +497,9 @@ class MediaDownloadManager @Inject constructor(
                     }
                 }
             }
+        } finally {
+            cancelHandle?.dispose()
+        }
         if (shouldRetryFromZero) {
             executeResumableDownload(entity.copy(bytesDownloaded = 0L), allow416Reset = false)
             return

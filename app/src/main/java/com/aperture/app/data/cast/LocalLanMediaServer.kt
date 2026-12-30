@@ -117,7 +117,12 @@ class LocalLanMediaServer(
             } catch (_: Throwable) {
                 break
             }
-            executor.execute { handleClient(client, token, mimeType) }
+            try {
+                executor.execute { handleClient(client, token, mimeType) }
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                runCatching { client.close() }
+                break
+            }
         }
     }
 
@@ -250,15 +255,15 @@ class LocalLanMediaServer(
             writeSimpleResponse(output, 404, "Not Found", "text/plain", "Local file unavailable".toByteArray())
             return
         }
-        val head = buildString {
-            append("HTTP/1.1 200 OK\r\n")
-            append("Content-Type: $mimeType\r\n")
-            append("Access-Control-Allow-Origin: *\r\n")
-            append("Connection: close\r\n\r\n")
-        }
-        output.write(head.toByteArray(Charsets.US_ASCII))
-        if (method != "HEAD") {
-            inputStream.use { ins ->
+        inputStream.use { ins ->
+            val head = buildString {
+                append("HTTP/1.1 200 OK\r\n")
+                append("Content-Type: $mimeType\r\n")
+                append("Access-Control-Allow-Origin: *\r\n")
+                append("Connection: close\r\n\r\n")
+            }
+            output.write(head.toByteArray(Charsets.US_ASCII))
+            if (method != "HEAD") {
                 val buf = ByteArray(STREAM_BUFFER_BYTES)
                 while (running.get()) {
                     val read = ins.read(buf)

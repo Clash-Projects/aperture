@@ -203,7 +203,7 @@ object MangaPdfPatchBuilder {
             // Clean temporary patch snapshots & downloaded page bytes
             patchDir.deleteRecursively()
             cacheDir.listFiles { f ->
-                f.isFile && f.name.startsWith("chapter_${key}_snap_")
+                f.isFile && (f.name.startsWith("chapter_${key}_snap_") || f.name == "chapter_${key}_final.tmp")
             }?.forEach { it.delete() }
             pruneOldCachedPdfs(cacheDir, keepFile = finalPdf)
 
@@ -217,9 +217,15 @@ object MangaPdfPatchBuilder {
             Result.success(resultFile)
         } catch (ce: CancellationException) {
             patchDir.deleteRecursively()
+            cacheDir.listFiles { f ->
+                f.isFile && (f.name.startsWith("chapter_${key}_snap_") || f.name == "chapter_${key}_final.tmp")
+            }?.forEach { it.delete() }
             throw ce
         } catch (err: Throwable) {
             patchDir.deleteRecursively()
+            cacheDir.listFiles { f ->
+                f.isFile && (f.name.startsWith("chapter_${key}_snap_") || f.name == "chapter_${key}_final.tmp")
+            }?.forEach { it.delete() }
             Result.failure(err)
         }
     }
@@ -247,6 +253,7 @@ object MangaPdfPatchBuilder {
 
     private fun writePdfFromImageFiles(imageFiles: List<File>, outputFile: File): Result<File> = runCatching {
         val pdf = PdfDocument()
+        var pagesWritten = 0
         try {
             imageFiles.forEachIndexed { idx, imgFile ->
                 val bmp = decodeScaledBitmap(imgFile, MAX_PDF_PAGE_WIDTH) ?: return@forEachIndexed
@@ -256,9 +263,13 @@ object MangaPdfPatchBuilder {
                     page.canvas.drawColor(Color.WHITE)
                     page.canvas.drawBitmap(bmp, null, Rect(0, 0, bmp.width, bmp.height), null)
                     pdf.finishPage(page)
+                    pagesWritten++
                 } finally {
                     bmp.recycle()
                 }
+            }
+            if (pagesWritten == 0) {
+                throw IllegalStateException("No readable manga pages were decoded for PDF.")
             }
             FileOutputStream(outputFile).use { out -> pdf.writeTo(out) }
         } finally {

@@ -180,8 +180,10 @@ internal fun TvSearchContent(
     val shouldLoadMore by remember(posterRows.size, state.query) {
         derivedStateOf {
             if (state.query.isBlank()) return@derivedStateOf false
+            val total = rightListState.layoutInfo.totalItemsCount
+            if (total == 0) return@derivedStateOf false
             val lastVisible = rightListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            lastVisible >= rightListState.layoutInfo.totalItemsCount - 2
+            lastVisible >= total - 2
         }
     }
     LaunchedEffect(shouldLoadMore) {

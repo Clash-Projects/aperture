@@ -521,7 +521,9 @@ class AniListMetadataClient @Inject constructor(
                     }
                 }
                 null
-            } catch (err: Throwable) {
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (err: Exception) {
                 appLogger.w(TAG, "AniList GraphQL error (attempt ${attempt + 1}): ${err.javaClass.simpleName}")
                 null
             }
