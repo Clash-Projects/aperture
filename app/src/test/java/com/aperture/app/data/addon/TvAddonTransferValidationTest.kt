@@ -171,4 +171,32 @@ class TvAddonTransferValidationTest {
         )
         assertEquals("APERTURE", legacyApertureCustomDomain.displayFormatBadge(AddonEcosystem.APERTURE))
     }
+
+    @Test
+    fun pairingCode_generatesFormatsAndMatchesInConstantTime() {
+        val code = TvTransferSecurity.generatePairingCode()
+        assertEquals(6, code.length)
+        assertTrue(code.all { it.isDigit() })
+        val formatted = TvTransferSecurity.formatPairingCode(code)
+        assertEquals(7, formatted.length)
+        assertEquals(' ', formatted[3])
+        assertTrue(TvTransferSecurity.codesMatch(code, formatted))
+        assertTrue(TvTransferSecurity.codesMatch(code, " ${code.substring(0, 3)}-${code.substring(3)} "))
+        val wrong = code.dropLast(1) + if (code.last() == '0') '1' else '0'
+        assertFalse(TvTransferSecurity.codesMatch(code, wrong))
+        assertFalse(TvTransferSecurity.codesMatch(code, "12345"))
+        assertFalse(TvTransferSecurity.codesMatch("", "123456"))
+    }
+
+    @Test
+    fun parseManualTvAddress_acceptsOnlyPrivateLanIpv4() {
+        assertEquals("192.168.1.45" to 47831, TvTransferSecurity.parseManualTvAddress("192.168.1.45"))
+        assertEquals("192.168.1.45" to 47832, TvTransferSecurity.parseManualTvAddress("http://192.168.1.45:47832/"))
+        assertEquals("10.0.0.12" to 47831, TvTransferSecurity.parseManualTvAddress("10.0.0.12:47831"))
+        assertNull(TvTransferSecurity.parseManualTvAddress("127.0.0.1:47831"))
+        assertNull(TvTransferSecurity.parseManualTvAddress("93.184.216.34:47831"))
+        assertNull(TvTransferSecurity.parseManualTvAddress("example.com:47831"))
+        assertNull(TvTransferSecurity.parseManualTvAddress("192.168.1.45:80"))
+        assertNull(TvTransferSecurity.parseManualTvAddress("user:pass@192.168.1.45:47831"))
+    }
 }

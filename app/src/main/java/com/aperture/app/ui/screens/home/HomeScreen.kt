@@ -989,6 +989,8 @@ fun HomeScreen(
             state = tvTransferState,
             onStartOrRestart = viewModel::startQrTransferServer,
             onStop = viewModel::stopQrTransferServer,
+            onApproveNative = viewModel::approvePendingNativeTransfers,
+            onSkipNative = viewModel::skipPendingNativeTransfers,
             onDismiss = {
                 showQrTransferDialog = false
                 viewModel.stopQrTransferServer()

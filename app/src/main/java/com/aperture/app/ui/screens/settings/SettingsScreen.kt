@@ -53,12 +53,14 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
@@ -164,6 +166,7 @@ fun SettingsScreen(
     val updatingAddonIds by viewModel.updatingAddonIds.collectAsStateWithLifecycle()
     val isBulkUpdatingAddons by viewModel.isBulkUpdatingAddons.collectAsStateWithLifecycle()
     val tvTransferState by viewModel.tvTransferState.collectAsStateWithLifecycle()
+    val linkToTvState by viewModel.linkToTvState.collectAsStateWithLifecycle()
     val hiddenCategories by viewModel.hiddenCategories.collectAsStateWithLifecycle()
     val accountSession by viewModel.accountSession.collectAsStateWithLifecycle()
     val traktSession by viewModel.traktSession.collectAsStateWithLifecycle()
@@ -203,6 +206,8 @@ fun SettingsScreen(
     var showClearSearchesDialog by remember { mutableStateOf(false) }
     var showHiddenCategoriesDialog by remember { mutableStateOf(false) }
     var showMoreSettingsMenu by remember { mutableStateOf(false) }
+    var showTvLinkDialog by remember { mutableStateOf(false) }
+    var showLinkToTvSenderDialog by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
@@ -280,6 +285,9 @@ fun SettingsScreen(
             showClearSearchesDialog = false
             showHiddenCategoriesDialog = false
             showMoreSettingsMenu = false
+            showTvLinkDialog = false
+            showLinkToTvSenderDialog = false
+            viewModel.resetLinkToTvState()
             pendingBackup = null
             statusBanner = null
             dragOffsetPx = 0f
@@ -474,6 +482,25 @@ fun SettingsScreen(
                                 null
                             },
                             onClick = { activeMenu = SettingsSubMenu.ADDONS },
+                        ),
+                        HubBoxSpec(
+                            title = "Link to TV",
+                            summary = if (isTv) {
+                                "Show QR code & 6-digit code to receive all addons from phone"
+                            } else {
+                                "Enter your TV's code to send all addons (including .cs3)"
+                            },
+                            icon = if (isTv) Icons.Rounded.QrCode2 else Icons.Rounded.CastConnected,
+                            testTag = "settings_box_link_to_tv",
+                            trailingValue = if (isTv) "QR & Code" else "Enter Code",
+                            onClick = {
+                                if (isTv) {
+                                    showTvLinkDialog = true
+                                } else {
+                                    viewModel.resetLinkToTvState()
+                                    showLinkToTvSenderDialog = true
+                                }
+                            },
                         ),
                     ),
                 ),
@@ -687,6 +714,12 @@ fun SettingsScreen(
                         tvTransferState = tvTransferState,
                         onStartQrTransfer = viewModel::startQrTransferServer,
                         onStopQrTransfer = viewModel::stopQrTransferServer,
+                        onApproveNativeTransfers = viewModel::approvePendingNativeTransfers,
+                        onSkipNativeTransfers = viewModel::skipPendingNativeTransfers,
+                        onOpenLinkToTv = {
+                            viewModel.resetLinkToTvState()
+                            showLinkToTvSenderDialog = true
+                        },
                     )
                 }
 
@@ -1141,6 +1174,36 @@ fun SettingsScreen(
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 104.dp),
+        )
+    }
+
+    if (showTvLinkDialog) {
+        TvQrTransferDialog(
+            state = tvTransferState,
+            onStartOrRestart = viewModel::startQrTransferServer,
+            onStop = viewModel::stopQrTransferServer,
+            onApproveNative = viewModel::approvePendingNativeTransfers,
+            onSkipNative = viewModel::skipPendingNativeTransfers,
+            onDismiss = {
+                showTvLinkDialog = false
+                viewModel.stopQrTransferServer()
+            },
+        )
+    }
+
+    if (showLinkToTvSenderDialog) {
+        val nativeCount = remember(installedAddons) { viewModel.countNativeAddons() }
+        LinkToTvDialog(
+            addonCount = installedAddons.size,
+            repoCount = addonRepositories.size,
+            nativeAddonCount = nativeCount,
+            uiState = linkToTvState,
+            onSendAddons = viewModel::sendAllAddonsToTv,
+            onReset = viewModel::resetLinkToTvState,
+            onDismiss = {
+                showLinkToTvSenderDialog = false
+                viewModel.resetLinkToTvState()
+            },
         )
     }
 

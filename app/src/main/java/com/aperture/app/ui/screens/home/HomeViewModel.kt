@@ -69,6 +69,14 @@ class HomeViewModel @Inject constructor(
         tvAddonTransferServer.stop()
     }
 
+    fun approvePendingNativeTransfers() {
+        tvAddonTransferServer.approvePendingNativeTransfers()
+    }
+
+    fun skipPendingNativeTransfers() {
+        tvAddonTransferServer.skipPendingNativeTransfers()
+    }
+
     val hiddenCategories: StateFlow<List<String>> = hiddenCategoriesRepository.hiddenCategories
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 

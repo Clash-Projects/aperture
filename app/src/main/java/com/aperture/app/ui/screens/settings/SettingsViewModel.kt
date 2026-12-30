@@ -10,6 +10,7 @@ import com.aperture.app.data.addon.AddonTestMode
 import com.aperture.app.data.addon.AddonTestResult
 import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.SavedAddonRepository
+import com.aperture.app.data.addon.TvAddonTransferClient
 import com.aperture.app.data.addon.TvAddonTransferServer
 import com.aperture.app.data.addon.TvTransferState
 import com.aperture.app.data.cloud.AccountRepository
@@ -77,6 +78,7 @@ class SettingsViewModel @Inject constructor(
     private val simklAuthRepository: SimklAuthRepository,
     private val trackerFullSyncManager: TrackerFullSyncManager,
     private val tvAddonTransferServer: TvAddonTransferServer,
+    private val tvAddonTransferClient: TvAddonTransferClient,
 ) : ViewModel() {
 
     val accountSession: StateFlow<AccountSessionState> = accountRepository.sessionState
@@ -129,6 +131,11 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val tvTransferState: StateFlow<TvTransferState> = tvAddonTransferServer.state
+
+    private val _linkToTvState = MutableStateFlow(LinkToTvUiState())
+    val linkToTvState: StateFlow<LinkToTvUiState> = _linkToTvState.asStateFlow()
+
+    private var linkToTvJob: kotlinx.coroutines.Job? = null
 
     private val _addonTestResults = MutableStateFlow<Map<String, AddonTestResult>>(emptyMap())
     val addonTestResults: StateFlow<Map<String, AddonTestResult>> = _addonTestResults.asStateFlow()
@@ -271,6 +278,65 @@ class SettingsViewModel @Inject constructor(
     fun stopQrTransferServer() {
         tvAddonTransferServer.stop()
     }
+
+    fun approvePendingNativeTransfers() {
+        tvAddonTransferServer.approvePendingNativeTransfers()
+    }
+
+    fun skipPendingNativeTransfers() {
+        tvAddonTransferServer.skipPendingNativeTransfers()
+    }
+
+    fun sendAllAddonsToTv(code: String, manualAddress: String = "") {
+        linkToTvJob?.cancel()
+        linkToTvJob = viewModelScope.launch {
+            _linkToTvState.value = LinkToTvUiState(isSending = true)
+            val pairResult = tvAddonTransferClient.findAndVerifyTv(
+                rawCode = code,
+                manualAddress = manualAddress,
+                onProgress = { progress ->
+                    _linkToTvState.value = _linkToTvState.value.copy(isSending = true, progress = progress, errorMessage = null)
+                },
+            )
+            val session = pairResult.getOrElse { err ->
+                _linkToTvState.value = LinkToTvUiState(
+                    isSending = false,
+                    errorMessage = err.message ?: "Could not connect to TV.",
+                )
+                return@launch
+            }
+
+            val sendResult = tvAddonTransferClient.sendAllAddonsToTv(
+                session = session,
+                onProgress = { progress ->
+                    _linkToTvState.value = _linkToTvState.value.copy(isSending = true, progress = progress, errorMessage = null)
+                },
+            )
+            sendResult.onSuccess { summary ->
+                _linkToTvState.value = LinkToTvUiState(
+                    isSending = false,
+                    summary = summary,
+                )
+            }.onFailure { err ->
+                _linkToTvState.value = LinkToTvUiState(
+                    isSending = false,
+                    errorMessage = err.message ?: "Transfer failed.",
+                )
+            }
+        }
+    }
+
+    fun resetLinkToTvState() {
+        linkToTvJob?.cancel()
+        linkToTvJob = null
+        _linkToTvState.value = LinkToTvUiState()
+    }
+
+    fun countNativeAddons(): Int =
+        installedAddons.value.count { addon ->
+            nativeExtensionManager.getInstalledForAddon(addon.manifest.id).isNotEmpty() ||
+                addon.manifest.providers.any { it.format.equals("cs3", ignoreCase = true) }
+        }
 
     fun setPlayerTarget(target: String, label: String) = viewModelScope.launch {
         preferencesRepository.updatePlayerTarget(target, label)

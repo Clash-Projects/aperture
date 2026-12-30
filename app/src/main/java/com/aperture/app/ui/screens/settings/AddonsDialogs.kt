@@ -93,6 +93,7 @@ import com.aperture.app.data.extension.NativeExtensionConsentRequiredException
 import com.aperture.app.data.extension.NativeExtensionTrustLevel
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.apertureFocusRing
+import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
 import java.util.Locale
 
@@ -1259,7 +1260,9 @@ internal fun DirectAddAddonDialog(
                 )
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .apertureFocusRing(CircleShape),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
@@ -1305,6 +1308,7 @@ internal fun DirectAddAddonDialog(
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
+                                    .apertureFocusRing(RoundedCornerShape(10.dp))
                                     .clickable {
                                         mode = option
                                         feedback = null
@@ -1480,6 +1484,7 @@ internal fun DirectAddAddonDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(RoundedCornerShape(50))
                         .testTag("add_addon_confirm_button"),
                 ) {
                     if (isInstalling) {
@@ -1536,7 +1541,9 @@ internal fun NativeExtensionConsentDialog(
                 )
                 IconButton(
                     onClick = onCancel,
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .apertureFocusRing(CircleShape),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
@@ -1670,7 +1677,9 @@ internal fun NativeExtensionConsentDialog(
                     contentColor = ApertureColors.OnAccent,
                 ),
                 shape = RoundedCornerShape(50),
-                modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 44.dp)
+                    .apertureFocusRing(RoundedCornerShape(50)),
             ) {
                 if (isInstalling) {
                     ApertureLoadingIndicator(size = 16.dp, strokeWidth = 2.dp, color = ApertureColors.OnAccent)
@@ -1685,7 +1694,11 @@ internal fun NativeExtensionConsentDialog(
             }
         },
         dismissButton = {
-            TextButton(enabled = !isInstalling, onClick = onCancel) {
+            TextButton(
+                enabled = !isInstalling,
+                onClick = onCancel,
+                modifier = Modifier.apertureFocusRing(RoundedCornerShape(50)),
+            ) {
                 Text("Cancel", color = ApertureColors.TextSecondary)
             }
         },

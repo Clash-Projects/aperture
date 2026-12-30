@@ -315,6 +315,9 @@ fun AddonsSection(
     tvTransferState: TvTransferState = TvTransferState(),
     onStartQrTransfer: () -> Unit = {},
     onStopQrTransfer: () -> Unit = {},
+    onApproveNativeTransfers: () -> Unit = {},
+    onSkipNativeTransfers: () -> Unit = {},
+    onOpenLinkToTv: (() -> Unit)? = null,
 ) {
     val isTv = LocalIsTv.current
     var workspace by remember { mutableStateOf(AddonWorkspace.EXTENSIONS) }
@@ -349,7 +352,13 @@ fun AddonsSection(
             },
             onSwitchWorkspace = { workspace = it },
             onOpenAddAddon = { showAddAddonDialog = true },
-            onOpenQrTransfer = { showQrTransferDialog = true },
+            onOpenQrTransfer = {
+                if (!isTv && onOpenLinkToTv != null) {
+                    onOpenLinkToTv()
+                } else {
+                    showQrTransferDialog = true
+                }
+            },
         )
 
         // Category bar: Movie | Anime | Manga | Novel
@@ -485,6 +494,8 @@ fun AddonsSection(
             state = tvTransferState,
             onStartOrRestart = onStartQrTransfer,
             onStop = onStopQrTransfer,
+            onApproveNative = onApproveNativeTransfers,
+            onSkipNative = onSkipNativeTransfers,
             onDismiss = {
                 showQrTransferDialog = false
                 onStopQrTransfer()
@@ -635,7 +646,9 @@ private fun ExtensionsWorkspaceTopBar(
                 borderColor = ApertureColors.GlassBorder,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    modifier = Modifier
+                        .then(if (LocalIsTv.current) Modifier.focusGroup() else Modifier)
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(
