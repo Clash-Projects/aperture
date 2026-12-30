@@ -54,11 +54,14 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
@@ -163,7 +166,6 @@ internal fun <T> TvSettingsSplitPane(
     }
     val showTopFade by remember { derivedStateOf { railListState.canScrollBackward } }
     val showBottomFade by remember { derivedStateOf { railListState.canScrollForward } }
-    val backdropFadeColor = ApertureColors.PureBlack
 
     BackHandler(enabled = openedMenu != null) {
         val returnId = entries.firstOrNull { it.subMenu == openedMenu }?.id ?: focusedEntryId
@@ -202,12 +204,6 @@ internal fun <T> TvSettingsSplitPane(
             ) {
                 if (hasCornerNav) {
                     TvCornerNavMenuButton()
-                    Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White.copy(alpha = 0.52f),
-                        maxLines = 1,
-                    )
                 } else {
                     Text(
                         text = "Settings",
@@ -247,7 +243,28 @@ internal fun <T> TvSettingsSplitPane(
                 ) {
                     LazyColumn(
                         state = railListState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                            .drawWithContent {
+                                drawContent()
+                                if (showTopFade || showBottomFade) {
+                                    val h = size.height.coerceAtLeast(1f)
+                                    val topFrac = if (showTopFade) (28.dp.toPx() / h).coerceIn(0f, 0.25f) else 0f
+                                    val bottomFrac = if (showBottomFade) (1f - (38.dp.toPx() / h).coerceIn(0f, 0.25f)) else 1f
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            colorStops = arrayOf(
+                                                0f to if (showTopFade) Color.Transparent else Color.Black,
+                                                topFrac to Color.Black,
+                                                bottomFrac to Color.Black,
+                                                1f to if (showBottomFade) Color.Transparent else Color.Black,
+                                            ),
+                                        ),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                }
+                            },
                         contentPadding = PaddingValues(start = 6.dp, top = 8.dp, end = 24.dp, bottom = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
@@ -296,34 +313,6 @@ internal fun <T> TvSettingsSplitPane(
                                 }
                             }
                         }
-                    }
-
-                    // Soft edge fade masks so scrolled rows melt seamlessly into the backdrop
-                    if (showTopFade) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth()
-                                .height(26.dp)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(backdropFadeColor.copy(alpha = 0.85f), Color.Transparent),
-                                    ),
-                                ),
-                        )
-                    }
-                    if (showBottomFade) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .height(36.dp)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color.Transparent, backdropFadeColor.copy(alpha = 0.90f)),
-                                    ),
-                                ),
-                        )
                     }
                 }
 
