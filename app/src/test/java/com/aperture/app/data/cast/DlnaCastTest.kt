@@ -1,5 +1,11 @@
 package com.aperture.app.data.cast
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import java.net.SocketTimeoutException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -74,5 +80,49 @@ class DlnaCastTest {
         assertEquals(CastByteRange(0, 499), LocalLanMediaServer.parseByteRange("bytes=0-9999", 500))
         assertNull(LocalLanMediaServer.parseByteRange("bytes=600-700", 500))
         assertNull(LocalLanMediaServer.parseByteRange("items=0-5", 500))
+    }
+
+    @Test
+    fun `collectSsdpLocations propagates CancellationException promptly`() = runBlocking {
+        var thrown: Throwable? = null
+        val startMs = System.currentTimeMillis()
+        val job = launch(Dispatchers.Default) {
+            try {
+                DlnaCastManager.collectSsdpLocations(timeoutMs = 5_000) {
+                    Thread.sleep(20)
+                    throw SocketTimeoutException("slice")
+                }
+            } catch (t: Throwable) {
+                thrown = t
+                throw t
+            }
+        }
+        delay(50)
+        job.cancel()
+        job.join()
+        val elapsedMs = System.currentTimeMillis() - startMs
+
+        assertTrue("Expected CancellationException, got $thrown", thrown is CancellationException)
+        assertTrue("Expected prompt exit (< 1000ms), took ${elapsedMs}ms", elapsedMs < 1_000L)
+    }
+
+    @Test
+    fun `collectSsdpLocations ignores SocketTimeoutException slices and collects LAN locations`() = runBlocking {
+        var calls = 0
+        val locations = DlnaCastManager.collectSsdpLocations(timeoutMs = 1_000) { packet ->
+            calls++
+            if (calls == 1) {
+                val payload = "HTTP/1.1 200 OK\r\nLOCATION: http://192.168.1.25:9197/dmr\r\n\r\n"
+                    .toByteArray(Charsets.UTF_8)
+                System.arraycopy(payload, 0, packet.data, 0, payload.size)
+                packet.length = payload.size
+            } else {
+                Thread.sleep(20)
+                throw SocketTimeoutException("slice")
+            }
+        }
+
+        assertEquals(setOf("http://192.168.1.25:9197/dmr"), locations)
+        assertTrue("Expected loop to continue across timeout slices", calls > 2)
     }
 }

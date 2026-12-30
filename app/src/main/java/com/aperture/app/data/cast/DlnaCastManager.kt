@@ -2,7 +2,10 @@ package com.aperture.app.data.cast
 
 import android.content.Context
 import android.net.wifi.WifiManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.net.DatagramPacket
@@ -10,6 +13,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.Locale
 
@@ -71,21 +75,10 @@ object DlnaCastManager {
                     }
                 }
 
-                val deadline = System.currentTimeMillis() + timeoutMs.coerceIn(1000, 6000)
-                val recvBuf = ByteArray(4096)
-                while (System.currentTimeMillis() < deadline) {
-                    val packet = DatagramPacket(recvBuf, recvBuf.size)
-                    try {
-                        socket.receive(packet)
-                        val text = String(packet.data, 0, packet.length, Charsets.UTF_8)
-                        parseSsdpLocation(text)?.let { loc ->
-                            if (isAllowedLanHttpUrl(loc)) locations.add(loc)
-                        }
-                    } catch (_: Throwable) {
-                        // Timeout slice; continue until deadline
-                    }
-                }
+                locations.addAll(collectSsdpLocations(timeoutMs) { packet -> socket.receive(packet) })
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Throwable) {
             return@withContext emptyList()
         } finally {
@@ -93,6 +86,7 @@ object DlnaCastManager {
         }
 
         locations.mapNotNull { loc ->
+            currentCoroutineContext().ensureActive()
             val xml = rawLanHttpRequest(method = "GET", url = loc, headers = emptyMap(), body = null)
                 .getOrNull()?.body
                 ?: return@mapNotNull null
@@ -286,6 +280,31 @@ object DlnaCastManager {
                 ?: 0
             RawHttpResponse(statusCode, bodyText)
         }
+    }
+
+    internal suspend fun collectSsdpLocations(
+        timeoutMs: Int,
+        receivePacket: (DatagramPacket) -> Unit,
+    ): LinkedHashSet<String> {
+        val locations = LinkedHashSet<String>()
+        val deadline = System.currentTimeMillis() + timeoutMs.coerceIn(1000, 6000)
+        val recvBuf = ByteArray(4096)
+        while (System.currentTimeMillis() < deadline) {
+            currentCoroutineContext().ensureActive()
+            val packet = DatagramPacket(recvBuf, recvBuf.size)
+            try {
+                receivePacket(packet)
+                val text = String(packet.data, 0, packet.length, Charsets.UTF_8)
+                parseSsdpLocation(text)?.let { loc ->
+                    if (isAllowedLanHttpUrl(loc)) locations.add(loc)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: SocketTimeoutException) {
+                // Timeout slice; continue until deadline
+            }
+        }
+        return locations
     }
 
     internal fun parseSsdpLocation(rawResponse: String): String? {
