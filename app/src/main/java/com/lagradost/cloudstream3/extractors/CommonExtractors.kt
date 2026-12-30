@@ -169,11 +169,6 @@ open class Filesim : ExtractorApi() {
     }
 }
 
-open class Filemoon : Filesim() {
-    override var name: String = "Filemoon"
-    override var mainUrl: String = "https://filemoon.sx"
-}
-
 open class FilemoonV2 : Filesim() {
     override var name: String = "FileMoon"
     override var mainUrl: String = "https://filemoon.sx"
@@ -454,7 +449,6 @@ val builtInCompatExtractors: List<ExtractorApi> = listOf(
     StreamWishExtractor(),
     VidHidePro(),
     Filesim(),
-    Filemoon(),
     FilemoonV2(),
     FileMoon(),
     FileMoonIn(),
