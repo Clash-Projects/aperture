@@ -79,12 +79,12 @@ class PlayerViewModel @Inject constructor(
     private val appLogger: AppLogger,
 ) : ViewModel() {
 
-    /** Derived from the shared OkHttpClient (reuses pool and TrackerBlockInterceptor; bypasses HTTP disk cache to avoid video chunk I/O stalls). */
+    /** Derived from the shared OkHttpClient (reuses pool and TrackerBlockInterceptor; fast connect timeout avoids long stalls on dead stream hosts). */
     val playbackOkHttpClient: OkHttpClient = okHttpClient.newBuilder()
         .cache(null)
-        .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
+        .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        .retryOnConnectionFailure(false)
         .addInterceptor(
             PlaybackHttpDiagnosticInterceptor { detail ->
                 appLogger.w("PlayerHttp", ClearKeyDrmHelper.redactSensitiveInfo(detail))

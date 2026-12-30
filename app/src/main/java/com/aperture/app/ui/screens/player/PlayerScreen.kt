@@ -116,6 +116,8 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.ui.CaptionStyleCompat
@@ -509,13 +511,26 @@ fun PlayerScreen(
             .setBackBuffer(20_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
+        val loadErrorPolicy = object : DefaultLoadErrorHandlingPolicy(1) {
+            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+                val cause = generateSequence<Throwable>(loadErrorInfo.exception) { it.cause }
+                    .firstOrNull {
+                        it is java.net.SocketTimeoutException ||
+                            it is java.net.ConnectException ||
+                            it is java.net.UnknownHostException
+                    }
+                if (cause != null) return C.TIME_UNSET
+                val delay = super.getRetryDelayMsFor(loadErrorInfo)
+                return if (delay == C.TIME_UNSET) C.TIME_UNSET else minOf(delay, 500L)
+            }
+        }
         ExoPlayer.Builder(context, renderersFactory)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(
                     DefaultDataSource.Factory(context, OkHttpDataSource.Factory(viewModel.playbackOkHttpClient)),
                     mediaExtractorsFactory,
-                ),
+                ).setLoadErrorHandlingPolicy(loadErrorPolicy),
             )
             .setAudioAttributes(
                 AudioAttributes.Builder()
