@@ -79,6 +79,7 @@ fun TvQrTransferDialog(
     onDismiss: () -> Unit,
     onApproveNative: () -> Unit = {},
     onSkipNative: () -> Unit = {},
+    onSendLogs: () -> Unit = {},
 ) {
     val useGlass = LocalUseGlassUi.current
     val isTv = LocalIsTv.current
@@ -590,6 +591,16 @@ fun TvQrTransferDialog(
                     }
                 }
 
+                if (state.logTransferStatus.isNotBlank()) {
+                    Text(
+                        text = state.logTransferStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.logTransferSentCount > 0) Color(0xFF8CF0B2) else ApertureColors.TextSecondary,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.End,
+                    )
+                }
+
                 // Bottom action row
                 Row(
                     modifier = Modifier
@@ -598,6 +609,21 @@ fun TvQrTransferDialog(
                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (state.phase != TvTransferPhase.STOPPED && state.phase != TvTransferPhase.ERROR) {
+                        OutlinedButton(
+                            onClick = onSendLogs,
+                            border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                            modifier = Modifier
+                                .apertureFocusRing(shape = RoundedCornerShape(50))
+                                .testTag("qr_transfer_send_logs_button"),
+                        ) {
+                            Text(
+                                text = if (state.connectedCount > 0) "Send logs to mobile" else "Prepare logs",
+                                color = ApertureColors.TextPrimary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                     OutlinedButton(
                         onClick = onStartOrRestart,
                         border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),

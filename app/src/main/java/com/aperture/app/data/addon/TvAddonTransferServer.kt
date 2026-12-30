@@ -105,6 +105,10 @@ data class TvTransferState(
     val installedItems: List<TvTransferInstalledItem> = emptyList(),
     val pendingNativeItems: List<TvTransferPendingNativeItem> = emptyList(),
     val isApprovingNative: Boolean = false,
+    val logTransferSeq: Long = 0L,
+    val logTransferFileName: String = "",
+    val logTransferSentCount: Int = 0,
+    val logTransferStatus: String = "",
 )
 
 /**
@@ -478,6 +482,26 @@ class TvAddonTransferServer @Inject constructor(
     }
 
     /**
+     * Flags the latest diagnostics log bundle for download by the paired mobile device.
+     * The mobile app automatically downloads it as soon as it sees the updated sequence number.
+     */
+    fun triggerSendLogsToMobile() {
+        val current = _state.value
+        if (current.phase == TvTransferPhase.STOPPED || current.phase == TvTransferPhase.ERROR) return
+        val ts = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())
+        val fileName = "aperture_tv_logs_$ts.txt"
+        _state.value = current.copy(
+            logTransferSeq = current.logTransferSeq + 1L,
+            logTransferFileName = fileName,
+            logTransferStatus = if (current.connectedCount > 0) {
+                "Sending $fileName to paired mobile…"
+            } else {
+                "Ready — pair your mobile with the code above to download $fileName"
+            },
+        )
+    }
+
+    /**
      * Installs all pending native (.cs3) extensions received from the linked phone
      * after the TV user explicitly presses "Install on TV".
      */
@@ -636,14 +660,19 @@ class TvAddonTransferServer @Inject constructor(
                 req.method == "GET" && path == "/api/status" -> {
                     val addonCount = addonRepository.addons.first().size
                     val repoCount = addonRepository.repositories.first().size
+                    val cur = _state.value
+                    val logBytes = runCatching { appLogger.getTotalLogBytes() }.getOrDefault(0L)
                     val payload = buildJsonObject {
-                        put("phase", _state.value.phase.name)
+                        put("phase", cur.phase.name)
                         put("installedCount", addonCount)
                         put("repoCount", repoCount)
+                        put("logTransferSeq", cur.logTransferSeq)
+                        put("logTransferFileName", cur.logTransferFileName)
+                        put("logBytes", logBytes)
                         put(
                             "recentInstalls",
                             buildJsonArray {
-                                _state.value.installedItems.takeLast(5).reversed().forEach { item ->
+                                cur.installedItems.takeLast(5).reversed().forEach { item ->
                                     add(
                                         buildJsonObject {
                                             put("name", item.name)
@@ -657,6 +686,9 @@ class TvAddonTransferServer @Inject constructor(
                         )
                     }.toString()
                     writeResponse(output, 200, "OK", "application/json; charset=utf-8", payload)
+                }
+                req.method == "GET" && path == "/api/logs/download" -> {
+                    handleDownloadLogs(output)
                 }
                 req.method == "POST" && path == "/api/preview" -> {
                     handlePreview(req.body, output)
@@ -682,6 +714,41 @@ class TvAddonTransferServer @Inject constructor(
         } finally {
             runCatching { socket.close() }
         }
+    }
+
+    private fun handleDownloadLogs(output: OutputStream) {
+        val logFile = runCatching { appLogger.exportFullLogFile() }.getOrNull()
+        val bodyBytes = runCatching {
+            if (logFile != null && logFile.exists() && logFile.length() > 0L) {
+                logFile.readBytes()
+            } else {
+                "No logs recorded on TV yet.\n".toByteArray(StandardCharsets.UTF_8)
+            }
+        }.getOrElse {
+            "Failed to read TV logs: ${it.message}\n".toByteArray(StandardCharsets.UTF_8)
+        }
+        val cur = _state.value
+        val ts = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())
+        val safeFileName = cur.logTransferFileName
+            .ifBlank { "aperture_tv_logs_$ts.txt" }
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val header = buildString {
+            append("HTTP/1.1 200 OK\r\n")
+            append("Content-Type: text/plain; charset=utf-8\r\n")
+            append("Content-Disposition: attachment; filename=\"$safeFileName\"\r\n")
+            append("X-Aperture-Log-Filename: $safeFileName\r\n")
+            append("Content-Length: ${bodyBytes.size}\r\n")
+            append("Cache-Control: no-store\r\n")
+            append("Connection: close\r\n\r\n")
+        }
+        output.write(header.toByteArray(StandardCharsets.ISO_8859_1))
+        output.write(bodyBytes)
+        output.flush()
+        _state.value = cur.copy(
+            logTransferSentCount = cur.logTransferSentCount + 1,
+            logTransferFileName = safeFileName,
+            logTransferStatus = "Logs downloaded on mobile (${bodyBytes.size / 1024} KB)",
+        )
     }
 
     private fun onPhoneConnected(message: String = "Phone connected — paste a repository or addon link") {

@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.aperture.app.data.addon.TvDownloadedLogFile
+import com.aperture.app.data.addon.TvPairedSession
 import com.aperture.app.data.addon.TvPushProgress
 import com.aperture.app.data.addon.TvPushSummary
 import com.aperture.app.data.addon.TvTransferSecurity
@@ -73,9 +75,14 @@ import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
 
 data class LinkToTvUiState(
+    val isPairing: Boolean = false,
     val isSending: Boolean = false,
+    val isDownloadingLogs: Boolean = false,
+    val pairedSession: TvPairedSession? = null,
     val progress: TvPushProgress? = null,
     val summary: TvPushSummary? = null,
+    val downloadedLog: TvDownloadedLogFile? = null,
+    val lastHandledLogSeq: Long = 0L,
     val errorMessage: String? = null,
 )
 
@@ -85,7 +92,9 @@ fun LinkToTvDialog(
     repoCount: Int,
     nativeAddonCount: Int,
     uiState: LinkToTvUiState,
+    onPair: (code: String, manualAddress: String) -> Unit = { _, _ -> },
     onSendAddons: (code: String, manualAddress: String) -> Unit,
+    onDownloadLogs: () -> Unit = {},
     onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -94,7 +103,9 @@ fun LinkToTvDialog(
     var showManualAddress by remember { mutableStateOf(false) }
     var manualAddress by remember { mutableStateOf("") }
     val normalizedCode = TvTransferSecurity.normalizePairingCode(codeInput)
-    val canSubmit = normalizedCode.length == 6 && !uiState.isSending && (addonCount > 0 || repoCount > 0)
+    val isBusy = uiState.isPairing || uiState.isSending || uiState.isDownloadingLogs
+    val canPair = normalizedCode.length == 6 && !isBusy
+    val canSubmit = canPair && (addonCount > 0 || repoCount > 0)
 
     Dialog(
         onDismissRequest = { if (!uiState.isSending) onDismiss() },
@@ -205,6 +216,85 @@ fun LinkToTvDialog(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ApertureColors.TextSecondary,
                             )
+                        }
+                    }
+                }
+
+                val paired = uiState.pairedSession
+                val downloadedLog = uiState.downloadedLog
+                if (paired != null) {
+                    GlassPanel(
+                        shape = RoundedCornerShape(18.dp),
+                        borderColor = Color(0xFF8CF0B2).copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = Color(0xFF8CF0B2),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = "Paired with ${paired.deviceName}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ApertureColors.TextPrimary,
+                                )
+                            }
+                            Text(
+                                text = "Send addons to TV, or press \"Send logs to mobile\" on your TV to automatically download logs here.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ApertureColors.TextSecondary,
+                            )
+                            if (downloadedLog != null) {
+                                Text(
+                                    text = "Saved ${downloadedLog.fileName} (${downloadedLog.sizeBytes / 1024} KB) → ${downloadedLog.savedLocation}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF8CF0B2),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = onDownloadLogs,
+                                    enabled = !isBusy,
+                                    border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                                    modifier = Modifier.weight(1f).apertureFocusRing(RoundedCornerShape(50)),
+                                ) {
+                                    Text(
+                                        text = if (uiState.isDownloadingLogs) "Downloading…" else "Download Logs",
+                                        color = ApertureColors.TextPrimary,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Button(
+                                    onClick = { onSendAddons(normalizedCode, manualAddress) },
+                                    enabled = !isBusy && (addonCount > 0 || repoCount > 0),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = ApertureColors.AccentWhite,
+                                        contentColor = ApertureColors.OnAccent,
+                                    ),
+                                    modifier = Modifier.weight(1f).apertureFocusRing(RoundedCornerShape(50)),
+                                ) {
+                                    Text(
+                                        text = if (uiState.isSending) "Sending…" else "Send Addons",
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -466,12 +556,15 @@ fun LinkToTvDialog(
                         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                     ) {
                         OutlinedButton(
-                            onClick = onDismiss,
-                            enabled = !uiState.isSending,
+                            onClick = { onPair(normalizedCode, manualAddress) },
+                            enabled = canPair,
                             border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
                             modifier = Modifier.apertureFocusRing(RoundedCornerShape(50)),
                         ) {
-                            Text("Cancel", color = ApertureColors.TextPrimary)
+                            Text(
+                                text = if (uiState.isPairing) "Pairing…" else "Pair Only",
+                                color = ApertureColors.TextPrimary,
+                            )
                         }
                         Button(
                             onClick = { onSendAddons(normalizedCode, manualAddress) },

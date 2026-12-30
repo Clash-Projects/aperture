@@ -1,8 +1,14 @@
 package com.aperture.app.data.addon
 
+import android.content.ContentValues
 import android.content.Context
 import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Base64
+import java.io.File
+import java.io.FileOutputStream
 import com.aperture.app.data.extension.NativeExtensionManager
 import com.aperture.app.data.logging.AppLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -21,6 +27,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
 import java.net.DatagramPacket
@@ -61,6 +68,21 @@ data class TvPushSummary(
     val nativeStaged: Int,
     val reposSent: Int,
     val failedAddons: List<String> = emptyList(),
+)
+
+data class TvStatusSnapshot(
+    val phase: String = "",
+    val installedCount: Int = 0,
+    val repoCount: Int = 0,
+    val logTransferSeq: Long = 0L,
+    val logTransferFileName: String = "",
+    val logBytes: Long = 0L,
+)
+
+data class TvDownloadedLogFile(
+    val fileName: String,
+    val savedLocation: String,
+    val sizeBytes: Long,
 )
 
 /**
@@ -415,6 +437,168 @@ class TvAddonTransferClient @Inject constructor(
             deviceName = name,
             installedCountOnTv = count,
         )
+    }
+
+    suspend fun fetchStatus(session: TvPairedSession): Result<TvStatusSnapshot> = withContext(Dispatchers.IO) {
+        val reply = rawLanHttpRequest(
+            host = session.host,
+            port = session.port,
+            method = "GET",
+            path = "/api/status",
+            token = session.token,
+            body = null,
+            connectTimeoutMs = 1500,
+            timeoutMs = 3500,
+        ) ?: return@withContext Result.failure(IllegalStateException("TV connection lost."))
+        if (reply.statusCode !in 200..299) {
+            return@withContext Result.failure(IllegalStateException("TV returned HTTP ${reply.statusCode}."))
+        }
+        val obj = runCatching { json.parseToJsonElement(reply.body).jsonObject }.getOrNull()
+            ?: return@withContext Result.failure(IllegalStateException("Invalid status reply from TV."))
+        Result.success(
+            TvStatusSnapshot(
+                phase = obj["phase"]?.jsonPrimitive?.content.orEmpty(),
+                installedCount = obj["installedCount"]?.jsonPrimitive?.intOrNull ?: 0,
+                repoCount = obj["repoCount"]?.jsonPrimitive?.intOrNull ?: 0,
+                logTransferSeq = obj["logTransferSeq"]?.jsonPrimitive?.longOrNull ?: 0L,
+                logTransferFileName = obj["logTransferFileName"]?.jsonPrimitive?.content.orEmpty(),
+                logBytes = obj["logBytes"]?.jsonPrimitive?.longOrNull ?: 0L,
+            ),
+        )
+    }
+
+    suspend fun downloadLogsFromTv(
+        session: TvPairedSession,
+        onProgress: (TvPushProgress) -> Unit = {},
+    ): Result<TvDownloadedLogFile> = withContext(Dispatchers.IO) {
+        onProgress(TvPushProgress("Downloading logs from ${session.deviceName}…"))
+        val reply = rawLanHttpBytesRequest(
+            host = session.host,
+            port = session.port,
+            method = "GET",
+            path = "/api/logs/download",
+            token = session.token,
+            connectTimeoutMs = 2500,
+            timeoutMs = 30_000,
+        ) ?: return@withContext Result.failure(IllegalStateException("Could not download logs from TV."))
+        if (reply.statusCode !in 200..299) {
+            return@withContext Result.failure(IllegalStateException("TV returned HTTP ${reply.statusCode} while sending logs."))
+        }
+        val ts = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())
+        val safeName = reply.suggestedFileName
+            .ifBlank { "aperture_tv_logs_$ts.txt" }
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        saveLogBytesToDownloads(safeName, reply.bytes).onSuccess {
+            appLogger.i(TAG, "Downloaded TV logs '$safeName' (${reply.bytes.size} bytes)")
+        }
+    }
+
+    private fun saveLogBytesToDownloads(fileName: String, bytes: ByteArray): Result<TvDownloadedLogFile> = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Aperture")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: error("Could not create file in Downloads.")
+            try {
+                resolver.openOutputStream(uri)?.use { out ->
+                    out.write(bytes)
+                    out.flush()
+                } ?: error("Could not write log file.")
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } catch (e: Exception) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw e
+            }
+            TvDownloadedLogFile(
+                fileName = fileName,
+                savedLocation = "Downloads/Aperture/$fileName",
+                sizeBytes = bytes.size.toLong(),
+            )
+        } else {
+            val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+            val dir = File(baseDir, "Aperture").apply { mkdirs() }
+            val outFile = File(dir, fileName)
+            FileOutputStream(outFile).use { it.write(bytes) }
+            TvDownloadedLogFile(
+                fileName = fileName,
+                savedLocation = outFile.absolutePath,
+                sizeBytes = bytes.size.toLong(),
+            )
+        }
+    }
+
+    private data class LanBytesReply(
+        val statusCode: Int,
+        val suggestedFileName: String,
+        val bytes: ByteArray,
+    )
+
+    private fun rawLanHttpBytesRequest(
+        host: String,
+        port: Int,
+        method: String,
+        path: String,
+        token: String,
+        connectTimeoutMs: Int = 2500,
+        timeoutMs: Int = 30_000,
+    ): LanBytesReply? {
+        if (!isPrivateIpv4(host) || port !in 1..65535) return null
+        return runCatching {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(host, port), connectTimeoutMs)
+                socket.soTimeout = timeoutMs
+                val header = buildString {
+                    append("$method $path HTTP/1.1\r\n")
+                    append("Host: $host:$port\r\n")
+                    if (token.isNotBlank()) {
+                        append("X-Session-Token: $token\r\n")
+                    }
+                    append("Connection: close\r\n\r\n")
+                }
+                val out = socket.getOutputStream()
+                out.write(header.toByteArray(StandardCharsets.ISO_8859_1))
+                out.flush()
+
+                val input = socket.getInputStream()
+                val rawOut = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                while (true) {
+                    val read = input.read(buf)
+                    if (read == -1) break
+                    rawOut.write(buf, 0, read)
+                    if (rawOut.size() > 16 * 1024 * 1024) break
+                }
+                val allBytes = rawOut.toByteArray()
+                val marker = "\r\n\r\n".toByteArray(StandardCharsets.ISO_8859_1)
+                var sepIndex = -1
+                for (i in 0..(allBytes.size - marker.size)) {
+                    if (allBytes[i] == marker[0] && allBytes[i + 1] == marker[1] &&
+                        allBytes[i + 2] == marker[2] && allBytes[i + 3] == marker[3]
+                    ) {
+                        sepIndex = i
+                        break
+                    }
+                }
+                if (sepIndex < 0) return@use null
+                val headerStr = String(allBytes, 0, sepIndex, StandardCharsets.ISO_8859_1)
+                val bodyBytes = allBytes.copyOfRange(sepIndex + 4, allBytes.size)
+                val statusLine = headerStr.lineSequence().firstOrNull().orEmpty()
+                val statusCode = statusLine.split(' ').getOrNull(1)?.toIntOrNull() ?: return@use null
+                val fileNameHeader = headerStr.lineSequence()
+                    .firstOrNull { it.startsWith("X-Aperture-Log-Filename:", ignoreCase = true) }
+                    ?.substringAfter(':')
+                    ?.trim()
+                    .orEmpty()
+                LanBytesReply(statusCode = statusCode, suggestedFileName = fileNameHeader, bytes = bodyBytes)
+            }
+        }.getOrNull()
     }
 
     private fun rawLanHttpRequest(

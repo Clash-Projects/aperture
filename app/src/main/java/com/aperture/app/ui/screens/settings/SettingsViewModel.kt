@@ -144,6 +144,7 @@ class SettingsViewModel @Inject constructor(
     val linkToTvState: StateFlow<LinkToTvUiState> = _linkToTvState.asStateFlow()
 
     private var linkToTvJob: kotlinx.coroutines.Job? = null
+    private var linkToTvPollJob: kotlinx.coroutines.Job? = null
 
     private val _addonTestResults = MutableStateFlow<Map<String, AddonTestResult>>(emptyMap())
     val addonTestResults: StateFlow<Map<String, AddonTestResult>> = _addonTestResults.asStateFlow()
@@ -295,8 +296,127 @@ class SettingsViewModel @Inject constructor(
         tvAddonTransferServer.skipPendingNativeTransfers()
     }
 
-    fun sendAllAddonsToTv(code: String, manualAddress: String = "") {
+    fun triggerSendLogsToMobile() {
+        tvAddonTransferServer.triggerSendLogsToMobile()
+    }
+
+    fun pairWithTv(code: String, manualAddress: String = "") {
         linkToTvJob?.cancel()
+        linkToTvPollJob?.cancel()
+        linkToTvJob = viewModelScope.launch {
+            _linkToTvState.value = LinkToTvUiState(isPairing = true)
+            val pairResult = tvAddonTransferClient.findAndVerifyTv(
+                rawCode = code,
+                manualAddress = manualAddress,
+                onProgress = { progress ->
+                    _linkToTvState.value = _linkToTvState.value.copy(
+                        isPairing = true,
+                        progress = progress,
+                        errorMessage = null,
+                    )
+                },
+            )
+            val session = pairResult.getOrElse { err ->
+                _linkToTvState.value = LinkToTvUiState(
+                    isPairing = false,
+                    errorMessage = err.message ?: "Could not connect to TV.",
+                )
+                return@launch
+            }
+            val initialSeq = tvAddonTransferClient.fetchStatus(session)
+                .getOrNull()?.logTransferSeq ?: 0L
+            _linkToTvState.value = LinkToTvUiState(
+                pairedSession = session,
+                lastHandledLogSeq = initialSeq,
+            )
+            startTvStatusPolling(session)
+        }
+    }
+
+    private fun startTvStatusPolling(session: com.aperture.app.data.addon.TvPairedSession) {
+        linkToTvPollJob?.cancel()
+        linkToTvPollJob = viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(1500)
+                val status = tvAddonTransferClient.fetchStatus(session).getOrNull() ?: continue
+                val cur = _linkToTvState.value
+                if (cur.pairedSession == null) break
+                if (status.logTransferSeq > cur.lastHandledLogSeq && !cur.isDownloadingLogs) {
+                    _linkToTvState.value = cur.copy(lastHandledLogSeq = status.logTransferSeq)
+                    downloadLogsFromPairedTv()
+                }
+            }
+        }
+    }
+
+    fun sendAddonsToPairedTv() {
+        val session = _linkToTvState.value.pairedSession ?: return
+        linkToTvJob?.cancel()
+        linkToTvJob = viewModelScope.launch {
+            _linkToTvState.value = _linkToTvState.value.copy(
+                isSending = true,
+                summary = null,
+                errorMessage = null,
+            )
+            val sendResult = tvAddonTransferClient.sendAllAddonsToTv(
+                session = session,
+                onProgress = { progress ->
+                    _linkToTvState.value = _linkToTvState.value.copy(isSending = true, progress = progress, errorMessage = null)
+                },
+            )
+            sendResult.onSuccess { summary ->
+                _linkToTvState.value = _linkToTvState.value.copy(
+                    isSending = false,
+                    summary = summary,
+                )
+            }.onFailure { err ->
+                _linkToTvState.value = _linkToTvState.value.copy(
+                    isSending = false,
+                    errorMessage = err.message ?: "Transfer failed.",
+                )
+            }
+        }
+    }
+
+    fun downloadLogsFromPairedTv() {
+        val session = _linkToTvState.value.pairedSession ?: return
+        if (_linkToTvState.value.isDownloadingLogs) return
+        viewModelScope.launch {
+            _linkToTvState.value = _linkToTvState.value.copy(
+                isDownloadingLogs = true,
+                errorMessage = null,
+                downloadedLog = null,
+            )
+            val result = tvAddonTransferClient.downloadLogsFromTv(
+                session = session,
+                onProgress = { progress ->
+                    _linkToTvState.value = _linkToTvState.value.copy(progress = progress)
+                },
+            )
+            result.onSuccess { downloaded ->
+                _linkToTvState.value = _linkToTvState.value.copy(
+                    isDownloadingLogs = false,
+                    progress = null,
+                    downloadedLog = downloaded,
+                )
+            }.onFailure { err ->
+                _linkToTvState.value = _linkToTvState.value.copy(
+                    isDownloadingLogs = false,
+                    progress = null,
+                    errorMessage = err.message ?: "Could not download TV logs.",
+                )
+            }
+        }
+    }
+
+    fun sendAllAddonsToTv(code: String, manualAddress: String = "") {
+        val existing = _linkToTvState.value.pairedSession
+        if (existing != null) {
+            sendAddonsToPairedTv()
+            return
+        }
+        linkToTvJob?.cancel()
+        linkToTvPollJob?.cancel()
         linkToTvJob = viewModelScope.launch {
             _linkToTvState.value = LinkToTvUiState(isSending = true)
             val pairResult = tvAddonTransferClient.findAndVerifyTv(
@@ -313,6 +433,13 @@ class SettingsViewModel @Inject constructor(
                 )
                 return@launch
             }
+            val initialSeq = tvAddonTransferClient.fetchStatus(session)
+                .getOrNull()?.logTransferSeq ?: 0L
+            _linkToTvState.value = _linkToTvState.value.copy(
+                pairedSession = session,
+                lastHandledLogSeq = initialSeq,
+            )
+            startTvStatusPolling(session)
 
             val sendResult = tvAddonTransferClient.sendAllAddonsToTv(
                 session = session,
@@ -321,12 +448,12 @@ class SettingsViewModel @Inject constructor(
                 },
             )
             sendResult.onSuccess { summary ->
-                _linkToTvState.value = LinkToTvUiState(
+                _linkToTvState.value = _linkToTvState.value.copy(
                     isSending = false,
                     summary = summary,
                 )
             }.onFailure { err ->
-                _linkToTvState.value = LinkToTvUiState(
+                _linkToTvState.value = _linkToTvState.value.copy(
                     isSending = false,
                     errorMessage = err.message ?: "Transfer failed.",
                 )
@@ -337,6 +464,8 @@ class SettingsViewModel @Inject constructor(
     fun resetLinkToTvState() {
         linkToTvJob?.cancel()
         linkToTvJob = null
+        linkToTvPollJob?.cancel()
+        linkToTvPollJob = null
         _linkToTvState.value = LinkToTvUiState()
     }
 

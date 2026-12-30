@@ -1601,6 +1601,7 @@ fun SettingsScreen(
             onStop = viewModel::stopQrTransferServer,
             onApproveNative = viewModel::approvePendingNativeTransfers,
             onSkipNative = viewModel::skipPendingNativeTransfers,
+            onSendLogs = viewModel::triggerSendLogsToMobile,
             onDismiss = {
                 showTvLinkDialog = false
                 viewModel.stopQrTransferServer()
@@ -1615,7 +1616,9 @@ fun SettingsScreen(
             repoCount = addonRepositories.size,
             nativeAddonCount = nativeCount,
             uiState = linkToTvState,
+            onPair = viewModel::pairWithTv,
             onSendAddons = viewModel::sendAllAddonsToTv,
+            onDownloadLogs = viewModel::downloadLogsFromPairedTv,
             onReset = viewModel::resetLinkToTvState,
             onDismiss = {
                 showLinkToTvSenderDialog = false
@@ -2003,16 +2006,21 @@ fun SettingsScreen(
                     }
                     TextButton(
                         onClick = {
-                            viewModel.exportLogsForSharing { result ->
-                                result.onSuccess { file ->
-                                    val launched = shareLogFile(context, file)
-                                    statusBanner = if (launched) {
-                                        "Sharing full logs file (${file.name})"
-                                    } else {
-                                        "No app available to share log file"
+                            if (isTv) {
+                                showLogsDialog = false
+                                showTvLinkDialog = true
+                            } else {
+                                viewModel.exportLogsForSharing { result ->
+                                    result.onSuccess { file ->
+                                        val launched = shareLogFile(context, file)
+                                        statusBanner = if (launched) {
+                                            "Sharing full logs file (${file.name})"
+                                        } else {
+                                            "No app available to share log file"
+                                        }
+                                    }.onFailure { err ->
+                                        statusBanner = err.message ?: "Could not export log file"
                                     }
-                                }.onFailure { err ->
-                                    statusBanner = err.message ?: "Could not export log file"
                                 }
                             }
                         },
@@ -2028,7 +2036,7 @@ fun SettingsScreen(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.size(6.dp))
-                        Text("Share File", color = ApertureColors.AccentWhite)
+                        Text(if (isTv) "Send to Mobile" else "Share File", color = ApertureColors.AccentWhite)
                     }
                 }
             },
