@@ -177,7 +177,7 @@ fun ApertureLoadingIndicator(
                     Brush.verticalGradient(
                         colors = listOf(
                             ApertureColors.AccentWhite.copy(alpha = 0.14f),
-                            Color.Transparent,
+                            ApertureColors.AccentWhite.copy(alpha = 0f),
                         ),
                     ),
                 )

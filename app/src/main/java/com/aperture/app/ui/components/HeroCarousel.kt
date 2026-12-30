@@ -172,7 +172,7 @@ private fun PosterHero(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .drawBehind { drawRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.55f), Color.Transparent))) },
+            .drawBehind { drawRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.55f), tint.copy(alpha = 0f)))) },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -274,7 +274,7 @@ private fun TabletCardHero(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .drawBehind { drawRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.50f), Color.Transparent))) },
+            .drawBehind { drawRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.50f), tint.copy(alpha = 0f)))) },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

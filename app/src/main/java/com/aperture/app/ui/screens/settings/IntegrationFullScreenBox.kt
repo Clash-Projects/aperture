@@ -174,7 +174,7 @@ internal fun IntegrationFullScreenOverlay(
                                         Brush.radialGradient(
                                             colors = listOf(
                                                 Color.White.copy(alpha = 0.10f),
-                                                Color.Transparent,
+                                                Color.White.copy(alpha = 0f),
                                             ),
                                         ),
                                         shape = CircleShape,

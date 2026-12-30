@@ -119,7 +119,7 @@ fun DetailHero(
         animationSpec = tween(700),
         label = "detail_tint",
     )
-    BoxWithConstraints(modifier.fillMaxWidth().drawBehind { drawRect(Brush.verticalGradient(listOf(tint, Color.Transparent))) }) {
+    BoxWithConstraints(modifier.fillMaxWidth().drawBehind { drawRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0f)))) }) {
         val wide = maxWidth >= 700.dp || LocalIsTv.current
         if (wide) {
             val rawHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.66f).coerceIn(300.dp, 560.dp)
