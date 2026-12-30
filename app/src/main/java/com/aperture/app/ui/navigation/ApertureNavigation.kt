@@ -766,7 +766,7 @@ private fun ApertureGlassNavigationBar(
     val glassBorderSubtleColor = ApertureColors.GlassBorderSubtle
     val glassHighlight = remember(isExpressive, isIos, accentColor) {
         when {
-            isIos -> Color(0xFF0A84FF)
+            isIos -> accentColor
             isExpressive -> lerp(Color.White, accentColor, 0.28f)
             else -> Color.White
         }
@@ -1232,7 +1232,7 @@ private fun SlidingNavigationBarContent(
                 val interactionSource = remember { MutableInteractionSource() }
                 val liftPx = with(density) { 1.5.dp.toPx() }
                 val itemTint = if (isHighlighted) {
-                    if (isIos) Color(0xFF0A84FF) else Color.White
+                    if (isIos) ApertureColors.AccentWhite else Color.White
                 } else {
                     ApertureColors.TextSecondary.copy(alpha = 0.80f)
                 }

@@ -741,10 +741,7 @@ fun SettingsScreen(
                         },
                         onSelectExpressiveColor = { colorTheme ->
                             viewModel.setExpressiveColorTheme(colorTheme.key)
-                            if (ApertureUiStyle.fromKey(prefs.uiStyle) != ApertureUiStyle.EXPRESSIVE) {
-                                viewModel.setUiStyle(ApertureUiStyle.EXPRESSIVE.key)
-                            }
-                            statusBanner = "M3 Expressive • ${colorTheme.label} colors applied"
+                            statusBanner = "${currentUiStyle.label} • ${colorTheme.label} colors applied"
                         },
                         onSetAmoledBlack = viewModel::setAmoledBlack,
                         onSetSubtleBlur = viewModel::setSubtleBlur,

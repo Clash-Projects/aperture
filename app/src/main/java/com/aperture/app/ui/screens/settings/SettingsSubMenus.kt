@@ -284,34 +284,37 @@ internal fun AppearanceSubMenu(
             }
         }
 
-        if (selectedStyle == ApertureUiStyle.EXPRESSIVE) {
-            SettingsSection(title = "Color Palette") {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                ) {
-                    val columns = if (maxWidth >= 540.dp) 4 else 2
-                    val rows = ExpressiveColorTheme.entries.chunked(columns)
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        rows.forEach { rowItems ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                rowItems.forEach { colorTheme ->
-                                    ExpressiveColorOptionCard(
-                                        colorTheme = colorTheme,
-                                        selected = selectedColorTheme == colorTheme,
-                                        onClick = { onSelectExpressiveColor(colorTheme) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("settings_expressive_color_${colorTheme.key}"),
-                                    )
-                                }
-                                repeat(columns - rowItems.size) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
+        SettingsSection(title = "Color Palette") {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+            ) {
+                val columns = if (maxWidth >= 540.dp) 4 else 2
+                val rows = ExpressiveColorTheme.entries.chunked(columns)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Applies to ${selectedStyle.label} — changes background, cards, glass tint, and accents",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ApertureColors.TextTertiary,
+                    )
+                    rows.forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            rowItems.forEach { colorTheme ->
+                                ExpressiveColorOptionCard(
+                                    colorTheme = colorTheme,
+                                    selected = selectedColorTheme == colorTheme,
+                                    onClick = { onSelectExpressiveColor(colorTheme) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("settings_expressive_color_${colorTheme.key}"),
+                                )
+                            }
+                            repeat(columns - rowItems.size) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -352,7 +355,7 @@ private fun ExpressiveColorOptionCard(
 ) {
     val context = LocalContext.current
     val palette = remember(colorTheme, context) {
-        expressivePaletteFor(colorTheme, amoledBlack = true, context = context)
+        expressivePaletteFor(colorTheme, amoledBlack = false, context = context)
     }
     val shape = RoundedCornerShape(18.dp)
     val interactionSource = remember { MutableInteractionSource() }

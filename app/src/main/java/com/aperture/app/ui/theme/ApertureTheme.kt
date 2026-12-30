@@ -247,6 +247,134 @@ private fun paletteFromDynamicScheme(
     )
 }
 
+private val OceanPalette = AperturePalette(
+    pureBlack = Color(0xFF070E1A),
+    surfaceDark = Color(0xFF0B1424),
+    charcoal = Color(0xFF101C30),
+    charcoalElevated = Color(0xFF172640),
+    expressiveSurface = Color(0xDC101C30),
+    expressiveContainer = Color(0xE81A2C4A),
+    glassSurface = Color(0xC80D1728),
+    glassBorder = Color(0x3D58A6FF),
+    glassBorderSubtle = Color(0x1E9EC5FF),
+    textPrimary = Color(0xFFEAF2FF),
+    textSecondary = Color(0xFFB0C4E2),
+    textTertiary = Color(0xFF7289AB),
+    accentWhite = Color(0xFF58A6FF),
+    onAccent = Color(0xFF041A33),
+    expressiveSilver = Color(0xFFCDE2FF),
+    expressiveGlow = Color(0x2E58A6FF),
+    accentContainer = Color(0xFF153B6B),
+    onAccentContainer = Color(0xFFD6E9FF),
+    secondaryAccent = Color(0xFF79C0FF),
+    secondaryContainer = Color(0xFF142D4C),
+    onSecondaryContainer = Color(0xFFD2E6FF),
+    tertiaryAccent = Color(0xFF9EBBFF),
+    tertiaryContainer = Color(0xFF1F3058),
+    onTertiaryContainer = Color(0xFFE0EAFF),
+    heroTopScrim = Color(0xFF0F213B),
+    heroBottomScrim = Color(0xFF060C16),
+    dockSurface = Color(0xD80F1B2E),
+    modalSurface = Color(0xF60F1B2E),
+    cardSurfaceTranslucent = Color(0xB8111E33),
+)
+
+private val EmeraldPalette = AperturePalette(
+    pureBlack = Color(0xFF06110D),
+    surfaceDark = Color(0xFF0B1914),
+    charcoal = Color(0xFF10241C),
+    charcoalElevated = Color(0xFF163026),
+    expressiveSurface = Color(0xDC10241C),
+    expressiveContainer = Color(0xE819382C),
+    glassSurface = Color(0xC80C1C16),
+    glassBorder = Color(0x3D30D158),
+    glassBorderSubtle = Color(0x1E8CF0B2),
+    textPrimary = Color(0xFFE8FBF0),
+    textSecondary = Color(0xFFA7CBB6),
+    textTertiary = Color(0xFF6B917B),
+    accentWhite = Color(0xFF30D158),
+    onAccent = Color(0xFF04220D),
+    expressiveSilver = Color(0xFFC9F7D4),
+    expressiveGlow = Color(0x2E30D158),
+    accentContainer = Color(0xFF124724),
+    onAccentContainer = Color(0xFFC8F7D6),
+    secondaryAccent = Color(0xFF6EE7B7),
+    secondaryContainer = Color(0xFF163829),
+    onSecondaryContainer = Color(0xFFD1FAE5),
+    tertiaryAccent = Color(0xFF5EEAD4),
+    tertiaryContainer = Color(0xFF153A36),
+    onTertiaryContainer = Color(0xFFCCFBF1),
+    heroTopScrim = Color(0xFF112C22),
+    heroBottomScrim = Color(0xFF050E0B),
+    dockSurface = Color(0xD80E211A),
+    modalSurface = Color(0xF60E211A),
+    cardSurfaceTranslucent = Color(0xB810241C),
+)
+
+private val SunsetPalette = AperturePalette(
+    pureBlack = Color(0xFF120C08),
+    surfaceDark = Color(0xFF1B120C),
+    charcoal = Color(0xFF261911),
+    charcoalElevated = Color(0xFF332217),
+    expressiveSurface = Color(0xDC261911),
+    expressiveContainer = Color(0xE83A261A),
+    glassSurface = Color(0xC81E140E),
+    glassBorder = Color(0x3DFF9F0A),
+    glassBorderSubtle = Color(0x1EFFD180),
+    textPrimary = Color(0xFFFFF3E6),
+    textSecondary = Color(0xFFD8B89A),
+    textTertiary = Color(0xFF9C7B60),
+    accentWhite = Color(0xFFFF9F0A),
+    onAccent = Color(0xFF261400),
+    expressiveSilver = Color(0xFFFFE0B2),
+    expressiveGlow = Color(0x2EFF9F0A),
+    accentContainer = Color(0xFF5C3508),
+    onAccentContainer = Color(0xFFFFE4BF),
+    secondaryAccent = Color(0xFFFFC168),
+    secondaryContainer = Color(0xFF422814),
+    onSecondaryContainer = Color(0xFFFFE6C7),
+    tertiaryAccent = Color(0xFFFFAB70),
+    tertiaryContainer = Color(0xFF4A2516),
+    onTertiaryContainer = Color(0xFFFFDEC8),
+    heroTopScrim = Color(0xFF301D12),
+    heroBottomScrim = Color(0xFF0E0906),
+    dockSurface = Color(0xD8241710),
+    modalSurface = Color(0xF6241710),
+    cardSurfaceTranslucent = Color(0xB8261911),
+)
+
+private val CrimsonPalette = AperturePalette(
+    pureBlack = Color(0xFF14080C),
+    surfaceDark = Color(0xFF1E0D13),
+    charcoal = Color(0xFF2A121B),
+    charcoalElevated = Color(0xFF381924),
+    expressiveSurface = Color(0xDC2A121B),
+    expressiveContainer = Color(0xE8401C29),
+    glassSurface = Color(0xC8210E15),
+    glassBorder = Color(0x3DFF453A),
+    glassBorderSubtle = Color(0x1EFF9AA2),
+    textPrimary = Color(0xFFFFEDF0),
+    textSecondary = Color(0xFFD9B0BA),
+    textTertiary = Color(0xFF9E707D),
+    accentWhite = Color(0xFFFF453A),
+    onAccent = Color(0xFF2D0406),
+    expressiveSilver = Color(0xFFFFD0D6),
+    expressiveGlow = Color(0x2EFF453A),
+    accentContainer = Color(0xFF5E1722),
+    onAccentContainer = Color(0xFFFFD9DE),
+    secondaryAccent = Color(0xFFFF7A8A),
+    secondaryContainer = Color(0xFF451924),
+    onSecondaryContainer = Color(0xFFFFDCE0),
+    tertiaryAccent = Color(0xFFFF9EC4),
+    tertiaryContainer = Color(0xFF4D1E34),
+    onTertiaryContainer = Color(0xFFFFE0EC),
+    heroTopScrim = Color(0xFF361420),
+    heroBottomScrim = Color(0xFF100609),
+    dockSurface = Color(0xD8261018),
+    modalSurface = Color(0xF6261018),
+    cardSurfaceTranslucent = Color(0xB82A121B),
+)
+
 fun expressivePaletteFor(
     colorTheme: ExpressiveColorTheme,
     amoledBlack: Boolean = true,
@@ -274,8 +402,36 @@ fun expressivePaletteFor(
             surfaceDark = Color(0xFF13151D),
         )
     }
-    ExpressiveColorTheme.GRAY -> ExpressiveGrayPalette
-    ExpressiveColorTheme.GOOGLE_DEFAULT -> ExpressiveGoogleDefaultPalette
+    ExpressiveColorTheme.GRAY -> if (amoledBlack) {
+        ExpressiveGrayPalette.copy(pureBlack = Color(0xFF000000))
+    } else {
+        ExpressiveGrayPalette
+    }
+    ExpressiveColorTheme.GOOGLE_DEFAULT -> if (amoledBlack) {
+        ExpressiveGoogleDefaultPalette.copy(pureBlack = Color(0xFF000000))
+    } else {
+        ExpressiveGoogleDefaultPalette
+    }
+    ExpressiveColorTheme.OCEAN -> if (amoledBlack) {
+        OceanPalette.copy(pureBlack = Color(0xFF000000))
+    } else {
+        OceanPalette
+    }
+    ExpressiveColorTheme.EMERALD -> if (amoledBlack) {
+        EmeraldPalette.copy(pureBlack = Color(0xFF000000))
+    } else {
+        EmeraldPalette
+    }
+    ExpressiveColorTheme.SUNSET -> if (amoledBlack) {
+        SunsetPalette.copy(pureBlack = Color(0xFF000000))
+    } else {
+        SunsetPalette
+    }
+    ExpressiveColorTheme.CRIMSON -> if (amoledBlack) {
+        CrimsonPalette.copy(pureBlack = Color(0xFF000000))
+    } else {
+        CrimsonPalette
+    }
 }
 
 fun classicPaletteFor(amoledBlack: Boolean = true): AperturePalette = if (amoledBlack) {
@@ -500,39 +656,31 @@ private val ApertureExpressiveShapes = Shapes(
     extraLarge = RoundedCornerShape(34.dp),
 )
 
-private fun iosPaletteFor(amoledBlack: Boolean): AperturePalette = AperturePalette(
-    pureBlack = if (amoledBlack) Color(0xFF000000) else Color(0xFF0D0D10),
-    surfaceDark = if (amoledBlack) Color(0xFF0A0A0C) else Color(0xFF141418),
-    charcoal = Color(0xFF1C1C1E),
-    charcoalElevated = Color(0xFF2C2C2E),
-    expressiveSurface = Color(0xDC1C1C1E),
-    expressiveContainer = Color(0xE82C2C2E),
-    glassSurface = Color(0xC41C1C1E),
-    glassBorder = Color(0x2EFFFFFF),
-    glassBorderSubtle = Color(0x18FFFFFF),
-    textPrimary = Color(0xFFFFFFFF),
-    textSecondary = Color(0x99EBEBF5),
-    textTertiary = Color(0x5CEBEBF5),
-    accentWhite = Color(0xFF0A84FF),
-    onAccent = Color(0xFFFFFFFF),
-    expressiveSilver = Color(0xFFE5E5EA),
-    expressiveGlow = Color(0x240A84FF),
-    accentContainer = Color(0xFF1A2F4A),
-    onAccentContainer = Color(0xFFD1E7FF),
-    secondaryAccent = Color(0xFF30D158),
-    secondaryContainer = Color(0xFF1C2E22),
-    onSecondaryContainer = Color(0xFFCFF7DA),
-    tertiaryAccent = Color(0xFF5E5CE6),
-    tertiaryContainer = Color(0xFF26263F),
-    onTertiaryContainer = Color(0xFFE0DFFF),
-    heroTopScrim = if (amoledBlack) Color(0xFF000000) else Color(0xFF0D0D10),
-    heroBottomScrim = if (amoledBlack) Color(0xFF000000) else Color(0xFF0A0A0D),
-    dockSurface = Color(0xB81C1C1E),
-    modalSurface = Color(0xFF1C1C1E),
-    cardSurfaceTranslucent = Color(0xC81C1C1E),
-    errorRed = Color(0xFFFF453A),
-    ratingGold = Color(0xFFFFD60A),
-)
+private fun iosPaletteFor(
+    colorTheme: ExpressiveColorTheme,
+    amoledBlack: Boolean,
+    context: Context?,
+): AperturePalette {
+    val base = expressivePaletteFor(colorTheme = colorTheme, amoledBlack = amoledBlack, context = context)
+    val accent = when (colorTheme) {
+        ExpressiveColorTheme.BLACK,
+        ExpressiveColorTheme.GRAY,
+        -> Color(0xFF0A84FF)
+        else -> base.accentWhite
+    }
+    return base.copy(
+        pureBlack = if (amoledBlack) Color(0xFF000000) else base.pureBlack,
+        charcoal = if (colorTheme == ExpressiveColorTheme.BLACK) Color(0xFF1C1C1E) else base.charcoal,
+        charcoalElevated = if (colorTheme == ExpressiveColorTheme.BLACK) Color(0xFF2C2C2E) else base.charcoalElevated,
+        textPrimary = Color(0xFFFFFFFF),
+        textSecondary = Color(0xA6EBEBF5),
+        textTertiary = Color(0x66EBEBF5),
+        accentWhite = accent,
+        onAccent = if (accent == Color(0xFF0A84FF)) Color.White else base.onAccent,
+        errorRed = Color(0xFFFF453A),
+        ratingGold = Color(0xFFFFD60A),
+    )
+}
 
 private val ApertureIosShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
@@ -553,15 +701,19 @@ fun ApertureTheme(
     val isExpressive = uiStyle == ApertureUiStyle.EXPRESSIVE
     val isIos = uiStyle == ApertureUiStyle.IOS
     val palette = when (uiStyle) {
-        ApertureUiStyle.IOS -> iosPaletteFor(amoledBlack = amoledBlack)
-        ApertureUiStyle.EXPRESSIVE -> expressivePaletteFor(
+        ApertureUiStyle.IOS -> iosPaletteFor(
             colorTheme = expressiveColorTheme,
             amoledBlack = amoledBlack,
             context = context,
         )
+        ApertureUiStyle.EXPRESSIVE,
         ApertureUiStyle.GLASS,
         ApertureUiStyle.CLASSIC,
-        -> classicPaletteFor(amoledBlack = amoledBlack)
+        -> expressivePaletteFor(
+            colorTheme = expressiveColorTheme,
+            amoledBlack = amoledBlack,
+            context = context,
+        )
     }
     val scheme = colorSchemeFromPalette(palette = palette, isExpressive = isExpressive)
 

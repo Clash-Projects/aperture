@@ -794,7 +794,7 @@ fun AddonDetailView(
                     }
                 }
 
-                // Language & Quality pickers in a clean glass card (shown for anime/multi-dub video addons)
+                // Quality picker in a clean glass card (Sub/Dub picker removed for simpler selection)
                 if (!isStremioAddon && !isMangaItem) {
                     GlassPanel(shape = RoundedCornerShape(16.dp)) {
                         Column(
@@ -803,28 +803,6 @@ fun AddonDetailView(
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = "Language",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = ApertureColors.TextSecondary,
-                                    modifier = Modifier.width(66.dp),
-                                )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(availableLanguages, key = { "lang_$it" }) { code ->
-                                        ApertureChip(
-                                            label = formatLanguageLabel(code),
-                                            selected = preferredLanguage == code,
-                                            onClick = { onSelectLanguage(code) },
-                                            modifier = Modifier.testTag("addon_detail_lang_$code"),
-                                        )
-                                    }
-                                }
-                            }
-
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
