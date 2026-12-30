@@ -214,7 +214,29 @@ class CloudStreamNativeBackend @Inject constructor(
             try {
                 ExtensionRuntimeContextHolder.withLoadingSink(sink, extContext, networkClient) {
                     if (instance is Plugin) {
-                        instance.load(extContext)
+                        try {
+                            instance.load(extContext)
+                        } catch (cce: ClassCastException) {
+                            val msg = cce.message.orEmpty()
+                            val isActivityCast = msg.contains("AppCompatActivity", ignoreCase = true) ||
+                                msg.contains("FragmentActivity", ignoreCase = true) ||
+                                msg.contains("android.app.Activity", ignoreCase = true)
+                            if (!isActivityCast) throw cce
+                            if (sink.mainApis.isEmpty()) {
+                                runCatching { instance.load() }
+                            }
+                            if (sink.mainApis.isNotEmpty() || sink.extractorApis.isNotEmpty()) {
+                                appLogger.w(
+                                    TAG,
+                                    "Extension '${record.name}' attempted Activity cast during load(); continuing with ${sink.mainApis.size} registered API(s).",
+                                )
+                            } else {
+                                throw IllegalStateException(
+                                    "Extension requires an Activity UI context to initialize (cast to Activity failed before registering APIs).",
+                                    cce,
+                                )
+                            }
+                        }
                     } else {
                         instance.load()
                     }
@@ -584,6 +606,7 @@ internal class LoadedCloudStreamPlugin(
                     handled = handled,
                 )
             }.onFailure { err ->
+                if (err is CancellationException) throw err
                 appLogger.w(TAG, "loadLinks failed for $name: ${NativeExtensionSecurityGuard.sanitizeForLogging("${err.javaClass.simpleName}: ${err.message.orEmpty()}")}")
             }
         }
