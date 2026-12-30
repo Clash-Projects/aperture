@@ -971,8 +971,8 @@ private fun ExtensionsWorkspaceContent(
             ) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = Color(0x66101218),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                    color = if (ApertureColors.IsLight) Color(0xFFECEEF2) else Color(0x66101218),
+                    border = BorderStroke(1.dp, ApertureColors.GlassBorderSubtle),
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = 56.dp)
@@ -1198,10 +1198,10 @@ private fun ExtensionsWorkspaceContent(
             ),
             shape = RoundedCornerShape(24.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Color.White.copy(alpha = 0.44f),
-                unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
-                focusedContainerColor = Color(0x88101218),
-                unfocusedContainerColor = Color(0x66101218),
+                focusedBorderColor = ApertureColors.GlassBorder,
+                unfocusedBorderColor = ApertureColors.GlassBorderSubtle,
+                focusedContainerColor = if (ApertureColors.IsLight) Color(0xFFECEEF2) else Color(0x88101218),
+                unfocusedContainerColor = if (ApertureColors.IsLight) Color(0xFFECEEF2) else Color(0x66101218),
                 focusedTextColor = ApertureColors.TextPrimary,
                 unfocusedTextColor = ApertureColors.TextPrimary,
             ),

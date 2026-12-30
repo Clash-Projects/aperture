@@ -671,8 +671,8 @@ fun AddonBrowserScreen(
             ) {
                 GlassPanel(
                     shape = RoundedCornerShape(18.dp),
-                    backgroundColor = Color(0xF5121318),
-                    borderColor = Color.White.copy(alpha = 0.24f),
+                    backgroundColor = if (ApertureColors.IsLight) ApertureColors.ModalSurface else Color(0xF5121318),
+                    borderColor = ApertureColors.GlassBorder,
                     modifier = if (isTvNotice) Modifier.widthIn(max = 680.dp) else Modifier,
                 ) {
                     Column(

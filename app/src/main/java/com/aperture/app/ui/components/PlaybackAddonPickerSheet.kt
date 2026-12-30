@@ -96,7 +96,7 @@ fun PlaybackAddonPickerSheet(
                     Text(
                         text = "Play with Addon",
                         style = MaterialTheme.typography.headlineSmall,
-                        color = Color.White,
+                        color = ApertureColors.TextPrimary,
                     )
                     Text(
                         text = "$title · ${category.label}",
@@ -147,7 +147,7 @@ fun PlaybackAddonPickerSheet(
                                 .fillMaxWidth()
                                 .apertureFocusRing(shape = rowShape)
                                 .clip(rowShape)
-                                .background(if (isDefault) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f))
+                                .background(if (isDefault) ApertureColors.AccentWhite.copy(alpha = 0.14f) else ApertureColors.CharcoalElevated.copy(alpha = 0.65f))
                                 .clickable { onSelectAddon(addon, false) }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -168,7 +168,7 @@ fun PlaybackAddonPickerSheet(
                                         modifier = Modifier.size(40.dp),
                                     )
                                 } else {
-                                    Icon(Icons.Rounded.Extension, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Rounded.Extension, contentDescription = null, tint = ApertureColors.TextPrimary, modifier = Modifier.size(20.dp))
                                 }
                             }
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -176,7 +176,7 @@ fun PlaybackAddonPickerSheet(
                                     text = AddonHubConfig.displayNameFor(manifest),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
+                                    color = ApertureColors.TextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -191,8 +191,8 @@ fun PlaybackAddonPickerSheet(
                             Surface(
                                 onClick = { onSelectAddon(addon, true) },
                                 shape = CircleShape,
-                                color = if (isDefault) Color.White else Color.White.copy(alpha = 0.14f),
-                                border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.2f)),
+                                color = if (isDefault) ApertureColors.AccentWhite else ApertureColors.CharcoalElevated,
+                                border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
                                 modifier = Modifier
                                     .heightIn(min = 36.dp)
                                     .apertureFocusRing(shape = CircleShape),
@@ -205,21 +205,21 @@ fun PlaybackAddonPickerSheet(
                                     Icon(
                                         imageVector = if (isDefault) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                                         contentDescription = null,
-                                        tint = if (isDefault) Color.Black else Color.White,
+                                        tint = if (isDefault) ApertureColors.OnAccent else ApertureColors.TextPrimary,
                                         modifier = Modifier.size(15.dp),
                                     )
                                     Text(
                                         text = if (isDefault) "Default" else "Set default",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (isDefault) Color.Black else Color.White,
+                                        color = if (isDefault) ApertureColors.OnAccent else ApertureColors.TextPrimary,
                                     )
                                 }
                             }
                             Icon(
                                 imageVector = if (isDefault) Icons.Rounded.Check else Icons.Rounded.PlayArrow,
                                 contentDescription = "Play",
-                                tint = Color.White,
+                                tint = ApertureColors.TextPrimary,
                                 modifier = Modifier.size(20.dp),
                             )
                         }

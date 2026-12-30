@@ -153,7 +153,7 @@ internal fun RepositoryManagementDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xE0101218),
+        containerColor = if (ApertureColors.IsLight) ApertureColors.ModalSurface else Color(0xE0101218),
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1245,7 +1245,7 @@ internal fun DirectAddAddonDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xF0101218),
+        containerColor = if (ApertureColors.IsLight) ApertureColors.ModalSurface else Color(0xF0101218),
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1526,7 +1526,7 @@ internal fun NativeExtensionConsentDialog(
 
     AlertDialog(
         onDismissRequest = onCancel,
-        containerColor = Color(0xF5101218),
+        containerColor = if (ApertureColors.IsLight) ApertureColors.ModalSurface else Color(0xF5101218),
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),

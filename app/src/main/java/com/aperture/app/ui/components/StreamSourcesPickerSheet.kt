@@ -165,7 +165,7 @@ fun StreamSourcesPickerSheet(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.headlineSmall,
-                        color = Color.White,
+                        color = ApertureColors.TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -202,10 +202,10 @@ fun StreamSourcesPickerSheet(
             // Top "Remember language & quality" toggle bar with scope selector
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = if (rememberChoice) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f),
+                color = if (rememberChoice) ApertureColors.AccentWhite.copy(alpha = 0.14f) else ApertureColors.CharcoalElevated.copy(alpha = 0.65f),
                 border = BorderStroke(
                     width = 0.75.dp,
-                    color = if (rememberChoice) Color.White.copy(alpha = 0.32f) else Color.White.copy(alpha = 0.12f),
+                    color = if (rememberChoice) ApertureColors.AccentWhite.copy(alpha = 0.34f) else ApertureColors.GlassBorderSubtle,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -233,7 +233,7 @@ fun StreamSourcesPickerSheet(
                             Icon(
                                 imageVector = if (rememberChoice) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = ApertureColors.TextPrimary,
                                 modifier = Modifier.size(20.dp),
                             )
                             Column {
@@ -241,7 +241,7 @@ fun StreamSourcesPickerSheet(
                                     text = "Save language & quality",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
+                                    color = ApertureColors.TextPrimary,
                                 )
                                 val helperText = when {
                                     rememberChoice && selectedSaveScope == RememberedStreamScope.ALL_TITLES ->
@@ -399,12 +399,12 @@ fun StreamSourcesPickerSheet(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            ApertureLoadingIndicator(size = 34.dp, color = Color.White, strokeWidth = 2.2.dp)
+                            ApertureLoadingIndicator(size = 34.dp, color = ApertureColors.AccentWhite, strokeWidth = 2.2.dp)
                             Text(
                                 text = "Checking your addons for streams…",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Medium,
-                                color = Color.White,
+                                color = ApertureColors.TextPrimary,
                             )
                             Text(
                                 text = "Confirmed streams will appear here automatically.",
@@ -450,7 +450,7 @@ fun StreamSourcesPickerSheet(
                                 ) {
                                     ApertureLoadingIndicator(
                                         size = 15.dp,
-                                        color = Color.White,
+                                        color = ApertureColors.AccentWhite,
                                         strokeWidth = 2.dp,
                                     )
                                     Text(
@@ -472,7 +472,7 @@ fun StreamSourcesPickerSheet(
                                         .padding(top = if (groupIdx > 0) 6.dp else 0.dp)
                                         .apertureFocusRing(shape = headerShape)
                                         .clip(headerShape)
-                                        .background(Color.White.copy(alpha = 0.09f))
+                                        .background(ApertureColors.CharcoalElevated.copy(alpha = 0.72f))
                                         .clickable(enabled = activeFilterKey == null) {
                                             collapsedGroups[group.groupKey] = !isCollapsed
                                         }
@@ -488,14 +488,14 @@ fun StreamSourcesPickerSheet(
                                         Icon(
                                             imageVector = Icons.Rounded.Extension,
                                             contentDescription = null,
-                                            tint = Color.White.copy(alpha = 0.85f),
+                                            tint = ApertureColors.TextPrimary.copy(alpha = 0.85f),
                                             modifier = Modifier.size(16.dp),
                                         )
                                         Text(
                                             text = group.providerName,
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color.White,
+                                            color = ApertureColors.TextPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -506,13 +506,13 @@ fun StreamSourcesPickerSheet(
                                     ) {
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
-                                            color = Color.White.copy(alpha = 0.14f),
+                                            color = ApertureColors.TextPrimary.copy(alpha = 0.12f),
                                         ) {
                                             Text(
                                                 text = if (group.streams.size == 1) "1 stream" else "${group.streams.size} streams",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Medium,
-                                                color = Color.White.copy(alpha = 0.9f),
+                                                color = ApertureColors.TextPrimary.copy(alpha = 0.9f),
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                             )
                                         }
@@ -567,7 +567,7 @@ fun StreamSourcesPickerSheet(
                                                 },
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (detectedRes >= 2160) Color(0xFF7DD3FC) else Color.White,
+                                                color = if (detectedRes >= 2160) Color(0xFF0284C7) else ApertureColors.TextPrimary,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                             )
                                         }
@@ -576,7 +576,7 @@ fun StreamSourcesPickerSheet(
                                                 text = stream.qualityLabel.ifBlank { stream.label.ifBlank { group.providerName } },
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = Color.White,
+                                                color = ApertureColors.TextPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -598,7 +598,7 @@ fun StreamSourcesPickerSheet(
                                         Icon(
                                             imageVector = Icons.Rounded.PlayArrow,
                                             contentDescription = "Play stream",
-                                            tint = Color.White,
+                                            tint = ApertureColors.TextPrimary,
                                             modifier = Modifier.size(22.dp),
                                         )
                                     }
@@ -615,7 +615,7 @@ fun StreamSourcesPickerSheet(
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    ApertureLoadingIndicator(size = 18.dp, color = Color.White, strokeWidth = 2.dp)
+                                    ApertureLoadingIndicator(size = 18.dp, color = ApertureColors.AccentWhite, strokeWidth = 2.dp)
                                     Text(
                                         text = "  Checking more addons…",
                                         style = MaterialTheme.typography.labelSmall,

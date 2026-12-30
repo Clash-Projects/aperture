@@ -489,6 +489,8 @@ private fun UiStyleOptionCard(
         label = "ui_style_border",
     )
     val bgColor = when {
+        isIosOption && ApertureColors.IsLight && selected -> Color(0xFFE6EAF2)
+        isIosOption && ApertureColors.IsLight -> Color(0xFFFFFFFF)
         isIosOption && selected -> Color(0xFF1C2330)
         isIosOption -> Color(0xFF1C1C1E)
         selected && isExpressiveOption -> previewPalette.expressiveContainer

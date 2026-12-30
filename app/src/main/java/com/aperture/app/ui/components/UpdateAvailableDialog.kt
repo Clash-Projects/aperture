@@ -75,7 +75,7 @@ fun UpdateAvailableDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(if (isExpressive) 30.dp else 24.dp),
         containerColor = when {
-            isExpressive -> ApertureColors.ModalSurface
+            isExpressive || LocalUiStyle.current == ApertureUiStyle.IOS -> ApertureColors.ModalSurface
             useGlass -> Color(0xEC16161C)
             else -> ApertureColors.CharcoalElevated
         },
@@ -166,7 +166,7 @@ fun UpdateAvailableDialog(
                     val sizeLabel = formatApkSize(info.apkSizeBytes)
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = Color.White.copy(alpha = 0.08f),
+                        color = ApertureColors.CharcoalElevated.copy(alpha = 0.72f),
                         border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
                     ) {
                         Row(
@@ -203,7 +203,7 @@ fun UpdateAvailableDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
-                                Color.Black.copy(alpha = 0.35f),
+                                if (ApertureColors.IsLight) Color(0xFFECEEF2) else Color.Black.copy(alpha = 0.35f),
                                 RoundedCornerShape(12.dp),
                             )
                             .padding(12.dp),
@@ -225,8 +225,8 @@ fun UpdateAvailableDialog(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             LinearProgressIndicator(
                                 progress = { (downloadState.progressPercent / 100f).coerceIn(0f, 1f) },
-                                color = Color.White,
-                                trackColor = Color.White.copy(alpha = 0.14f),
+                                color = ApertureColors.AccentWhite,
+                                trackColor = ApertureColors.TextPrimary.copy(alpha = 0.14f),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             val downLabel = formatApkSize(downloadState.bytesDownloaded) ?: "0.0 MB"

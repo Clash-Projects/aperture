@@ -135,7 +135,7 @@ fun ReadingSourcesPickerSheet(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.headlineSmall,
-                        color = Color.White,
+                        color = ApertureColors.TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -173,10 +173,10 @@ fun ReadingSourcesPickerSheet(
             // Top "Save source & language" toggle card with scope chips
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = if (rememberChoice) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f),
+                color = if (rememberChoice) ApertureColors.AccentWhite.copy(alpha = 0.14f) else ApertureColors.CharcoalElevated.copy(alpha = 0.65f),
                 border = BorderStroke(
                     width = 0.75.dp,
-                    color = if (rememberChoice) Color.White.copy(alpha = 0.32f) else Color.White.copy(alpha = 0.12f),
+                    color = if (rememberChoice) ApertureColors.AccentWhite.copy(alpha = 0.34f) else ApertureColors.GlassBorderSubtle,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -204,7 +204,7 @@ fun ReadingSourcesPickerSheet(
                             Icon(
                                 imageVector = if (rememberChoice) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = ApertureColors.TextPrimary,
                                 modifier = Modifier.size(20.dp),
                             )
                             Column {
@@ -212,7 +212,7 @@ fun ReadingSourcesPickerSheet(
                                     text = "Save addon & language",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
+                                    color = ApertureColors.TextPrimary,
                                 )
                                 val helperText = when {
                                     rememberChoice && selectedSaveScope == RememberedReadingScope.ALL_READING ->
@@ -497,12 +497,12 @@ fun ReadingSourcesPickerSheet(
                                         modifier = Modifier
                                             .size(38.dp)
                                             .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.10f)),
+                                            .background(ApertureColors.CharcoalElevated),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Extension,
                                             contentDescription = null,
-                                            tint = Color.White,
+                                            tint = ApertureColors.TextPrimary,
                                             modifier = Modifier.size(20.dp),
                                         )
                                     }

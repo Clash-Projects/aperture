@@ -1631,7 +1631,7 @@ fun SettingsScreen(
         val newAddons = backup.missingAddons(installedAddons.map { it.manifest.id }.toSet())
         AlertDialog(
             onDismissRequest = { pendingBackup = null },
-            containerColor = ApertureColors.CharcoalElevated,
+            containerColor = ApertureColors.ModalSurface,
             title = { Text("Restore this backup?", color = ApertureColors.TextPrimary) },
             text = {
                 Text(
@@ -1675,7 +1675,7 @@ fun SettingsScreen(
     if (showClearHistoryDialog) {
         AlertDialog(
             onDismissRequest = { showClearHistoryDialog = false },
-            containerColor = if (useGlassUi) Color(0xD9101116) else ApertureColors.CharcoalElevated,
+            containerColor = if (ApertureColors.IsLight) ApertureColors.ModalSurface else if (useGlassUi) Color(0xD9101116) else ApertureColors.CharcoalElevated,
             title = { Text("Clear watch history?", color = ApertureColors.TextPrimary) },
             text = {
                 Text(
@@ -1709,7 +1709,7 @@ fun SettingsScreen(
     if (showClearSearchesDialog) {
         AlertDialog(
             onDismissRequest = { showClearSearchesDialog = false },
-            containerColor = if (useGlassUi) Color(0xD9101116) else ApertureColors.CharcoalElevated,
+            containerColor = if (ApertureColors.IsLight) ApertureColors.ModalSurface else if (useGlassUi) Color(0xD9101116) else ApertureColors.CharcoalElevated,
             title = { Text("Clear recent searches?", color = ApertureColors.TextPrimary) },
             text = {
                 Text(
@@ -1743,7 +1743,7 @@ fun SettingsScreen(
     if (showHiddenCategoriesDialog) {
         AlertDialog(
             onDismissRequest = { showHiddenCategoriesDialog = false },
-            containerColor = if (useGlassUi) Color(0xD9101116) else ApertureColors.CharcoalElevated,
+            containerColor = if (ApertureColors.IsLight) ApertureColors.ModalSurface else if (useGlassUi) Color(0xD9101116) else ApertureColors.CharcoalElevated,
             title = { Text("Hidden Categories", color = ApertureColors.TextPrimary) },
             text = {
                 Column(

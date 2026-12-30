@@ -382,7 +382,7 @@ fun LibraryScreen(
                         Text(
                             text = "Connect to ${selectedSource.label}",
                             style = MaterialTheme.typography.titleLarge,
-                            color = Color.White,
+                            color = ApertureColors.TextPrimary,
                         )
                         Text(
                             text = if (selectedSource == SavedSource.ANILIST) {
@@ -400,7 +400,7 @@ fun LibraryScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    ApertureLoadingIndicator(size = 40.dp, color = Color.White)
+                    ApertureLoadingIndicator(size = 40.dp, color = ApertureColors.AccentWhite)
                 }
                 else -> {
                     val remoteItems = when (selectedTab) {

@@ -807,8 +807,8 @@ fun DetailInfoDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(26.dp),
-            color = Color(0xF712131A),
-            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.22f)),
+            color = ApertureColors.ModalSurface,
+            border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
             modifier = Modifier
                 .fillMaxWidth(0.86f)
                 .widthIn(max = 700.dp)
@@ -834,7 +834,7 @@ fun DetailInfoDialog(
                         Text(
                             text = title,
                             style = MaterialTheme.typography.headlineSmall,
-                            color = Color.White,
+                            color = ApertureColors.TextPrimary,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -855,8 +855,8 @@ fun DetailInfoDialog(
                 if (providerLabel.isNotBlank() || providerDetail.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = Color.White.copy(alpha = 0.08f),
-                        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f)),
+                        color = ApertureColors.CharcoalElevated.copy(alpha = 0.72f),
+                        border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
@@ -867,7 +867,7 @@ fun DetailInfoDialog(
                                 Text(
                                     text = "Provider · $providerLabel",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White,
+                                    color = ApertureColors.TextPrimary,
                                 )
                             }
                             if (providerDetail.isNotBlank()) {
@@ -889,7 +889,7 @@ fun DetailInfoDialog(
                     Text(
                         text = metaParts.joinToString("  ·  "),
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White.copy(alpha = 0.85f),
+                        color = ApertureColors.TextPrimary.copy(alpha = 0.85f),
                     )
                 }
 
@@ -901,12 +901,12 @@ fun DetailInfoDialog(
                         genres.filter { it.isNotBlank() }.forEach { genre ->
                             Surface(
                                 shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.12f),
+                                color = ApertureColors.CharcoalElevated,
                             ) {
                                 Text(
                                     text = genre,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White.copy(alpha = 0.9f),
+                                    color = ApertureColors.TextPrimary.copy(alpha = 0.9f),
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 )
                             }
