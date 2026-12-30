@@ -32,6 +32,10 @@ import com.aperture.app.data.repository.ExportSummary
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.data.repository.MediaRepository
 import com.aperture.app.data.repository.UserDataExportRepository
+import com.aperture.app.data.tracker.AniListAuthRepository
+import com.aperture.app.data.tracker.AniListSessionState
+import com.aperture.app.data.tracker.ImdbCsvImporter
+import com.aperture.app.data.tracker.ImdbImportSummary
 import com.aperture.app.data.tracker.MdblistAuthRepository
 import com.aperture.app.data.tracker.MdblistClient
 import com.aperture.app.data.tracker.MdblistListSummary
@@ -76,6 +80,8 @@ class SettingsViewModel @Inject constructor(
     private val mdblistAuthRepository: MdblistAuthRepository,
     private val mdblistClient: MdblistClient,
     private val simklAuthRepository: SimklAuthRepository,
+    private val aniListAuthRepository: AniListAuthRepository,
+    private val imdbCsvImporter: ImdbCsvImporter,
     private val trackerFullSyncManager: TrackerFullSyncManager,
     private val tvAddonTransferServer: TvAddonTransferServer,
     private val tvAddonTransferClient: TvAddonTransferClient,
@@ -88,6 +94,8 @@ class SettingsViewModel @Inject constructor(
     val mdblistSession: StateFlow<MdblistSessionState> = mdblistAuthRepository.sessionState
 
     val simklSession: StateFlow<SimklSessionState> = simklAuthRepository.sessionState
+
+    val aniListSession: StateFlow<AniListSessionState> = aniListAuthRepository.sessionState
 
     val trackerSyncStatus: StateFlow<Map<String, String>> = trackerFullSyncManager.statusByTracker
     val trackerSyncing: StateFlow<Set<String>> = trackerFullSyncManager.syncingTrackers
@@ -766,6 +774,34 @@ class SettingsViewModel @Inject constructor(
 
     fun disconnectSimkl() {
         simklAuthRepository.disconnect()
+    }
+
+    fun saveAniListClientId(clientId: String) {
+        aniListAuthRepository.saveClientId(clientId)
+    }
+
+    fun connectAniListBrowser(activityContext: Context) {
+        aniListAuthRepository.startBrowserSignIn(activityContext)
+    }
+
+    fun connectAniListToken(token: String) {
+        aniListAuthRepository.signInWithToken(token)
+    }
+
+    fun refreshAniList() {
+        aniListAuthRepository.refreshProfile()
+    }
+
+    fun cancelAniListSignIn() {
+        aniListAuthRepository.cancelPendingSignIn()
+    }
+
+    fun disconnectAniList() {
+        aniListAuthRepository.disconnect()
+    }
+
+    fun importImdbCsv(uri: Uri, onResult: (Result<ImdbImportSummary>) -> Unit) = viewModelScope.launch {
+        onResult(imdbCsvImporter.importFromUri(context, uri))
     }
 
     fun syncTraktNow() {

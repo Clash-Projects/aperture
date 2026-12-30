@@ -64,10 +64,11 @@ import com.aperture.app.ui.theme.ApertureColors
 internal fun IntegrationFullScreenOverlay(
     title: String,
     subtitle: String,
-    logoResId: Int,
+    logoResId: Int? = null,
     logoShape: Shape = CircleShape,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    logoContent: (@Composable () -> Unit)? = null,
     footerActions: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -179,13 +180,17 @@ internal fun IntegrationFullScreenOverlay(
                                         shape = CircleShape,
                                     ),
                             )
-                            Image(
-                                painter = painterResource(logoResId),
-                                contentDescription = title,
-                                modifier = Modifier
-                                    .size(if (isTv) 68.dp else 62.dp)
-                                    .clip(logoShape),
-                            )
+                            if (logoContent != null) {
+                                logoContent()
+                            } else if (logoResId != null) {
+                                Image(
+                                    painter = painterResource(logoResId),
+                                    contentDescription = title,
+                                    modifier = Modifier
+                                        .size(if (isTv) 68.dp else 62.dp)
+                                        .clip(logoShape),
+                                )
+                            }
                         }
 
                         Column(

@@ -172,6 +172,7 @@ fun SettingsScreen(
     val traktSession by viewModel.traktSession.collectAsStateWithLifecycle()
     val mdblistSession by viewModel.mdblistSession.collectAsStateWithLifecycle()
     val simklSession by viewModel.simklSession.collectAsStateWithLifecycle()
+    val aniListSession by viewModel.aniListSession.collectAsStateWithLifecycle()
     val trackerSyncStatus by viewModel.trackerSyncStatus.collectAsStateWithLifecycle()
     val trackerSyncing by viewModel.trackerSyncing.collectAsStateWithLifecycle()
     val mdblistWatchlist by viewModel.mdblistWatchlist.collectAsStateWithLifecycle()
@@ -203,6 +204,8 @@ fun SettingsScreen(
     var showMdblistDialog by remember { mutableStateOf(false) }
     var showSimklDialog by remember { mutableStateOf(false) }
     var showTraktDialog by remember { mutableStateOf(false) }
+    var showAniListDialog by remember { mutableStateOf(false) }
+    var showImdbDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var showClearSearchesDialog by remember { mutableStateOf(false) }
     var showHiddenCategoriesDialog by remember { mutableStateOf(false) }
@@ -282,6 +285,8 @@ fun SettingsScreen(
             showMdblistDialog = false
             showSimklDialog = false
             showTraktDialog = false
+            showAniListDialog = false
+            showImdbDialog = false
             showClearHistoryDialog = false
             showClearSearchesDialog = false
             showHiddenCategoriesDialog = false
@@ -377,12 +382,14 @@ fun SettingsScreen(
             traktSession.isConnected,
             mdblistSession.isConnected,
             simklSession.isConnected,
+            aniListSession.isConnected,
         ).count { it }
         val connectedNames = listOfNotNull(
             if (accountSession.signedIn) "Aperture" else null,
             if (traktSession.isConnected) "Trakt" else null,
             if (mdblistSession.isConnected) "MDBList" else null,
             if (simklSession.isConnected) "SIMKL" else null,
+            if (aniListSession.isConnected) "AniList" else null,
         )
 
         val hubGroups = buildList {
@@ -396,11 +403,11 @@ fun SettingsScreen(
                             summary = if (connectedNames.isNotEmpty()) {
                                 "${connectedNames.joinToString(", ")} · Tap to manage all 4 logins"
                             } else {
-                                "Aperture, Trakt, MDBList & SIMKL sign-in"
+                                "Aperture, Trakt, MDBList, SIMKL, AniList & IMDb"
                             },
                             icon = Icons.Rounded.AccountCircle,
                             testTag = "settings_box_account",
-                            trailingValue = "$connectedAccountsCount/4 connected",
+                            trailingValue = "$connectedAccountsCount/5 connected",
                             leadingSlot = if (accountSession.signedIn) {
                                 {
                                     ProfileAvatar(
@@ -610,6 +617,61 @@ fun SettingsScreen(
                                 },
                                 onClick = { showSimklDialog = true },
                                 modifier = Modifier.testTag("settings_simkl_connect"),
+                            )
+                            SettingsValueRow(
+                                icon = Icons.Rounded.AccountCircle,
+                                title = "AniList",
+                                subtitle = when {
+                                    aniListSession.isConnected && aniListSession.username.isNotBlank() ->
+                                        "${aniListSession.username} · ${aniListSession.animeCount} anime, ${aniListSession.mangaCount} manga"
+                                    aniListSession.isConnected -> "Connected · Anime & Manga GraphQL"
+                                    else -> "OAuth 2.0 or Access Token (no secret needed)"
+                                },
+                                value = if (aniListSession.isConnected) "Open" else "Connect",
+                                valueColor = ApertureColors.AccentWhite,
+                                leadingSlot = {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFF02A9FF)),
+                                    ) {
+                                        Text(
+                                            text = "AL",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color.White,
+                                        )
+                                    }
+                                },
+                                onClick = { showAniListDialog = true },
+                                modifier = Modifier.testTag("settings_anilist_connect"),
+                            )
+                            SettingsValueRow(
+                                icon = Icons.Rounded.AccountCircle,
+                                title = "IMDb",
+                                subtitle = "Import IMDb Watchlist or Ratings CSV (no API key needed)",
+                                value = "Import",
+                                valueColor = ApertureColors.AccentWhite,
+                                leadingSlot = {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFFF5C518)),
+                                    ) {
+                                        Text(
+                                            text = "IMDb",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = Color.Black,
+                                        )
+                                    }
+                                },
+                                onClick = { showImdbDialog = true },
+                                modifier = Modifier.testTag("settings_imdb_connect"),
                             )
                             if (traktSession.isConnected || mdblistSession.isConnected || simklSession.isConnected) {
                                 val anySyncing = trackerSyncing.isNotEmpty()
@@ -854,10 +916,10 @@ fun SettingsScreen(
                         } else {
                             "Aperture, Trakt, MDBList & SIMKL"
                         },
-                        previewDescription = "Manage your Aperture account, watch profiles, and connected trackers (Trakt, MDBList, SIMKL).",
+                        previewDescription = "Manage your Aperture account, watch profiles, and connected trackers (Trakt, MDBList, SIMKL, AniList, IMDb).",
                         icon = Icons.Rounded.AccountCircle,
                         testTag = "settings_box_account",
-                        trailingValue = "$connectedAccountsCount/4 connected",
+                        trailingValue = "$connectedAccountsCount/5 connected",
                         leadingSlot = if (accountSession.signedIn) {
                             {
                                 ProfileAvatar(
@@ -1678,6 +1740,36 @@ fun SettingsScreen(
                 statusBanner = "Disconnected SIMKL"
             },
             onDismiss = { showSimklDialog = false },
+        )
+    }
+
+    if (showAniListDialog) {
+        AniListDialog(
+            session = aniListSession,
+            onSaveClientId = viewModel::saveAniListClientId,
+            onConnectBrowser = { viewModel.connectAniListBrowser(context) },
+            onSignInWithToken = viewModel::connectAniListToken,
+            onRefresh = viewModel::refreshAniList,
+            onCancelSignIn = viewModel::cancelAniListSignIn,
+            onDisconnect = {
+                viewModel.disconnectAniList()
+                statusBanner = "Disconnected AniList"
+            },
+            onDismiss = { showAniListDialog = false },
+        )
+    }
+
+    if (showImdbDialog) {
+        ImdbDialog(
+            onImportCsvUri = { uri, cb ->
+                viewModel.importImdbCsv(uri) { res ->
+                    res.onSuccess { summary ->
+                        statusBanner = "Imported ${summary.importedCount} IMDb titles into Watchlist"
+                    }
+                    cb(res)
+                }
+            },
+            onDismiss = { showImdbDialog = false },
         )
     }
 

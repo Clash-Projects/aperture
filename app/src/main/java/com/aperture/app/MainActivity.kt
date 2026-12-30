@@ -40,6 +40,7 @@ import com.aperture.app.data.cloud.AccountRepository
 import com.aperture.app.data.extension.NativeExtensionConsentRequiredException
 import kotlinx.coroutines.launch
 import com.aperture.app.data.tracker.MdblistAccountSync
+import com.aperture.app.data.tracker.AniListAuthRepository
 import com.aperture.app.data.tracker.MdblistAuthRepository
 import com.aperture.app.data.tracker.SimklAccountSync
 import com.aperture.app.data.tracker.SimklAuthRepository
@@ -101,6 +102,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var simklAuthRepository: SimklAuthRepository
+
+    @Inject
+    lateinit var aniListAuthRepository: AniListAuthRepository
 
     // Starts listening for finished titles and list/favorite mutations as soon as created.
     @Inject
@@ -303,6 +307,8 @@ class MainActivity : ComponentActivity() {
             mdblistAuthRepository.handleAuthIntent(intent)
         } else if (data.scheme == "aperture" && data.host == SimklAuthRepository.REDIRECT_HOST) {
             simklAuthRepository.handleAuthRedirect(data)
+        } else if (data.scheme == "aperture" && data.host == AniListAuthRepository.REDIRECT_HOST) {
+            aniListAuthRepository.handleAuthRedirect(data)
         } else {
             traktAuthRepository.handleAuthRedirect(data)
         }
