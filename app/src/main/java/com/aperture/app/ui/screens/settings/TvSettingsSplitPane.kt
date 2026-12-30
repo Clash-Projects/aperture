@@ -4,17 +4,17 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -58,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
@@ -66,12 +68,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalTvNavMenu
 import com.aperture.app.ui.components.TvCornerNavMenuButton
-import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
 
 internal data class TvSettingsEntrySpec<T>(
@@ -102,7 +104,7 @@ internal fun <T> TvSettingsSplitPane(
     openedMenu: T?,
     onOpenedMenuChange: (T?) -> Unit,
     resetSignal: Int,
-    horizontalPadding: androidx.compose.ui.unit.Dp,
+    horizontalPadding: Dp,
     renderSubMenuHeaderMeta: (T) -> Pair<String, String>,
     showHeaderForSubMenu: (T) -> Boolean,
     renderSubMenuBody: @Composable (T) -> Unit,
@@ -111,23 +113,40 @@ internal fun <T> TvSettingsSplitPane(
     var focusedEntryId by remember { mutableStateOf(entries.firstOrNull()?.id.orEmpty()) }
     var rightPaneSessionId by remember { mutableIntStateOf(0) }
     var pendingRailFocusId by remember { mutableStateOf<String?>(null) }
+    var hasAppliedInitialFocus by remember { mutableStateOf(false) }
 
     val railFocusRequesters = remember(entries.map { it.id }) {
         entries.associate { it.id to FocusRequester() }
     }
     val initialRightFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(resetSignal) {
-        if (resetSignal > 0) {
-            focusedEntryId = entries.firstOrNull()?.id.orEmpty()
-            railListState.scrollToItem(0)
+    // Immediately place D-pad focus on the first left-rail option on screen entry
+    LaunchedEffect(Unit) {
+        if (!hasAppliedInitialFocus) {
+            hasAppliedInitialFocus = true
+            val firstId = entries.firstOrNull()?.id ?: return@LaunchedEffect
+            withFrameNanos { }
+            withFrameNanos { }
+            runCatching { railFocusRequesters[firstId]?.requestFocus() }
         }
     }
 
-    // Request focus back to the left rail when exiting an opened right-side section
+    LaunchedEffect(resetSignal) {
+        if (resetSignal > 0) {
+            val firstId = entries.firstOrNull()?.id.orEmpty()
+            focusedEntryId = firstId
+            railListState.scrollToItem(0)
+            withFrameNanos { }
+            withFrameNanos { }
+            runCatching { railFocusRequesters[firstId]?.requestFocus() }
+        }
+    }
+
+    // Request focus back to the matching left-rail option when exiting an opened section
     LaunchedEffect(pendingRailFocusId, openedMenu) {
         val targetId = pendingRailFocusId
         if (targetId != null && openedMenu == null) {
+            withFrameNanos { }
             withFrameNanos { }
             runCatching { railFocusRequesters[targetId]?.requestFocus() }
             pendingRailFocusId = null
@@ -144,6 +163,9 @@ internal fun <T> TvSettingsSplitPane(
             entries.firstOrNull { it.id == focusedEntryId } ?: entries.firstOrNull()
         }
     }
+    val showTopFade by remember { derivedStateOf { railListState.canScrollBackward } }
+    val showBottomFade by remember { derivedStateOf { railListState.canScrollForward } }
+    val fadeEdgeColor = Color(0xFF1D202A)
 
     BackHandler(enabled = openedMenu != null) {
         val returnId = entries.firstOrNull { it.subMenu == openedMenu }?.id ?: focusedEntryId
@@ -156,7 +178,8 @@ internal fun <T> TvSettingsSplitPane(
             .fillMaxSize()
             .padding(horizontal = horizontalPadding),
     ) {
-        // Calm top TV Settings header
+        // Clean single-label TV Settings header (no duplicate "Settings  Settings")
+        val hasCornerNav = LocalTvNavMenu.current != null
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -165,30 +188,37 @@ internal fun <T> TvSettingsSplitPane(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (LocalTvNavMenu.current != null) {
+            if (hasCornerNav) {
                 TvCornerNavMenuButton()
+                Text(
+                    text = "Preferences & Devices",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = ApertureColors.TextTertiary,
+                    maxLines = 1,
+                )
+            } else {
+                Text(
+                    text = "Settings",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = ApertureColors.TextPrimary,
+                    maxLines = 1,
+                )
             }
-            Text(
-                text = "Settings",
-                style = MaterialTheme.typography.headlineLarge,
-                color = ApertureColors.TextPrimary,
-                maxLines = 1,
-            )
             Spacer(Modifier.weight(1f))
             Surface(
                 shape = RoundedCornerShape(50),
                 color = Color.White.copy(alpha = 0.06f),
-                border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
+                border = BorderStroke(0.6.dp, ApertureColors.GlassBorderSubtle),
             ) {
                 Text(
                     text = if (openedMenu != null) {
                         "Press Back to return to options"
                     } else {
-                        "Move to preview • Press OK to open"
+                        "Move to preview • OK to open"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = ApertureColors.TextTertiary,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
                 )
             }
         }
@@ -204,64 +234,93 @@ internal fun <T> TvSettingsSplitPane(
             // LEFT PORTION: Every Settings option
             GlassPanel(
                 shape = RoundedCornerShape(24.dp),
-                borderColor = ApertureColors.GlassBorder.copy(alpha = 0.48f),
+                borderColor = ApertureColors.GlassBorder.copy(alpha = 0.44f),
                 modifier = Modifier
                     .weight(0.37f)
                     .fillMaxHeight()
                     .focusGroup()
                     .testTag("tv_settings_left_pane"),
             ) {
-                LazyColumn(
-                    state = railListState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    groupedEntries.forEachIndexed { groupIdx, (groupTitle, groupItems) ->
-                        item(key = "tv_grp_$groupTitle") {
-                            Text(
-                                text = groupTitle.uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 1.1.sp,
-                                color = ApertureColors.TextTertiary,
-                                modifier = Modifier.padding(
-                                    start = 12.dp,
-                                    top = if (groupIdx == 0) 4.dp else 12.dp,
-                                    bottom = 4.dp,
-                                ),
-                            )
-                        }
-                        groupItems.forEach { entry ->
-                            item(key = "tv_entry_${entry.id}") {
-                                val isOpened = openedMenu != null && entry.subMenu == openedMenu
-                                val isPreviewed = openedMenu == null && entry.id == focusedEntryId
-                                val focusRequester = railFocusRequesters[entry.id]
-                                TvSettingsRailRow(
-                                    entry = entry,
-                                    isOpened = isOpened,
-                                    isPreviewed = isPreviewed,
-                                    focusRequester = focusRequester,
-                                    onFocused = {
-                                        focusedEntryId = entry.id
-                                        // Navigating to a different option switches the right pane cleanly to its logo preview
-                                        if (openedMenu != null && entry.subMenu != openedMenu) {
-                                            onOpenedMenuChange(null)
-                                        }
-                                    },
-                                    onClick = {
-                                        focusedEntryId = entry.id
-                                        val action = entry.onAction
-                                        if (action != null) {
-                                            action()
-                                        } else if (entry.subMenu != null) {
-                                            rightPaneSessionId += 1
-                                            onOpenedMenuChange(entry.subMenu)
-                                        }
-                                    },
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = railListState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        groupedEntries.forEachIndexed { groupIdx, (groupTitle, groupItems) ->
+                            item(key = "tv_grp_$groupTitle") {
+                                Text(
+                                    text = groupTitle.uppercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 1.1.sp,
+                                    color = ApertureColors.TextTertiary.copy(alpha = 0.85f),
+                                    modifier = Modifier.padding(
+                                        start = 12.dp,
+                                        top = if (groupIdx == 0) 2.dp else 12.dp,
+                                        bottom = 4.dp,
+                                    ),
                                 )
                             }
+                            groupItems.forEach { entry ->
+                                item(key = "tv_entry_${entry.id}") {
+                                    val isOpened = openedMenu != null && entry.subMenu == openedMenu
+                                    val isPreviewed = openedMenu == null && entry.id == focusedEntryId
+                                    val focusRequester = railFocusRequesters[entry.id]
+                                    TvSettingsRailRow(
+                                        entry = entry,
+                                        isOpened = isOpened,
+                                        isPreviewed = isPreviewed,
+                                        focusRequester = focusRequester,
+                                        onFocused = {
+                                            focusedEntryId = entry.id
+                                            if (openedMenu != null && entry.subMenu != openedMenu) {
+                                                onOpenedMenuChange(null)
+                                            }
+                                        },
+                                        onClick = {
+                                            focusedEntryId = entry.id
+                                            val action = entry.onAction
+                                            if (action != null) {
+                                                action()
+                                            } else if (entry.subMenu != null) {
+                                                rightPaneSessionId += 1
+                                                onOpenedMenuChange(entry.subMenu)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
                         }
+                    }
+
+                    // Soft edge fade masks so scrolled rows glide gently under the glass edge
+                    if (showTopFade) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(24.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(fadeEdgeColor.copy(alpha = 0.88f), Color.Transparent),
+                                    ),
+                                ),
+                        )
+                    }
+                    if (showBottomFade) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(30.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, fadeEdgeColor.copy(alpha = 0.92f)),
+                                    ),
+                                ),
+                        )
                     }
                 }
             }
@@ -274,12 +333,13 @@ internal fun <T> TvSettingsSplitPane(
             )
             GlassPanel(
                 shape = RoundedCornerShape(26.dp),
-                borderColor = ApertureColors.GlassBorder.copy(alpha = 0.55f),
+                borderColor = ApertureColors.GlassBorder.copy(alpha = 0.48f),
                 modifier = Modifier
                     .weight(0.63f)
                     .fillMaxHeight()
                     .testTag("tv_settings_right_pane"),
             ) {
+                // Non-overlapping exit->enter crossfade eliminates ghosting bleed between logo preview & detail cards
                 AnimatedContent(
                     targetState = paneTarget,
                     transitionSpec = {
@@ -287,19 +347,17 @@ internal fun <T> TvSettingsSplitPane(
                         val closingDetail = !targetState.isOpen && initialState.isOpen
                         when {
                             openingDetail ->
-                                (fadeIn(tween(210, easing = FastOutSlowInEasing)) +
-                                    slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 18 }) togetherWith
-                                    (fadeOut(tween(140, easing = FastOutSlowInEasing)) +
-                                        scaleOut(targetScale = 0.96f, animationSpec = tween(160)))
+                                (fadeIn(tween(190, delayMillis = 75, easing = FastOutSlowInEasing)) +
+                                    slideInHorizontally(tween(220, delayMillis = 60, easing = FastOutSlowInEasing)) { it / 28 }) togetherWith
+                                    fadeOut(tween(75, easing = FastOutSlowInEasing))
                             closingDetail ->
-                                (fadeIn(tween(200, easing = FastOutSlowInEasing)) +
-                                    scaleIn(initialScale = 0.97f, animationSpec = tween(210))) togetherWith
-                                    (fadeOut(tween(140, easing = FastOutSlowInEasing)) +
-                                        slideOutHorizontally(tween(160)) { it / 20 })
+                                (fadeIn(tween(180, delayMillis = 70, easing = FastOutSlowInEasing)) +
+                                    scaleIn(initialScale = 0.975f, animationSpec = tween(200, delayMillis = 60))) togetherWith
+                                    fadeOut(tween(70, easing = FastOutSlowInEasing))
                             else ->
-                                (fadeIn(tween(170, easing = FastOutSlowInEasing)) +
-                                    scaleIn(initialScale = 0.985f, animationSpec = tween(180))) togetherWith
-                                    fadeOut(tween(120, easing = FastOutSlowInEasing))
+                                (fadeIn(tween(150, delayMillis = 55, easing = FastOutSlowInEasing)) +
+                                    scaleIn(initialScale = 0.985f, animationSpec = tween(170, delayMillis = 50))) togetherWith
+                                    fadeOut(tween(55, easing = FastOutSlowInEasing))
                         }
                     },
                     label = "tv_settings_right_pane_content",
@@ -312,7 +370,6 @@ internal fun <T> TvSettingsSplitPane(
                         val (title, subtitle) = renderSubMenuHeaderMeta(targetSubMenu)
                         val showHeader = showHeaderForSubMenu(targetSubMenu)
 
-                        // Move D-pad focus into the right pane only once the incoming transition mounts it
                         LaunchedEffect(isActiveTarget, rightPaneSessionId) {
                             if (isActiveTarget) {
                                 withFrameNanos { }
@@ -330,42 +387,19 @@ internal fun <T> TvSettingsSplitPane(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 22.dp, vertical = 16.dp),
+                                        .padding(horizontal = 24.dp, vertical = 18.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = Color.White.copy(alpha = 0.08f),
-                                        border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .then(
-                                                if (isActiveTarget) {
-                                                    Modifier.focusRequester(initialRightFocusRequester)
-                                                } else {
-                                                    Modifier
-                                                },
-                                            )
-                                            .apertureFocusRing(CircleShape)
-                                            .clip(CircleShape)
-                                            .clickable {
-                                                val returnId = entries.firstOrNull { it.subMenu == targetSubMenu }?.id
-                                                    ?: focusedEntryId
-                                                onOpenedMenuChange(null)
-                                                pendingRailFocusId = returnId
-                                            }
-                                            .testTag("tv_settings_right_back"),
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                                contentDescription = "Back to options",
-                                                tint = ApertureColors.TextPrimary,
-                                                modifier = Modifier.size(20.dp),
-                                            )
-                                        }
-                                    }
+                                    TvPaneBackButton(
+                                        focusRequester = if (isActiveTarget) initialRightFocusRequester else null,
+                                        onClick = {
+                                            val returnId = entries.firstOrNull { it.subMenu == targetSubMenu }?.id
+                                                ?: focusedEntryId
+                                            onOpenedMenuChange(null)
+                                            pendingRailFocusId = returnId
+                                        },
+                                    )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = title,
@@ -399,9 +433,9 @@ internal fun <T> TvSettingsSplitPane(
                                         },
                                     ),
                                 contentPadding = PaddingValues(
-                                    start = 22.dp,
+                                    start = 24.dp,
                                     top = if (showHeader) 4.dp else 18.dp,
-                                    end = 22.dp,
+                                    end = 24.dp,
                                     bottom = 28.dp,
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -427,6 +461,55 @@ internal fun <T> TvSettingsSplitPane(
 }
 
 @Composable
+private fun TvPaneBackButton(
+    focusRequester: FocusRequester?,
+    onClick: () -> Unit,
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val bgColor by animateColorAsState(
+        targetValue = if (isFocused) ApertureColors.AccentWhite else Color.White.copy(alpha = 0.08f),
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "tv_back_bg",
+    )
+    val iconColor by animateColorAsState(
+        targetValue = if (isFocused) ApertureColors.OnAccent else ApertureColors.TextPrimary,
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "tv_back_icon",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isFocused) ApertureColors.AccentWhite else ApertureColors.GlassBorder.copy(alpha = 0.7f),
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "tv_back_border",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.06f else 1f,
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "tv_back_scale",
+    )
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(40.dp)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .onFocusChanged { isFocused = it.isFocused }
+            .clip(CircleShape)
+            .background(bgColor)
+            .border(1.25.dp, borderColor, CircleShape)
+            .clickable(onClick = onClick)
+            .testTag("tv_settings_right_back"),
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = "Back to options",
+            tint = iconColor,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
 private fun <T> TvSettingsRailRow(
     entry: TvSettingsEntrySpec<T>,
     isOpened: Boolean,
@@ -440,64 +523,76 @@ private fun <T> TvSettingsRailRow(
     val bgColor by animateColorAsState(
         targetValue = when {
             isFocused -> Color.White.copy(alpha = 0.14f)
-            isOpened -> Color.White.copy(alpha = 0.10f)
-            isPreviewed -> Color.White.copy(alpha = 0.05f)
+            isOpened -> Color.White.copy(alpha = 0.09f)
+            isPreviewed -> Color.White.copy(alpha = 0.04f)
             else -> Color.Transparent
         },
         animationSpec = tween(150, easing = FastOutSlowInEasing),
         label = "tv_rail_bg",
     )
-    val iconScale by animateFloatAsState(
-        targetValue = if (isFocused) 1.06f else 1f,
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            isFocused -> ApertureColors.AccentWhite.copy(alpha = 0.85f)
+            isOpened -> Color.White.copy(alpha = 0.24f)
+            else -> Color.Transparent
+        },
         animationSpec = tween(150, easing = FastOutSlowInEasing),
-        label = "tv_rail_icon_scale",
+        label = "tv_rail_border",
+    )
+    val rowScale by animateFloatAsState(
+        targetValue = if (isFocused) 1.015f else 1f,
+        animationSpec = tween(150, easing = FastOutSlowInEasing),
+        label = "tv_rail_scale",
+    )
+    val indicatorHeight by animateDpAsState(
+        targetValue = if (isOpened) 22.dp else 0.dp,
+        animationSpec = tween(160, easing = FastOutSlowInEasing),
+        label = "tv_rail_indicator",
     )
     val trailingColor = entry.trailingValueColor.takeOrElse {
-        if (isFocused || isOpened) ApertureColors.TextPrimary else ApertureColors.TextTertiary
+        if (isFocused || isOpened) ApertureColors.TextSecondary else ApertureColors.TextTertiary
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(56.dp)
+            .graphicsLayer { scaleX = rowScale; scaleY = rowScale }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { state ->
                 isFocused = state.isFocused
                 if (state.isFocused) onFocused()
             }
-            .apertureFocusRing(shape = shape, borderWidth = 2.dp)
             .clip(shape)
             .background(bgColor)
+            .border(width = if (isFocused) 1.5.dp else 0.75.dp, color = borderColor, shape = shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp)
+            .padding(horizontal = 12.dp)
             .testTag(entry.testTag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Slim left active indicator bar for opened section
+        // Slim left active bar for opened section (smooth height animation, zero layout jump)
         Box(
             modifier = Modifier
                 .width(3.dp)
-                .height(if (isOpened) 22.dp else 0.dp)
+                .height(indicatorHeight)
                 .clip(RoundedCornerShape(50))
                 .background(if (isOpened) ApertureColors.AccentWhite else Color.Transparent),
         )
 
         val slot = entry.leadingSlot
         if (slot != null) {
-            Box(modifier = Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale }) {
-                slot()
-            }
+            slot()
         } else {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(34.dp)
-                    .graphicsLayer { scaleX = iconScale; scaleY = iconScale }
                     .clip(RoundedCornerShape(10.dp))
                     .background(
                         if (isFocused || isOpened) {
-                            ApertureColors.AccentWhite.copy(alpha = 0.16f)
+                            ApertureColors.AccentWhite.copy(alpha = 0.18f)
                         } else {
                             ApertureColors.AccentContainer
                         },
@@ -554,34 +649,52 @@ private fun <T> TvSettingsLogoPreview(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 36.dp, vertical = 28.dp)
+            .padding(horizontal = 40.dp, vertical = 32.dp)
             .testTag("tv_settings_preview_${entry.id}"),
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.widthIn(max = 420.dp),
         ) {
-            // Normal, clean, lightweight logo badge (not oversized or heavy)
-            Surface(
-                shape = CircleShape,
-                color = Color.White.copy(alpha = 0.06f),
-                border = BorderStroke(1.dp, ApertureColors.GlassBorder.copy(alpha = 0.5f)),
-                modifier = Modifier.size(84.dp),
+            // Soft, lightweight logo medallion (balanced normal scale, never heavy)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(120.dp),
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = entry.icon,
-                        contentDescription = entry.title,
-                        tint = ApertureColors.AccentWhite.copy(alpha = 0.92f),
-                        modifier = Modifier.size(38.dp),
-                    )
+                Box(
+                    modifier = Modifier
+                        .size(120.dp)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.08f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                            shape = CircleShape,
+                        ),
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.07f),
+                    border = BorderStroke(1.dp, ApertureColors.GlassBorder.copy(alpha = 0.45f)),
+                    modifier = Modifier.size(86.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = entry.icon,
+                            contentDescription = entry.title,
+                            tint = ApertureColors.AccentWhite.copy(alpha = 0.94f),
+                            modifier = Modifier.size(38.dp),
+                        )
+                    }
                 }
             }
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text = entry.title,
@@ -596,6 +709,7 @@ private fun <T> TvSettingsLogoPreview(
                     style = MaterialTheme.typography.bodyMedium,
                     color = ApertureColors.TextSecondary,
                     textAlign = TextAlign.Center,
+                    lineHeight = 22.sp,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -612,12 +726,12 @@ private fun <T> TvSettingsLogoPreview(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Medium,
                         color = entry.trailingValueColor.takeOrElse { ApertureColors.TextPrimary },
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 7.dp),
                     )
                 }
             }
 
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = entry.actionHint,
                 style = MaterialTheme.typography.labelSmall,
