@@ -35,6 +35,10 @@ on:
         description: Record walkthrough.mp4 via adb screenrecord
         type: boolean
         default: true
+      enable_animations:
+        description: Re-enable Android window/transition/animator scales before capturing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -152,6 +156,7 @@ jobs:
           MEDIA_DIR: tv-player-media
           OUT_DIR: screenshots
           RECORD_VIDEO: ${{ inputs.record_video && '1' || '0' }}
+          ENABLE_ANIMATIONS: ${{ inputs.enable_animations && '1' || '0' }}
         with:
           api-level: 34
           target: ${{ steps.sysimg.outputs.target }}

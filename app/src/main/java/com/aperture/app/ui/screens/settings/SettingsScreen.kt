@@ -197,6 +197,7 @@ fun SettingsScreen(
     var activeMenu by remember { mutableStateOf(SettingsSubMenu.HUB) }
     var previousMenu by remember { mutableStateOf(SettingsSubMenu.HUB) }
     var subMenuSessionId by remember { mutableIntStateOf(0) }
+    var tabExitResetSignal by remember { mutableIntStateOf(0) }
     val hubListState = rememberLazyListState()
     var showLogsDialog by remember { mutableStateOf(false) }
     var showMdblistDialog by remember { mutableStateOf(false) }
@@ -293,6 +294,7 @@ fun SettingsScreen(
             dragOffsetPx = 0f
             subMenuSessionId += 1
             if (resetToHub) {
+                tabExitResetSignal += 1
                 activeMenu = SettingsSubMenu.HUB
                 viewModel.stopQrTransferServer()
                 scope.launch { hubListState.scrollToItem(0) }
@@ -839,6 +841,211 @@ fun SettingsScreen(
             }
         }
 
+        // TV: dedicated two-pane layout (all options on the left, logo preview or content on the right)
+        if (isTv) {
+            val tvEntries = buildList {
+                add(
+                    TvSettingsEntrySpec(
+                        id = "account",
+                        groupTitle = "Account",
+                        title = "Accounts & sync",
+                        summary = if (connectedNames.isNotEmpty()) {
+                            "${connectedNames.joinToString(", ")} connected"
+                        } else {
+                            "Aperture, Trakt, MDBList & SIMKL"
+                        },
+                        previewDescription = "Manage your Aperture account, watch profiles, and connected trackers (Trakt, MDBList, SIMKL).",
+                        icon = Icons.Rounded.AccountCircle,
+                        testTag = "settings_box_account",
+                        trailingValue = "$connectedAccountsCount/4 connected",
+                        leadingSlot = if (accountSession.signedIn) {
+                            {
+                                ProfileAvatar(
+                                    avatarData = accountSession.effectiveAvatar,
+                                    name = accountSession.effectiveDisplayName,
+                                    accentColorHex = accountSession.effectiveAccentHex,
+                                    size = 34.dp,
+                                    showBorder = true,
+                                    contentDescriptionText = "Active profile avatar",
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        subMenu = SettingsSubMenu.ACCOUNT,
+                    ),
+                )
+                add(
+                    TvSettingsEntrySpec(
+                        id = "appearance",
+                        groupTitle = "Appearance",
+                        title = "Theme and layout",
+                        summary = "${currentUiStyle.label}, $surfaceSummary",
+                        previewDescription = "Switch between Classic Glass and Material Expressive styles, color palettes, and AMOLED dark surfaces.",
+                        icon = if (currentUiStyle == ApertureUiStyle.CLASSIC) {
+                            Icons.Rounded.Layers
+                        } else {
+                            Icons.Rounded.AutoAwesome
+                        },
+                        testTag = "settings_box_appearance",
+                        trailingValue = "${currentUiStyle.label} · $surfaceSummary",
+                        subMenu = SettingsSubMenu.APPEARANCE,
+                    ),
+                )
+                add(
+                    TvSettingsEntrySpec(
+                        id = "playback",
+                        groupTitle = "Playback",
+                        title = "Playback and subtitles",
+                        summary = "${prefs.playerTargetName}, ${prefs.preferredQuality} quality",
+                        previewDescription = "Configure preferred quality, audio night mode, playback speed, subtitles, and default player target.",
+                        icon = Icons.Rounded.PlayCircleOutline,
+                        testTag = "settings_box_playback",
+                        trailingValue = "${prefs.preferredQuality} quality",
+                        subMenu = SettingsSubMenu.PLAYBACK,
+                    ),
+                )
+                add(
+                    TvSettingsEntrySpec(
+                        id = "manga_reader",
+                        groupTitle = "Playback",
+                        title = "Manga & Novel reader",
+                        summary = "${MangaReaderTheme.fromKey(prefs.mangaReaderTheme).label} · ${MangaPageAnimation.fromKey(prefs.mangaPageAnimation).shortLabel}",
+                        previewDescription = "Customize page flip animation, two-page spread mode, reading theme, and typography for manga and novels.",
+                        icon = Icons.Rounded.AutoStories,
+                        testTag = "settings_box_manga_reader",
+                        trailingValue = MangaReaderTheme.fromKey(prefs.mangaReaderTheme).shortLabel,
+                        subMenu = SettingsSubMenu.MANGA_READER,
+                    ),
+                )
+                add(
+                    TvSettingsEntrySpec(
+                        id = "addons",
+                        groupTitle = "Addons",
+                        title = "Addons and repositories",
+                        summary = if (installedAddons.isEmpty()) {
+                            "Add sources for films, series, anime, manga, novels and sports"
+                        } else {
+                            "$enabledAddonsCount of ${installedAddons.size} enabled"
+                        },
+                        previewDescription = "Browse, install, reorder, toggle, or test addons and repositories across every media category.",
+                        icon = Icons.Rounded.Extension,
+                        testTag = "settings_box_addons",
+                        trailingValue = if (installedAddons.isNotEmpty()) {
+                            "$enabledAddonsCount/${installedAddons.size} enabled"
+                        } else {
+                            "None installed"
+                        },
+                        subMenu = SettingsSubMenu.ADDONS,
+                    ),
+                )
+                add(
+                    TvSettingsEntrySpec(
+                        id = "link_to_tv",
+                        groupTitle = "Addons",
+                        title = "Link to TV",
+                        summary = "Show QR code & 6-digit code to receive addons from phone",
+                        previewDescription = "Open a secure local Wi-Fi QR code and 6-digit pairing code to send all addons (including .cs3 packages) straight from your phone.",
+                        icon = Icons.Rounded.QrCode2,
+                        testTag = "settings_box_link_to_tv",
+                        trailingValue = "QR & Code",
+                        actionHint = "Press OK to show QR & pairing code",
+                        onAction = { showTvLinkDialog = true },
+                    ),
+                )
+                add(
+                    TvSettingsEntrySpec(
+                        id = "gestures",
+                        groupTitle = "Controls & Safety",
+                        title = "Gestures and timing",
+                        summary = "$activeGestureCount on · ${prefs.seekStepSeconds}s seek",
+                        previewDescription = "Adjust seek step interval, swipe actions, and playback timing controls.",
+                        icon = Icons.Rounded.TouchApp,
+                        testTag = "settings_box_gestures",
+                        trailingValue = "${prefs.seekStepSeconds}s seek",
+                        subMenu = SettingsSubMenu.GESTURES,
+                    ),
+                )
+                if (!BuildConfig.SAFE_ONLY) {
+                    add(
+                        TvSettingsEntrySpec(
+                            id = "safety",
+                            groupTitle = "Controls & Safety",
+                            title = "Content safety",
+                            summary = if (prefs.allowNsfwContent) "18+ on" else "Filtered",
+                            previewDescription = "Control mature content filtering for posters, catalogs, and stream playback.",
+                            icon = Icons.Rounded.Shield,
+                            testTag = "settings_box_safety",
+                            trailingValue = if (prefs.allowNsfwContent) "18+ on" else "Filtered",
+                            subMenu = SettingsSubMenu.SAFETY,
+                        ),
+                    )
+                }
+                add(
+                    TvSettingsEntrySpec(
+                        id = "storage",
+                        groupTitle = "Data & App",
+                        title = "Storage and backup",
+                        summary = "Cache $cacheSize · History · Backups",
+                        previewDescription = "Manage image and media caches, watch history, search history, hidden categories, and JSON backups.",
+                        icon = Icons.Rounded.Storage,
+                        testTag = "settings_box_storage",
+                        trailingValue = cacheSize,
+                        subMenu = SettingsSubMenu.STORAGE,
+                    ),
+                )
+                add(
+                    TvSettingsEntrySpec(
+                        id = "debug",
+                        groupTitle = "Data & App",
+                        title = "Debug and logs",
+                        summary = if (hubIssueCount > 0) "$hubIssueCount issues · $logSize" else logSize,
+                        previewDescription = "Inspect diagnostic logs, crashes, and build details or export logs for troubleshooting.",
+                        icon = Icons.Rounded.BugReport,
+                        testTag = "settings_box_debug",
+                        trailingValue = if (hubIssueCount > 0) "$hubIssueCount issues" else logSize,
+                        trailingValueColor = if (hubIssueCount > 0) ApertureColors.ErrorRed else Color.Unspecified,
+                        subMenu = SettingsSubMenu.DEBUG,
+                    ),
+                )
+                add(
+                    TvSettingsEntrySpec(
+                        id = "about",
+                        groupTitle = "Data & App",
+                        title = "About and developer",
+                        summary = "v${BuildConfig.VERSION_NAME}",
+                        previewDescription = "Check for app updates, view version details, and access project links.",
+                        icon = Icons.Rounded.Info,
+                        testTag = "settings_box_about",
+                        trailingValue = if (updateState is UpdateCheckState.UpdateAvailable) {
+                            "Update v${(updateState as UpdateCheckState.UpdateAvailable).info.latestVersion}"
+                        } else {
+                            "v${BuildConfig.VERSION_NAME}"
+                        },
+                        trailingValueColor = if (updateState is UpdateCheckState.UpdateAvailable) {
+                            ApertureColors.AccentWhite
+                        } else {
+                            Color.Unspecified
+                        },
+                        subMenu = SettingsSubMenu.ABOUT,
+                    ),
+                )
+            }
+
+            TvSettingsSplitPane(
+                entries = tvEntries,
+                openedMenu = if (activeMenu == SettingsSubMenu.HUB) null else activeMenu,
+                onOpenedMenuChange = { next ->
+                    if (next == SettingsSubMenu.DEBUG) viewModel.refreshLogs()
+                    activeMenu = next ?: SettingsSubMenu.HUB
+                },
+                resetSignal = tabExitResetSignal,
+                horizontalPadding = horizontalPadding,
+                renderSubMenuHeaderMeta = { menu -> menu.title to menu.subtitle },
+                showHeaderForSubMenu = { menu -> menu != SettingsSubMenu.ADDONS },
+                renderSubMenuBody = { menu -> renderSubMenuBody(menu, false) },
+            )
+        } else {
         // Phone & Tablet: full-screen mobile-style Hub stretched edge-to-edge -> full-screen submenus
         AnimatedContent(
             targetState = activeMenu,
@@ -1170,6 +1377,7 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
 
         SnackbarHost(
             hostState = snackbarHostState,
