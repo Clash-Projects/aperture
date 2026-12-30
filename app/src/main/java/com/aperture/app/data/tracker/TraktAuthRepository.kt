@@ -86,6 +86,7 @@ class TraktAuthRepository @Inject constructor(
     val sessionState: StateFlow<TraktSessionState> = _sessionState.asStateFlow()
 
     private val tokenLock = Mutex()
+    private var authExchangeJob: kotlinx.coroutines.Job? = null
 
     init {
         scope.launch { restoreSession() }
@@ -170,12 +171,13 @@ class TraktAuthRepository @Inject constructor(
         val state = uri.getQueryParameter("state").orEmpty()
         if (code.isBlank()) return
 
-        scope.launch {
+        authExchangeJob?.cancel()
+        authExchangeJob = scope.launch {
             val prefs = context.traktStore.data.first()
             val expectedState = prefs[KEY_PENDING_STATE].orEmpty()
             val verifier = prefs[KEY_PENDING_VERIFIER].orEmpty()
 
-            if (expectedState.isNotBlank() && state != expectedState) {
+            if (expectedState.isBlank() || state != expectedState) {
                 _sessionState.value = _sessionState.value.copy(
                     isSigningIn = false,
                     errorMessage = "Trakt login state mismatch. Please try again.",
@@ -332,6 +334,8 @@ class TraktAuthRepository @Inject constructor(
     }
 
     fun disconnect() {
+        authExchangeJob?.cancel()
+        authExchangeJob = null
         scope.launch {
             context.traktStore.edit { it.clear() }
             _sessionState.value = TraktSessionState(

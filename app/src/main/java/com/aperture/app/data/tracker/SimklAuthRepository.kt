@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -94,7 +96,9 @@ class SimklAuthRepository @Inject constructor(
     private val appLogger: AppLogger,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val tokenLock = Mutex()
     private var pinPollJob: Job? = null
+    private var authExchangeJob: Job? = null
 
     private val _sessionState = MutableStateFlow(
         SimklSessionState(
@@ -126,7 +130,7 @@ class SimklAuthRepository @Inject constructor(
         return prefs[KEY_CLIENT_ID].orEmpty().trim().ifBlank { BuildConfig.SIMKL_CLIENT_ID.trim() }
     }
 
-    suspend fun currentAccessToken(): String {
+    suspend fun currentAccessToken(): String = tokenLock.withLock {
         val prefs = context.simklStore.data.first()
         val token = prefs[KEY_ACCESS_TOKEN].orEmpty()
         val refreshToken = prefs[KEY_REFRESH_TOKEN].orEmpty()
@@ -141,10 +145,11 @@ class SimklAuthRepository @Inject constructor(
                     refreshToken = refreshed.refreshToken.ifBlank { refreshToken },
                     expiresInSeconds = refreshed.expiresInSeconds,
                 )
-                return refreshed.accessToken
+                return@withLock refreshed.accessToken
             }
+            return@withLock context.simklStore.data.first()[KEY_ACCESS_TOKEN].orEmpty()
         }
-        return token
+        return@withLock token
     }
 
     fun saveClientId(rawClientId: String) {
@@ -229,7 +234,8 @@ class SimklAuthRepository @Inject constructor(
         val returnedState = uri.getQueryParameter("state").orEmpty()
         if (code.isBlank()) return
 
-        scope.launch {
+        authExchangeJob?.cancel()
+        authExchangeJob = scope.launch {
             val prefs = context.simklStore.data.first()
             val expectedState = prefs[KEY_PENDING_STATE].orEmpty()
             val verifier = prefs[KEY_PENDING_VERIFIER].orEmpty()
@@ -237,7 +243,7 @@ class SimklAuthRepository @Inject constructor(
                 it.remove(KEY_PENDING_STATE)
                 it.remove(KEY_PENDING_VERIFIER)
             }
-            if (expectedState.isNotBlank() && returnedState != expectedState) {
+            if (expectedState.isBlank() || returnedState != expectedState || verifier.isBlank()) {
                 _sessionState.value = _sessionState.value.copy(
                     isSigningIn = false,
                     errorMessage = "SIMKL login state mismatch. Please try again.",
@@ -297,7 +303,7 @@ class SimklAuthRepository @Inject constructor(
         }
     }
 
-    private fun refreshAccessToken(refreshToken: String, clientId: String): SimklTokenResponse? = try {
+    private suspend fun refreshAccessToken(refreshToken: String, clientId: String): SimklTokenResponse? = try {
         val form = FormBody.Builder()
             .add("grant_type", "refresh_token")
             .add("client_id", clientId)
@@ -309,7 +315,20 @@ class SimklAuthRepository @Inject constructor(
             .post(form)
             .build()
         okHttpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
+            if (!resp.isSuccessful) {
+                if (resp.code in listOf(400, 401, 403)) {
+                    context.simklStore.edit { prefs ->
+                        prefs.remove(KEY_ACCESS_TOKEN)
+                        prefs.remove(KEY_REFRESH_TOKEN)
+                        prefs.remove(KEY_EXPIRES_AT_MS)
+                    }
+                    _sessionState.value = _sessionState.value.copy(
+                        isConnected = false,
+                        errorMessage = "SIMKL session expired. Please sign in again.",
+                    )
+                }
+                return null
+            }
             json.decodeFromString<SimklTokenResponse>(resp.body?.string().orEmpty())
                 .takeIf { it.accessToken.isNotBlank() }
         }
@@ -414,7 +433,7 @@ class SimklAuthRepository @Inject constructor(
 
             // Fallback to legacy V1 PIN endpoint (GET /oauth/pin) for older apps.
             val pinReq = Request.Builder()
-                .url("$API_BASE/oauth/pin?client_id=$clientId")
+                .url("$API_BASE/oauth/pin?client_id=${Uri.encode(clientId)}")
                 .get()
                 .header("simkl-api-key", clientId)
                 .build()
@@ -451,7 +470,7 @@ class SimklAuthRepository @Inject constructor(
             while (System.currentTimeMillis() < deadline) {
                 delay(intervalMs)
                 val pollReq = Request.Builder()
-                    .url("$API_BASE/oauth/pin/${pinRes.userCode}?client_id=$clientId")
+                    .url("$API_BASE/oauth/pin/${Uri.encode(pinRes.userCode)}?client_id=${Uri.encode(clientId)}")
                     .get()
                     .header("simkl-api-key", clientId)
                     .build()
@@ -492,8 +511,8 @@ class SimklAuthRepository @Inject constructor(
         }
         context.simklStore.edit { prefs ->
             prefs[KEY_ACCESS_TOKEN] = accessToken
-            if (refreshToken.isNotBlank()) prefs[KEY_REFRESH_TOKEN] = refreshToken
-            if (expiresAtMs > 0L) prefs[KEY_EXPIRES_AT_MS] = expiresAtMs
+            if (refreshToken.isNotBlank()) prefs[KEY_REFRESH_TOKEN] = refreshToken else prefs.remove(KEY_REFRESH_TOKEN)
+            if (expiresAtMs > 0L) prefs[KEY_EXPIRES_AT_MS] = expiresAtMs else prefs.remove(KEY_EXPIRES_AT_MS)
             prefs[KEY_USERNAME] = username
             prefs.remove(KEY_PENDING_STATE)
             prefs.remove(KEY_PENDING_VERIFIER)
@@ -529,6 +548,8 @@ class SimklAuthRepository @Inject constructor(
     fun cancelPendingSignIn() {
         pinPollJob?.cancel()
         pinPollJob = null
+        authExchangeJob?.cancel()
+        authExchangeJob = null
         _sessionState.value = _sessionState.value.copy(
             isSigningIn = false,
             deviceUserCode = null,

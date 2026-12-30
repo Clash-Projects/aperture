@@ -106,6 +106,7 @@ class MdblistAuthRepository @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val tokenLock = Mutex()
     private var devicePollJob: Job? = null
+    private var authJob: Job? = null
 
     private val _sessionState = MutableStateFlow(MdblistSessionState())
     val sessionState: StateFlow<MdblistSessionState> = _sessionState.asStateFlow()
@@ -280,7 +281,7 @@ class MdblistAuthRepository @Inject constructor(
             return
         }
         cancelPendingSignIn()
-        scope.launch {
+        authJob = scope.launch {
             _sessionState.value = _sessionState.value.copy(isSigningIn = true, errorMessage = null)
             val userUrl = "$API_BASE/user/".toHttpUrlOrNull()!!.newBuilder()
                 .addQueryParameter("apikey", cleanKey)
@@ -332,7 +333,8 @@ class MdblistAuthRepository @Inject constructor(
             return true
         }
         if (code.isBlank()) return true
-        scope.launch {
+        authJob?.cancel()
+        authJob = scope.launch {
             val prefs = context.mdblistStore.data.first()
             val expectedState = prefs[KEY_PENDING_STATE].orEmpty()
             val verifier = prefs[KEY_PENDING_VERIFIER].orEmpty()
@@ -340,7 +342,7 @@ class MdblistAuthRepository @Inject constructor(
                 it.remove(KEY_PENDING_STATE)
                 it.remove(KEY_PENDING_VERIFIER)
             }
-            if (expectedState.isNotBlank() && returnedState != expectedState) {
+            if (expectedState.isBlank() || returnedState != expectedState || verifier.isBlank()) {
                 _sessionState.value = _sessionState.value.copy(
                     isSigningIn = false,
                     errorMessage = "MDBList sign-in state mismatch. Please try again.",
@@ -447,6 +449,9 @@ class MdblistAuthRepository @Inject constructor(
             if (refreshed != null) {
                 saveOAuthToken(refreshed)
                 accessToken = refreshed.accessToken
+            } else {
+                // Re-read in case refresh cleared an expired/revoked OAuth session.
+                accessToken = context.mdblistStore.data.first()[KEY_ACCESS_TOKEN].orEmpty()
             }
         }
 
@@ -474,7 +479,7 @@ class MdblistAuthRepository @Inject constructor(
             .build()
     }
 
-    private fun refreshAccessToken(refreshToken: String): MdblistTokenResponse? = try {
+    private suspend fun refreshAccessToken(refreshToken: String): MdblistTokenResponse? = try {
         val formBody = FormBody.Builder()
             .add("client_id", CLIENT_ID)
             .add("grant_type", "refresh_token")
@@ -486,7 +491,20 @@ class MdblistAuthRepository @Inject constructor(
             .post(formBody)
             .build()
         okHttpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
+            if (!resp.isSuccessful) {
+                if (resp.code in listOf(400, 401, 403)) {
+                    context.mdblistStore.edit {
+                        it.remove(KEY_ACCESS_TOKEN)
+                        it.remove(KEY_REFRESH_TOKEN)
+                        it.remove(KEY_EXPIRES_AT_MS)
+                    }
+                    _sessionState.value = _sessionState.value.copy(
+                        isConnected = context.mdblistStore.data.first()[KEY_API_KEY].orEmpty().isNotBlank(),
+                        errorMessage = "MDBList session expired. Please sign in again.",
+                    )
+                }
+                return null
+            }
             json.decodeFromString<MdblistTokenResponse>(resp.body?.string().orEmpty())
                 .takeIf { it.accessToken.isNotBlank() }
         }
@@ -500,6 +518,8 @@ class MdblistAuthRepository @Inject constructor(
     fun cancelPendingSignIn() {
         devicePollJob?.cancel()
         devicePollJob = null
+        authJob?.cancel()
+        authJob = null
         _sessionState.value = _sessionState.value.copy(
             isSigningIn = false,
             deviceUserCode = null,

@@ -15,6 +15,7 @@ import com.aperture.app.data.logging.AppLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,6 +67,7 @@ class AniListAuthRepository @Inject constructor(
     private val appLogger: AppLogger,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var signInJob: Job? = null
 
     private val _sessionState = MutableStateFlow(AniListSessionState())
     val sessionState: StateFlow<AniListSessionState> = _sessionState.asStateFlow()
@@ -163,7 +165,8 @@ class AniListAuthRepository @Inject constructor(
             )
             return
         }
-        scope.launch {
+        signInJob?.cancel()
+        signInJob = scope.launch {
             _sessionState.value = _sessionState.value.copy(
                 isSigningIn = true,
                 errorMessage = null,
@@ -187,11 +190,12 @@ class AniListAuthRepository @Inject constructor(
                     avatarUrl = info.avatarUrl,
                     animeCount = info.animeCount,
                     mangaCount = info.mangaCount,
-                    statusMessage = "Synced • ${info.animeCount} anime, ${info.mangaCount} manga",
+                    statusMessage = "Connected (profile stats only) • ${info.animeCount} anime, ${info.mangaCount} manga",
                     errorMessage = null,
                 )
                 appLogger.i(TAG, "Connected AniList user '${info.name}' (${info.animeCount} anime, ${info.mangaCount} manga)")
             }.onFailure { err ->
+                if (err is kotlinx.coroutines.CancellationException) throw err
                 _sessionState.value = _sessionState.value.copy(
                     isSigningIn = false,
                     statusMessage = null,
@@ -224,31 +228,50 @@ class AniListAuthRepository @Inject constructor(
                     statusMessage = "Refreshed • ${info.animeCount} anime, ${info.mangaCount} manga",
                 )
             }.onFailure { err ->
-                _sessionState.value = _sessionState.value.copy(
-                    isRefreshing = false,
-                    errorMessage = err.message ?: "Failed to refresh AniList profile.",
-                )
+                if (err is kotlinx.coroutines.CancellationException) throw err
+                if (err is UnauthorizedException) {
+                    clearStoredSession()
+                    _sessionState.value = AniListSessionState(
+                        clientId = _sessionState.value.clientId,
+                        errorMessage = "AniList session expired. Please sign in again.",
+                    )
+                } else {
+                    _sessionState.value = _sessionState.value.copy(
+                        isRefreshing = false,
+                        errorMessage = err.message ?: "Failed to refresh AniList profile.",
+                    )
+                }
             }
         }
     }
 
     fun cancelPendingSignIn() {
+        signInJob?.cancel()
+        signInJob = null
         _sessionState.value = _sessionState.value.copy(isSigningIn = false, statusMessage = null)
     }
 
+    private suspend fun clearStoredSession() {
+        context.aniListAuthStore.edit { prefs ->
+            prefs.remove(KEY_ACCESS_TOKEN)
+            prefs.remove(KEY_USER_ID)
+            prefs.remove(KEY_USERNAME)
+            prefs.remove(KEY_AVATAR_URL)
+            prefs.remove(KEY_ANIME_COUNT)
+            prefs.remove(KEY_MANGA_COUNT)
+        }
+    }
+
     fun disconnect() {
+        signInJob?.cancel()
+        signInJob = null
         scope.launch {
-            context.aniListAuthStore.edit { prefs ->
-                prefs.remove(KEY_ACCESS_TOKEN)
-                prefs.remove(KEY_USER_ID)
-                prefs.remove(KEY_USERNAME)
-                prefs.remove(KEY_AVATAR_URL)
-                prefs.remove(KEY_ANIME_COUNT)
-                prefs.remove(KEY_MANGA_COUNT)
-            }
+            clearStoredSession()
             _sessionState.value = AniListSessionState(clientId = _sessionState.value.clientId)
         }
     }
+
+    private class UnauthorizedException(message: String) : IllegalStateException(message)
 
     private data class ViewerInfo(
         val id: Int,
@@ -285,6 +308,9 @@ class AniListAuthRepository @Inject constructor(
             okHttpClient.newCall(request).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
+                    if (resp.code == 401) {
+                        throw UnauthorizedException("AniList session expired or token was revoked.")
+                    }
                     throw IllegalStateException("AniList returned HTTP ${resp.code}. Check your token and try again.")
                 }
                 val viewer = json.parseToJsonElement(body).jsonObject["data"]
