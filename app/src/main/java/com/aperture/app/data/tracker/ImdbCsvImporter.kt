@@ -3,7 +3,7 @@ package com.aperture.app.data.tracker
 import android.content.Context
 import android.net.Uri
 import com.aperture.app.data.local.LibraryItemEntity
-import com.aperture.app.data.preferences.ActiveProfileStore
+import com.aperture.app.data.cloud.ActiveProfileStore
 import com.aperture.app.data.repository.LibraryRepository
 import com.aperture.app.domain.model.MediaCategory
 import kotlinx.coroutines.Dispatchers
