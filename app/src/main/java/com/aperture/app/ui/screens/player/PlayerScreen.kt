@@ -501,12 +501,12 @@ fun PlayerScreen(
             .setEnableDecoderFallback(true)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                25_000,
-                90_000,
-                1_500,
-                4_000,
+                15_000,
+                120_000,
+                600,
+                1_800,
             )
-            .setBackBuffer(15_000, true)
+            .setBackBuffer(20_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         ExoPlayer.Builder(context, renderersFactory)

@@ -606,8 +606,13 @@ class TvAddonTransferServer @Inject constructor(
     private suspend fun handleClient(socket: Socket) {
         try {
             socket.soTimeout = SOCKET_TIMEOUT_MS
-            val input = BufferedInputStream(socket.getInputStream())
-            val output = socket.getOutputStream()
+            runCatching {
+                socket.tcpNoDelay = true
+                socket.sendBufferSize = 64 * 1024
+                socket.receiveBufferSize = 64 * 1024
+            }
+            val input = BufferedInputStream(socket.getInputStream(), 32 * 1024)
+            val output = java.io.BufferedOutputStream(socket.getOutputStream(), 32 * 1024)
             val req = readHttpRequest(input) ?: run {
                 writeResponse(output, 400, "Bad Request", "application/json; charset=utf-8", """{"error":"Malformed request"}""")
                 return
@@ -709,7 +714,9 @@ class TvAddonTransferServer @Inject constructor(
                     writeResponse(output, 200, "OK", "application/json; charset=utf-8", payload)
                 }
                 req.method == "GET" && path == "/api/logs/download" -> {
-                    handleDownloadLogs(output)
+                    val acceptsGzip = req.headers["accept-encoding"]
+                        ?.contains("gzip", ignoreCase = true) == true
+                    handleDownloadLogs(output, acceptsGzip = acceptsGzip)
                 }
                 req.method == "POST" && path == "/api/preview" -> {
                     handlePreview(req.body, output)
@@ -737,10 +744,10 @@ class TvAddonTransferServer @Inject constructor(
         }
     }
 
-    private fun handleDownloadLogs(output: OutputStream) {
+    private fun handleDownloadLogs(output: OutputStream, acceptsGzip: Boolean = false) {
         val logFile = runCatching { appLogger.exportFullLogFile() }.getOrNull()
         val maxLogBytes = 8L * 1024L * 1024L
-        val bodyBytes = runCatching {
+        val rawBytes = runCatching {
             if (logFile != null && logFile.exists() && logFile.length() > 0L) {
                 val fileLen = logFile.length()
                 if (fileLen <= maxLogBytes) {
@@ -760,6 +767,17 @@ class TvAddonTransferServer @Inject constructor(
         }.getOrElse {
             "Failed to read TV logs: ${it.message}\n".toByteArray(StandardCharsets.UTF_8)
         }
+        val bodyBytes = if (acceptsGzip && rawBytes.size > 1024) {
+            runCatching {
+                val gzOut = ByteArrayOutputStream()
+                java.util.zip.GZIPOutputStream(gzOut).use { it.write(rawBytes) }
+                gzOut.toByteArray()
+            }.getOrNull()
+        } else {
+            null
+        }
+        val sendGzip = bodyBytes != null
+        val payloadBytes = bodyBytes ?: rawBytes
         val ts = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())
         val safeFileName = _state.value.logTransferFileName
             .ifBlank { "aperture_tv_logs_$ts.txt" }
@@ -767,20 +785,23 @@ class TvAddonTransferServer @Inject constructor(
         val header = buildString {
             append("HTTP/1.1 200 OK\r\n")
             append("Content-Type: text/plain; charset=utf-8\r\n")
+            if (sendGzip) {
+                append("Content-Encoding: gzip\r\n")
+            }
             append("Content-Disposition: attachment; filename=\"$safeFileName\"\r\n")
             append("X-Aperture-Log-Filename: $safeFileName\r\n")
-            append("Content-Length: ${bodyBytes.size}\r\n")
+            append("Content-Length: ${payloadBytes.size}\r\n")
             append("Cache-Control: no-store\r\n")
             append("Connection: close\r\n\r\n")
         }
         output.write(header.toByteArray(StandardCharsets.ISO_8859_1))
-        output.write(bodyBytes)
+        output.write(payloadBytes)
         output.flush()
         _state.update { cur ->
             cur.copy(
                 logTransferSentCount = cur.logTransferSentCount + 1,
                 logTransferFileName = safeFileName,
-                logTransferStatus = "Logs downloaded on mobile (${bodyBytes.size / 1024} KB)",
+                logTransferStatus = "Logs sent (${rawBytes.size / 1024} KB${if (sendGzip) ", compressed to ${payloadBytes.size / 1024} KB" else ""})",
             )
         }
     }

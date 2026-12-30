@@ -340,7 +340,7 @@ class SettingsViewModel @Inject constructor(
         linkToTvPollJob = viewModelScope.launch {
             var consecutiveFailures = 0
             while (true) {
-                kotlinx.coroutines.delay(1500)
+                kotlinx.coroutines.delay(600)
                 val currentSession = _linkToTvState.value.pairedSession
                 if (currentSession == null || currentSession.token != session.token) break
                 val status = tvAddonTransferClient.fetchStatus(session).getOrNull()

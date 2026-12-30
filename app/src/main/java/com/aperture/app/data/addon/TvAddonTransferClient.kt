@@ -552,23 +552,28 @@ class TvAddonTransferClient @Inject constructor(
         if (!isPrivateIpv4(host) || port !in 1..65535) return null
         return runCatching {
             Socket().use { socket ->
+                runCatching {
+                    socket.tcpNoDelay = true
+                    socket.receiveBufferSize = 64 * 1024
+                }
                 socket.connect(InetSocketAddress(host, port), connectTimeoutMs)
                 socket.soTimeout = timeoutMs
                 val header = buildString {
                     append("$method $path HTTP/1.1\r\n")
                     append("Host: $host:$port\r\n")
+                    append("Accept-Encoding: gzip\r\n")
                     if (token.isNotBlank()) {
                         append("X-Session-Token: $token\r\n")
                     }
                     append("Connection: close\r\n\r\n")
                 }
-                val out = socket.getOutputStream()
+                val out = java.io.BufferedOutputStream(socket.getOutputStream(), 16 * 1024)
                 out.write(header.toByteArray(StandardCharsets.ISO_8859_1))
                 out.flush()
 
-                val input = socket.getInputStream()
+                val input = java.io.BufferedInputStream(socket.getInputStream(), 32 * 1024)
                 val rawOut = ByteArrayOutputStream()
-                val buf = ByteArray(8192)
+                val buf = ByteArray(32 * 1024)
                 while (true) {
                     val read = input.read(buf)
                     if (read == -1) break
@@ -588,9 +593,30 @@ class TvAddonTransferClient @Inject constructor(
                 }
                 if (sepIndex < 0) return@use null
                 val headerStr = String(allBytes, 0, sepIndex, StandardCharsets.ISO_8859_1)
-                val bodyBytes = allBytes.copyOfRange(sepIndex + 4, allBytes.size)
+                val rawBodyBytes = allBytes.copyOfRange(sepIndex + 4, allBytes.size)
                 val statusLine = headerStr.lineSequence().firstOrNull().orEmpty()
                 val statusCode = statusLine.split(' ').getOrNull(1)?.toIntOrNull() ?: return@use null
+                val isGzip = headerStr.lineSequence().any {
+                    it.startsWith("Content-Encoding:", ignoreCase = true) &&
+                        it.contains("gzip", ignoreCase = true)
+                }
+                val bodyBytes = if (isGzip && rawBodyBytes.isNotEmpty()) {
+                    java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(rawBodyBytes)).use { gzIn ->
+                        val decOut = ByteArrayOutputStream()
+                        val decBuf = ByteArray(16 * 1024)
+                        var total = 0
+                        val maxUncompressed = 16 * 1024 * 1024
+                        while (total < maxUncompressed) {
+                            val n = gzIn.read(decBuf, 0, minOf(decBuf.size, maxUncompressed - total))
+                            if (n <= 0) break
+                            decOut.write(decBuf, 0, n)
+                            total += n
+                        }
+                        decOut.toByteArray()
+                    }
+                } else {
+                    rawBodyBytes
+                }
                 val fileNameHeader = headerStr.lineSequence()
                     .firstOrNull { it.startsWith("X-Aperture-Log-Filename:", ignoreCase = true) }
                     ?.substringAfter(':')
