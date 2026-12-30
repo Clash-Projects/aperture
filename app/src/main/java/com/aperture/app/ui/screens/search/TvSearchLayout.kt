@@ -56,6 +56,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -120,7 +121,7 @@ internal fun TvSearchContent(
     LaunchedEffect(Unit) {
         if (!hasFocusedFirstKey) {
             hasFocusedFirstKey = true
-            withFrameNanos { }
+            delay(140)
             withFrameNanos { }
             runCatching { firstKeyFocusRequester.requestFocus() }
         }
