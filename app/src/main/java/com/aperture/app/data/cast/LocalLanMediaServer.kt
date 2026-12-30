@@ -2,6 +2,7 @@ package com.aperture.app.data.cast
 
 import android.content.Context
 import android.net.Uri
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.BufferedInputStream
@@ -53,7 +54,9 @@ class LocalLanMediaServer(
     private val executor = Executors.newCachedThreadPool()
     private val proxyClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .connectionPool(ConnectionPool(4, 2, TimeUnit.MINUTES))
         .followRedirects(true)
         .build()
 
@@ -116,9 +119,11 @@ class LocalLanMediaServer(
     private fun handleClient(client: Socket, token: String, mimeType: String) {
         client.use { sock ->
             runCatching {
-                sock.soTimeout = 20_000
-                val input = BufferedInputStream(sock.getInputStream())
-                val output = BufferedOutputStream(sock.getOutputStream())
+                sock.soTimeout = 120_000
+                runCatching { sock.tcpNoDelay = true }
+                runCatching { sock.sendBufferSize = 512 * 1024 }
+                val input = BufferedInputStream(sock.getInputStream(), 32 * 1024)
+                val output = BufferedOutputStream(sock.getOutputStream(), STREAM_BUFFER_BYTES)
                 val requestLine = readLineAscii(input) ?: return
                 val parts = requestLine.split(' ')
                 if (parts.size < 2) return
@@ -199,7 +204,7 @@ class LocalLanMediaServer(
                 if (method != "HEAD") {
                     RandomAccessFile(file, "r").use { raf ->
                         raf.seek(range.start)
-                        val buf = ByteArray(64 * 1024)
+                        val buf = ByteArray(STREAM_BUFFER_BYTES)
                         var remaining = len
                         while (remaining > 0L && running.get()) {
                             val toRead = minOf(buf.size.toLong(), remaining).toInt()
@@ -222,7 +227,7 @@ class LocalLanMediaServer(
                 output.write(head.toByteArray(Charsets.US_ASCII))
                 if (method != "HEAD") {
                     FileInputStream(file).use { fis ->
-                        val buf = ByteArray(64 * 1024)
+                        val buf = ByteArray(STREAM_BUFFER_BYTES)
                         while (running.get()) {
                             val read = fis.read(buf)
                             if (read <= 0) break
@@ -249,7 +254,7 @@ class LocalLanMediaServer(
         output.write(head.toByteArray(Charsets.US_ASCII))
         if (method != "HEAD") {
             inputStream.use { ins ->
-                val buf = ByteArray(64 * 1024)
+                val buf = ByteArray(STREAM_BUFFER_BYTES)
                 while (running.get()) {
                     val read = ins.read(buf)
                     if (read <= 0) break
@@ -292,14 +297,16 @@ class LocalLanMediaServer(
                 append("Content-Type: $resolvedType\r\n")
                 if (!contentLen.isNullOrBlank()) append("Content-Length: $contentLen\r\n")
                 if (!contentRange.isNullOrBlank()) append("Content-Range: $contentRange\r\n")
-                if (!acceptRanges.isNullOrBlank()) append("Accept-Ranges: $acceptRanges\r\n")
+                append("Accept-Ranges: ${acceptRanges?.takeIf { it.isNotBlank() } ?: "bytes"}\r\n")
+                append("Cache-Control: no-store\r\n")
                 append("Access-Control-Allow-Origin: *\r\n")
                 append("Connection: close\r\n\r\n")
             }
             output.write(head.toByteArray(Charsets.US_ASCII))
+            output.flush()
             if (method != "HEAD") {
                 val body = resp.body?.byteStream() ?: return
-                val buf = ByteArray(64 * 1024)
+                val buf = ByteArray(STREAM_BUFFER_BYTES)
                 while (running.get()) {
                     val read = body.read(buf)
                     if (read <= 0) break
@@ -341,6 +348,7 @@ class LocalLanMediaServer(
     }
 
     companion object {
+        private const val STREAM_BUFFER_BYTES = 256 * 1024
         fun isLocalSource(url: String): Boolean {
             val lower = url.trim().lowercase(Locale.ROOT)
             return lower.startsWith("file://") || lower.startsWith("content://") || lower.startsWith("/")
