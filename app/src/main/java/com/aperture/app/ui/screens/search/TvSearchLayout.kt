@@ -49,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -70,10 +71,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -323,12 +327,19 @@ internal fun TvSearchContent(
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 // LEFT PORTION: Compact borderless translucent TV Keyboard
+                val parentViewConfig = LocalViewConfiguration.current
+                val compactViewConfig = remember(parentViewConfig) {
+                    object : ViewConfiguration by parentViewConfig {
+                        override val minimumTouchTargetSize: DpSize = DpSize.Zero
+                    }
+                }
+                CompositionLocalProvider(LocalViewConfiguration provides compactViewConfig) {
                 Column(
                     modifier = Modifier
                         .width(256.dp)
                         .focusGroup()
                         .testTag("tv_search_keyboard"),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
                         text = "KEYBOARD",
@@ -413,6 +424,7 @@ internal fun TvSearchContent(
                             modifier = Modifier.padding(start = 4.dp),
                         )
                     }
+                }
                 }
 
                 // Whisper-soft translucent hairline between keyboard and suggestions/results
