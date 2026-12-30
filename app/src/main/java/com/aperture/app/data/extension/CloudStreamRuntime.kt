@@ -464,6 +464,7 @@ internal class LoadedCloudStreamPlugin(
                 appLogger.i(TAG, "search done for $name ('$query', page=$page): results=${mapped.size}")
                 mapped
             }.onFailure { err ->
+                if (err is CancellationException) throw err
                 appLogger.w(TAG, "search failed for $name ('$query'): ${NativeExtensionSecurityGuard.sanitizeForLogging("${err.javaClass.simpleName}: ${err.message.orEmpty()}")}")
             }
         }
@@ -476,6 +477,7 @@ internal class LoadedCloudStreamPlugin(
                 } ?: throw IllegalStateException("$name load() timed out or returned null.")
                 resp.toNativeDetail()
             }.onFailure { err ->
+                if (err is CancellationException) throw err
                 appLogger.w(TAG, "loadDetails failed for $name: ${NativeExtensionSecurityGuard.sanitizeForLogging("${err.javaClass.simpleName}: ${err.message.orEmpty()}")}")
             }
         }

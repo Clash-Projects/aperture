@@ -568,10 +568,98 @@ class ExtensionNetworkClient(
 ) {
     private val cookieStore = ConcurrentHashMap<String, MutableList<Cookie>>()
 
+    private data class DohCacheEntry(
+        val addresses: List<InetAddress>,
+        val expiresAtMs: Long,
+    )
+
+    private val dohOverrides = ConcurrentHashMap<String, DohCacheEntry>()
+    private val dohClient: OkHttpClient = baseOkHttpClient.newBuilder()
+        .cache(null)
+        .dns(okhttp3.Dns.SYSTEM)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(4, TimeUnit.SECONDS)
+        .build()
+
+    private val smartDns = object : okhttp3.Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            val key = hostname.lowercase(Locale.ROOT)
+            val now = System.currentTimeMillis()
+            val override = dohOverrides[key]
+            if (override != null && override.expiresAtMs > now) {
+                return override.addresses
+            }
+            return try {
+                okhttp3.Dns.SYSTEM.lookup(hostname)
+            } catch (err: Exception) {
+                val doh = resolveViaDoh(hostname)
+                if (doh.isNotEmpty()) {
+                    cacheDoh(key, doh)
+                    doh
+                } else {
+                    throw err
+                }
+            }
+        }
+    }
+
+    private fun cacheDoh(hostKey: String, addresses: List<InetAddress>) {
+        if (dohOverrides.size > MAX_DOH_HOSTS) {
+            val now = System.currentTimeMillis()
+            dohOverrides.entries.removeIf { it.value.expiresAtMs <= now }
+            if (dohOverrides.size > MAX_DOH_HOSTS) dohOverrides.clear()
+        }
+        dohOverrides[hostKey] = DohCacheEntry(
+            addresses = addresses,
+            expiresAtMs = System.currentTimeMillis() + DOH_TTL_MS,
+        )
+    }
+
+    private fun resolveViaDoh(hostname: String): List<InetAddress> {
+        val clean = hostname.trim().lowercase(Locale.ROOT)
+        if (clean.isEmpty() || NativeExtensionSecurityGuard.isPrivateOrRestrictedHost(clean)) return emptyList()
+        if (clean == "dns.google" || clean == "cloudflare-dns.com") return emptyList()
+        val endpoints = listOf(
+            "https://dns.google/resolve?name=$clean&type=A",
+            "https://cloudflare-dns.com/dns-query?name=$clean&type=A",
+        )
+        val ipv4Regex = Regex("\"data\"\\s*:\\s*\"(\\d{1,3}(?:\\.\\d{1,3}){3})\"")
+        for (url in endpoints) {
+            val addrs = runCatching {
+                val req = okhttp3.Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/dns-json")
+                    .build()
+                dohClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use emptyList()
+                    val body = resp.body?.string().orEmpty()
+                    ipv4Regex.findAll(body)
+                        .map { it.groupValues[1] }
+                        .distinct()
+                        .mapNotNull { ip ->
+                            runCatching { InetAddress.getByName(ip) }.getOrNull()?.takeIf { addr ->
+                                !addr.isLoopbackAddress &&
+                                    !addr.isSiteLocalAddress &&
+                                    !addr.isLinkLocalAddress &&
+                                    !addr.isMulticastAddress &&
+                                    !addr.isAnyLocalAddress
+                            }
+                        }
+                        .toList()
+                }
+            }.getOrDefault(emptyList())
+            if (addrs.isNotEmpty()) return addrs
+        }
+        return emptyList()
+    }
+
     private val isolatedCookieJar = object : CookieJar {
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
             if (cookies.isEmpty()) return
             val host = url.host.lowercase(Locale.ROOT)
+            if (cookieStore.size >= MAX_COOKIE_HOSTS && !cookieStore.containsKey(host)) {
+                cookieStore.keys.firstOrNull()?.let { cookieStore.remove(it) }
+            }
             val list = cookieStore.getOrPut(host) { mutableListOf() }
             synchronized(list) {
                 if (list.size > MAX_COOKIES_PER_HOST) list.clear()
@@ -618,14 +706,41 @@ class ExtensionNetworkClient(
         resp
     }
 
+    // Application-layer DoH fallback so OkHttp cleanly opens a fresh socket on the resolved public IP.
+    private val dohRetryInterceptor = Interceptor { chain ->
+        val req = chain.request()
+        try {
+            chain.proceed(req)
+        } catch (err: java.io.IOException) {
+            val hostKey = req.url.host.lowercase(Locale.ROOT)
+            val isDnsOrTimeout = err is java.net.SocketTimeoutException ||
+                err is java.net.ConnectException ||
+                err is java.net.UnknownHostException
+            if (isDnsOrTimeout && !dohOverrides.containsKey(hostKey)) {
+                val dohAddrs = resolveViaDoh(req.url.host)
+                val systemAddrs = runCatching { okhttp3.Dns.SYSTEM.lookup(req.url.host).toSet() }.getOrDefault(emptySet())
+                if (dohAddrs.isNotEmpty() && dohAddrs.any { it !in systemAddrs }) {
+                    cacheDoh(hostKey, dohAddrs)
+                    chain.proceed(req)
+                } else {
+                    throw err
+                }
+            } else {
+                throw err
+            }
+        }
+    }
+
     val okHttpClient: OkHttpClient = baseOkHttpClient.newBuilder()
         .cache(null) // Never leak Aperture's shared HTTP cache to extensions
         .cookieJar(isolatedCookieJar)
-        .connectTimeout(10, TimeUnit.SECONDS)
+        .dns(smartDns)
+        .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
+        .addInterceptor(dohRetryInterceptor)
         .addInterceptor(guardInterceptor)
         .addNetworkInterceptor(guardInterceptor)
         .build()
@@ -653,5 +768,8 @@ class ExtensionNetworkClient(
 
     companion object {
         private const val MAX_COOKIES_PER_HOST = 64
+        private const val MAX_COOKIE_HOSTS = 128
+        private const val MAX_DOH_HOSTS = 128
+        private const val DOH_TTL_MS = 10 * 60_000L
     }
 }
