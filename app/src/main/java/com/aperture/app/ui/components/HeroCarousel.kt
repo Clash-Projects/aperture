@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -32,6 +34,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -474,7 +478,10 @@ private fun HeroButtons(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val share = if (fill) Modifier.weight(1f) else Modifier
-        PillButton(playLabel, Icons.Rounded.PlayArrow, onClick = { onPlay(item) }, modifier = share, prominent = true)
+        val isIosLight = !isTv && LocalUiStyle.current == com.aperture.app.domain.model.ApertureUiStyle.IOS && ApertureColors.IsLight
+        if (!isIosLight) {
+            PillButton(playLabel, Icons.Rounded.PlayArrow, onClick = { onPlay(item) }, modifier = share, prominent = true)
+        }
         if (isTv) {
             val isExpressive = LocalUiStyle.current == com.aperture.app.domain.model.ApertureUiStyle.EXPRESSIVE
             val tonalBg = if (isExpressive) ApertureColors.SecondaryContainer.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.18f)
@@ -518,13 +525,46 @@ private fun HeroButtons(
                 }
             }
         } else {
-            PillButton(
-                label = if (saved) "Saved" else "My List",
-                icon = if (saved) Icons.Rounded.Check else Icons.Rounded.Add,
-                onClick = { actions.toggleWatchlist(item, catalogId) },
-                modifier = share,
-            )
-            if (onOpen != null) PillButton("Details", null, onClick = { onOpen(item) })
+            if (isIosLight) {
+                Button(
+                    onClick = { onPlay(item) },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF111216)),
+                    modifier = share.height(48.dp),
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(playLabel, style = MaterialTheme.typography.labelLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
+                }
+                Button(
+                    onClick = { actions.toggleWatchlist(item, catalogId) },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.22f), contentColor = Color.White),
+                    modifier = share.height(48.dp),
+                ) {
+                    Icon(if (saved) Icons.Rounded.Check else Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (saved) "Saved" else "My List", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
+                if (onOpen != null) {
+                    Button(
+                        onClick = { onOpen(item) },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.22f), contentColor = Color.White),
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Text("Details", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    }
+                }
+            } else {
+                PillButton(
+                    label = if (saved) "Saved" else "My List",
+                    icon = if (saved) Icons.Rounded.Check else Icons.Rounded.Add,
+                    onClick = { actions.toggleWatchlist(item, catalogId) },
+                    modifier = share,
+                )
+                if (onOpen != null) PillButton("Details", null, onClick = { onOpen(item) })
+            }
         }
     }
 }
@@ -532,6 +572,7 @@ private fun HeroButtons(
 @Composable
 private fun HeroIndicator(count: Int, selected: Int) {
     if (count < 2) return
+    val dotColor = if (ApertureColors.IsLight) Color(0xFF111216) else Color.White
     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         repeat(count) { index ->
             val width by animateDpAsState(if (index == selected) 20.dp else 6.dp, label = "hero_dot")
@@ -539,7 +580,7 @@ private fun HeroIndicator(count: Int, selected: Int) {
                 Modifier
                     .size(width = width, height = 6.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = if (index == selected) 0.95f else 0.28f)),
+                    .background(dotColor.copy(alpha = if (index == selected) 0.90f else 0.24f)),
             )
         }
     }
