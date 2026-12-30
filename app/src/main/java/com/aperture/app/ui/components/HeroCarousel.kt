@@ -112,7 +112,7 @@ fun HeroCarousel(
                     StaticTvSpotlightHero(titles.first(), (screenHeight * 0.78f).coerceIn(360.dp, 640.dp), playLabel, onOpen, onPlay, header)
                 }
                 maxWidth >= 700.dp -> {
-                    val cardHeight = (screenHeight * 0.50f).coerceIn(280.dp, 460.dp)
+                    val cardHeight = (screenHeight * 0.62f).coerceIn(360.dp, 580.dp)
                     TabletCardHero(titles, pagerState, cardHeight, playLabel, onOpen, onPlay, header)
                 }
                 else -> {
@@ -303,12 +303,13 @@ private fun TabletCardHero(
                     model = item.backdropUrl.ifBlank { item.posterUrl },
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = 1.08f
-                            scaleY = 1.08f
-                            translationX = pagerState.offsetOf(page).coerceIn(-1f, 1f) * size.width * 0.06f
+                            scaleX = 1.04f
+                            scaleY = 1.04f
+                            translationX = pagerState.offsetOf(page).coerceIn(-1f, 1f) * size.width * 0.04f
                         },
                 )
                 Box(
