@@ -841,21 +841,25 @@ private fun ApertureGlassNavigationBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (isIos) {
+                val isLight = ApertureColors.IsLight
+                val iosCapsuleFill = if (isLight) Color(0xECFFFFFF) else Color(0xCC18181D)
+                val iosCapsuleBorder = if (isLight) Color(0x18000000) else Color(0x2AFFFFFF)
+                val iosShadowColor = if (isLight) Color.Black.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.72f)
                 // Single frosted 4-tab capsule where the active tab expands into icon + label
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(62.dp)
                         .shadow(
-                            elevation = 8.dp,
+                            elevation = if (isLight) 14.dp else 8.dp,
                             shape = CircleShape,
-                            ambientColor = Color.Black.copy(alpha = 0.55f),
-                            spotColor = Color.Black.copy(alpha = 0.72f),
+                            ambientColor = iosShadowColor,
+                            spotColor = iosShadowColor,
                         )
                         .clip(CircleShape)
                         .hazeEffect(hazeState, DockHaze)
-                        .background(dockGlassFill, shape = CircleShape)
-                        .border(width = 0.85.dp, brush = dockGlassBorder, shape = CircleShape),
+                        .background(iosCapsuleFill, shape = CircleShape)
+                        .border(width = if (isLight) 0.6.dp else 0.85.dp, color = iosCapsuleBorder, shape = CircleShape),
                 ) {
                     IosExpandingCapsuleDock(
                         currentDest = currentDest,
@@ -986,9 +990,12 @@ private fun IosExpandingCapsuleDock(
     accountSession: AccountSessionState,
     onSelect: (TopDestination) -> Unit,
 ) {
+    val isLight = ApertureColors.IsLight
     val accent = ApertureColors.AccentWhite
-    val activeBg = accent.copy(alpha = 0.16f)
-    val activeBorder = accent.copy(alpha = 0.30f)
+    val activeBg = if (isLight) accent.copy(alpha = 0.10f) else accent.copy(alpha = 0.16f)
+    val activeBorder = if (isLight) accent.copy(alpha = 0.16f) else accent.copy(alpha = 0.30f)
+    val activeFg = if (isLight) accent else Color.White
+    val inactiveFg = if (isLight) Color(0xFF6B6F7B) else ApertureColors.TextSecondary.copy(alpha = 0.72f)
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -1009,7 +1016,7 @@ private fun IosExpandingCapsuleDock(
                 animationSpec = spring(dampingRatio = 0.76f, stiffness = 420f),
                 label = "ios_nav_pad",
             )
-            val tint = if (selected) Color.White else ApertureColors.TextSecondary.copy(alpha = 0.72f)
+            val tint = if (selected) activeFg else inactiveFg
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
@@ -1061,7 +1068,7 @@ private fun IosExpandingCapsuleDock(
                         },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
+                        color = activeFg,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

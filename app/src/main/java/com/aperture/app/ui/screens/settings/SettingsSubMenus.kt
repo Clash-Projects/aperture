@@ -1955,7 +1955,7 @@ internal fun SettingsPanel(
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = ApertureColors.Charcoal,
-            border = BorderStroke(0.5.dp, Color(0x1EFFFFFF)),
+            border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
             modifier = modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) { content() }
@@ -1975,7 +1975,7 @@ internal fun SettingsDivider() {
     val isIos = LocalUiStyle.current == ApertureUiStyle.IOS
     HorizontalDivider(
         thickness = if (isIos) 0.5.dp else 1.dp,
-        color = if (isIos) Color(0x26EBEBF5) else ApertureColors.GlassBorderSubtle,
+        color = ApertureColors.GlassBorderSubtle,
         modifier = Modifier.padding(start = if (isIos) 60.dp else 64.dp),
     )
 }
@@ -1995,12 +1995,12 @@ internal fun SettingsLeadingIcon(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(RoundedCornerShape(11.dp))
-                    .background(Color.White.copy(alpha = 0.08f)),
+                    .background(if (ApertureColors.IsLight) Color(0xFFECEEF2) else Color.White.copy(alpha = 0.08f)),
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = ApertureColors.TextPrimary,
                     modifier = Modifier.size(19.dp),
                 )
             }
@@ -2077,8 +2077,8 @@ internal fun SettingsToggleRow(
                 isIos -> SwitchDefaults.colors(
                     checkedThumbColor = ApertureColors.OnAccent,
                     checkedTrackColor = ApertureColors.AccentWhite,
-                    uncheckedThumbColor = Color.White.copy(alpha = 0.9f),
-                    uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                    uncheckedThumbColor = Color.White,
+                    uncheckedTrackColor = if (ApertureColors.IsLight) Color(0xFFD2D5DD) else Color.White.copy(alpha = 0.16f),
                     uncheckedBorderColor = Color.Transparent,
                 )
                 isExpressive -> SwitchDefaults.colors(

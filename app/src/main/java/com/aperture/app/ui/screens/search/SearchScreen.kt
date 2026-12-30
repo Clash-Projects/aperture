@@ -66,6 +66,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aperture.app.data.addon.AniListMediaMeta
 import com.aperture.app.data.remote.MediaApiConfig
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.components.ApertureChip
 import com.aperture.app.ui.components.ApertureLoadingIndicator
@@ -75,6 +76,7 @@ import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.LocalCatalogId
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalTvNavMenu
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.SectionHeader
 import com.aperture.app.ui.components.SortMenuButton
 import com.aperture.app.ui.components.TvCornerNavMenuButton
@@ -83,6 +85,7 @@ import com.aperture.app.ui.components.adaptivePosterColumns
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.tvDpadVerticalFocusExit
 import com.aperture.app.ui.components.tvFocusRowScale
+import com.aperture.app.ui.screens.ios.IosSearchContent
 import com.aperture.app.ui.theme.ApertureColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -161,6 +164,30 @@ fun SearchScreen(
             onSubmitSearch = viewModel::submitSearch,
             onSelectCategory = viewModel::selectCategory,
             onSelectSort = viewModel::selectSort,
+            onClearRecent = viewModel::clearRecentSearches,
+            onItemClick = openItem,
+            onLoadMore = viewModel::loadNextPage,
+            onOpenSettings = onOpenSettings,
+        )
+        return@CompositionLocalProvider
+    }
+    if (!isTv && LocalUiStyle.current == ApertureUiStyle.IOS) {
+        IosSearchContent(
+            state = state,
+            recentSearches = recentSearches,
+            popularSuggestions = popularSuggestions,
+            availableGenres = viewModel.availableGenres,
+            showCategoryChips = showCategoryChips,
+            categories = categories,
+            hasVoiceSearch = voiceIntent != null,
+            onVoiceSearch = { voiceIntent?.let { intent -> runCatching { voiceLauncher.launch(intent) } } },
+            onQueryChange = viewModel::onQueryChange,
+            onSubmitSearch = {
+                keyboard?.hide()
+                viewModel.submitSearch()
+            },
+            onSelectCategory = viewModel::selectCategory,
+            onSelectGenre = viewModel::selectGenre,
             onClearRecent = viewModel::clearRecentSearches,
             onItemClick = openItem,
             onLoadMore = viewModel::loadNextPage,

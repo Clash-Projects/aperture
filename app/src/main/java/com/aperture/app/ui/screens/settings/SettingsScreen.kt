@@ -737,6 +737,9 @@ fun SettingsScreen(
                         prefs = prefs,
                         onSelectUiStyle = { style ->
                             viewModel.setUiStyle(style.key)
+                            if (style == ApertureUiStyle.IOS) {
+                                viewModel.setAmoledBlack(false)
+                            }
                             statusBanner = "${style.label} UI enabled"
                         },
                         onSelectExpressiveColor = { colorTheme ->
@@ -2085,10 +2088,10 @@ private fun SettingsHubRow(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.08f)),
+                    .background(if (ApertureColors.IsLight) Color(0xFFECEEF2) else Color.White.copy(alpha = 0.08f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(icon, contentDescription = null, tint = ApertureColors.TextPrimary, modifier = Modifier.size(20.dp))
             }
         } else {
             Box(

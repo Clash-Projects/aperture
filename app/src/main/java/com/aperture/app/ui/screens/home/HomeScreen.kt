@@ -149,6 +149,7 @@ import com.aperture.app.ui.navigation.MangaReaderPayload
 import com.aperture.app.ui.navigation.NovelReaderPayload
 import com.aperture.app.ui.screens.addon.AddonBrowserScreen
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
+import com.aperture.app.ui.screens.ios.IosHomeContent
 import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
 import com.aperture.app.ui.screens.settings.TvQrTransferDialog
 import com.aperture.app.ui.screens.settings.ecosystemAccentColor
@@ -429,6 +430,31 @@ fun HomeScreen(
                 }
             }
 
+            isIosHome -> {
+                IosHomeContent(
+                    addonName = activeAddonName,
+                    logoRes = activeAddonLogoRes,
+                    logoUrl = activeAddonLogoUrl,
+                    feed = uiState.feed,
+                    isLoading = uiState.isLoading,
+                    error = uiState.error,
+                    filterChips = visibleFilterChips,
+                    selectedFilter = uiState.selectedFilter,
+                    filteredItems = uiState.filteredItems,
+                    isLoadingFilter = uiState.isLoadingFilter,
+                    continueWatching = continueWatching,
+                    recentlyWatched = recentlyWatched,
+                    watchlist = watchlist,
+                    onSelectFilter = { chip -> viewModel.selectFilter(tabId, chip) },
+                    onSourceClick = { showAddonSwitcher = true },
+                    onOpenLibrary = onOpenLibrary,
+                    onOpenSettings = onOpenSettings,
+                    onRetry = { viewModel.loadTab(tabId, forceRefresh = true) },
+                    onMediaClick = handleMediaClick,
+                    onResumeClick = handleResumeClick,
+                )
+            }
+
             else -> {
                 val feed = uiState.feed
                 val pullRefreshState = rememberPullToRefreshState()
@@ -459,33 +485,16 @@ fun HomeScreen(
                             contentPadding = PaddingValues(bottom = 114.dp),
                             verticalArrangement = Arrangement.spacedBy(if (isTv) 10.dp else 22.dp),
                         ) {
-                        if (isIosHome) {
-                            item(key = "ios_home_greeting") {
-                                IosHomeGreetingAndQuickAccess(
+                        item(key = "hero", contentType = "hero") {
+                            val topBar = @Composable {
+                                HomeTopBar(
                                     addonName = activeAddonName,
                                     logoRes = activeAddonLogoRes,
                                     logoUrl = activeAddonLogoUrl,
-                                    watchlistCount = watchlist.size,
-                                    continueCount = continueWatching.size,
-                                    historyCount = recentlyWatched.size,
                                     onSourceClick = { showAddonSwitcher = true },
-                                    onOpenLibrary = onOpenLibrary,
-                                    onOpenSettings = onOpenSettings,
+                                    onQrConnectClick = onQrConnectClick,
+                                    onSearchClick = onSearchClick,
                                 )
-                            }
-                        }
-                        item(key = "hero", contentType = "hero") {
-                            val topBar = @Composable {
-                                if (!isIosHome) {
-                                    HomeTopBar(
-                                        addonName = activeAddonName,
-                                        logoRes = activeAddonLogoRes,
-                                        logoUrl = activeAddonLogoUrl,
-                                        onSourceClick = { showAddonSwitcher = true },
-                                        onQrConnectClick = onQrConnectClick,
-                                        onSearchClick = onSearchClick,
-                                    )
-                                }
                             }
                             val heroFocusMod = if (isTv) {
                                 Modifier.onFocusChanged { fs ->
@@ -1018,172 +1027,6 @@ fun HomeScreen(
                 viewModel.stopQrTransferServer()
             },
         )
-    }
-}
-
-@Composable
-private fun IosHomeGreetingAndQuickAccess(
-    addonName: String,
-    logoRes: Int?,
-    logoUrl: String,
-    watchlistCount: Int,
-    continueCount: Int,
-    historyCount: Int,
-    onSourceClick: () -> Unit,
-    onOpenLibrary: () -> Unit,
-    onOpenSettings: () -> Unit,
-) {
-    val calendar = remember { java.util.Calendar.getInstance() }
-    val greeting = remember(calendar) {
-        when (calendar.get(java.util.Calendar.HOUR_OF_DAY)) {
-            in 5..11 -> "Good morning"
-            in 12..16 -> "Good afternoon"
-            in 17..21 -> "Good evening"
-            else -> "Welcome back"
-        }
-    }
-    val dateText = remember {
-        java.text.SimpleDateFormat("EEEE, MMMM d", java.util.Locale.getDefault())
-            .format(java.util.Date())
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 20.dp)
-            .padding(top = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = greeting,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = ApertureColors.TextPrimary,
-                )
-                Text(
-                    text = dateText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ApertureColors.TextTertiary,
-                )
-            }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.10f))
-                    .clickable(onClick = onOpenSettings),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "Settings",
-                    tint = ApertureColors.TextPrimary,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Quick Access",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = ApertureColors.TextPrimary,
-                )
-                ActiveAddonPill(
-                    addonName = addonName.ifBlank { "Choose source" },
-                    logoRes = logoRes,
-                    logoUrl = logoUrl,
-                    onClick = onSourceClick,
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                IosQuickTile(
-                    icon = Icons.Rounded.Favorite,
-                    label = "Watchlist",
-                    countLabel = "$watchlistCount saved",
-                    tintBg = Color(0xFF3E2228),
-                    iconColor = Color(0xFFFFB5C0),
-                    onClick = onOpenLibrary,
-                    modifier = Modifier.weight(1f),
-                )
-                IosQuickTile(
-                    icon = Icons.Rounded.PlayArrow,
-                    label = "Continue",
-                    countLabel = "$continueCount active",
-                    tintBg = Color(0xFF1A333D),
-                    iconColor = Color(0xFF9BE6F7),
-                    onClick = onOpenLibrary,
-                    modifier = Modifier.weight(1f),
-                )
-                IosQuickTile(
-                    icon = Icons.Rounded.History,
-                    label = "History",
-                    countLabel = "$historyCount played",
-                    tintBg = Color(0xFF282542),
-                    iconColor = Color(0xFFC8C1FA),
-                    onClick = onOpenLibrary,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun IosQuickTile(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    countLabel: String,
-    tintBg: Color,
-    iconColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(tintBg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = iconColor,
-            modifier = Modifier.size(22.dp),
-        )
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
-                maxLines = 1,
-            )
-            Text(
-                text = countLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.62f),
-                maxLines = 1,
-            )
-        }
     }
 }
 
