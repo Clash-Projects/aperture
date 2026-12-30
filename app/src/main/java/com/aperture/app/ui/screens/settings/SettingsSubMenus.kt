@@ -1706,17 +1706,6 @@ internal fun StorageSubMenu(
                 modifier = Modifier.testTag("settings_import_json"),
             )
         }
-
-        SettingsSection(title = "Diagnostics") {
-            SettingsValueRow(
-                icon = Icons.Rounded.BugReport,
-                title = "App and crash logs",
-                subtitle = "Read, copy or share them",
-                value = logSize,
-                onClick = onOpenLogs,
-                modifier = Modifier.testTag("settings_view_logs"),
-            )
-        }
     }
 }
 
