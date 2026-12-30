@@ -751,6 +751,7 @@ class PlaybackProviderManager @Inject constructor(
         allowedCategories: Set<AddonContentCategory>? = null,
         restrictedAddonId: String? = null,
         restrictedProviderId: String? = null,
+        onResult: (suspend (ProviderResolutionResult) -> Unit)? = null,
     ): List<ProviderResolutionResult> = coroutineScope {
         val collected = mutableListOf<ProviderResolutionResult>()
         resolveProgressive(
@@ -765,6 +766,7 @@ class PlaybackProviderManager @Inject constructor(
             restrictedProviderId = restrictedProviderId,
         ).collect { res ->
             collected.add(res)
+            onResult?.invoke(res)
         }
         collected
     }
