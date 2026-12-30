@@ -117,6 +117,13 @@ class NativeExtensionStore @Inject constructor(
         Result.success(target)
     }
 
+    /**
+     * Reads raw bytes of a verified installed extension package (for peer LAN transfer).
+     */
+    fun readVerifiedPackageBytes(record: InstalledNativeExtension): Result<ByteArray> = synchronized(lock) {
+        getVerifiedPackageFile(record).mapCatching { file -> file.readBytes() }
+    }
+
     fun getAll(): List<InstalledNativeExtension> = synchronized(lock) {
         readIndexLocked()
     }

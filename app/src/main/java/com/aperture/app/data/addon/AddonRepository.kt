@@ -118,6 +118,136 @@ class AddonRepository @Inject constructor(
     suspend fun getAddonById(id: String): InstalledAddon? =
         addons.first().firstOrNull { it.manifest.id == id }
 
+    fun readCachedScript(addonId: String, providerId: String): String? =
+        scriptStore.readScript(addonId, providerId)
+
+    fun readCachedExtractorScript(addonId: String, extractorId: String): String? =
+        scriptStore.readExtractorScript(addonId, extractorId)
+
+    /**
+     * Imports repositories transferred over local Wi-Fi from a paired device.
+     * Skips invalid URLs/manifests cleanly and merges with existing entries.
+     */
+    suspend fun importTransferredRepositories(repos: List<SavedAddonRepository>): Int = withContext(Dispatchers.IO) {
+        var imported = 0
+        for (repo in repos) {
+            if (repo.id.isBlank() && repo.url.isBlank()) continue
+            val safeUrl = if (repo.url.isNotBlank()) {
+                AddonValidator.validateAddonEndpointUrl(repo.url) ?: continue
+            } else {
+                ""
+            }
+            val validatedManifest = repo.manifest?.let { rawManifest ->
+                AddonValidator.validateManifest(rawManifest).getOrNull()
+            }
+            val cleaned = repo.copy(
+                url = safeUrl,
+                manifest = validatedManifest,
+                lastFetchedAtMs = System.currentTimeMillis(),
+            )
+            saveRepositoryEntry(cleaned)
+            imported++
+        }
+        if (imported > 0) {
+            appLogger.i(TAG, "Imported $imported transferred repository(ies)")
+        }
+        imported
+    }
+
+    /**
+     * Imports a standard (non-native) addon transferred over local Wi-Fi from a paired device,
+     * preserving enabled state, provider toggles, preferred language, repository link, and cached JS scripts.
+     */
+    suspend fun importTransferredAddon(
+        addon: InstalledAddon,
+        inlineScripts: Map<String, String> = emptyMap(),
+        extractorScripts: Map<String, String> = emptyMap(),
+    ): Result<InstalledAddon> = withContext(Dispatchers.IO) {
+        val validated = AddonValidator.validateManifest(addon.manifest)
+            .getOrElse { return@withContext Result.failure(it) }
+        val safeSourceUrl = if (addon.sourceUrl.isNotBlank()) {
+            AddonValidator.validateAddonEndpointUrl(addon.sourceUrl).orEmpty()
+        } else {
+            ""
+        }
+
+        val compactedProviders = validated.providers.map { prov ->
+            val transferredScript = inlineScripts[prov.id]?.takeIf { it.isNotBlank() }
+                ?: prov.inlineScript.takeIf { it.isNotBlank() }
+            if (transferredScript != null && transferredScript.length <= AddonValidator.MAX_INLINE_SCRIPT_CHARS) {
+                runCatching {
+                    scriptStore.saveScript(validated.id, prov.id, transferredScript)
+                    if (prov.sourceUrl.isNotBlank()) {
+                        scriptStore.putCachedRemoteScript(prov.sourceUrl, transferredScript)
+                    }
+                }
+                prov.copy(inlineScript = "")
+            } else {
+                prov
+            }
+        }
+        val compactedExtractors = validated.extractors.map { ext ->
+            val transferredScript = extractorScripts[ext.id]?.takeIf { it.isNotBlank() }
+                ?: ext.inlineScript.takeIf { it.isNotBlank() }
+            if (transferredScript != null && transferredScript.length <= AddonValidator.MAX_INLINE_SCRIPT_CHARS) {
+                runCatching {
+                    scriptStore.saveExtractorScript(validated.id, ext.id, transferredScript)
+                    if (ext.sourceUrl.isNotBlank()) {
+                        scriptStore.putCachedRemoteScript(ext.sourceUrl, transferredScript)
+                    }
+                }
+                ext.copy(inlineScript = "")
+            } else {
+                ext
+            }
+        }
+
+        val now = System.currentTimeMillis()
+        val entry = InstalledAddon(
+            manifest = validated.copy(
+                providers = compactedProviders,
+                extractors = compactedExtractors,
+            ),
+            sourceUrl = safeSourceUrl,
+            isEnabled = addon.isEnabled,
+            installedAtMs = addon.installedAtMs.takeIf { it > 0L } ?: now,
+            lastRefreshedAtMs = now,
+            repositoryId = addon.repositoryId,
+            preferredLanguage = addon.preferredLanguage.trim().lowercase(Locale.ROOT),
+            availableUpdateVersion = "",
+        )
+        upsertAddon(entry)
+        appLogger.i(TAG, "Imported transferred addon '${entry.manifest.id}' (${entry.manifest.resolvedProviders.size} providers, enabled=${entry.isEnabled})")
+        Result.success(entry)
+    }
+
+    /**
+     * Upserts a native (.cs3) addon record after explicit user consent and verified package install.
+     */
+    suspend fun importTransferredNativeAddon(addon: InstalledAddon): Result<InstalledAddon> = withContext(Dispatchers.IO) {
+        val validated = AddonValidator.validateManifest(addon.manifest)
+            .getOrElse { return@withContext Result.failure(it) }
+        val safeSourceUrl = if (addon.sourceUrl.isNotBlank()) {
+            AddonValidator.validateAddonEndpointUrl(addon.sourceUrl).orEmpty()
+        } else {
+            ""
+        }
+        val now = System.currentTimeMillis()
+        val entry = InstalledAddon(
+            manifest = validated,
+            sourceUrl = safeSourceUrl,
+            isEnabled = addon.isEnabled,
+            installedAtMs = addon.installedAtMs.takeIf { it > 0L } ?: now,
+            lastRefreshedAtMs = now,
+            repositoryId = addon.repositoryId,
+            preferredLanguage = addon.preferredLanguage.trim().lowercase(Locale.ROOT),
+            availableUpdateVersion = "",
+        )
+        upsertAddon(entry)
+        appLogger.i(TAG, "Imported transferred native addon '${entry.manifest.id}' (enabled=${entry.isEnabled})")
+        Result.success(entry)
+    }
+
     suspend fun installFromUrl(
         rawUrl: String,
         ecosystemHint: String = "",

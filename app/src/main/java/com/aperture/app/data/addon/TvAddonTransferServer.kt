@@ -2,6 +2,11 @@ package com.aperture.app.data.addon
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Build
+import android.util.Base64
+import com.aperture.app.data.extension.NativeExtensionManager
+import com.aperture.app.data.extension.NativeExtensionPackageInspection
+import com.aperture.app.data.extension.NativeExtensionSecurityGuard
 import com.aperture.app.data.logging.AppLogger
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -18,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -25,6 +31,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -33,18 +40,24 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -65,16 +78,33 @@ data class TvTransferInstalledItem(
     val language: String,
     val enabled: Boolean,
     val timestampMs: Long,
+    val isNativePackage: Boolean = false,
+)
+
+data class TvTransferPendingNativeItem(
+    val addonId: String,
+    val name: String,
+    val version: String,
+    val providerCount: Int,
+    val sha256Short: String,
+    val trustBadge: String,
+    val warnings: List<String> = emptyList(),
 )
 
 data class TvTransferState(
     val phase: TvTransferPhase = TvTransferPhase.STOPPED,
     val serverUrl: String = "",
     val shortHostLabel: String = "",
+    val pairingCode: String = "",
+    val formattedCode: String = "",
     val statusDetail: String = "",
     val errorMessage: String? = null,
     val connectedCount: Int = 0,
+    val transferProgressText: String = "",
+    val transferProgressFraction: Float = 0f,
     val installedItems: List<TvTransferInstalledItem> = emptyList(),
+    val pendingNativeItems: List<TvTransferPendingNativeItem> = emptyList(),
+    val isApprovingNative: Boolean = false,
 )
 
 /**
@@ -96,6 +126,61 @@ object TvTransferSecurity {
             bytes.forEach { b -> append("%02x".format(b)) }
         }
     }
+
+    /** Generates a 6-digit numeric pairing code easy to read from a couch and type on a phone. */
+    fun generatePairingCode(): String {
+        val value = SecureRandom().nextInt(1_000_000)
+        return "%06d".format(Locale.US, value)
+    }
+
+    fun normalizePairingCode(raw: String?): String =
+        raw.orEmpty().filter { it.isDigit() }.take(6)
+
+    fun formatPairingCode(code: String): String {
+        val clean = normalizePairingCode(code)
+        return if (clean.length > 3) "${clean.substring(0, 3)} ${clean.substring(3)}" else clean
+    }
+
+    fun codesMatch(expected: String, provided: String?): Boolean {
+        val cleanExpected = normalizePairingCode(expected)
+        val cleanProvided = normalizePairingCode(provided)
+        if (cleanExpected.length != 6 || cleanProvided.length != 6) return false
+        return MessageDigest.isEqual(
+            cleanExpected.toByteArray(StandardCharsets.UTF_8),
+            cleanProvided.toByteArray(StandardCharsets.UTF_8),
+        )
+    }
+
+    /**
+     * Parses a manual LAN TV address (e.g. `192.168.1.45` or `http://192.168.1.45:47831`).
+     * Strictly accepts private site-local IPv4 addresses only.
+     */
+    fun parseManualTvAddress(raw: String, defaultPort: Int = DEFAULT_PAIR_PORT): Pair<String, Int>? {
+        val trimmed = raw.trim()
+            .removePrefix("http://")
+            .removePrefix("https://")
+            .substringBefore('/')
+            .substringBefore('?')
+            .trim()
+        if (trimmed.isEmpty() || trimmed.contains('@') || trimmed.contains('[')) return null
+        val parts = trimmed.split(':')
+        if (parts.size > 2) return null
+        val host = parts[0].trim()
+        val port = if (parts.size == 2) {
+            parts[1].trim().toIntOrNull()?.takeIf { it in 1024..65535 } ?: return null
+        } else {
+            defaultPort
+        }
+        val octets = host.split('.')
+        if (octets.size != 4 || octets.any { it.toIntOrNull()?.let { n -> n in 0..255 } != true }) return null
+        val addr = runCatching { InetAddress.getByName(host) }.getOrNull() as? Inet4Address ?: return null
+        if (!addr.isSiteLocalAddress || addr.isLoopbackAddress) return null
+        return host to port
+    }
+
+    const val DISCOVERY_PORT = 47830
+    const val DEFAULT_PAIR_PORT = 47831
+    const val DISCOVERY_PREFIX = "APERTURE_LINK_V1:"
 
     fun tokensMatch(expected: String, provided: String?): Boolean {
         if (expected.isBlank() || provided.isNullOrBlank()) return false
@@ -216,18 +301,35 @@ object TvTransferSecurity {
 @Singleton
 class TvAddonTransferServer @Inject constructor(
     private val addonRepository: AddonRepository,
+    private val nativeExtensionManager: NativeExtensionManager,
     private val appLogger: AppLogger,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val _state = MutableStateFlow(TvTransferState())
     val state: StateFlow<TvTransferState> = _state.asStateFlow()
 
+    private data class StagedNativeTransfer(
+        val addon: InstalledAddon,
+        val packages: List<Pair<String, NativeExtensionPackageInspection>>,
+    )
+
     @Volatile
     private var serverSocket: ServerSocket? = null
     @Volatile
+    private var discoverySocket: DatagramSocket? = null
+    @Volatile
     private var sessionToken: String = ""
+    @Volatile
+    private var pairingCode: String = ""
+    @Volatile
+    private var activeHost: String = ""
+    @Volatile
+    private var activePort: Int = 0
+    private val failedPairAttempts = AtomicInteger(0)
+    private val pendingNativeTransfers = CopyOnWriteArrayList<StagedNativeTransfer>()
     private var scope: CoroutineScope? = null
     private var acceptJob: Job? = null
+    private var discoveryJob: Job? = null
 
     fun start() {
         stop()
@@ -241,24 +343,32 @@ class TvAddonTransferServer @Inject constructor(
         }
 
         val token = TvTransferSecurity.generateSessionToken()
+        val code = TvTransferSecurity.generatePairingCode()
         sessionToken = token
+        pairingCode = code
+        failedPairAttempts.set(0)
+        pendingNativeTransfers.clear()
         val newScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope = newScope
 
         try {
-            val socket = ServerSocket(0, 16, bindAddress)
+            val socket = bindPreferredPort(bindAddress)
             serverSocket = socket
             val host = bindAddress.hostAddress ?: bindAddress.toString()
             val port = socket.localPort
-            val fullUrl = "http://$host:$port/?token=$token"
-            val shortLabel = "http://$host:$port"
+            activeHost = host
+            activePort = port
+            val fullUrl = "http://$host:$port/?token=$token&code=$code"
+            val shortLabel = "$host:$port"
             _state.value = TvTransferState(
                 phase = TvTransferPhase.WAITING,
                 serverUrl = fullUrl,
                 shortHostLabel = shortLabel,
-                statusDetail = "Scan the QR code with your phone camera",
+                pairingCode = code,
+                formattedCode = TvTransferSecurity.formatPairingCode(code),
+                statusDetail = "Enter this code on your phone or scan the QR",
             )
-            appLogger.i(TAG, "QR transfer server started at $shortLabel")
+            appLogger.i(TAG, "TV Link server started at $shortLabel")
 
             acceptJob = newScope.launch {
                 while (isActive && !socket.isClosed) {
@@ -274,8 +384,10 @@ class TvAddonTransferServer @Inject constructor(
                     }
                 }
             }
+
+            startUdpDiscovery(newScope, host, port)
         } catch (e: Exception) {
-            appLogger.w(TAG, "Failed starting QR transfer server: ${e.javaClass.simpleName}")
+            appLogger.w(TAG, "Failed starting TV Link server: ${e.javaClass.simpleName}")
             stop()
             _state.value = TvTransferState(
                 phase = TvTransferPhase.ERROR,
@@ -284,15 +396,166 @@ class TvAddonTransferServer @Inject constructor(
         }
     }
 
+    private fun bindPreferredPort(bindAddress: InetAddress): ServerSocket {
+        for (port in TvTransferSecurity.DEFAULT_PAIR_PORT..(TvTransferSecurity.DEFAULT_PAIR_PORT + 9)) {
+            try {
+                return ServerSocket().apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(bindAddress, port), 16)
+                }
+            } catch (_: Exception) {
+                // Try next port
+            }
+        }
+        return ServerSocket(0, 16, bindAddress)
+    }
+
+    private fun startUdpDiscovery(targetScope: CoroutineScope, host: String, port: Int) {
+        discoveryJob = targetScope.launch {
+            val udp = try {
+                DatagramSocket(null).apply {
+                    reuseAddress = true
+                    soTimeout = 1000
+                    bind(InetSocketAddress(TvTransferSecurity.DISCOVERY_PORT))
+                }
+            } catch (_: Exception) {
+                return@launch
+            }
+            discoverySocket = udp
+            val buf = ByteArray(512)
+            try {
+                while (isActive && !udp.isClosed) {
+                    val packet = DatagramPacket(buf, buf.size)
+                    try {
+                        udp.receive(packet)
+                    } catch (_: SocketTimeoutException) {
+                        continue
+                    } catch (_: SocketException) {
+                        break
+                    }
+                    val msg = String(packet.data, 0, packet.length, StandardCharsets.UTF_8).trim()
+                    if (!msg.startsWith(TvTransferSecurity.DISCOVERY_PREFIX)) continue
+                    if (failedPairAttempts.get() >= MAX_PAIR_ATTEMPTS) continue
+                    val requestedCode = msg.removePrefix(TvTransferSecurity.DISCOVERY_PREFIX)
+                    if (TvTransferSecurity.codesMatch(pairingCode, requestedCode)) {
+                        val replyJson = buildJsonObject {
+                            put("protocol", 2)
+                            put("host", host)
+                            put("port", port)
+                            put("deviceName", deviceDisplayName())
+                        }.toString().toByteArray(StandardCharsets.UTF_8)
+                        val reply = DatagramPacket(replyJson, replyJson.size, packet.address, packet.port)
+                        runCatching { udp.send(reply) }
+                    } else {
+                        failedPairAttempts.incrementAndGet()
+                    }
+                }
+            } finally {
+                runCatching { udp.close() }
+                if (discoverySocket === udp) discoverySocket = null
+            }
+        }
+    }
+
     fun stop() {
         acceptJob?.cancel()
         acceptJob = null
+        discoveryJob?.cancel()
+        discoveryJob = null
+        runCatching { discoverySocket?.close() }
+        discoverySocket = null
         runCatching { serverSocket?.close() }
         serverSocket = null
         scope?.cancel()
         scope = null
         sessionToken = ""
+        pairingCode = ""
+        activeHost = ""
+        activePort = 0
+        failedPairAttempts.set(0)
+        pendingNativeTransfers.clear()
         _state.value = TvTransferState(phase = TvTransferPhase.STOPPED)
+    }
+
+    /**
+     * Installs all pending native (.cs3) extensions received from the linked phone
+     * after the TV user explicitly presses "Install on TV".
+     */
+    fun approvePendingNativeTransfers() {
+        val currentScope = scope ?: return
+        val staged = pendingNativeTransfers.toList()
+        if (staged.isEmpty()) return
+        _state.value = _state.value.copy(
+            isApprovingNative = true,
+            phase = TvTransferPhase.INSTALLING,
+            statusDetail = "Installing ${staged.size} extension package(s) on TV...",
+        )
+        currentScope.launch {
+            var installedCount = 0
+            val addedItems = mutableListOf<TvTransferInstalledItem>()
+            for (item in staged) {
+                var pkgInstalled = false
+                for ((providerId, inspection) in item.packages) {
+                    val res = nativeExtensionManager.installConsentedPackage(
+                        addonId = item.addon.manifest.id,
+                        providerId = providerId,
+                        inspection = inspection,
+                        consentedSha256 = inspection.securityReport.sha256,
+                    )
+                    if (res.isSuccess) pkgInstalled = true
+                }
+                if (pkgInstalled) {
+                    addonRepository.importTransferredNativeAddon(item.addon).onSuccess { saved ->
+                        installedCount++
+                        addedItems.add(
+                            TvTransferInstalledItem(
+                                addonId = saved.manifest.id,
+                                name = AddonHubConfig.displayNameFor(saved.manifest),
+                                providerCount = saved.manifest.resolvedProviders.size,
+                                language = saved.preferredLanguage,
+                                enabled = saved.isEnabled,
+                                timestampMs = System.currentTimeMillis(),
+                                isNativePackage = true,
+                            ),
+                        )
+                    }
+                }
+            }
+            pendingNativeTransfers.clear()
+            val cur = _state.value
+            _state.value = cur.copy(
+                phase = TvTransferPhase.INSTALLED,
+                isApprovingNative = false,
+                pendingNativeItems = emptyList(),
+                installedItems = (cur.installedItems + addedItems).takeLast(30),
+                statusDetail = if (installedCount > 0) {
+                    "Installed $installedCount extension package(s) on TV"
+                } else {
+                    "No extension packages could be installed"
+                },
+            )
+        }
+    }
+
+    fun skipPendingNativeTransfers() {
+        pendingNativeTransfers.clear()
+        val cur = _state.value
+        _state.value = cur.copy(
+            pendingNativeItems = emptyList(),
+            isApprovingNative = false,
+            phase = if (cur.installedItems.isNotEmpty()) TvTransferPhase.INSTALLED else TvTransferPhase.CONNECTED,
+            statusDetail = "Skipped incoming extension package(s)",
+        )
+    }
+
+    private fun deviceDisplayName(): String {
+        val model = runCatching { Build.MODEL.orEmpty().trim() }.getOrDefault("")
+        val brand = runCatching { Build.MANUFACTURER.orEmpty().trim() }.getOrDefault("")
+        return when {
+            model.isNotBlank() && brand.isNotBlank() && !model.startsWith(brand, ignoreCase = true) -> "$brand $model"
+            model.isNotBlank() -> model
+            else -> "Aperture TV"
+        }
     }
 
     private suspend fun handleClient(socket: Socket) {
@@ -311,6 +574,46 @@ class TvAddonTransferServer @Inject constructor(
             }
 
             val path = req.path
+
+            // Code verification endpoint for mobile "Link to TV" (rate-limited, constant-time)
+            if (req.method == "GET" && path == "/api/pair/verify") {
+                if (failedPairAttempts.get() >= MAX_PAIR_ATTEMPTS) {
+                    writeResponse(
+                        output,
+                        429,
+                        "Too Many Requests",
+                        "application/json; charset=utf-8",
+                        """{"error":"Too many wrong attempts. Press New Code on your TV."}""",
+                    )
+                    return
+                }
+                val providedCode = req.queryParams["code"]
+                if (TvTransferSecurity.codesMatch(pairingCode, providedCode)) {
+                    failedPairAttempts.set(0)
+                    onPhoneConnected("Phone linked with code — ready to receive addons")
+                    val installedCount = addonRepository.addons.first().size
+                    val okPayload = buildJsonObject {
+                        put("ok", true)
+                        put("token", sessionToken)
+                        put("host", activeHost)
+                        put("port", activePort)
+                        put("deviceName", deviceDisplayName())
+                        put("installedCount", installedCount)
+                    }.toString()
+                    writeResponse(output, 200, "OK", "application/json; charset=utf-8", okPayload)
+                } else {
+                    failedPairAttempts.incrementAndGet()
+                    writeResponse(
+                        output,
+                        403,
+                        "Forbidden",
+                        "application/json; charset=utf-8",
+                        """{"error":"Wrong pairing code."}""",
+                    )
+                }
+                return
+            }
+
             val providedToken = req.headers["x-session-token"] ?: req.queryParams["token"]
             val expectedToken = sessionToken
 
@@ -361,6 +664,15 @@ class TvAddonTransferServer @Inject constructor(
                 req.method == "POST" && path == "/api/install" -> {
                     handleInstall(req.body, output)
                 }
+                req.method == "POST" && path == "/api/transfer/repos" -> {
+                    handleTransferRepos(req.body, output)
+                }
+                req.method == "POST" && path == "/api/transfer/addon" -> {
+                    handleTransferAddon(req.body, output)
+                }
+                req.method == "POST" && path == "/api/transfer/complete" -> {
+                    handleTransferComplete(req.body, output)
+                }
                 else -> {
                     writeResponse(output, 404, "Not Found", "application/json; charset=utf-8", """{"error":"Not found"}""")
                 }
@@ -372,16 +684,216 @@ class TvAddonTransferServer @Inject constructor(
         }
     }
 
-    private fun onPhoneConnected() {
+    private fun onPhoneConnected(message: String = "Phone connected — paste a repository or addon link") {
         val current = _state.value
         if (current.phase == TvTransferPhase.WAITING || current.phase == TvTransferPhase.ERROR) {
             _state.value = current.copy(
                 phase = TvTransferPhase.CONNECTED,
                 connectedCount = current.connectedCount + 1,
-                statusDetail = "Phone connected — paste a repository or addon link",
+                statusDetail = message,
                 errorMessage = null,
             )
         }
+    }
+
+    private suspend fun handleTransferRepos(body: String, output: OutputStream) {
+        val repos = runCatching {
+            json.decodeFromString<List<SavedAddonRepository>>(body)
+        }.getOrNull()
+        if (repos == null) {
+            writeResponse(output, 400, "Bad Request", "application/json; charset=utf-8", """{"error":"Invalid repositories payload."}""")
+            return
+        }
+        val imported = addonRepository.importTransferredRepositories(repos)
+        val cur = _state.value
+        _state.value = cur.copy(
+            phase = TvTransferPhase.INSTALLING,
+            statusDetail = "Synced $imported repository(ies) from phone",
+            transferProgressText = "Syncing repositories ($imported)",
+        )
+        writeResponse(
+            output,
+            200,
+            "OK",
+            "application/json; charset=utf-8",
+            buildJsonObject {
+                put("ok", true)
+                put("imported", imported)
+            }.toString(),
+        )
+    }
+
+    private suspend fun handleTransferAddon(body: String, output: OutputStream) {
+        val obj = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+        if (obj == null) {
+            writeResponse(output, 400, "Bad Request", "application/json; charset=utf-8", """{"error":"Invalid addon transfer payload."}""")
+            return
+        }
+        val addonEl = obj["addon"] ?: run {
+            writeResponse(output, 400, "Bad Request", "application/json; charset=utf-8", """{"error":"Missing addon field."}""")
+            return
+        }
+        val addon = runCatching { json.decodeFromString<InstalledAddon>(addonEl.toString()) }.getOrNull()
+        if (addon == null) {
+            writeResponse(output, 400, "Bad Request", "application/json; charset=utf-8", """{"error":"Could not decode addon metadata."}""")
+            return
+        }
+        val index = obj["index"]?.jsonPrimitive?.intOrNull ?: 0
+        val total = obj["total"]?.jsonPrimitive?.intOrNull ?: 1
+        val displayName = AddonHubConfig.displayNameFor(addon.manifest)
+
+        val inlineScripts = obj["inlineScripts"]?.let { el ->
+            runCatching {
+                el.jsonObject.mapValues { (_, v) -> v.jsonPrimitive.content }
+            }.getOrDefault(emptyMap())
+        }.orEmpty()
+        val extractorScripts = obj["extractorScripts"]?.let { el ->
+            runCatching {
+                el.jsonObject.mapValues { (_, v) -> v.jsonPrimitive.content }
+            }.getOrDefault(emptyMap())
+        }.orEmpty()
+        val nativeArray = obj["nativePackages"]?.let { el ->
+            runCatching { el.jsonArray }.getOrNull()
+        }
+
+        val progressFraction = if (total > 0) ((index + 1).toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
+        _state.value = _state.value.copy(
+            phase = TvTransferPhase.INSTALLING,
+            statusDetail = "Receiving ${index + 1} of $total: $displayName",
+            transferProgressText = "${index + 1} / $total · $displayName",
+            transferProgressFraction = progressFraction,
+            errorMessage = null,
+        )
+
+        if (nativeArray != null && nativeArray.isNotEmpty()) {
+            val inspectedPackages = mutableListOf<Pair<String, NativeExtensionPackageInspection>>()
+            for (pkgEl in nativeArray) {
+                val pkgObj = runCatching { pkgEl.jsonObject }.getOrNull() ?: continue
+                val providerId = pkgObj["providerId"]?.jsonPrimitive?.content.orEmpty().ifBlank { addon.manifest.id }
+                val expectedSha = pkgObj["sha256"]?.jsonPrimitive?.content.orEmpty()
+                val fileName = pkgObj["fileName"]?.jsonPrimitive?.content.orEmpty().ifBlank { "plugin.cs3" }
+                val base64Bytes = pkgObj["base64Bytes"]?.jsonPrimitive?.content.orEmpty()
+                if (base64Bytes.isBlank()) continue
+                val rawBytes = runCatching { Base64.decode(base64Bytes, Base64.DEFAULT) }.getOrNull() ?: continue
+                val actualSha = NativeExtensionSecurityGuard.sha256Hex(rawBytes)
+                if (expectedSha.isNotBlank() && !NativeExtensionSecurityGuard.constantTimeHashEquals(actualSha, expectedSha)) {
+                    writeResponse(
+                        output,
+                        422,
+                        "Unprocessable Entity",
+                        "application/json; charset=utf-8",
+                        buildJsonObject { put("error", "Checksum mismatch for $displayName") }.toString(),
+                    )
+                    return
+                }
+                val syntheticSource = addon.sourceUrl.ifBlank { "https://transfer.aperture.local/$fileName" }
+                val inspection = nativeExtensionManager.inspectPackage(
+                    bytes = rawBytes,
+                    sourceUrl = syntheticSource,
+                    isLocalImport = true,
+                    declaredSha256 = expectedSha.ifBlank { null },
+                ).getOrNull()
+                if (inspection != null && !inspection.securityReport.isBlocked) {
+                    inspectedPackages.add(providerId to inspection)
+                }
+            }
+
+            if (inspectedPackages.isNotEmpty()) {
+                val firstInsp = inspectedPackages.first().second
+                pendingNativeTransfers.removeAll { it.addon.manifest.id == addon.manifest.id }
+                pendingNativeTransfers.add(StagedNativeTransfer(addon = addon, packages = inspectedPackages))
+                val pendingItem = TvTransferPendingNativeItem(
+                    addonId = addon.manifest.id,
+                    name = displayName,
+                    version = addon.manifest.version,
+                    providerCount = inspectedPackages.size,
+                    sha256Short = firstInsp.securityReport.sha256.take(12),
+                    trustBadge = firstInsp.securityReport.trustLevel.badgeText,
+                    warnings = firstInsp.securityReport.warnings.take(2),
+                )
+                val cur = _state.value
+                _state.value = cur.copy(
+                    pendingNativeItems = (cur.pendingNativeItems.filterNot { it.addonId == addon.manifest.id } + pendingItem),
+                )
+                writeResponse(
+                    output,
+                    200,
+                    "OK",
+                    "application/json; charset=utf-8",
+                    buildJsonObject {
+                        put("ok", true)
+                        put("mode", "native_staged")
+                        put("addonId", addon.manifest.id)
+                    }.toString(),
+                )
+                return
+            }
+        }
+
+        // Standard addon (or metadata-only fallback if raw .cs3 archive was absent on phone)
+        val result = addonRepository.importTransferredAddon(
+            addon = addon,
+            inlineScripts = inlineScripts,
+            extractorScripts = extractorScripts,
+        )
+        val saved = result.getOrNull()
+        if (saved == null) {
+            writeResponse(
+                output,
+                422,
+                "Unprocessable Entity",
+                "application/json; charset=utf-8",
+                buildJsonObject { put("error", result.exceptionOrNull()?.message ?: "Failed to save $displayName") }.toString(),
+            )
+            return
+        }
+
+        val summaryItem = TvTransferInstalledItem(
+            addonId = saved.manifest.id,
+            name = AddonHubConfig.displayNameFor(saved.manifest),
+            providerCount = saved.manifest.resolvedProviders.size,
+            language = saved.preferredLanguage,
+            enabled = saved.isEnabled,
+            timestampMs = System.currentTimeMillis(),
+            isNativePackage = false,
+        )
+        val cur = _state.value
+        _state.value = cur.copy(
+            installedItems = (cur.installedItems.filterNot { it.addonId == saved.manifest.id } + summaryItem).takeLast(30),
+        )
+        writeResponse(
+            output,
+            200,
+            "OK",
+            "application/json; charset=utf-8",
+            buildJsonObject {
+                put("ok", true)
+                put("mode", "installed")
+                put("addonId", saved.manifest.id)
+            }.toString(),
+        )
+    }
+
+    private fun handleTransferComplete(body: String, output: OutputStream) {
+        val obj = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+        val standardCount = obj?.get("standardCount")?.jsonPrimitive?.intOrNull ?: 0
+        val nativeCount = pendingNativeTransfers.size
+        val statusMsg = when {
+            nativeCount > 0 && standardCount > 0 ->
+                "Added $standardCount addon(s) • Approve $nativeCount package(s) below"
+            nativeCount > 0 ->
+                "Approve $nativeCount incoming package(s) on your TV"
+            standardCount > 0 ->
+                "Received $standardCount addon(s) from phone"
+            else -> "Sync complete"
+        }
+        _state.value = _state.value.copy(
+            phase = TvTransferPhase.INSTALLED,
+            statusDetail = statusMsg,
+            transferProgressText = "",
+            transferProgressFraction = 1f,
+        )
+        writeResponse(output, 200, "OK", "application/json; charset=utf-8", """{"ok":true}""")
     }
 
     private suspend fun handlePreview(body: String, output: OutputStream) {
@@ -615,7 +1127,14 @@ class TvAddonTransferServer @Inject constructor(
         }
 
         val contentLength = headers["content-length"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-        if (contentLength > MAX_BODY_BYTES) {
+        val maxAllowedBytes = if (path == "/api/transfer/addon") {
+            MAX_TRANSFER_ADDON_BODY_BYTES
+        } else if (path == "/api/transfer/repos") {
+            MAX_TRANSFER_REPOS_BODY_BYTES
+        } else {
+            MAX_BODY_BYTES
+        }
+        if (contentLength > maxAllowedBytes) {
             return ParsedHttpRequest(method, path, queryParams, headers, "", tooLarge = true)
         }
         val bodyBytes = ByteArray(contentLength)
@@ -1082,9 +1601,12 @@ class TvAddonTransferServer @Inject constructor(
 
     companion object {
         private const val TAG = "TvAddonTransfer"
-        private const val SOCKET_TIMEOUT_MS = 15_000
+        private const val SOCKET_TIMEOUT_MS = 30_000
         private const val MAX_HEADER_BYTES = 16 * 1024
         private const val MAX_HEADERS = 48
         private const val MAX_BODY_BYTES = 64 * 1024
+        private const val MAX_TRANSFER_REPOS_BODY_BYTES = 2 * 1024 * 1024
+        private const val MAX_TRANSFER_ADDON_BODY_BYTES = 24 * 1024 * 1024
+        private const val MAX_PAIR_ATTEMPTS = 10
     }
 }

@@ -179,6 +179,9 @@ class NativeExtensionManager @Inject constructor(
     fun getInstalledForProvider(addonId: String, providerId: String): InstalledNativeExtension? =
         store.getForProvider(addonId, providerId)
 
+    fun readVerifiedPackageBytes(record: InstalledNativeExtension): Result<ByteArray> =
+        store.readVerifiedPackageBytes(record)
+
     fun hasExecutableExtension(addonId: String, providerId: String? = null): Boolean {
         val record = if (!providerId.isNullOrBlank()) {
             store.getForProvider(addonId, providerId)
