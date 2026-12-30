@@ -586,10 +586,11 @@ class TvAddonTransferServer @Inject constructor(
         _state.update { cur ->
             cur.copy(
                 pendingNativeItems = emptyList(),
-            isApprovingNative = false,
-            phase = if (cur.installedItems.isNotEmpty()) TvTransferPhase.INSTALLED else TvTransferPhase.CONNECTED,
-            statusDetail = "Skipped incoming extension package(s)",
-        )
+                isApprovingNative = false,
+                phase = if (cur.installedItems.isNotEmpty()) TvTransferPhase.INSTALLED else TvTransferPhase.CONNECTED,
+                statusDetail = "Skipped incoming extension package(s)",
+            )
+        }
     }
 
     private fun deviceDisplayName(): String {
