@@ -226,6 +226,21 @@ class NightModeAudioProcessorTest {
         assertTrue("Switching to HIGH mid-stream must boost quiet signal ($highDb vs $offDb)", highDb > offDb + 6.0)
     }
 
+    private fun channelRmsDb(samples: ShortArray, channel: Int, channels: Int, startFrame: Int): Double {
+        var sumSq = 0.0
+        var count = 0
+        var frame = startFrame
+        val totalFrames = samples.size / channels
+        while (frame < totalFrames) {
+            val v = samples[frame * channels + channel] / 32768.0
+            sumSq += v * v
+            count++
+            frame++
+        }
+        val rms = sqrt(sumSq / count.coerceAtLeast(1))
+        return 20.0 * log10(rms.coerceAtLeast(1e-9))
+    }
+
     @Test
     fun `multichannel 5_1 preserves symmetric image when channels match`() {
         val processor = NightModeAudioProcessor { AudioNightMode.MEDIUM }
@@ -236,10 +251,48 @@ class NightModeAudioProcessorTest {
         val out = processPcm16(processor, input)
         assertEquals(input.size, out.size)
         for (frame in 0 until 2048) {
-            val ref = out[frame * 6]
-            for (ch in 1 until 6) {
-                assertEquals("Linked channels must stay identical at frame $frame", ref, out[frame * 6 + ch])
-            }
+            val base = frame * 6
+            assertEquals("Front L/R channels must stay identical at frame $frame", out[base], out[base + 1])
+            assertEquals("Surround L/R channels must stay identical at frame $frame", out[base + 4], out[base + 5])
         }
+
+        val frontDb = channelRmsDb(out, channel = 0, channels = 6, startFrame = 1024)
+        val centerDb = channelRmsDb(out, channel = 2, channels = 6, startFrame = 1024)
+        val lfeDb = channelRmsDb(out, channel = 3, channels = 6, startFrame = 1024)
+        val surroundDb = channelRmsDb(out, channel = 4, channels = 6, startFrame = 1024)
+
+        assertTrue("Center ($centerDb) must be boosted above Front ($frontDb)", centerDb > frontDb + 4.0)
+        assertTrue("Surround ($surroundDb) must be attenuated below Front ($frontDb)", surroundDb < frontDb - 2.0)
+        assertTrue("LFE ($lfeDb) must be attenuated below Surround ($surroundDb)", lfeDb < surroundDb - 2.0)
+    }
+
+    @Test
+    fun `stereo mid side boosts centered dialogue over wide ambience`() {
+        val sampleRate = 48_000
+        val frames = 12_000
+        val amplitude = dbToLinear(-24f)
+
+        val midOnly = ShortArray(frames * 2)
+        val sideOnly = ShortArray(frames * 2)
+        for (i in 0 until frames) {
+            val s = (amplitude * sin(2.0 * PI * 1000.0 * i / sampleRate) * 32767.0)
+                .toInt().coerceIn(-32768, 32767).toShort()
+            midOnly[i * 2] = s
+            midOnly[i * 2 + 1] = s
+            sideOnly[i * 2] = s
+            sideOnly[i * 2 + 1] = (-s.toInt()).coerceIn(-32768, 32767).toShort()
+        }
+
+        val midProc = NightModeAudioProcessor { AudioNightMode.MEDIUM }
+        midProc.configure(AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT))
+        midProc.flush()
+        val midDb = rmsDb(processPcm16(midProc, midOnly), startFrame = frames / 2)
+
+        val sideProc = NightModeAudioProcessor { AudioNightMode.MEDIUM }
+        sideProc.configure(AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT))
+        sideProc.flush()
+        val sideDb = rmsDb(processPcm16(sideProc, sideOnly), startFrame = frames / 2)
+
+        assertTrue("Centered dialogue ($midDb) must stand out above wide ambience ($sideDb)", midDb > sideDb + 4.0)
     }
 }
