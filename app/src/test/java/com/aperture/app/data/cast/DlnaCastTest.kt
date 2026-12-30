@@ -1,10 +1,12 @@
 package com.aperture.app.data.cast
 
+import com.aperture.app.data.network.TrackerBlockInterceptor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import java.net.SocketTimeoutException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -124,5 +126,25 @@ class DlnaCastTest {
 
         assertEquals(setOf("http://192.168.1.25:9197/dmr"), locations)
         assertTrue("Expected loop to continue across timeout slices", calls > 2)
+    }
+
+    @Test
+    fun `buildProxyClient derives from base client preserving TrackerBlockInterceptor and cast timeouts`() {
+        val trackerInterceptor = TrackerBlockInterceptor()
+        val base = OkHttpClient.Builder()
+            .addInterceptor(trackerInterceptor)
+            .addNetworkInterceptor(trackerInterceptor)
+            .build()
+
+        val proxy = LocalLanMediaServer.buildProxyClient(base)
+
+        assertTrue("App TrackerBlockInterceptor must be inherited", trackerInterceptor in proxy.interceptors)
+        assertTrue("Network TrackerBlockInterceptor must be inherited", trackerInterceptor in proxy.networkInterceptors)
+        assertEquals(15_000, proxy.connectTimeoutMillis)
+        assertEquals(60_000, proxy.readTimeoutMillis)
+        assertTrue(proxy.retryOnConnectionFailure)
+        assertTrue(proxy.followRedirects)
+        assertTrue("ConnectionPool must be shared", proxy.connectionPool === base.connectionPool)
+        assertTrue("Dispatcher must be shared", proxy.dispatcher === base.dispatcher)
     }
 }

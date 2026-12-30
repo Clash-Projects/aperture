@@ -2,7 +2,7 @@ package com.aperture.app.data.cast
 
 import android.content.Context
 import android.net.Uri
-import okhttp3.ConnectionPool
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.BufferedInputStream
@@ -16,7 +16,9 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.SecureRandom
+import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -49,17 +51,13 @@ class LocalLanMediaServer(
     private val sourceHeaders: Map<String, String>,
     private val title: String,
     private val initialPositionSec: Long = 0L,
+    baseOkHttpClient: OkHttpClient,
 ) {
     private val running = AtomicBoolean(false)
     private val lifecycleLock = Any()
     private val executor = Executors.newFixedThreadPool(8)
-    private val proxyClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .connectionPool(ConnectionPool(4, 2, TimeUnit.MINUTES))
-        .followRedirects(true)
-        .build()
+    private val proxyClient: OkHttpClient = buildProxyClient(baseOkHttpClient)
+    private val activeCalls = Collections.newSetFromMap(ConcurrentHashMap<Call, Boolean>())
 
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -105,9 +103,8 @@ class LocalLanMediaServer(
         runCatching { serverSocket?.close() }
         serverSocket = null
         executor.shutdownNow()
-        runCatching { proxyClient.dispatcher.cancelAll() }
-        runCatching { proxyClient.connectionPool.evictAll() }
-        runCatching { proxyClient.dispatcher.executorService.shutdown() }
+        activeCalls.forEach { call -> runCatching { call.cancel() } }
+        activeCalls.clear()
     }
 
     private fun acceptLoop(socket: ServerSocket, token: String, mimeType: String) {
@@ -295,34 +292,40 @@ class LocalLanMediaServer(
             reqBuilder.get()
         }
 
-        proxyClient.newCall(reqBuilder.build()).execute().use { resp ->
-            val statusCode = resp.code
-            val statusMsg = resp.message.ifBlank { if (statusCode == 206) "Partial Content" else "OK" }
-            val resolvedType = resp.header("Content-Type")?.takeIf { it.isNotBlank() } ?: mimeType
-            val contentLen = resp.header("Content-Length")
-            val contentRange = resp.header("Content-Range")
-            val acceptRanges = resp.header("Accept-Ranges")
-            val head = buildString {
-                append("HTTP/1.1 $statusCode $statusMsg\r\n")
-                append("Content-Type: $resolvedType\r\n")
-                if (!contentLen.isNullOrBlank()) append("Content-Length: $contentLen\r\n")
-                if (!contentRange.isNullOrBlank()) append("Content-Range: $contentRange\r\n")
-                append("Accept-Ranges: ${acceptRanges?.takeIf { it.isNotBlank() } ?: "bytes"}\r\n")
-                append("Cache-Control: no-store\r\n")
-                append("Access-Control-Allow-Origin: *\r\n")
-                append("Connection: close\r\n\r\n")
-            }
-            output.write(head.toByteArray(Charsets.US_ASCII))
-            output.flush()
-            if (method != "HEAD") {
-                val body = resp.body?.byteStream() ?: return
-                val buf = ByteArray(STREAM_BUFFER_BYTES)
-                while (running.get()) {
-                    val read = body.read(buf)
-                    if (read <= 0) break
-                    output.write(buf, 0, read)
+        val call = proxyClient.newCall(reqBuilder.build())
+        activeCalls.add(call)
+        try {
+            call.execute().use { resp ->
+                val statusCode = resp.code
+                val statusMsg = resp.message.ifBlank { if (statusCode == 206) "Partial Content" else "OK" }
+                val resolvedType = resp.header("Content-Type")?.takeIf { it.isNotBlank() } ?: mimeType
+                val contentLen = resp.header("Content-Length")
+                val contentRange = resp.header("Content-Range")
+                val acceptRanges = resp.header("Accept-Ranges")
+                val head = buildString {
+                    append("HTTP/1.1 $statusCode $statusMsg\r\n")
+                    append("Content-Type: $resolvedType\r\n")
+                    if (!contentLen.isNullOrBlank()) append("Content-Length: $contentLen\r\n")
+                    if (!contentRange.isNullOrBlank()) append("Content-Range: $contentRange\r\n")
+                    append("Accept-Ranges: ${acceptRanges?.takeIf { it.isNotBlank() } ?: "bytes"}\r\n")
+                    append("Cache-Control: no-store\r\n")
+                    append("Access-Control-Allow-Origin: *\r\n")
+                    append("Connection: close\r\n\r\n")
+                }
+                output.write(head.toByteArray(Charsets.US_ASCII))
+                output.flush()
+                if (method != "HEAD") {
+                    val body = resp.body?.byteStream() ?: return
+                    val buf = ByteArray(STREAM_BUFFER_BYTES)
+                    while (running.get()) {
+                        val read = body.read(buf)
+                        if (read <= 0) break
+                        output.write(buf, 0, read)
+                    }
                 }
             }
+        } finally {
+            activeCalls.remove(call)
         }
     }
 
@@ -359,6 +362,15 @@ class LocalLanMediaServer(
 
     companion object {
         private const val STREAM_BUFFER_BYTES = 256 * 1024
+
+        internal fun buildProxyClient(baseOkHttpClient: OkHttpClient): OkHttpClient =
+            baseOkHttpClient.newBuilder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+                .followRedirects(true)
+                .build()
+
         fun isLocalSource(url: String): Boolean {
             val lower = url.trim().lowercase(Locale.ROOT)
             return lower.startsWith("file://") || lower.startsWith("content://") || lower.startsWith("/")

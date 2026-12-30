@@ -287,7 +287,7 @@ fun PlayerScreen(
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
     var showCastDialog by remember { mutableStateOf(false) }
-    val castController = remember { ActiveCastController() }
+    val castController = remember(viewModel.okHttpClient) { ActiveCastController(viewModel.okHttpClient) }
     var showEpisodesPanel by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
