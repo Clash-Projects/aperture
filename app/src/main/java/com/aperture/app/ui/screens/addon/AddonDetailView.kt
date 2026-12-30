@@ -794,40 +794,6 @@ fun AddonDetailView(
                     }
                 }
 
-                // Quality picker in a clean glass card (Sub/Dub picker removed for simpler selection)
-                if (!isStremioAddon && !isMangaItem) {
-                    GlassPanel(shape = RoundedCornerShape(16.dp)) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = "Quality",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = ApertureColors.TextSecondary,
-                                    modifier = Modifier.width(66.dp),
-                                )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(availableQualities, key = { "qual_$it" }) { q ->
-                                        ApertureChip(
-                                            label = formatQualityLabel(q),
-                                            selected = preferredQuality == q,
-                                            onClick = { onSelectQuality(q) },
-                                            modifier = Modifier.testTag("addon_detail_quality_$q"),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
                 if (!isTv && description.isNotBlank()) {
                     ExpandableText(description, Modifier.testTag("addon_detail_synopsis"))
                 }
