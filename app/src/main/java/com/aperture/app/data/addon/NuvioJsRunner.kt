@@ -2144,7 +2144,18 @@ class NuvioJsRunner @Inject constructor(
                         callClient.newCall(builtRequest).execute()
                     }
                     response.use { resp ->
-                        val rawBytes = resp.body?.bytes() ?: ByteArray(0)
+                        val rawBytes = resp.body?.byteStream()?.use { input ->
+                            val out = ByteArrayOutputStream()
+                            val buf = ByteArray(8192)
+                            var total = 0
+                            while (total < MAX_FETCH_BYTES) {
+                                val read = input.read(buf, 0, minOf(buf.size, MAX_FETCH_BYTES - total))
+                                if (read <= 0) break
+                                out.write(buf, 0, read)
+                                total += read
+                            }
+                            out.toByteArray()
+                        } ?: ByteArray(0)
                         val contentEncoding = resp.header("Content-Encoding")
                         val decodedBytes = decodeResponseBody(rawBytes, contentEncoding, MAX_FETCH_BYTES)
                         val wasDecompressed = decodedBytes !== rawBytes

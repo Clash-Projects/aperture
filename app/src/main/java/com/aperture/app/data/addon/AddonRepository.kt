@@ -1531,8 +1531,22 @@ class AddonRepository @Inject constructor(
         ecosystemHint: String = "",
     ): Result<SavedAddonRepository> = withContext(Dispatchers.IO) {
         val bytes = try {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: return@withContext Result.failure(IllegalArgumentException("Unable to open selected file."))
+            val maxRead = maxOf(MAX_CS3_ARCHIVE_BYTES, AddonValidator.MAX_MANIFEST_BYTES)
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxRead) {
+                        return@withContext Result.failure(IllegalArgumentException("File exceeds maximum allowed size."))
+                    }
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray()
+            } ?: return@withContext Result.failure(IllegalArgumentException("Unable to open selected file."))
         } catch (e: Exception) {
             return@withContext Result.failure(IllegalStateException("Could not read selected file."))
         }

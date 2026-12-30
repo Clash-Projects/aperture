@@ -9,6 +9,8 @@ import androidx.core.content.FileProvider
 import com.aperture.app.BuildConfig
 import com.aperture.app.data.logging.AppLogger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -174,6 +176,7 @@ class AppUpdateChecker @Inject constructor(
                         FileOutputStream(tempFile).use { output ->
                             val buf = ByteArray(16 * 1024)
                             while (true) {
+                                currentCoroutineContext().ensureActive()
                                 val read = input.read(buf)
                                 if (read == -1) break
                                 downloaded += read

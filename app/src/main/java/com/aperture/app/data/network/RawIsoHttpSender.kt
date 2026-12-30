@@ -182,8 +182,12 @@ internal object RawIsoHttpSender {
             sock.soTimeout = readTimeout
 
             if (sock is SSLSocket) {
+                val strippedHost = targetHost.removePrefix("[").removeSuffix("]")
+                val isIpLiteral = strippedHost.contains(':') || strippedHost.all { it.isDigit() || it == '.' }
                 val sslParams = sock.sslParameters
-                sslParams.serverNames = listOf(SNIHostName(targetHost))
+                if (!isIpLiteral) {
+                    sslParams.serverNames = listOf(SNIHostName(targetHost))
+                }
                 sslParams.endpointIdentificationAlgorithm = "HTTPS"
                 sock.sslParameters = sslParams
                 sock.startHandshake()
@@ -254,7 +258,9 @@ internal object RawIsoHttpSender {
                 bodyRaw = decodeChunkedBody(bodyRaw)
             }
             if (isGzip && bodyRaw.isNotEmpty()) {
-                bodyRaw = GZIPInputStream(ByteArrayInputStream(bodyRaw)).use { it.readBytes() }
+                bodyRaw = GZIPInputStream(ByteArrayInputStream(bodyRaw)).use { gzipIn ->
+                    readBounded(gzipIn, maxResponseBytes)
+                }
             }
 
             val parsedMediaType = runCatching { contentType.toMediaType() }.getOrNull()

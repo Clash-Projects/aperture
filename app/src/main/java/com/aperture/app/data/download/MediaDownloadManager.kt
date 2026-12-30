@@ -353,7 +353,10 @@ class MediaDownloadManager @Inject constructor(
         activeJobs[id] = job
     }
 
-    private suspend fun executeResumableDownload(entity: DownloadEntity) {
+    private suspend fun executeResumableDownload(
+        entity: DownloadEntity,
+        allow416Reset: Boolean = true,
+    ) {
         val id = entity.downloadId
         val partFile = partFileFor(id)
         var startBytes = if (partFile.exists()) partFile.length().coerceAtLeast(0L) else 0L
@@ -379,35 +382,38 @@ class MediaDownloadManager @Inject constructor(
             throw err
         }
 
+        var shouldRetryFromZero = false
         val alreadyCompleteFrom416 = response.code == 416 &&
             startBytes > 0L &&
             (totalBytes <= 0L || startBytes >= totalBytes)
 
-        if (!alreadyCompleteFrom416) {
-            response.use { res ->
-                if (res.code == 416 && startBytes > 0L) {
-                    // Stale/mismatched partial file; clean up and restart from byte 0
-                    partFile.delete()
-                    executeResumableDownload(entity.copy(bytesDownloaded = 0L))
-                    return
-                }
-                if (!res.isSuccessful) {
-                    throw IllegalStateException("Server returned HTTP ${res.code}.")
-                }
+        response.use { res ->
+            if (alreadyCompleteFrom416) {
+                return@use
+            }
+            if (res.code == 416 && startBytes > 0L && allow416Reset) {
+                // Stale/mismatched partial file; close this response first, then retry once from byte 0
+                partFile.delete()
+                shouldRetryFromZero = true
+                return@use
+            }
+            if (!res.isSuccessful) {
+                throw IllegalStateException("Server returned HTTP ${res.code}.")
+            }
 
-                val isPartial = res.code == 206
-                val acceptsRanges = res.header("Accept-Ranges")
-                    ?.contains("bytes", ignoreCase = true) == true
-                isResumable = isPartial || acceptsRanges
+            val isPartial = res.code == 206
+            val acceptsRanges = res.header("Accept-Ranges")
+                ?.contains("bytes", ignoreCase = true) == true
+            isResumable = isPartial || acceptsRanges
 
-                val body = res.body ?: throw IllegalStateException("Empty response body.")
-                val contentLength = body.contentLength()
-                val appendMode = if (isPartial && startBytes > 0L) {
-                    val rangeTotal = parseContentRangeTotal(res.header("Content-Range"))
-                    if (rangeTotal > 0L) {
-                        totalBytes = rangeTotal
-                    } else if (contentLength > 0L) {
-                        totalBytes = startBytes + contentLength
+            val body = res.body ?: throw IllegalStateException("Empty response body.")
+            val contentLength = body.contentLength()
+            val appendMode = if (isPartial && startBytes > 0L) {
+                val rangeTotal = parseContentRangeTotal(res.header("Content-Range"))
+                if (rangeTotal > 0L) {
+                    totalBytes = rangeTotal
+                } else if (contentLength > 0L) {
+                    totalBytes = startBytes + contentLength
                     }
                     true
                 } else {
@@ -479,8 +485,9 @@ class MediaDownloadManager @Inject constructor(
                     }
                 }
             }
-        } else {
-            response.close()
+        if (shouldRetryFromZero) {
+            executeResumableDownload(entity.copy(bytesDownloaded = 0L), allow416Reset = false)
+            return
         }
 
         currentCoroutineContext().ensureActive()
@@ -610,7 +617,10 @@ class MediaDownloadManager @Inject constructor(
                 }
                 val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return ""
                 try {
-                    resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return ""
+                    resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: run {
+                        runCatching { resolver.delete(uri, null, null) }
+                        return ""
+                    }
                     resolver.update(
                         uri,
                         ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
