@@ -446,15 +446,24 @@ class SearchViewModel @Inject constructor(
 
         when (activeTarget.kind) {
             SearchTargetKind.DIRECT_REST -> {
+                val localMatches = buildLocalSuggestions(newQuery)
+                if (localMatches.isNotEmpty()) {
+                    _uiState.value = _uiState.value.copy(typeaheadSuggestions = localMatches)
+                }
                 suggestJob = viewModelScope.launch {
-                    delay(180)
+                    delay(120)
                     val suggestions = mediaRepository.getSearchSuggestions(newQuery)
                     if (activeTarget.kind == SearchTargetKind.DIRECT_REST && _uiState.value.query == newQuery) {
-                        _uiState.value = _uiState.value.copy(typeaheadSuggestions = suggestions)
+                        val merged = (suggestions + localMatches)
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                            .distinctBy { it.lowercase() }
+                            .take(10)
+                        _uiState.value = _uiState.value.copy(typeaheadSuggestions = merged)
                     }
                 }
                 searchJob = viewModelScope.launch {
-                    delay(420)
+                    delay(280)
                     executeSearch(page = 1, append = false)
                 }
             }
@@ -469,13 +478,21 @@ class SearchViewModel @Inject constructor(
                 val localMatches = buildLocalSuggestions(newQuery)
                 _uiState.value = _uiState.value.copy(typeaheadSuggestions = localMatches)
                 searchJob = viewModelScope.launch {
-                    delay(320)
+                    delay(260)
                     executeSearch(page = 1, append = false)
                 }
             }
-            SearchTargetKind.JS_REPO,
-            SearchTargetKind.NONE,
-            -> {
+            SearchTargetKind.JS_REPO -> {
+                val localMatches = buildLocalSuggestions(newQuery)
+                _uiState.value = _uiState.value.copy(typeaheadSuggestions = localMatches)
+                if (newQuery.trim().length >= 2) {
+                    searchJob = viewModelScope.launch {
+                        delay(500)
+                        executeSearch(page = 1, append = false)
+                    }
+                }
+            }
+            SearchTargetKind.NONE -> {
                 _uiState.value = _uiState.value.copy(typeaheadSuggestions = buildLocalSuggestions(newQuery))
             }
         }

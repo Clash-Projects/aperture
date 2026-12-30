@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -298,6 +299,19 @@ fun SearchScreen(
             )
         }
 
+        // Active addon subtle live-search progress strip when refreshing existing results
+        if (state.isLoading && state.displayedResults.isNotEmpty()) {
+            LinearProgressIndicator(
+                color = ApertureColors.AccentWhite,
+                trackColor = Color.Transparent,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .padding(horizontal = 24.dp),
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+        }
+
         // Category Filter Chips
         if (showCategoryChips) {
             LazyRow(
@@ -312,46 +326,46 @@ fun SearchScreen(
             }
         }
 
-        // Live Typeahead Suggestions (wrapped vertically on TV instead of scrolling horizontally)
-        if (state.typeaheadSuggestions.isNotEmpty() && state.query.isNotBlank()) {
-            if (isTv) {
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp)
-                        .focusGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    state.typeaheadSuggestions.forEach { suggestion ->
-                        ApertureChip(
-                            label = suggestion,
-                            selected = false,
-                            onClick = {
-                                viewModel.onQueryChange(suggestion)
-                                viewModel.submitSearch()
-                            },
-                        )
-                    }
-                }
+        // Live Typeahead Suggestions (merges server, live results, recent & popular on every word)
+        val liveSuggestions = remember(
+            state.query,
+            state.typeaheadSuggestions,
+            state.displayedResults,
+            recentSearches,
+            popularSuggestions,
+            state.trendingTitles,
+        ) {
+            val q = state.query.trim()
+            if (q.isEmpty()) {
+                emptyList()
             } else {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    itemsIndexed(
-                        items = state.typeaheadSuggestions,
-                        key = { idx, suggestion -> "sug_${idx}_$suggestion" },
-                    ) { _, suggestion ->
-                        ApertureChip(
-                            label = suggestion,
-                            selected = false,
-                            onClick = {
-                                viewModel.onQueryChange(suggestion)
-                                viewModel.submitSearch()
-                            },
-                        )
-                    }
+                val fromResults = state.displayedResults.map { it.title }
+                val fromLocal = (recentSearches + popularSuggestions + state.trendingTitles.map { it.title })
+                    .filter { it.contains(q, ignoreCase = true) }
+                (state.typeaheadSuggestions + fromResults + fromLocal)
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinctBy { it.lowercase() }
+                    .take(10)
+            }
+        }
+        if (liveSuggestions.isNotEmpty() && state.query.isNotBlank()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                itemsIndexed(
+                    items = liveSuggestions,
+                    key = { idx, suggestion -> "sug_${idx}_$suggestion" },
+                ) { _, suggestion ->
+                    ApertureChip(
+                        label = suggestion,
+                        selected = false,
+                        onClick = {
+                            viewModel.onQueryChange(suggestion)
+                            viewModel.submitSearch()
+                        },
+                    )
                 }
             }
         }
@@ -486,7 +500,7 @@ fun SearchScreen(
                     }
                 }
             }
-            state.isLoading -> {
+            state.isLoading && state.displayedResults.isEmpty() -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     ApertureLoadingIndicator(
                         size = 44.dp,
