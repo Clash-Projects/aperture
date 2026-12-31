@@ -377,6 +377,9 @@ class AddonBrowserViewModel @Inject constructor(
     @Volatile
     private var latestAttributions: Map<String, AddonWatchAttribution> = emptyMap()
     private var loadedFeedForAddonId: String? = null
+    private var feedLoadJob: Job? = null
+    @Volatile
+    private var feedLoadGeneration: Long = 0L
     private var downloadedEpisodesJob: Job? = null
     private var detailLoadJob: Job? = null
     private var streamPickerJob: Job? = null
@@ -926,9 +929,19 @@ class AddonBrowserViewModel @Inject constructor(
         loadFeed(manifest, forceRefresh = true)
     }
 
+    private inline fun updateFeedState(
+        requestGen: Long,
+        transform: (AddonBrowserUiState) -> AddonBrowserUiState,
+    ) {
+        if (requestGen != feedLoadGeneration) return
+        _uiState.update(transform)
+    }
+
     private fun loadVirtualSimklFeed(forceRefresh: Boolean) {
-        viewModelScope.launch {
-            _uiState.update {
+        feedLoadJob?.cancel()
+        val requestGen = ++feedLoadGeneration
+        feedLoadJob = viewModelScope.launch {
+            updateFeedState(requestGen) {
                 it.copy(
                     useAniListCatalog = false,
                     isStremioAddon = false,
@@ -944,7 +957,7 @@ class AddonBrowserViewModel @Inject constructor(
             }
             simklClient.fetchHomeFeed()
                 .onSuccess { (banners, sections) ->
-                    _uiState.update {
+                    updateFeedState(requestGen) {
                         it.copy(
                             isLoadingFeed = false,
                             isRefreshing = false,
@@ -955,7 +968,7 @@ class AddonBrowserViewModel @Inject constructor(
                     }
                 }
                 .onFailure { err ->
-                    _uiState.update {
+                    updateFeedState(requestGen) {
                         it.copy(
                             isLoadingFeed = false,
                             isRefreshing = false,
@@ -967,8 +980,10 @@ class AddonBrowserViewModel @Inject constructor(
     }
 
     private fun loadVirtualTraktFeed(forceRefresh: Boolean) {
-        viewModelScope.launch {
-            _uiState.update {
+        feedLoadJob?.cancel()
+        val requestGen = ++feedLoadGeneration
+        feedLoadJob = viewModelScope.launch {
+            updateFeedState(requestGen) {
                 it.copy(
                     useAniListCatalog = false,
                     isStremioAddon = false,
@@ -983,7 +998,7 @@ class AddonBrowserViewModel @Inject constructor(
             }
             traktClient.fetchHomeFeed()
                 .onSuccess { (banners, sections) ->
-                    _uiState.update {
+                    updateFeedState(requestGen) {
                         it.copy(
                             isLoadingFeed = false,
                             isRefreshing = false,
@@ -994,7 +1009,7 @@ class AddonBrowserViewModel @Inject constructor(
                     }
                 }
                 .onFailure { err ->
-                    _uiState.update {
+                    updateFeedState(requestGen) {
                         it.copy(
                             isLoadingFeed = false,
                             isRefreshing = false,
@@ -1006,8 +1021,10 @@ class AddonBrowserViewModel @Inject constructor(
     }
 
     private fun loadVirtualMdblistFeed(forceRefresh: Boolean) {
-        viewModelScope.launch {
-            _uiState.update {
+        feedLoadJob?.cancel()
+        val requestGen = ++feedLoadGeneration
+        feedLoadJob = viewModelScope.launch {
+            updateFeedState(requestGen) {
                 it.copy(
                     useAniListCatalog = false,
                     isStremioAddon = false,
@@ -1021,7 +1038,7 @@ class AddonBrowserViewModel @Inject constructor(
             }
             mdblistClient.fetchHomeFeed()
                 .onSuccess { (banners, sections) ->
-                    _uiState.update {
+                    updateFeedState(requestGen) {
                         it.copy(
                             isLoadingFeed = false,
                             isRefreshing = false,
@@ -1032,7 +1049,7 @@ class AddonBrowserViewModel @Inject constructor(
                     }
                 }
                 .onFailure { err ->
-                    _uiState.update {
+                    updateFeedState(requestGen) {
                         it.copy(
                             isLoadingFeed = false,
                             isRefreshing = false,
@@ -1044,8 +1061,10 @@ class AddonBrowserViewModel @Inject constructor(
     }
 
     private fun loadVirtualAniListFeed(mediaType: AniListMediaType, forceRefresh: Boolean) {
-        viewModelScope.launch {
-            _uiState.update {
+        feedLoadJob?.cancel()
+        val requestGen = ++feedLoadGeneration
+        feedLoadJob = viewModelScope.launch {
+            updateFeedState(requestGen) {
                 it.copy(
                     useAniListCatalog = true,
                     isStremioAddon = false,
@@ -1060,10 +1079,11 @@ class AddonBrowserViewModel @Inject constructor(
                 mediaType = mediaType,
                 allowNsfwContent = allowNsfwContent,
             )
+            if (requestGen != feedLoadGeneration) return@launch
             if (feed.metaById.isNotEmpty()) {
                 aniListMetaCache.putAll(feed.metaById)
             }
-            _uiState.update {
+            updateFeedState(requestGen) {
                 it.copy(
                     isLoadingFeed = false,
                     isRefreshing = false,
@@ -1076,6 +1096,8 @@ class AddonBrowserViewModel @Inject constructor(
     }
 
     private fun loadFeed(manifest: AddonManifest, forceRefresh: Boolean) {
+        feedLoadJob?.cancel()
+        val requestGen = ++feedLoadGeneration
         val isStremio = manifest.isStremioHttp
         val categories = manifest.supportedCategories()
         val isManga = AddonContentCategory.MANGA in categories &&
@@ -1083,8 +1105,8 @@ class AddonBrowserViewModel @Inject constructor(
             AddonContentCategory.MOVIES_TV !in categories
         val useAniList = !isStremio && (AniListMetadataClient.isAnimeAddon(manifest) || isManga)
         val aniListType = if (isManga) AniListMediaType.MANGA else AniListMediaType.ANIME
-        viewModelScope.launch {
-            _uiState.update {
+        feedLoadJob = viewModelScope.launch {
+            updateFeedState(requestGen) {
                 it.copy(
                     useAniListCatalog = useAniList,
                     isStremioAddon = isStremio,
@@ -1098,7 +1120,7 @@ class AddonBrowserViewModel @Inject constructor(
             val safe = allowNsfwContent
             if (manifest.isIptvM3u) {
                 val (banners, sections, errMsg) = loadM3uFeed(manifest, forceRefresh = forceRefresh)
-                _uiState.update {
+                updateFeedState(requestGen) {
                     it.copy(
                         useAniListCatalog = false,
                         isStremioAddon = false,
@@ -1131,7 +1153,7 @@ class AddonBrowserViewModel @Inject constructor(
                             )
                         }.getOrDefault(emptyList<MediaItem>() to emptyList())
                         if (sections.isNotEmpty()) {
-                            _uiState.update {
+                            updateFeedState(requestGen) {
                                 it.copy(
                                     isLoadingFeed = false,
                                     isRefreshing = false,
@@ -1152,7 +1174,7 @@ class AddonBrowserViewModel @Inject constructor(
                         )
                         if (aniFeed.sections.isNotEmpty()) {
                             aniListMetaCache.putAll(aniFeed.metaById)
-                            _uiState.update {
+                            updateFeedState(requestGen) {
                                 it.copy(
                                     useAniListCatalog = true,
                                     isLoadingFeed = false,
@@ -1165,7 +1187,7 @@ class AddonBrowserViewModel @Inject constructor(
                             return@launch
                         }
                     }
-                    _uiState.update {
+                    updateFeedState(requestGen) {
                         it.copy(
                             isLoadingFeed = false,
                             isRefreshing = false,
@@ -1177,7 +1199,7 @@ class AddonBrowserViewModel @Inject constructor(
                     return@launch
                 }
                 if (manifest.stremioConfigurationRequired) {
-                    _uiState.update {
+                    updateFeedState(requestGen) {
                         it.copy(
                             isLoadingFeed = false,
                             isRefreshing = false,
@@ -1191,7 +1213,7 @@ class AddonBrowserViewModel @Inject constructor(
                 val (banners, sections) = runCatching {
                     stremioHttpClient.fetchHomeFeed(manifest, allowNsfwContent = safe)
                 }.getOrDefault(emptyList<MediaItem>() to emptyList())
-                _uiState.update {
+                updateFeedState(requestGen) {
                     it.copy(
                         isLoadingFeed = false,
                         isRefreshing = false,
@@ -1219,7 +1241,7 @@ class AddonBrowserViewModel @Inject constructor(
                             .distinctBy { it.id }
                             .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
                             .take(5)
-                        _uiState.update {
+                        updateFeedState(requestGen) {
                             it.copy(
                                 isLoadingFeed = false,
                                 isRefreshing = false,
@@ -1233,7 +1255,7 @@ class AddonBrowserViewModel @Inject constructor(
                         }
                         return@launch
                     } else {
-                        _uiState.update {
+                        updateFeedState(requestGen) {
                             it.copy(
                                 isLoadingFeed = false,
                                 isRefreshing = false,
@@ -1264,7 +1286,7 @@ class AddonBrowserViewModel @Inject constructor(
                             .map { installed.manifest to it }
                     }
                     if (readingProviders.isEmpty()) {
-                        _uiState.update {
+                        updateFeedState(requestGen) {
                             it.copy(
                                 isLoadingFeed = false,
                                 isRefreshing = false,
@@ -1321,7 +1343,7 @@ class AddonBrowserViewModel @Inject constructor(
                         .distinctBy { decodeJsDetailPath(it.detailPath)?.third ?: it.id }
                         .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
                         .take(5)
-                    _uiState.update {
+                    updateFeedState(requestGen) {
                         it.copy(
                             isLoadingFeed = false,
                             isRefreshing = false,
@@ -1346,7 +1368,7 @@ class AddonBrowserViewModel @Inject constructor(
                 val shouldTryJsHome = activeJsProv != null && activeJsProv.scriptFormat != "nuvio"
                 var jsHomeError: String? = null
                 if (shouldTryJsHome && activeJsProv != null) {
-                    _uiState.update { it.copy(activeJsProviderId = activeJsProv.id, isJsCatalog = true) }
+                    updateFeedState(requestGen) { it.copy(activeJsProviderId = activeJsProv.id, isJsCatalog = true) }
                     val startMs = System.currentTimeMillis()
                     val jsResult = if (ExtensionBridgeContract.isBridgeProvider(activeJsProv)) {
                         extensionBridgeClient.fetchBridgeHomeSections(activeJsProv)
@@ -1366,7 +1388,7 @@ class AddonBrowserViewModel @Inject constructor(
                             .distinctBy { it.id }
                             .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
                             .take(5)
-                        _uiState.update {
+                        updateFeedState(requestGen) {
                             it.copy(
                                 isLoadingFeed = false,
                                 isRefreshing = false,
@@ -1401,7 +1423,7 @@ class AddonBrowserViewModel @Inject constructor(
                 // to a different provider or another addon if it fails or returns empty.
                 if (shouldTryJsHome && activeJsProv != null) {
                     val categoryWord = targetPrimary?.shortLabel?.lowercase() ?: "catalog"
-                    _uiState.update {
+                    updateFeedState(requestGen) {
                         it.copy(
                             isLoadingFeed = false,
                             isRefreshing = false,
@@ -1420,7 +1442,7 @@ class AddonBrowserViewModel @Inject constructor(
                     )
                     if (feed.sections.isNotEmpty()) {
                         aniListMetaCache.putAll(feed.metaById)
-                        _uiState.update {
+                        updateFeedState(requestGen) {
                             it.copy(
                                 useAniListCatalog = true,
                                 isLoadingFeed = false,
@@ -1449,7 +1471,7 @@ class AddonBrowserViewModel @Inject constructor(
                         )
                     }.getOrDefault(emptyList<MediaItem>() to emptyList())
                     if (sections.isNotEmpty()) {
-                        _uiState.update {
+                        updateFeedState(requestGen) {
                             it.copy(
                                 isLoadingFeed = false,
                                 isRefreshing = false,
@@ -1474,7 +1496,7 @@ class AddonBrowserViewModel @Inject constructor(
                     )
                     if (feed.sections.isNotEmpty()) {
                         aniListMetaCache.putAll(feed.metaById)
-                        _uiState.update {
+                        updateFeedState(requestGen) {
                             it.copy(
                                 useAniListCatalog = true,
                                 isLoadingFeed = false,
@@ -1490,7 +1512,7 @@ class AddonBrowserViewModel @Inject constructor(
                 val enabledProviderCount = manifest.resolvedProviders.count { it.isEnabled }
                 val totalProviderCount = manifest.resolvedProviders.size
                 val categoryWord = targetCategories.firstOrNull()?.shortLabel?.lowercase() ?: "catalog"
-                _uiState.update {
+                updateFeedState(requestGen) {
                     it.copy(
                         isLoadingFeed = false,
                         isRefreshing = false,
@@ -1513,7 +1535,7 @@ class AddonBrowserViewModel @Inject constructor(
                 )
                 if (feed.sections.isNotEmpty()) {
                     aniListMetaCache.putAll(feed.metaById)
-                    _uiState.update {
+                    updateFeedState(requestGen) {
                         it.copy(
                             isLoadingFeed = false,
                             isRefreshing = false,
@@ -1527,11 +1549,11 @@ class AddonBrowserViewModel @Inject constructor(
                 // Fall back to addon REST endpoints only if AniList is completely unreachable
             }
 
-            loadLegacyAddonFeed(manifest, safe)
+            loadLegacyAddonFeed(manifest, safe, requestGen)
         }
     }
 
-    private suspend fun loadLegacyAddonFeed(manifest: AddonManifest, safe: Boolean) {
+    private suspend fun loadLegacyAddonFeed(manifest: AddonManifest, safe: Boolean, requestGen: Long) {
         val sections = mutableListOf<HomeSection>()
         val ep = manifest.endpoints
         val hasDedicatedFeeds = listOf(ep.trendingPath, ep.popularPath, ep.latestPath, ep.homePath)
@@ -1602,7 +1624,7 @@ class AddonBrowserViewModel @Inject constructor(
             .filter { it.backdropUrl.isNotBlank() || it.posterUrl.isNotBlank() }
             .take(5)
 
-        _uiState.update {
+        updateFeedState(requestGen) {
             it.copy(
                 isLoadingFeed = false,
                 isRefreshing = false,
