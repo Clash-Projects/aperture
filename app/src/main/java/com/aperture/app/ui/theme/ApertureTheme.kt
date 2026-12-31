@@ -816,23 +816,33 @@ private fun iosLightPaletteFor(
     )
 }
 
-private fun iosPaletteFor(
+internal fun iosPaletteFor(
     colorTheme: ExpressiveColorTheme,
     amoledBlack: Boolean,
     context: Context?,
 ): AperturePalette {
-    if (!amoledBlack) {
-        return iosLightPaletteFor(colorTheme = colorTheme)
-    }
-    val base = expressivePaletteFor(colorTheme = colorTheme, amoledBlack = true, context = context)
+    val base = expressivePaletteFor(colorTheme = colorTheme, amoledBlack = amoledBlack, context = context)
     val isNeutral = colorTheme == ExpressiveColorTheme.BLACK || colorTheme == ExpressiveColorTheme.GRAY
     val accent = if (isNeutral) Color(0xFFF5F5F7) else base.accentWhite
     val onAccent = if (isNeutral) Color(0xFF0A0A0C) else base.onAccent
     return base.copy(
-        pureBlack = Color(0xFF000000),
-        charcoal = if (colorTheme == ExpressiveColorTheme.BLACK) Color(0xFF16161A) else base.charcoal,
-        charcoalElevated = if (colorTheme == ExpressiveColorTheme.BLACK) Color(0xFF232329) else base.charcoalElevated,
-        glassSurface = if (colorTheme == ExpressiveColorTheme.BLACK) Color(0xCC18181D) else base.glassSurface,
+        pureBlack = if (amoledBlack) Color(0xFF000000) else Color(0xFF111216),
+        surfaceDark = if (amoledBlack) base.surfaceDark else Color(0xFF16181E),
+        charcoal = when {
+            amoledBlack && colorTheme == ExpressiveColorTheme.BLACK -> Color(0xFF16161A)
+            !amoledBlack -> Color(0xFF1C1E25)
+            else -> base.charcoal
+        },
+        charcoalElevated = when {
+            amoledBlack && colorTheme == ExpressiveColorTheme.BLACK -> Color(0xFF232329)
+            !amoledBlack -> Color(0xFF262933)
+            else -> base.charcoalElevated
+        },
+        glassSurface = when {
+            amoledBlack && colorTheme == ExpressiveColorTheme.BLACK -> Color(0xCC18181D)
+            !amoledBlack -> Color(0xCC1D2028)
+            else -> base.glassSurface
+        },
         glassBorder = Color(0x28FFFFFF),
         glassBorderSubtle = Color(0x16FFFFFF),
         textPrimary = Color(0xFFFFFFFF),
