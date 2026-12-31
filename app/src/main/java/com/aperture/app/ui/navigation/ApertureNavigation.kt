@@ -150,9 +150,9 @@ enum class TopDestination(
     val icon: ImageVector,
 ) {
     HOME("home", "Home", Icons.Rounded.Home),
-    SEARCH("search", "Search", Icons.Rounded.Search),
     LIBRARY("library", "Library", Icons.Rounded.Bookmark),
     SETTINGS("settings", "Settings", Icons.Rounded.Settings),
+    SEARCH("search", "Search", Icons.Rounded.Search),
 }
 
 @Composable
@@ -878,7 +878,7 @@ private fun ApertureGlassNavigationBar(
                     .weight(1f)
                     .height(barHeight)
                     .clip(CircleShape)
-                    .background(Color(0xEB0E0E12), CircleShape)
+                    .background(if (isLightPalette) Color(0xF0FFFFFF) else Color(0xEB0E0E12), CircleShape)
                     .border(0.75.dp, ApertureColors.GlassBorder, CircleShape)
             }
 
@@ -962,7 +962,7 @@ private fun ApertureGlassNavigationBar(
                                 .background(ApertureColors.CharcoalElevated, searchShape)
                                 .border(width = 0.75.dp, brush = fallbackBorder, shape = searchShape)
                             else -> Modifier
-                                .background(Color(0xEB0E0E12), searchShape)
+                                .background(if (isLightPalette) Color(0xF0FFFFFF) else Color(0xEB0E0E12), searchShape)
                                 .border(width = 0.75.dp, brush = fallbackBorder, shape = searchShape)
                         },
                     )
@@ -1172,14 +1172,8 @@ private fun ExpressiveNavPillItem(
     }
 }
 
-private fun pagerPositionToDockFraction(page: Int, offset: Float, maxDockIndex: Float): Float {
-    val p = (page + offset).coerceIn(0f, TopDestination.SETTINGS.ordinal.toFloat())
-    return when {
-        // HOME (0) -> SEARCH (1) -> LIBRARY (2): glide continuously from 0f to 1f
-        p <= 2f -> (p * 0.5f).coerceIn(0f, 1f)
-        // LIBRARY (2) <-> SETTINGS (3): glide continuously from 1f to 2f
-        else -> (p - 1f).coerceIn(1f, maxDockIndex)
-    }
+internal fun pagerPositionToDockFraction(page: Int, offset: Float, maxDockIndex: Float): Float {
+    return (page + offset).coerceIn(0f, maxDockIndex)
 }
 
 @Composable
