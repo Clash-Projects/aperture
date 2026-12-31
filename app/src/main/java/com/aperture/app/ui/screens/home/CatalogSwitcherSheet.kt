@@ -174,7 +174,6 @@ internal fun CatalogSwitcherSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        sheetMaxWidth = if (isTvSheet) BottomSheetDefaults.SheetMaxWidth else 600.dp,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = ApertureColors.Charcoal,
         contentColor = ApertureColors.TextPrimary,
@@ -1106,7 +1105,6 @@ internal fun HomeQuickAddAddonSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        sheetMaxWidth = if (isTvSheet) BottomSheetDefaults.SheetMaxWidth else 600.dp,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = ApertureColors.Charcoal,
         contentColor = ApertureColors.TextPrimary,
