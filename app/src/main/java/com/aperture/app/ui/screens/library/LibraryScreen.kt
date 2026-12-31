@@ -91,6 +91,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -126,6 +127,7 @@ import com.aperture.app.ui.components.ContinueWatchingCard
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.LocalTvNavMenu
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.PillButton
@@ -202,10 +204,24 @@ fun LibraryScreen(
     val tabItems = if (selectedTab == 1) watchlist else favorites
     val shownItems = remember(tabItems, sort, filter) { filterAndSort(tabItems, sort, filter) }
 
+    val useGlassUi = LocalUseGlassUi.current
+    val rootBackgroundModifier = if (useGlassUi) {
+        Modifier.background(
+            Brush.verticalGradient(
+                colors = listOf(
+                    ApertureColors.HeroTopScrim,
+                    ApertureColors.HeroBottomScrim,
+                    ApertureColors.PureBlack,
+                ),
+            ),
+        )
+    } else {
+        Modifier.background(ApertureColors.PureBlack)
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ApertureColors.PureBlack)
+            .then(rootBackgroundModifier)
             .statusBarsPadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {

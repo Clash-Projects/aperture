@@ -525,8 +525,9 @@ fun Modifier.aperturePosterFocusScale(
     interactionSource: InteractionSource,
     shape: Shape = RoundedCornerShape(18.dp),
     focusedScale: Float = 1.09f,
+    isFocusedOverride: Boolean? = null,
 ): Modifier = composed {
-    val isFocused by interactionSource.collectIsFocusedAsState()
+    val isFocused = isFocusedOverride ?: interactionSource.collectIsFocusedAsState().value
     val scale by animateFloatAsState(
         targetValue = if (isFocused) focusedScale else 1f,
         animationSpec = spring(
@@ -786,6 +787,7 @@ fun AperturePosterCard(
                             interactionSource = interactionSource,
                             shape = PosterShape,
                             focusedScale = 1.09f,
+                            isFocusedOverride = isFocused,
                         )
                     } else {
                         Modifier.apertureFocusRing(shape = PosterShape, interactionSource = interactionSource)
@@ -1440,7 +1442,7 @@ private fun RankedPoster(rank: Int, card: @Composable (Modifier) -> Unit) {
 fun SkeletonHomeFeed(modifier: Modifier = Modifier) {
     val useGlass = LocalUseGlassUi.current
     val transition = rememberInfiniteTransition(label = "skeleton")
-    val alpha by transition.animateFloat(
+    val shimmerAlpha = transition.animateFloat(
         initialValue = 0.35f,
         targetValue = 0.72f,
         animationSpec = infiniteRepeatable(
@@ -1449,10 +1451,10 @@ fun SkeletonHomeFeed(modifier: Modifier = Modifier) {
         ),
         label = "skeleton_alpha",
     )
-    val shimmerColor = if (useGlass) {
-        Color.White.copy(alpha = alpha * 0.12f)
+    val shimmerBaseColor = if (useGlass) {
+        Color.White.copy(alpha = 0.12f)
     } else {
-        ApertureColors.CharcoalElevated.copy(alpha = alpha)
+        ApertureColors.CharcoalElevated
     }
     val glassRim = remember(useGlass) {
         Brush.verticalGradient(
@@ -1499,8 +1501,9 @@ fun SkeletonHomeFeed(modifier: Modifier = Modifier) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(310.dp)
+                .graphicsLayer { alpha = shimmerAlpha.value }
                 .clip(RoundedCornerShape(22.dp))
-                .background(shimmerColor)
+                .background(shimmerBaseColor)
                 .border(0.85.dp, glassRim, RoundedCornerShape(22.dp)),
         )
         repeat(2) {
@@ -1508,8 +1511,9 @@ fun SkeletonHomeFeed(modifier: Modifier = Modifier) {
                 modifier = Modifier
                     .width(150.dp)
                     .height(20.dp)
+                    .graphicsLayer { alpha = shimmerAlpha.value }
                     .clip(RoundedCornerShape(8.dp))
-                    .background(shimmerColor)
+                    .background(shimmerBaseColor)
                     .border(0.6.dp, glassRim, RoundedCornerShape(8.dp)),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1518,8 +1522,9 @@ fun SkeletonHomeFeed(modifier: Modifier = Modifier) {
                         modifier = Modifier
                             .width(120.dp)
                             .height(180.dp)
+                            .graphicsLayer { alpha = shimmerAlpha.value }
                             .clip(RoundedCornerShape(16.dp))
-                            .background(shimmerColor)
+                            .background(shimmerBaseColor)
                             .border(0.75.dp, glassRim, RoundedCornerShape(16.dp)),
                     )
                 }

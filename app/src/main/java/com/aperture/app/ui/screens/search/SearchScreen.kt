@@ -61,6 +61,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -82,6 +83,7 @@ import com.aperture.app.ui.components.ApertureSearchResultCard
 import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.LocalCatalogId
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.LocalTvNavMenu
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.SectionHeader
@@ -178,10 +180,24 @@ fun SearchScreen(
         )
         return@CompositionLocalProvider
     }
+    val useGlassUi = LocalUseGlassUi.current
+    val rootBackgroundModifier = if (useGlassUi) {
+        Modifier.background(
+            Brush.verticalGradient(
+                colors = listOf(
+                    ApertureColors.HeroTopScrim,
+                    ApertureColors.HeroBottomScrim,
+                    ApertureColors.PureBlack,
+                ),
+            ),
+        )
+    } else {
+        Modifier.background(ApertureColors.PureBlack)
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ApertureColors.PureBlack)
+            .then(rootBackgroundModifier)
             .statusBarsPadding(),
     ) {
         // Search Input Bar

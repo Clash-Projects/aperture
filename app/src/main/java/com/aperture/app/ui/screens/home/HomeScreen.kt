@@ -437,23 +437,10 @@ fun HomeScreen(
 
             else -> {
                 val feed = uiState.feed
-                val pullRefreshState = rememberPullToRefreshState()
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val gridColumns = adaptivePosterColumns(maxWidth)
                     val cwColumns = adaptiveContinueWatchingColumns(maxWidth)
-                    PullToRefreshBox(
-                        isRefreshing = uiState.isRefreshing,
-                        onRefresh = { viewModel.loadTab(tabId, forceRefresh = true) },
-                        state = pullRefreshState,
-                        indicator = {
-                            ApertureExpressivePullToRefreshIndicator(
-                                state = pullRefreshState,
-                                isRefreshing = uiState.isRefreshing,
-                                modifier = Modifier.align(Alignment.TopCenter),
-                            )
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
+                    val homeFeedContent: @Composable () -> Unit = {
                         val listState = rememberLazyListState()
                         var heroHadFocus by remember { mutableStateOf(false) }
                         val filteredRows = remember(uiState.filteredItems, gridColumns) {
@@ -777,6 +764,26 @@ fun HomeScreen(
                         }
                     }
                         StatusBarScrim(listState)
+                    }
+                    if (isTv) {
+                        homeFeedContent()
+                    } else {
+                        val pullRefreshState = rememberPullToRefreshState()
+                        PullToRefreshBox(
+                            isRefreshing = uiState.isRefreshing,
+                            onRefresh = { viewModel.loadTab(tabId, forceRefresh = true) },
+                            state = pullRefreshState,
+                            indicator = {
+                                ApertureExpressivePullToRefreshIndicator(
+                                    state = pullRefreshState,
+                                    isRefreshing = uiState.isRefreshing,
+                                    modifier = Modifier.align(Alignment.TopCenter),
+                                )
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            homeFeedContent()
+                        }
                     }
                 }
             }

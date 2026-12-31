@@ -338,6 +338,13 @@ fun <T> SortMenuButton(
 fun StatusBarScrim(listState: LazyListState, modifier: Modifier = Modifier) {
     val color = ApertureColors.PureBlack
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val scrimBrush = remember(color) {
+        Brush.verticalGradient(
+            0f to color.copy(alpha = 0.96f),
+            0.7f to color.copy(alpha = 0.88f),
+            1f to color.copy(alpha = 0f),
+        )
+    }
     Box(
         modifier
             .fillMaxWidth()
@@ -346,13 +353,7 @@ fun StatusBarScrim(listState: LazyListState, modifier: Modifier = Modifier) {
             .graphicsLayer {
                 alpha = if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / 400f).coerceAtMost(1f)
             }
-            .background(
-                Brush.verticalGradient(
-                    0f to color.copy(alpha = 0.96f),
-                    0.7f to color.copy(alpha = 0.88f),
-                    1f to color.copy(alpha = 0f),
-                ),
-            ),
+            .background(scrimBrush),
     )
 }
 
