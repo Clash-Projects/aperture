@@ -589,6 +589,15 @@ private fun UpdateTvDialog(
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextButton(
+                    onClick = onSkipVersion,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp)
+                        .testTag("update_skip_button"),
+                ) {
+                    Text("Skip v${info.latestVersion}", color = ApertureColors.TextSecondary)
+                }
+                TextButton(
                     onClick = onOpenGitHub,
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
