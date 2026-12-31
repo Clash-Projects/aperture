@@ -244,7 +244,7 @@ fun ReadingSourcesPickerSheet(
                                 )
                             }
                         }
-                        Switch(
+                        ApertureSwitch(
                             checked = rememberChoice,
                             onCheckedChange = null,
                             colors = SwitchDefaults.colors(

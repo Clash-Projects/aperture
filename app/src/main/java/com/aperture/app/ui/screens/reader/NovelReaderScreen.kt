@@ -88,6 +88,7 @@ import com.aperture.app.domain.model.MangaPageAnimation
 import com.aperture.app.domain.model.MangaReaderTheme
 import com.aperture.app.domain.model.MangaReadingModePref
 import com.aperture.app.domain.model.MangaSpreadMode
+import com.aperture.app.ui.components.ApertureSlider
 import com.aperture.app.ui.components.KeepScreenOn
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.apertureFocusRing
@@ -1025,10 +1026,13 @@ private fun NovelTypographyControls(
                 color = ApertureColors.TextSecondary,
                 modifier = Modifier.width(86.dp),
             )
-            Slider(
+            ApertureSlider(
                 value = fontSizeSp,
                 onValueChange = { onFontSizeChange(it.coerceIn(14f, 26f)) },
                 valueRange = 14f..26f,
+                trackHeight = 14.dp,
+                handleHeight = 34.dp,
+                valueLabel = { "${it.toInt()}sp" },
                 colors = SliderDefaults.colors(
                     thumbColor = ApertureColors.AccentWhite,
                     activeTrackColor = ApertureColors.AccentWhite,

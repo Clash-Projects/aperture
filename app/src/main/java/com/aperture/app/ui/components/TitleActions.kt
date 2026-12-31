@@ -5,29 +5,37 @@ import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import com.aperture.app.domain.model.ApertureUiStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -163,57 +171,157 @@ private fun TitleActionsSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val scheme = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = ApertureColors.Charcoal,
-        contentColor = ApertureColors.TextPrimary,
+        shape = if (isExpressive) RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) else BottomSheetDefaults.ExpandedShape,
+        containerColor = if (isExpressive) scheme.surfaceContainerLow else ApertureColors.Charcoal,
+        contentColor = if (isExpressive) scheme.onSurface else ApertureColors.TextPrimary,
+        dragHandle = {
+            if (isExpressive) {
+                BottomSheetDefaults.DragHandle(color = scheme.onSurfaceVariant.copy(alpha = 0.42f))
+            } else {
+                BottomSheetDefaults.DragHandle()
+            }
+        },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp)
-                .padding(bottom = 12.dp),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        if (isExpressive) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 18.dp),
             ) {
-                AsyncImage(
-                    model = item.posterUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .width(56.dp)
-                        .aspectRatio(2f / 3f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(ApertureColors.CharcoalElevated),
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = scheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AsyncImage(
+                            model = item.posterUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .width(56.dp)
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(scheme.surfaceContainerHighest),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = scheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            TitleMetaLine(item)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ActionRow(
+                        icon = Icons.Rounded.Info,
+                        label = "Open details",
+                        onClick = onOpen,
+                        isExpressive = true,
+                        groupIndex = 0,
+                        groupCount = 4,
+                        badgeContainerColor = scheme.primaryContainer,
+                        badgeContentColor = scheme.onPrimaryContainer,
+                        showTrailingChevron = true,
                     )
-                    TitleMetaLine(item)
+                    ActionRow(
+                        icon = if (inWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        label = if (inWatchlist) "Remove from watchlist" else "Add to watchlist",
+                        onClick = onToggleWatchlist,
+                        isExpressive = true,
+                        groupIndex = 1,
+                        groupCount = 4,
+                        badgeContainerColor = if (inWatchlist) scheme.secondaryContainer else scheme.surfaceContainerHighest,
+                        badgeContentColor = if (inWatchlist) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                    )
+                    ActionRow(
+                        icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        label = if (isFavorite) "Remove from favorites" else "Add to favorites",
+                        onClick = onToggleFavorite,
+                        isExpressive = true,
+                        groupIndex = 2,
+                        groupCount = 4,
+                        badgeContainerColor = if (isFavorite) scheme.errorContainer else scheme.surfaceContainerHighest,
+                        badgeContentColor = if (isFavorite) scheme.onErrorContainer else scheme.onSurfaceVariant,
+                    )
+                    ActionRow(
+                        icon = Icons.Rounded.Share,
+                        label = "Share",
+                        onClick = { shareTitle(context, item) },
+                        isExpressive = true,
+                        groupIndex = 3,
+                        groupCount = 4,
+                        badgeContainerColor = scheme.surfaceContainerHighest,
+                        badgeContentColor = scheme.onSurfaceVariant,
+                    )
                 }
             }
-            ActionRow(Icons.Rounded.Info, "Open details", onClick = onOpen)
-            ActionRow(
-                icon = if (inWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                label = if (inWatchlist) "Remove from watchlist" else "Add to watchlist",
-                onClick = onToggleWatchlist,
-            )
-            ActionRow(
-                icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                label = if (isFavorite) "Remove from favorites" else "Add to favorites",
-                tint = if (isFavorite) ApertureColors.ErrorRed else ApertureColors.TextPrimary,
-                onClick = onToggleFavorite,
-            )
-            ActionRow(Icons.Rounded.Share, "Share") { shareTitle(context, item) }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AsyncImage(
+                        model = item.posterUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .width(56.dp)
+                            .aspectRatio(2f / 3f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ApertureColors.CharcoalElevated),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        TitleMetaLine(item)
+                    }
+                }
+                ActionRow(Icons.Rounded.Info, "Open details", onClick = onOpen)
+                ActionRow(
+                    icon = if (inWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                    label = if (inWatchlist) "Remove from watchlist" else "Add to watchlist",
+                    onClick = onToggleWatchlist,
+                )
+                ActionRow(
+                    icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    label = if (isFavorite) "Remove from favorites" else "Add to favorites",
+                    tint = if (isFavorite) ApertureColors.ErrorRed else ApertureColors.TextPrimary,
+                    onClick = onToggleFavorite,
+                )
+                ActionRow(Icons.Rounded.Share, "Share") { shareTitle(context, item) }
+            }
         }
     }
 }
@@ -223,8 +331,72 @@ private fun ActionRow(
     icon: ImageVector,
     label: String,
     tint: Color = ApertureColors.TextPrimary,
+    isExpressive: Boolean = false,
+    groupIndex: Int = 0,
+    groupCount: Int = 1,
+    badgeContainerColor: Color = Color.Unspecified,
+    badgeContentColor: Color = Color.Unspecified,
+    showTrailingChevron: Boolean = false,
     onClick: () -> Unit,
 ) {
+    if (isExpressive) {
+        val scheme = MaterialTheme.colorScheme
+        val shape = expressiveSegmentedShape(
+            index = groupIndex,
+            count = groupCount,
+            outerRadius = 24.dp,
+            innerRadius = 6.dp,
+        )
+        Surface(
+            shape = shape,
+            color = scheme.surfaceContainerHigh,
+            modifier = Modifier
+                .fillMaxWidth()
+                .apertureFocusRing(shape = shape)
+                .clip(shape)
+                .clickable(onClick = onClick)
+                .testTag("title_action_${label.lowercase().replace(' ', '_')}"),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 58.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (badgeContainerColor == Color.Unspecified) scheme.surfaceContainerHighest else badgeContainerColor,
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (badgeContentColor == Color.Unspecified) scheme.onSurfaceVariant else badgeContentColor,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = scheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                if (showTrailingChevron) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
+        return
+    }
     val shape = RoundedCornerShape(16.dp)
     Row(
         modifier = Modifier

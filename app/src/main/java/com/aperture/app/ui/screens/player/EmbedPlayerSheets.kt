@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.ui.components.ApertureSwitch
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
@@ -252,7 +253,7 @@ internal fun EmbedPlayerSettingsSheet(
                         )
                     }
                 }
-                Switch(
+                ApertureSwitch(
                     checked = passThroughTouches,
                     onCheckedChange = null,
                     colors = SwitchDefaults.colors(

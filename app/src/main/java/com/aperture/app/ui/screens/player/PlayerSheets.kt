@@ -65,6 +65,7 @@ import com.aperture.app.domain.model.DubTrack
 import com.aperture.app.domain.model.StreamSource
 import com.aperture.app.domain.model.SubtitleTrack
 import com.aperture.app.ui.components.ApertureLoadingIndicator
+import com.aperture.app.ui.components.ApertureSlider
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
@@ -397,10 +398,13 @@ fun SubtitleSheet(
                     Text("Text Size", style = MaterialTheme.typography.titleMedium, color = ApertureColors.TextPrimary)
                     Text("${fontSizeSp.toInt()}sp", style = MaterialTheme.typography.bodyMedium, color = ApertureColors.TextSecondary)
                 }
-                Slider(
+                ApertureSlider(
                     value = fontSizeSp,
                     onValueChange = onFontSizeChange,
                     valueRange = 14f..30f,
+                    trackHeight = 14.dp,
+                    handleHeight = 36.dp,
+                    valueLabel = { "${it.toInt()}sp" },
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
                         activeTrackColor = Color.White,
@@ -816,18 +820,27 @@ private fun SheetSectionHeader(icon: ImageVector, title: String) {
 
 @Composable
 private fun StepDelayChip(label: String, onClick: () -> Unit) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val shape = if (isExpressive) CircleShape else RoundedCornerShape(10.dp)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .apertureFocusRing(shape = RoundedCornerShape(10.dp), borderWidth = 2.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(ApertureColors.CharcoalElevated)
-            .border(0.75.dp, ApertureColors.GlassBorder, RoundedCornerShape(10.dp))
+            .apertureFocusRing(shape = shape, borderWidth = 2.dp)
+            .clip(shape)
+            .background(if (isExpressive) MaterialTheme.colorScheme.secondaryContainer else ApertureColors.CharcoalElevated)
+            .then(
+                if (isExpressive) Modifier else Modifier.border(0.75.dp, ApertureColors.GlassBorder, shape),
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .padding(horizontal = if (isExpressive) 12.dp else 10.dp, vertical = 7.dp),
     ) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (isExpressive) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (isExpressive) MaterialTheme.colorScheme.onSecondaryContainer else Color.White,
+        )
     }
 }
 
@@ -838,14 +851,21 @@ private fun SheetOptionRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val shape = RoundedCornerShape(if (isExpressive) 20.dp else 18.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
             .apertureFocusRing(shape = shape, borderWidth = 2.5.dp)
             .clip(shape)
-            .background(if (selected) ApertureColors.AccentContainer else Color.Transparent)
+            .background(
+                when {
+                    selected && isExpressive -> MaterialTheme.colorScheme.secondaryContainer
+                    selected -> ApertureColors.AccentContainer
+                    else -> Color.Transparent
+                },
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -855,26 +875,48 @@ private fun SheetOptionRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
-                color = if (selected) ApertureColors.OnAccentContainer else ApertureColors.TextPrimary,
+                color = when {
+                    selected && isExpressive -> MaterialTheme.colorScheme.onSecondaryContainer
+                    selected -> ApertureColors.OnAccentContainer
+                    else -> ApertureColors.TextPrimary
+                },
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (selected) ApertureColors.OnAccentContainer.copy(alpha = 0.75f) else ApertureColors.TextTertiary,
+                    color = when {
+                        selected && isExpressive -> MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.78f)
+                        selected -> ApertureColors.OnAccentContainer.copy(alpha = 0.75f)
+                        else -> ApertureColors.TextTertiary
+                    },
                 )
             }
         }
         if (selected) {
-            Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = ApertureColors.OnAccentContainer)
+            Icon(
+                Icons.Rounded.Check,
+                contentDescription = "Selected",
+                tint = if (isExpressive) MaterialTheme.colorScheme.onSecondaryContainer else ApertureColors.OnAccentContainer,
+            )
         }
     }
 }
 
 @Composable
-private fun expressiveChipColors() = FilterChipDefaults.filterChipColors(
-    selectedContainerColor = Color.White,
-    selectedLabelColor = Color.Black,
-    containerColor = ApertureColors.CharcoalElevated,
-    labelColor = ApertureColors.TextPrimary,
-)
+private fun expressiveChipColors() = if (LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE) {
+    FilterChipDefaults.filterChipColors(
+        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+} else {
+    FilterChipDefaults.filterChipColors(
+        selectedContainerColor = Color.White,
+        selectedLabelColor = Color.Black,
+        containerColor = ApertureColors.CharcoalElevated,
+        labelColor = ApertureColors.TextPrimary,
+    )
+}

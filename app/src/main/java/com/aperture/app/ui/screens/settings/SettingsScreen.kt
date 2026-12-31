@@ -4,11 +4,18 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.core.Animatable
+import kotlinx.coroutines.CancellationException
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -124,6 +131,7 @@ import com.aperture.app.domain.model.MangaPageAnimation
 import com.aperture.app.domain.model.MangaReaderTheme
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalPredictiveGesturesEnabled
 import com.aperture.app.ui.components.LocalTvNavMenu
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
@@ -256,6 +264,24 @@ fun SettingsScreen(
         animationSpec = tween(120),
         label = "submenu_swipe_back",
     )
+    // Single continuous slide state (0f = open, 1f = closed):
+    // during drag uses snap() so the internal Animatable holds the exact finger position,
+    // and on release/cancel seamlessly continues from that position with zero snap-back!
+    var isSubMenuOpen by remember { mutableStateOf(false) }
+    var shownSubMenu by remember { mutableStateOf<SettingsSubMenu?>(null) }
+    var isPredictiveDragging by remember { mutableStateOf(false) }
+    var predictiveDragProgress by remember { mutableFloatStateOf(0f) }
+    val slideTarget = when {
+        isPredictiveDragging -> predictiveDragProgress.coerceIn(0f, 1f)
+        isSubMenuOpen -> 0f
+        else -> 1f
+    }
+    val effectiveSubMenuProgress by animateFloatAsState(
+        targetValue = slideTarget,
+        animationSpec = if (isPredictiveDragging) snap() else ApertureMotion.pageSlideSpec(),
+        label = "settings_submenu_slide",
+    )
+    val predictiveGesturesEnabled = LocalPredictiveGesturesEnabled.current
 
     val rootBackgroundModifier = if (useGlassUi) {
         Modifier.background(
@@ -298,22 +324,53 @@ fun SettingsScreen(
             pendingBackup = null
             statusBanner = null
             dragOffsetPx = 0f
+            isPredictiveDragging = false
+            predictiveDragProgress = 0f
             subMenuSessionId += 1
             if (resetToHub) {
                 tabExitResetSignal += 1
+                isSubMenuOpen = false
+                shownSubMenu = null
                 activeMenu = SettingsSubMenu.HUB
                 viewModel.stopQrTransferServer()
                 scope.launch { hubListState.scrollToItem(0) }
             }
         }
 
+        val openSubMenu: (SettingsSubMenu) -> Unit = { target ->
+            isPredictiveDragging = false
+            predictiveDragProgress = 0f
+            shownSubMenu = target
+            activeMenu = target
+            isSubMenuOpen = true
+        }
+
+        val closeSubMenuAnimated: () -> Unit = {
+            isPredictiveDragging = false
+            predictiveDragProgress = 0f
+            isSubMenuOpen = false
+        }
+
         LaunchedEffect(activeMenu) {
             onSubMenuOpenChanged(activeMenu != SettingsSubMenu.HUB)
+            if (activeMenu != SettingsSubMenu.HUB) {
+                shownSubMenu = activeMenu
+                isSubMenuOpen = true
+            } else {
+                isSubMenuOpen = false
+            }
             if (previousMenu != SettingsSubMenu.HUB && activeMenu == SettingsSubMenu.HUB) {
                 // Returning out of any subsection resets transient UI/dialogs/scroll back to fresh state.
                 clearTransientSettingsState(resetToHub = false)
             }
             previousMenu = activeMenu
+        }
+
+        LaunchedEffect(isSubMenuOpen, effectiveSubMenuProgress) {
+            if (!isSubMenuOpen && !isPredictiveDragging && effectiveSubMenuProgress >= 0.999f && activeMenu != SettingsSubMenu.HUB) {
+                activeMenu = SettingsSubMenu.HUB
+                shownSubMenu = null
+            }
         }
 
         LaunchedEffect(isVisible) {
@@ -328,8 +385,24 @@ fun SettingsScreen(
             }
         }
 
-        BackHandler(enabled = activeMenu != SettingsSubMenu.HUB) {
-            activeMenu = SettingsSubMenu.HUB
+        if (predictiveGesturesEnabled && !isTv) {
+            PredictiveBackHandler(enabled = isSubMenuOpen) { progress ->
+                try {
+                    isPredictiveDragging = true
+                    progress.collect { backEvent ->
+                        predictiveDragProgress = backEvent.progress.coerceIn(0f, 1f)
+                    }
+                    isPredictiveDragging = false
+                    isSubMenuOpen = false
+                } catch (_: CancellationException) {
+                    isPredictiveDragging = false
+                    predictiveDragProgress = 0f
+                }
+            }
+        } else {
+            BackHandler(enabled = isSubMenuOpen) {
+                closeSubMenuAnimated()
+            }
         }
 
         data class HubBoxSpec(
@@ -748,6 +821,7 @@ fun SettingsScreen(
                         },
                         onSetAmoledBlack = viewModel::setAmoledBlack,
                         onSetSubtleBlur = viewModel::setSubtleBlur,
+                        onSetPredictiveGestures = viewModel::setPredictiveGesturesEnabled,
                     )
                 }
 
@@ -1256,40 +1330,12 @@ fun SettingsScreen(
                 renderSubMenuBody = { menu -> renderSubMenuBody(menu, false) },
             )
         } else {
-        // Phone & Tablet: full-screen mobile-style Hub stretched edge-to-edge -> full-screen submenus
-        AnimatedContent(
-            targetState = activeMenu,
-            transitionSpec = {
-                when {
-                    isTv -> fadeIn(tween(150)) togetherWith fadeOut(tween(150))
-                    isExpressive && targetState != SettingsSubMenu.HUB ->
-                        (slideInHorizontally(ApertureMotion.spatialDefault()) { it / 5 } +
-                            scaleIn(initialScale = 0.96f, animationSpec = ApertureMotion.spatialDefault()) +
-                            fadeIn(tween(210))) togetherWith
-                            (slideOutHorizontally(ApertureMotion.spatialDefault()) { -it / 8 } +
-                                scaleOut(targetScale = 0.97f, animationSpec = ApertureMotion.spatialDefault()) +
-                                fadeOut(tween(170)))
-                    isExpressive ->
-                        (slideInHorizontally(ApertureMotion.spatialDefault()) { -it / 8 } +
-                            scaleIn(initialScale = 0.97f, animationSpec = ApertureMotion.spatialDefault()) +
-                            fadeIn(tween(210))) togetherWith
-                            (slideOutHorizontally(ApertureMotion.spatialDefault()) { it / 5 } +
-                                scaleOut(targetScale = 0.96f, animationSpec = ApertureMotion.spatialDefault()) +
-                                fadeOut(tween(170)))
-                    targetState != SettingsSubMenu.HUB ->
-                        (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(210))) togetherWith
-                            (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 8 } + fadeOut(tween(170)))
-                    else ->
-                        (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 8 } + fadeIn(tween(210))) togetherWith
-                            (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 5 } + fadeOut(tween(170)))
-                }
-            },
-            label = "settings_submenu_transition",
-            modifier = Modifier.fillMaxSize(),
-        ) { menu ->
-            if (menu == SettingsSubMenu.HUB) {
-                val showTvSettingsHeader = isTv && LocalTvNavMenu.current != null
-                val moreMenuButton: @Composable () -> Unit = {
+        // Phone & Tablet: Real Settings Hub permanently mounted underneath, active submenu slides over it
+        // driven by ONE single Animatable (subMenuDismissProgress: 0f = open, 1f = closed).
+        // This preserves the exact Hub scroll offset during predictive back with zero jumps or double animations.
+        val containerWidthPx = with(density) { this@BoxWithConstraints.maxWidth.toPx() }.coerceAtLeast(1f)
+        val showTvSettingsHeader = isTv && LocalTvNavMenu.current != null
+        val moreMenuButton: @Composable () -> Unit = {
                     Box {
                         IconButton(
                             onClick = { showMoreSettingsMenu = true },
@@ -1306,7 +1352,8 @@ fun SettingsScreen(
                         DropdownMenu(
                             expanded = showMoreSettingsMenu,
                             onDismissRequest = { showMoreSettingsMenu = false },
-                            containerColor = ApertureColors.CharcoalElevated,
+                            shape = RoundedCornerShape(if (isExpressive) 20.dp else 12.dp),
+                            containerColor = if (isExpressive) MaterialTheme.colorScheme.surfaceContainerHigh else ApertureColors.CharcoalElevated,
                         ) {
                             Text(
                                 text = "Controls & Safety",
@@ -1457,109 +1504,122 @@ fun SettingsScreen(
                         }
                     }
                 }
-                Column(modifier = Modifier.fillMaxSize()) {
-                    if (showTvSettingsHeader) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = horizontalPadding, vertical = 12.dp)
-                                .focusGroup(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            TvCornerNavMenuButton()
-                            Text(
-                                text = "Settings",
-                                style = MaterialTheme.typography.headlineLarge,
-                                color = ApertureColors.TextPrimary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            moreMenuButton()
+        Box(modifier = Modifier.fillMaxSize()) {
+            val isOverlayVisible = shownSubMenu != null && (isSubMenuOpen || isPredictiveDragging || effectiveSubMenuProgress < 0.999f)
+            // Layer 1: Real Settings Hub (always mounted so scroll offset never jumps)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val openFraction = if (!isOverlayVisible) {
+                            0f
+                        } else {
+                            (1f - effectiveSubMenuProgress).coerceIn(0f, 1f)
                         }
-                    }
-                    LazyColumn(
-                        state = hubListState,
+                        translationX = -containerWidthPx * 0.28f * openFraction
+                    },
+            ) {
+                if (showTvSettingsHeader) {
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentPadding = PaddingValues(
-                            start = horizontalPadding,
-                            top = if (showTvSettingsHeader) 4.dp else 14.dp,
-                            end = horizontalPadding,
-                            bottom = 118.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPadding, vertical = 12.dp)
+                            .focusGroup(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        if (!showTvSettingsHeader) {
-                            item(key = "settings_header") {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 6.dp, bottom = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = "Settings",
-                                        style = MaterialTheme.typography.headlineLarge,
-                                        color = ApertureColors.TextPrimary,
-                                    )
-                                }
+                        TvCornerNavMenuButton()
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = ApertureColors.TextPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        moreMenuButton()
+                    }
+                }
+                LazyColumn(
+                    state = hubListState,
+                    userScrollEnabled = !isOverlayVisible,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(
+                        start = horizontalPadding,
+                        top = if (showTvSettingsHeader) 4.dp else 14.dp,
+                        end = horizontalPadding,
+                        bottom = 118.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    if (!showTvSettingsHeader) {
+                        item(key = "settings_header") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Settings",
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    color = ApertureColors.TextPrimary,
+                                )
                             }
                         }
+                    }
 
-                        items(hubGroups, key = { it.key }) { group ->
-                            SettingsSection(
-                                title = group.tagTitle,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                group.items.forEachIndexed { index, box ->
-                                    if (index > 0) SettingsDivider()
-                                    SettingsHubRow(
-                                        title = box.title,
-                                        summary = box.summary,
-                                        icon = box.icon,
-                                        trailingValue = box.trailingValue,
-                                        trailingValueColor = box.trailingValueColor,
-                                        onClick = box.onClick,
-                                        leadingSlot = box.leadingSlot,
-                                        modifier = Modifier.testTag(box.testTag),
-                                    )
-                                }
+                    items(hubGroups, key = { it.key }) { group ->
+                        SettingsSection(
+                            title = group.tagTitle,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            group.items.forEachIndexed { index, box ->
+                                if (index > 0) SettingsDivider()
+                                SettingsHubRow(
+                                    title = box.title,
+                                    summary = box.summary,
+                                    icon = box.icon,
+                                    trailingValue = box.trailingValue,
+                                    trailingValueColor = box.trailingValueColor,
+                                    onClick = {
+                                        if (!isOverlayVisible) box.onClick()
+                                    },
+                                    leadingSlot = box.leadingSlot,
+                                    modifier = Modifier.testTag(box.testTag),
+                                )
                             }
                         }
                     }
                 }
-                } else {
-                    val swipeBackModifier = if (!isTv) {
-                        Modifier.pointerInput(menu) {
-                            detectHorizontalDragGestures(
-                                onDragEnd = {
-                                    if (dragOffsetPx >= swipeBackThresholdPx) {
-                                        activeMenu = SettingsSubMenu.HUB
-                                    }
-                                    dragOffsetPx = 0f
-                                },
-                                onDragCancel = { dragOffsetPx = 0f },
-                                onHorizontalDrag = { _, dragAmount ->
-                                    val next = dragOffsetPx + dragAmount
-                                    if (next >= 0f) {
-                                        dragOffsetPx = next.coerceAtMost(swipeBackThresholdPx * 1.4f)
-                                    }
-                                },
-                            )
-                        }
-                    } else {
-                        Modifier
-                    }
+            }
 
-                    val subMenuListState = remember(menu, subMenuSessionId) { LazyListState() }
+            // Layer 2: Active Submenu sliding smoothly over the real Hub
+            val currentMenu = shownSubMenu
+            if (isOverlayVisible && currentMenu != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val openFraction = (1f - effectiveSubMenuProgress).coerceIn(0f, 1f)
+                            alpha = openFraction * 0.42f
+                        }
+                        .background(Color.Black),
+                )
+
+                val subMenuListState = remember(currentMenu, subMenuSessionId) { LazyListState() }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationX = effectiveSubMenuProgress * containerWidthPx
+                        }
+                        .background(ApertureColors.PureBlack),
+                ) {
                     LazyColumn(
                         state = subMenuListState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(swipeBackModifier)
-                            .graphicsLayer { translationX = animatedDragOffset },
+                        modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             start = horizontalPadding,
                             top = 12.dp,
@@ -1568,24 +1628,25 @@ fun SettingsScreen(
                         ),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
-                        if (menu != SettingsSubMenu.ADDONS) {
+                        if (currentMenu != SettingsSubMenu.ADDONS) {
                             item(key = "submenu_header") {
                                 SettingsSubMenuHeader(
-                                    title = menu.title,
-                                    subtitle = menu.subtitle,
-                                    onBack = { activeMenu = SettingsSubMenu.HUB },
+                                    title = currentMenu.title,
+                                    subtitle = currentMenu.subtitle,
+                                    onBack = closeSubMenuAnimated,
                                 )
                             }
                         }
 
                         item(key = "submenu_body") {
-                            key(menu, subMenuSessionId) {
-                                renderSubMenuBody(menu, true)
+                            key(currentMenu, subMenuSessionId) {
+                                renderSubMenuBody(currentMenu, true)
                             }
                         }
                     }
                 }
             }
+        }
         }
 
         SnackbarHost(
@@ -1675,7 +1736,13 @@ fun SettingsScreen(
     if (showClearHistoryDialog) {
         AlertDialog(
             onDismissRequest = { showClearHistoryDialog = false },
-            containerColor = if (ApertureColors.IsLight) ApertureColors.ModalSurface else if (useGlassUi) Color(0xD9101116) else ApertureColors.CharcoalElevated,
+            shape = RoundedCornerShape(if (isExpressive) 28.dp else 24.dp),
+            containerColor = when {
+                ApertureColors.IsLight -> ApertureColors.ModalSurface
+                isExpressive -> MaterialTheme.colorScheme.surfaceContainerHigh
+                useGlassUi -> Color(0xD9101116)
+                else -> ApertureColors.CharcoalElevated
+            },
             title = { Text("Clear watch history?", color = ApertureColors.TextPrimary) },
             text = {
                 Text(
@@ -1709,7 +1776,13 @@ fun SettingsScreen(
     if (showClearSearchesDialog) {
         AlertDialog(
             onDismissRequest = { showClearSearchesDialog = false },
-            containerColor = if (ApertureColors.IsLight) ApertureColors.ModalSurface else if (useGlassUi) Color(0xD9101116) else ApertureColors.CharcoalElevated,
+            shape = RoundedCornerShape(if (isExpressive) 28.dp else 24.dp),
+            containerColor = when {
+                ApertureColors.IsLight -> ApertureColors.ModalSurface
+                isExpressive -> MaterialTheme.colorScheme.surfaceContainerHigh
+                useGlassUi -> Color(0xD9101116)
+                else -> ApertureColors.CharcoalElevated
+            },
             title = { Text("Clear recent searches?", color = ApertureColors.TextPrimary) },
             text = {
                 Text(
@@ -1743,7 +1816,13 @@ fun SettingsScreen(
     if (showHiddenCategoriesDialog) {
         AlertDialog(
             onDismissRequest = { showHiddenCategoriesDialog = false },
-            containerColor = if (ApertureColors.IsLight) ApertureColors.ModalSurface else if (useGlassUi) Color(0xD9101116) else ApertureColors.CharcoalElevated,
+            shape = RoundedCornerShape(if (isExpressive) 28.dp else 24.dp),
+            containerColor = when {
+                ApertureColors.IsLight -> ApertureColors.ModalSurface
+                isExpressive -> MaterialTheme.colorScheme.surfaceContainerHigh
+                useGlassUi -> Color(0xD9101116)
+                else -> ApertureColors.CharcoalElevated
+            },
             title = { Text("Hidden Categories", color = ApertureColors.TextPrimary) },
             text = {
                 Column(
@@ -2077,12 +2156,23 @@ private fun SettingsHubRow(
     leadingSlot: (@Composable () -> Unit)? = null,
 ) {
     val resolvedTrailingColor = trailingValueColor.takeOrElse { ApertureColors.TextSecondary }
-    val isIos = LocalUiStyle.current == ApertureUiStyle.IOS
-    val shape = RoundedCornerShape(22.dp)
+    val uiStyle = LocalUiStyle.current
+    val isIos = uiStyle == ApertureUiStyle.IOS
+    val isExpressive = uiStyle == ApertureUiStyle.EXPRESSIVE
+    val shape = RoundedCornerShape(if (isExpressive) 6.dp else 22.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = if (isIos) 68.dp else 76.dp)
+            .then(
+                if (isExpressive) {
+                    Modifier
+                        .clip(shape)
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                } else {
+                    Modifier
+                },
+            )
             .apertureFocusRing(shape = shape)
             .clip(shape)
             .clickable(onClick = onClick)
@@ -2101,6 +2191,16 @@ private fun SettingsHubRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, contentDescription = null, tint = ApertureColors.TextPrimary, modifier = Modifier.size(20.dp))
+            }
+        } else if (isExpressive) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(22.dp))
             }
         } else {
             Box(
@@ -2124,13 +2224,32 @@ private fun SettingsHubRow(
             )
         }
         if (!trailingValue.isNullOrBlank()) {
-            Text(
-                text = trailingValue,
-                style = MaterialTheme.typography.labelLarge,
-                color = resolvedTrailingColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (isExpressive) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = trailingValue,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = trailingValueColor.takeOrElse { MaterialTheme.colorScheme.onSecondaryContainer },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
+                Text(
+                    text = trailingValue,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = resolvedTrailingColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Icon(
             imageVector = Icons.Rounded.ChevronRight,

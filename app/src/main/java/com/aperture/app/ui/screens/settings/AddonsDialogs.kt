@@ -5,6 +5,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -54,6 +56,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -91,10 +94,13 @@ import com.aperture.app.data.addon.supportedLanguages
 import com.aperture.app.data.extension.InstalledNativeExtension
 import com.aperture.app.data.extension.NativeExtensionConsentRequiredException
 import com.aperture.app.data.extension.NativeExtensionTrustLevel
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.ui.components.ApertureLoadingIndicator
-import com.aperture.app.ui.components.apertureFocusRing
+import com.aperture.app.ui.components.ApertureSwitch
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -151,9 +157,12 @@ internal fun RepositoryManagementDialog(
             ?.manifest?.resolvedProviders?.map { it.id }?.toSet().orEmpty()
     }
 
+    val isRepoExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val repoScheme = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (ApertureColors.IsLight) ApertureColors.ModalSurface else Color(0xE0101218),
+        shape = if (isRepoExpressive) RoundedCornerShape(28.dp) else androidx.compose.material3.AlertDialogDefaults.shape,
+        containerColor = if (isRepoExpressive) repoScheme.surfaceContainerHigh else if (ApertureColors.IsLight) ApertureColors.ModalSurface else Color(0xE0101218),
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -762,7 +771,7 @@ internal fun AddonSettingsAndDetailsDialog(
                         color = accent,
                     )
                 }
-                Switch(
+                ApertureSwitch(
                     checked = addon.isEnabled,
                     onCheckedChange = onToggleEnabled,
                     modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp),
@@ -989,7 +998,7 @@ internal fun AddonSettingsAndDetailsDialog(
                                     }
                                 }
                                 if (providers.size > 1) {
-                                    Switch(
+                                    ApertureSwitch(
                                         checked = prov.isEnabled,
                                         onCheckedChange = { onToggleProvider(prov.id, it) },
                                         modifier = Modifier.apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp),
@@ -1094,7 +1103,7 @@ internal fun AddonSettingsAndDetailsDialog(
                                 color = ApertureColors.TextTertiary,
                             )
                         }
-                        Switch(
+                        ApertureSwitch(
                             checked = execEnabled,
                             onCheckedChange = { enabled ->
                                 execEnabled = enabled
@@ -1243,9 +1252,13 @@ internal fun DirectAddAddonDialog(
         return
     }
 
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val scheme = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = if (ApertureColors.IsLight) ApertureColors.ModalSurface else Color(0xF0101218),
+        shape = if (isExpressive) RoundedCornerShape(28.dp) else androidx.compose.material3.AlertDialogDefaults.shape,
+        containerColor = if (isExpressive) scheme.surfaceContainerHigh else if (ApertureColors.IsLight) ApertureColors.ModalSurface else Color(0xF0101218),
+        tonalElevation = 0.dp,
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1254,21 +1267,41 @@ internal fun DirectAddAddonDialog(
             ) {
                 Text(
                     text = "Add Addon",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = if (isExpressive) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = ApertureColors.TextPrimary,
+                    color = if (isExpressive) scheme.onSurface else ApertureColors.TextPrimary,
                 )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .apertureFocusRing(CircleShape),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close",
-                        tint = ApertureColors.TextSecondary,
-                    )
+                if (isExpressive) {
+                    Surface(
+                        onClick = onDismiss,
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerHighest,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .apertureFocusRing(CircleShape),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close",
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                } else {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .apertureFocusRing(CircleShape),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = ApertureColors.TextSecondary,
+                        )
+                    }
                 }
             }
         },
@@ -1278,37 +1311,57 @@ internal fun DirectAddAddonDialog(
                     .fillMaxWidth()
                     .heightIn(max = 500.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isExpressive) 14.dp else 12.dp),
             ) {
                 Text(
                     text = "Install directly from a manifest URL, pasted JSON, or local file.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = ApertureColors.TextSecondary,
+                    color = if (isExpressive) scheme.onSurfaceVariant else ApertureColors.TextSecondary,
                 )
 
-                // URL | JSON | File pill selector
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color.White.copy(alpha = 0.06f),
-                    border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
+                // URL | JSON | File selector
+                if (isExpressive) {
+                    val options = listOf("URL", "JSON", "File")
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        listOf("URL", "JSON", "File").forEach { option ->
+                        options.forEachIndexed { index, option ->
                             val selected = mode == option
+                            val startRadius by animateDpAsState(
+                                targetValue = if (selected || index == 0) 24.dp else 8.dp,
+                                animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                                label = "m3e_add_mode_start_$index",
+                            )
+                            val endRadius by animateDpAsState(
+                                targetValue = if (selected || index == options.lastIndex) 24.dp else 8.dp,
+                                animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                                label = "m3e_add_mode_end_$index",
+                            )
+                            val segShape = RoundedCornerShape(
+                                topStart = startRadius,
+                                bottomStart = startRadius,
+                                topEnd = endRadius,
+                                bottomEnd = endRadius,
+                            )
+                            val bgColor by animateColorAsState(
+                                targetValue = if (selected) scheme.primary else scheme.surfaceContainerHighest,
+                                animationSpec = ApertureMotion.effectsDefault(),
+                                label = "m3e_add_mode_bg_$index",
+                            )
+                            val fgColor by animateColorAsState(
+                                targetValue = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
+                                animationSpec = ApertureMotion.effectsDefault(),
+                                label = "m3e_add_mode_fg_$index",
+                            )
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (selected) ApertureColors.AccentWhite else Color.Transparent,
+                                shape = segShape,
+                                color = bgColor,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .apertureFocusRing(RoundedCornerShape(10.dp))
+                                    .defaultMinSize(minHeight = 46.dp)
+                                    .clip(segShape)
+                                    .apertureFocusRing(segShape)
                                     .clickable {
                                         mode = option
                                         feedback = null
@@ -1320,8 +1373,49 @@ internal fun DirectAddAddonDialog(
                                         text = option,
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
+                                        color = fgColor,
                                     )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.White.copy(alpha = 0.06f),
+                        border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            listOf("URL", "JSON", "File").forEach { option ->
+                                val selected = mode == option
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) ApertureColors.AccentWhite else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .apertureFocusRing(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            mode = option
+                                            feedback = null
+                                        }
+                                        .testTag("add_addon_mode_${option.lowercase()}"),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = option,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1329,53 +1423,57 @@ internal fun DirectAddAddonDialog(
                 }
 
                 // Optional ecosystem hint chips
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(if (isExpressive) 8.dp else 6.dp)) {
                     item(key = "add_eco_auto") {
                         val selected = selectedEcosystem == null
+                        val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(12.dp)
                         FilterChip(
                             selected = selected,
                             onClick = { selectedEcosystem = null },
-                            label = { Text("Auto") },
+                            label = { Text("Auto", fontWeight = if (isExpressive && selected) FontWeight.SemiBold else FontWeight.Medium) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ApertureColors.AccentWhite,
-                                selectedLabelColor = ApertureColors.OnAccent,
-                                containerColor = ApertureColors.Charcoal,
-                                labelColor = ApertureColors.TextSecondary,
+                                selectedContainerColor = if (isExpressive) scheme.primary else ApertureColors.AccentWhite,
+                                selectedLabelColor = if (isExpressive) scheme.onPrimary else ApertureColors.OnAccent,
+                                containerColor = if (isExpressive) scheme.surfaceContainerHighest else ApertureColors.Charcoal,
+                                labelColor = if (isExpressive) scheme.onSurfaceVariant else ApertureColors.TextSecondary,
                             ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            border = if (isExpressive) null else FilterChipDefaults.filterChipBorder(enabled = true, selected = selected),
+                            shape = chipShape,
+                            modifier = Modifier.defaultMinSize(minHeight = if (isExpressive) 44.dp else 48.dp),
                         )
                     }
                     items(ecoOptions, key = { "add_eco_${it.key}" }) { eco ->
                         val selected = selectedEcosystem == eco
+                        val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(12.dp)
                         FilterChip(
                             selected = selected,
                             onClick = { selectedEcosystem = if (selected) null else eco },
-                            label = { Text(eco.displayName) },
+                            label = { Text(eco.displayName, fontWeight = if (isExpressive && selected) FontWeight.SemiBold else FontWeight.Medium) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ApertureColors.AccentWhite,
-                                selectedLabelColor = ApertureColors.OnAccent,
-                                containerColor = ApertureColors.Charcoal,
-                                labelColor = ApertureColors.TextSecondary,
+                                selectedContainerColor = if (isExpressive) scheme.primary else ApertureColors.AccentWhite,
+                                selectedLabelColor = if (isExpressive) scheme.onPrimary else ApertureColors.OnAccent,
+                                containerColor = if (isExpressive) scheme.surfaceContainerHighest else ApertureColors.Charcoal,
+                                labelColor = if (isExpressive) scheme.onSurfaceVariant else ApertureColors.TextSecondary,
                             ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                            border = if (isExpressive) null else FilterChipDefaults.filterChipBorder(enabled = true, selected = selected),
+                            shape = chipShape,
+                            modifier = Modifier.defaultMinSize(minHeight = if (isExpressive) 44.dp else 48.dp),
                         )
                     }
                 }
 
                 if (!feedback.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = ApertureColors.ErrorRed.copy(alpha = 0.14f),
-                        border = BorderStroke(0.75.dp, ApertureColors.ErrorRed.copy(alpha = 0.42f)),
+                        shape = RoundedCornerShape(if (isExpressive) 18.dp else 12.dp),
+                        color = if (isExpressive) scheme.errorContainer else ApertureColors.ErrorRed.copy(alpha = 0.14f),
+                        border = if (isExpressive) null else BorderStroke(0.75.dp, ApertureColors.ErrorRed.copy(alpha = 0.42f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
                             text = feedback!!,
                             style = MaterialTheme.typography.labelMedium,
-                            color = ApertureColors.TextPrimary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            color = if (isExpressive) scheme.onErrorContainer else ApertureColors.TextPrimary,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         )
                     }
                 }
@@ -1391,7 +1489,22 @@ internal fun DirectAddAddonDialog(
                             label = { Text("Addon URL") },
                             placeholder = { Text("https://.../manifest.json or playlist.m3u") },
                             singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(if (isExpressive) 20.dp else 16.dp),
+                            colors = if (isExpressive) {
+                                OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = scheme.surfaceContainerHighest,
+                                    unfocusedContainerColor = scheme.surfaceContainerHighest,
+                                    focusedBorderColor = scheme.primary,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    focusedLabelColor = scheme.primary,
+                                    unfocusedLabelColor = scheme.onSurfaceVariant,
+                                    focusedTextColor = scheme.onSurface,
+                                    unfocusedTextColor = scheme.onSurface,
+                                    cursorColor = scheme.primary,
+                                )
+                            } else {
+                                OutlinedTextFieldDefaults.colors()
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("add_addon_url_input"),
@@ -1409,7 +1522,22 @@ internal fun DirectAddAddonDialog(
                             placeholder = { Text("{ \"id\": \"...\", \"name\": \"...\" }") },
                             minLines = 4,
                             maxLines = 8,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(if (isExpressive) 20.dp else 16.dp),
+                            colors = if (isExpressive) {
+                                OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = scheme.surfaceContainerHighest,
+                                    unfocusedContainerColor = scheme.surfaceContainerHighest,
+                                    focusedBorderColor = scheme.primary,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    focusedLabelColor = scheme.primary,
+                                    unfocusedLabelColor = scheme.onSurfaceVariant,
+                                    focusedTextColor = scheme.onSurface,
+                                    unfocusedTextColor = scheme.onSurface,
+                                    cursorColor = scheme.primary,
+                                )
+                            } else {
+                                OutlinedTextFieldDefaults.colors()
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("add_addon_json_input"),
@@ -1417,30 +1545,60 @@ internal fun DirectAddAddonDialog(
                     }
 
                     "File" -> {
-                        OutlinedButton(
-                            onClick = {
-                                runCatching { fileLauncher.launch(arrayOf("*/*")) }
-                                    .onFailure { feedback = "No file picker available on this device." }
-                            },
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 52.dp)
-                                .testTag("add_addon_pick_file_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.UploadFile,
-                                contentDescription = null,
-                                tint = ApertureColors.AccentWhite,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = selectedFileName.ifBlank { "Choose .json, .js, .cs3, or .m3u/.m3u8" },
-                                color = ApertureColors.TextPrimary,
-                                maxLines = 1,
-                            )
+                        if (isExpressive) {
+                            Button(
+                                onClick = {
+                                    runCatching { fileLauncher.launch(arrayOf("*/*")) }
+                                        .onFailure { feedback = "No file picker available on this device." }
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = scheme.secondaryContainer,
+                                    contentColor = scheme.onSecondaryContainer,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 52.dp)
+                                    .testTag("add_addon_pick_file_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.UploadFile,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = selectedFileName.ifBlank { "Choose .json, .js, .cs3, or .m3u/.m3u8" },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching { fileLauncher.launch(arrayOf("*/*")) }
+                                        .onFailure { feedback = "No file picker available on this device." }
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 52.dp)
+                                    .testTag("add_addon_pick_file_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.UploadFile,
+                                    contentDescription = null,
+                                    tint = ApertureColors.AccentWhite,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = selectedFileName.ifBlank { "Choose .json, .js, .cs3, or .m3u/.m3u8" },
+                                    color = ApertureColors.TextPrimary,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
@@ -1477,21 +1635,23 @@ internal fun DirectAddAddonDialog(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ApertureColors.AccentWhite,
-                        contentColor = ApertureColors.OnAccent,
+                        containerColor = if (isExpressive) scheme.primary else ApertureColors.AccentWhite,
+                        contentColor = if (isExpressive) scheme.onPrimary else ApertureColors.OnAccent,
+                        disabledContainerColor = if (isExpressive) scheme.surfaceContainerHighest else ApertureColors.AccentWhite.copy(alpha = 0.12f),
+                        disabledContentColor = if (isExpressive) scheme.onSurfaceVariant.copy(alpha = 0.5f) else ApertureColors.TextTertiary,
                     ),
-                    shape = RoundedCornerShape(50),
+                    shape = CircleShape,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .apertureFocusRing(RoundedCornerShape(50))
+                        .defaultMinSize(minHeight = 50.dp)
+                        .apertureFocusRing(CircleShape)
                         .testTag("add_addon_confirm_button"),
                 ) {
                     if (isInstalling) {
                         ApertureLoadingIndicator(
                             size = 18.dp,
                             strokeWidth = 2.dp,
-                            color = ApertureColors.OnAccent,
+                            color = if (isExpressive) scheme.onPrimary else ApertureColors.OnAccent,
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Installing…", fontWeight = FontWeight.SemiBold)
@@ -1524,9 +1684,12 @@ internal fun NativeExtensionConsentDialog(
         NativeExtensionTrustLevel.UNTRUSTED -> ApertureColors.ErrorRed
     }
 
+    val isConsentExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val consentScheme = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onCancel,
-        containerColor = if (ApertureColors.IsLight) ApertureColors.ModalSurface else Color(0xF5101218),
+        shape = if (isConsentExpressive) RoundedCornerShape(28.dp) else androidx.compose.material3.AlertDialogDefaults.shape,
+        containerColor = if (isConsentExpressive) consentScheme.surfaceContainerHigh else if (ApertureColors.IsLight) ApertureColors.ModalSurface else Color(0xF5101218),
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),

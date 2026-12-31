@@ -1,6 +1,12 @@
 package com.aperture.app.ui.screens.addon
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -58,6 +64,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -115,6 +122,7 @@ import com.aperture.app.ui.components.EpisodeRowState
 import com.aperture.app.ui.components.ExpandableText
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalPredictiveGesturesEnabled
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.StatusBarScrim
 import com.aperture.app.ui.components.TvEpisodeCard
@@ -129,6 +137,7 @@ import com.aperture.app.ui.screens.player.DEFAULT_EMBED_QUALITIES
 import com.aperture.app.ui.screens.player.formatLanguageLabel
 import com.aperture.app.ui.screens.player.formatQualityLabel
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -204,9 +213,42 @@ fun AddonDetailView(
     onSetEpisodesWatched: (episodes: List<Int>, watched: Boolean) -> Unit = { _, _ -> },
     onOpenRelated: (MediaItem) -> Unit = {},
     onBack: () -> Unit,
+    onPredictiveBackComplete: () -> Unit = onBack,
+    onPredictiveBackProgress: ((isDragging: Boolean, progress: Float) -> Unit)? = null,
     bottomContentPadding: Dp = 44.dp,
 ) {
-    BackHandler(onBack = onBack)
+    val isTvEarly = LocalIsTv.current
+    val predictiveGesturesEnabled = LocalPredictiveGesturesEnabled.current
+    var isPredictiveDragging by remember { mutableStateOf(false) }
+    var predictiveDragProgress by remember { mutableFloatStateOf(0f) }
+    val effectiveBackProgress by animateFloatAsState(
+        targetValue = if (isPredictiveDragging) predictiveDragProgress.coerceIn(0f, 1f) else 0f,
+        animationSpec = if (isPredictiveDragging) snap() else ApertureMotion.spatialDefault(),
+        label = "addon_detail_back_slide",
+    )
+    if (predictiveGesturesEnabled && !isTvEarly) {
+        PredictiveBackHandler(enabled = true) { progress ->
+            try {
+                isPredictiveDragging = true
+                onPredictiveBackProgress?.invoke(true, 0f)
+                progress.collect { backEvent ->
+                    val p = backEvent.progress.coerceIn(0f, 1f)
+                    predictiveDragProgress = p
+                    onPredictiveBackProgress?.invoke(true, p)
+                }
+                isPredictiveDragging = false
+                predictiveDragProgress = 0f
+                onPredictiveBackProgress?.invoke(false, 1f)
+                onPredictiveBackComplete()
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                isPredictiveDragging = false
+                predictiveDragProgress = 0f
+                onPredictiveBackProgress?.invoke(false, 0f)
+            }
+        }
+    } else {
+        BackHandler(onBack = onBack)
+    }
     val context = LocalContext.current
     val listState = remember(item.id) { LazyListState() }
     var showAllEpisodes by remember(item.id, selectedSeason) { mutableStateOf(false) }
@@ -479,6 +521,19 @@ fun AddonDetailView(
         statusLabel,
     )
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                if (onPredictiveBackProgress == null) {
+                    val p = effectiveBackProgress.coerceIn(0f, 1f)
+                    if (p > 0.001f) {
+                        translationX = size.width * p * 0.92f
+                    }
+                }
+            }
+            .background(ApertureColors.PureBlack),
+    ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val gridColumns = adaptivePosterColumns(maxWidth)
     LazyColumn(
@@ -585,18 +640,45 @@ fun AddonDetailView(
                     nowSec = System.currentTimeMillis() / 1000,
                 )
                 if (nextEpisode.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Schedule,
-                            contentDescription = null,
-                            tint = ApertureColors.TextSecondary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(nextEpisode, style = MaterialTheme.typography.labelLarge, color = ApertureColors.TextSecondary)
+                    if (isExpressive) {
+                        val scheme = MaterialTheme.colorScheme
+                        Surface(
+                            shape = CircleShape,
+                            color = scheme.surfaceContainerHigh,
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = nextEpisode,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = scheme.onSurface,
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                tint = ApertureColors.TextSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(nextEpisode, style = MaterialTheme.typography.labelLarge, color = ApertureColors.TextSecondary)
+                        }
                     }
                 }
 
@@ -607,6 +689,7 @@ fun AddonDetailView(
                         icon = if (inWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                         label = if (inWatchlist) "Saved" else "Watchlist",
                         onClick = onToggleWatchlist,
+                        active = inWatchlist,
                         modifier = Modifier.testTag("addon_detail_watchlist_button"),
                     )
                     DetailAction(
@@ -614,15 +697,18 @@ fun AddonDetailView(
                         label = "Favorite",
                         onClick = onToggleFavorite,
                         tint = if (isFav) ApertureColors.ErrorRed else ApertureColors.TextPrimary,
+                        active = isFav,
                         modifier = Modifier.testTag("addon_detail_favorite_button"),
                     )
                     if (!isMangaItem) {
+                        val isDownloaded = targetEpisode in downloadedEpisodes
                         DetailAction(
-                            icon = if (targetEpisode in downloadedEpisodes) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                            icon = if (isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
                             label = "Download",
                             onClick = {
                                 onOpenDownloadSheet(if (isSeries) targetSeason else 0, if (isSeries) targetEpisode else 0)
                             },
+                            active = isDownloaded,
                             modifier = Modifier.testTag("addon_detail_download_button"),
                         )
                     }
@@ -1222,7 +1308,8 @@ fun AddonDetailView(
         }
     }
     }
-    StatusBarScrim(listState)
+    StatusBarScrim(listState, Modifier.align(Alignment.TopCenter))
+    }
 
     if (showInfoDialog) {
         val providerStatus = when {

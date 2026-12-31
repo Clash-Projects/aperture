@@ -274,7 +274,7 @@ fun StreamSourcesPickerSheet(
                                 )
                             }
                         }
-                        Switch(
+                        ApertureSwitch(
                             checked = rememberChoice,
                             onCheckedChange = null,
                             colors = SwitchDefaults.colors(

@@ -14,14 +14,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,22 +79,25 @@ fun ApertureChip(
     onLongClickLabel: String? = null,
 ) {
     val useGlass = LocalUseGlassUi.current
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     val isIos = LocalUiStyle.current == ApertureUiStyle.IOS
     val isLight = ApertureColors.IsLight
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val cornerPercent by animateIntAsState(
-        targetValue = if (!isIos && useGlass && pressed) 32 else 50,
+        targetValue = if (!isIos && (isExpressive || useGlass) && pressed) 32 else 50,
         animationSpec = ApertureMotion.spatialExpressiveBounce(),
         label = "chip_corner_morph",
     )
-    val chipShape = if (!isIos && useGlass) RoundedCornerShape(percent = cornerPercent) else CircleShape
+    val chipShape = if (!isIos && (isExpressive || useGlass)) RoundedCornerShape(percent = cornerPercent) else CircleShape
     val container by animateColorAsState(
         targetValue = when {
             isIos && selected && isLight -> Color(0xFF111216)
             isIos && selected -> ApertureColors.AccentWhite
             isIos && isLight -> Color(0xFFECEEF2)
             isIos -> Color(0xFF1E1E24)
+            isExpressive && selected -> MaterialTheme.colorScheme.secondaryContainer
+            isExpressive -> MaterialTheme.colorScheme.surfaceContainerLow
             selected -> ApertureColors.AccentWhite
             useGlass -> Color.White.copy(alpha = 0.045f)
             else -> ApertureColors.CharcoalElevated.copy(alpha = 0.72f)
@@ -101,10 +109,12 @@ fun ApertureChip(
         isIos && selected && isLight -> Color.White
         isIos && selected -> ApertureColors.OnAccent
         isIos -> ApertureColors.TextPrimary
+        isExpressive && selected -> MaterialTheme.colorScheme.onSecondaryContainer
+        isExpressive -> MaterialTheme.colorScheme.onSurfaceVariant
         selected -> ApertureColors.OnAccent
         else -> ApertureColors.TextSecondary
     }
-    // Outline carries the idle glass chip; iOS uses flat borderless pills matching the reference aesthetic.
+    // Outline carries the idle glass chip; M3 Expressive uses crisp outlineVariant; iOS uses flat borderless pills.
     val chipBorderBrush = if (!isIos && useGlass && !selected) {
         remember {
             Brush.verticalGradient(
@@ -117,6 +127,7 @@ fun ApertureChip(
     } else {
         null
     }
+    val expressiveBorderColor = if (isExpressive && !selected) MaterialTheme.colorScheme.outlineVariant else Color.Transparent
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -139,17 +150,21 @@ fun ApertureChip(
                 .clip(chipShape)
                 .background(container)
                 .then(
-                    if (chipBorderBrush != null) {
-                        Modifier.border(width = 0.7.dp, brush = chipBorderBrush, shape = chipShape)
-                    } else {
-                        Modifier
+                    when {
+                        isExpressive && !selected -> Modifier.border(width = 1.dp, color = expressiveBorderColor, shape = chipShape)
+                        chipBorderBrush != null -> Modifier.border(width = 0.7.dp, brush = chipBorderBrush, shape = chipShape)
+                        else -> Modifier
                     },
                 )
                 .padding(horizontal = 16.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            if (icon != null) Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
+            } else if (isExpressive && selected) {
+                Icon(Icons.Rounded.Check, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
+            }
             Text(label, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1)
         }
     }
@@ -172,11 +187,11 @@ fun PillButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val cornerPercent by animateIntAsState(
-        targetValue = if (!isIos && useGlass && pressed && enabled) 28 else 50,
+        targetValue = if (!isIos && (isExpressive || useGlass) && pressed && enabled) 28 else 50,
         animationSpec = ApertureMotion.spatialExpressiveBounce(),
         label = "pill_button_corner",
     )
-    val buttonShape = if (!isIos && useGlass) RoundedCornerShape(percent = cornerPercent) else CircleShape
+    val buttonShape = if (!isIos && (isExpressive || useGlass)) RoundedCornerShape(percent = cornerPercent) else CircleShape
     val secondaryGlassBorder = if (!isIos && useGlass && !prominent) {
         remember {
             BorderStroke(
@@ -210,8 +225,8 @@ fun PillButton(
                 isIos && prominent -> ApertureColors.AccentWhite
                 isIos && isLight -> Color(0xFFECEEF2)
                 isIos -> Color(0xFF23232A)
-                isExpressive && prominent -> ApertureColors.AccentWhite
-                isExpressive -> ApertureColors.SecondaryContainer.copy(alpha = 0.68f)
+                isExpressive && prominent -> MaterialTheme.colorScheme.primary
+                isExpressive -> MaterialTheme.colorScheme.secondaryContainer
                 useGlass && prominent -> ApertureColors.AccentWhite
                 useGlass -> Color.White.copy(alpha = 0.08f)
                 prominent -> Color.White
@@ -221,8 +236,8 @@ fun PillButton(
                 isIos && prominent && isLight -> Color.White
                 isIos && prominent -> ApertureColors.OnAccent
                 isIos -> ApertureColors.TextPrimary
-                isExpressive && prominent -> ApertureColors.OnAccent
-                isExpressive -> ApertureColors.OnSecondaryContainer
+                isExpressive && prominent -> MaterialTheme.colorScheme.onPrimary
+                isExpressive -> MaterialTheme.colorScheme.onSecondaryContainer
                 useGlass && prominent -> ApertureColors.OnAccent
                 prominent -> Color.Black
                 else -> Color.White
@@ -322,9 +337,12 @@ fun <T> SortMenuButton(
 @Composable
 fun StatusBarScrim(listState: LazyListState, modifier: Modifier = Modifier) {
     val color = ApertureColors.PureBlack
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Box(
         modifier
             .fillMaxWidth()
+            .wrapContentHeight(Alignment.Top)
+            .requiredHeight(statusBarTop + 18.dp)
             .graphicsLayer {
                 alpha = if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / 400f).coerceAtMost(1f)
             }
@@ -334,9 +352,7 @@ fun StatusBarScrim(listState: LazyListState, modifier: Modifier = Modifier) {
                     0.7f to color.copy(alpha = 0.88f),
                     1f to color.copy(alpha = 0f),
                 ),
-            )
-            .statusBarsPadding()
-            .height(18.dp),
+            ),
     )
 }
 

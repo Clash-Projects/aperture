@@ -63,6 +63,7 @@ import com.aperture.app.ui.components.ApertureBrandMark
 import com.aperture.app.ui.components.ApertureLoadingIndicator
 import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.components.LocalExpressiveColorTheme
+import com.aperture.app.ui.components.LocalPredictiveGesturesEnabled
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalSubtleBlur
 import com.aperture.app.ui.components.LocalUiStyle
@@ -392,8 +393,9 @@ class MainActivity : ComponentActivity() {
                     LocalAllowNsfw provides prefs.allowNsfwContent,
                     LocalUiStyle provides uiStyle,
                     LocalExpressiveColorTheme provides expressiveColorTheme,
-                    LocalUseGlassUi provides (uiStyle == ApertureUiStyle.EXPRESSIVE || uiStyle == ApertureUiStyle.GLASS || uiStyle == ApertureUiStyle.IOS),
+                    LocalUseGlassUi provides (uiStyle == ApertureUiStyle.GLASS || uiStyle == ApertureUiStyle.IOS),
                     LocalSubtleBlur provides prefs.subtleBlurEnabled,
+                    LocalPredictiveGesturesEnabled provides prefs.predictiveGesturesEnabled,
                 ) {
                     if (!startupState.isInitialized) {
                         Box(

@@ -269,6 +269,10 @@ class SettingsViewModel @Inject constructor(
         preferencesRepository.updateSubtleBlur(enabled)
     }
 
+    fun setPredictiveGesturesEnabled(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.updatePredictiveGesturesEnabled(enabled)
+    }
+
     fun setUiStyle(style: String) = viewModelScope.launch {
         preferencesRepository.updateUiStyle(style)
     }

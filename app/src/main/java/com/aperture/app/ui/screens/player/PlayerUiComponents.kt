@@ -116,25 +116,37 @@ fun LiquidGlassSurface(
     content: @Composable () -> Unit,
 ) {
     val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
-    val resolvedBg = if (isExpressive && backgroundColor == Color(0x9A0B0C10)) {
-        ApertureColors.DockSurface.copy(alpha = 0.78f)
-    } else {
-        backgroundColor
+    if (isExpressive) {
+        val expressiveBg = if (backgroundColor == Color(0x9A0B0C10)) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            backgroundColor
+        }
+        Surface(
+            modifier = modifier,
+            shape = shape,
+            color = expressiveBg,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            content = content,
+        )
+        return
     }
-    val rimBase = if (isExpressive) ApertureColors.AccentWhite else Color.White
-    val borderBrush = remember(rimBase, isExpressive) {
+    val resolvedBg = backgroundColor
+    val rimBase = Color.White
+    val borderBrush = remember(rimBase) {
         Brush.verticalGradient(
             colors = listOf(
-                rimBase.copy(alpha = if (isExpressive) 0.36f else 0.32f),
+                rimBase.copy(alpha = 0.32f),
                 Color.White.copy(alpha = 0.07f),
-                rimBase.copy(alpha = if (isExpressive) 0.16f else 0.12f),
+                rimBase.copy(alpha = 0.12f),
             ),
         )
     }
-    val sheenBrush = remember(rimBase, isExpressive) {
+    val sheenBrush = remember(rimBase) {
         Brush.verticalGradient(
             colors = listOf(
-                rimBase.copy(alpha = if (isExpressive) 0.09f else 0.075f),
+                rimBase.copy(alpha = 0.075f),
                 Color.White.copy(alpha = 0.01f),
                 rimBase.copy(alpha = 0.025f),
             ),
@@ -208,7 +220,7 @@ fun ExpressivePlayerIconButton(
                     if (showGlassCircle) {
                         if (isExpressive) {
                             Modifier.background(
-                                ApertureColors.SecondaryContainer.copy(alpha = if (enabled) 0.90f else 0.42f),
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (enabled) 1f else 0.38f),
                             )
                         } else {
                             Modifier
@@ -264,7 +276,11 @@ fun ExpressiveGlassPill(
     }
 
     val pillShape = if (isExpressive && active) RoundedCornerShape((14f * uiScale).dp) else RoundedCornerShape(50)
-    val contentTint = if (active && isExpressive) ApertureColors.OnAccentContainer else Color.White
+    val contentTint = when {
+        active && isExpressive -> MaterialTheme.colorScheme.onPrimaryContainer
+        isExpressive -> MaterialTheme.colorScheme.onSurface
+        else -> Color.White
+    }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -275,21 +291,27 @@ fun ExpressiveGlassPill(
             .clip(pillShape)
             .background(
                 when {
-                    active && isExpressive -> ApertureColors.AccentContainer.copy(alpha = 0.92f)
+                    active && isExpressive -> MaterialTheme.colorScheme.primaryContainer
                     active -> Color.White.copy(alpha = 0.22f)
-                    isExpressive -> ApertureColors.DockSurface.copy(alpha = 0.84f)
+                    isExpressive -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f)
                     else -> Color(0x99121318)
-                }
+                },
             )
-            .border(
-                if (isExpressive) 0.85.dp else 0.75.dp,
-                Brush.verticalGradient(
-                    listOf(
-                        (if (isExpressive) ApertureColors.AccentWhite else Color.White).copy(alpha = if (active) 0.56f else 0.28f),
-                        Color.White.copy(alpha = 0.08f),
+            .then(
+                if (isExpressive) {
+                    Modifier
+                } else {
+                    Modifier.border(
+                        0.75.dp,
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (active) 0.56f else 0.28f),
+                                Color.White.copy(alpha = 0.08f),
+                            ),
+                        ),
+                        pillShape,
                     )
-                ),
-                pillShape,
+                },
             )
             .clickable(
                 interactionSource = interactionSource,
@@ -880,9 +902,9 @@ fun PlayerBottomBar(
                     strokeWidth = (if (isScrubbing) 4.8f else 4.0f).times(uiScale).dp,
                     waveAmplitude = (if (isScrubbing) 1.6f else 3.0f).times(uiScale).dp,
                     wavelength = (28f * uiScale).dp,
-                    color = ApertureColors.AccentWhite,
-                    trackColor = Color.White.copy(alpha = 0.16f),
-                    bufferedColor = ApertureColors.AccentWhite.copy(alpha = 0.60f),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
+                    bufferedColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.50f),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = (6f * uiScale).dp),
@@ -921,13 +943,14 @@ fun PlayerBottomBar(
                 ),
                 thumb = {
                     if (isExpressive) {
+                        // Authentic M3 Expressive vertical pill handle (4dp × 32dp, narrows to 2.5dp when scrubbing)
                         val handleHeight by animateFloatAsState(
-                            targetValue = (if (isScrubbing) 31f else 26f) * uiScale,
+                            targetValue = (if (isScrubbing) 36f else 32f) * uiScale,
                             animationSpec = ApertureMotion.spatialExpressiveBounce(),
                             label = "expressive_thumb_height",
                         )
                         val handleWidth by animateFloatAsState(
-                            targetValue = (if (isScrubbing) 7.5f else 5.5f) * uiScale,
+                            targetValue = (if (isScrubbing) 2.5f else 4.0f) * uiScale,
                             animationSpec = ApertureMotion.spatialExpressiveBounce(),
                             label = "expressive_thumb_width",
                         )
@@ -935,8 +958,7 @@ fun PlayerBottomBar(
                             modifier = Modifier
                                 .size(width = handleWidth.dp, height = handleHeight.dp)
                                 .clip(CircleShape)
-                                .background(ApertureColors.AccentWhite)
-                                .border(0.75.dp, Color.Black.copy(alpha = 0.22f), CircleShape),
+                                .background(MaterialTheme.colorScheme.primary),
                         )
                     } else {
                         val thumbSize by animateFloatAsState(
