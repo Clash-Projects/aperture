@@ -24,9 +24,14 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 
 @Serializable
 data class GitHubReleaseAssetDto(
@@ -42,6 +47,7 @@ data class GitHubReleaseDto(
     val name: String = "",
     val body: String = "",
     @SerialName("html_url") val htmlUrl: String = "",
+    @SerialName("published_at") val publishedAt: String = "",
     val draft: Boolean = false,
     val prerelease: Boolean = false,
     val assets: List<GitHubReleaseAssetDto> = emptyList(),
@@ -57,7 +63,43 @@ data class AppUpdateInfo(
     val apkFileName: String?,
     val apkSizeBytes: Long,
     val isBeta: Boolean = false,
+    val publishedDateLabel: String = "",
 )
+
+enum class UpdateErrorKind(
+    val title: String,
+    val description: String,
+    val canRetry: Boolean = true,
+) {
+    OFFLINE(
+        title = "You're offline",
+        description = "Connect to the internet to download the latest update.",
+    ),
+    CONNECTION_FAILED(
+        title = "Couldn't connect",
+        description = "We couldn't reach the update server. Check your connection and try again.",
+    ),
+    DOWNLOAD_INTERRUPTED(
+        title = "Download interrupted",
+        description = "The update couldn't be downloaded. Please try again.",
+    ),
+    TIMEOUT(
+        title = "Connection took too long",
+        description = "The download is taking longer than expected. Check your connection and try again.",
+    ),
+    INVALID_FILE(
+        title = "Update couldn't be verified",
+        description = "The downloaded file wasn't complete or valid. Please download it again.",
+    ),
+    INSUFFICIENT_STORAGE(
+        title = "Not enough storage",
+        description = "Free up some storage space and try again.",
+    ),
+    GENERAL(
+        title = "Something went wrong",
+        description = "We couldn't complete the update. Please try again later.",
+    ),
+}
 
 sealed interface UpdateDownloadState {
     data object Idle : UpdateDownloadState
@@ -67,7 +109,10 @@ sealed interface UpdateDownloadState {
         val totalBytes: Long,
     ) : UpdateDownloadState
     data class Ready(val apkFile: File) : UpdateDownloadState
-    data class Error(val message: String) : UpdateDownloadState
+    data class Error(
+        val message: String,
+        val kind: UpdateErrorKind = UpdateErrorKind.GENERAL,
+    ) : UpdateDownloadState
 }
 
 sealed interface UpdateCheckState {
@@ -75,7 +120,10 @@ sealed interface UpdateCheckState {
     data object Checking : UpdateCheckState
     data class UpToDate(val currentVersion: String) : UpdateCheckState
     data class UpdateAvailable(val info: AppUpdateInfo) : UpdateCheckState
-    data class Error(val message: String) : UpdateCheckState
+    data class Error(
+        val message: String,
+        val kind: UpdateErrorKind = UpdateErrorKind.GENERAL,
+    ) : UpdateCheckState
 }
 
 @Singleton
@@ -137,7 +185,11 @@ class AppUpdateChecker @Inject constructor(
 
     suspend fun downloadUpdateInApp(context: Context, info: AppUpdateInfo): Result<File> {
         val safeUrl = info.apkDownloadUrl?.let(::sanitizeGitHubHttpsUrl)
-            ?: return Result.failure(IllegalStateException("No direct APK asset found for this release."))
+        if (safeUrl == null) {
+            val kind = UpdateErrorKind.GENERAL
+            _downloadState.value = UpdateDownloadState.Error(kind.description, kind)
+            return Result.failure(IllegalStateException("No direct APK asset found for this release."))
+        }
         if (_downloadState.value is UpdateDownloadState.Downloading) {
             return Result.failure(IllegalStateException("Download already in progress."))
         }
@@ -181,7 +233,7 @@ class AppUpdateChecker @Inject constructor(
                                 if (read == -1) break
                                 downloaded += read
                                 if (downloaded > MAX_UPDATE_APK_BYTES) {
-                                    throw IllegalStateException("APK exceeds maximum allowed size.")
+                                    throw IllegalStateException("Invalid APK size.")
                                 }
                                 output.write(buf, 0, read)
                                 val pct = if (contentLength > 0L) {
@@ -212,17 +264,18 @@ class AppUpdateChecker @Inject constructor(
                     tempFile.delete()
                 }
                 targetFile
-            }.onFailure {
+            }.onFailure { err ->
                 if (tempFile.exists()) tempFile.delete()
+                if (err is CancellationException) throw err
             }
         }
 
         result.onSuccess { file ->
             _downloadState.value = UpdateDownloadState.Ready(file)
         }.onFailure { err ->
-            val msg = err.message ?: "Failed to download update."
-            appLogger.w("AppUpdateChecker", "In-app update download failed: $msg")
-            _downloadState.value = UpdateDownloadState.Error(msg)
+            val kind = classifyUpdateError(err, isDownload = true)
+            appLogger.w("AppUpdateChecker", "In-app update download failed (${kind.name}): ${err.message}")
+            _downloadState.value = UpdateDownloadState.Error(kind.description, kind)
         }
         return result
     }
@@ -244,17 +297,19 @@ class AppUpdateChecker @Inject constructor(
 
                 okHttpClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
-                        val msg = if (response.code == 404) {
-                            "No published releases found yet on GitHub."
+                        val kind = if (response.code == 404) {
+                            UpdateErrorKind.GENERAL
                         } else {
-                            "GitHub release check failed (HTTP ${response.code})."
+                            UpdateErrorKind.CONNECTION_FAILED
                         }
-                        return@runCatching UpdateCheckState.Error(msg)
+                        appLogger.w("AppUpdateChecker", "Update check HTTP ${response.code}")
+                        return@runCatching UpdateCheckState.Error(kind.description, kind)
                     }
 
                     val body = response.body?.string().orEmpty()
                     if (body.isBlank()) {
-                        return@runCatching UpdateCheckState.Error("Empty response from GitHub Releases.")
+                        val kind = UpdateErrorKind.CONNECTION_FAILED
+                        return@runCatching UpdateCheckState.Error(kind.description, kind)
                     }
 
                     val releases = json.decodeFromString(ListSerializer(GitHubReleaseDto.serializer()), body)
@@ -266,8 +321,10 @@ class AppUpdateChecker @Inject constructor(
                     )
                 }
             }.getOrElse { err ->
-                appLogger.w("AppUpdateChecker", "Update check failed: ${err.message}")
-                UpdateCheckState.Error(err.message ?: "Unable to check for updates.")
+                if (err is CancellationException) throw err
+                val kind = classifyUpdateError(err, isDownload = false)
+                appLogger.w("AppUpdateChecker", "Update check failed (${kind.name}): ${err.message}")
+                UpdateCheckState.Error(kind.description, kind)
             }
         }
         _state.value = result
@@ -324,6 +381,34 @@ class AppUpdateChecker @Inject constructor(
                 context.startActivity(installIntent)
                 true
             }.getOrDefault(false)
+        }
+
+        internal fun classifyUpdateError(
+            throwable: Throwable,
+            isDownload: Boolean = false,
+        ): UpdateErrorKind {
+            val message = throwable.message.orEmpty().lowercase(Locale.ROOT)
+            return when {
+                throwable is UnknownHostException -> UpdateErrorKind.OFFLINE
+                throwable is SocketTimeoutException -> UpdateErrorKind.TIMEOUT
+                throwable is ConnectException -> UpdateErrorKind.CONNECTION_FAILED
+                message.contains("enospc") ||
+                    message.contains("no space left") ||
+                    message.contains("not enough space") -> UpdateErrorKind.INSUFFICIENT_STORAGE
+                message.contains("not a valid apk") ||
+                    message.contains("invalid apk") -> UpdateErrorKind.INVALID_FILE
+                message.contains("timed out") || message.contains("timeout") -> UpdateErrorKind.TIMEOUT
+                throwable is IOException -> {
+                    if (isDownload) UpdateErrorKind.DOWNLOAD_INTERRUPTED else UpdateErrorKind.CONNECTION_FAILED
+                }
+                isDownload && message.contains("http") -> UpdateErrorKind.DOWNLOAD_INTERRUPTED
+                else -> UpdateErrorKind.GENERAL
+            }
+        }
+
+        internal fun formatPublishedDate(rawIso: String): String {
+            val datePart = rawIso.trim().substringBefore("T")
+            return if (Regex("""\d{4}-\d{2}-\d{2}""").matches(datePart)) datePart else ""
         }
 
         private fun hasZipMagicHeader(file: File): Boolean {
@@ -411,6 +496,7 @@ class AppUpdateChecker @Inject constructor(
                 apkFileName = bestApk?.name?.takeIf { safeApkUrl != null },
                 apkSizeBytes = bestApk?.size ?: 0L,
                 isBeta = isBetaRelease(release),
+                publishedDateLabel = formatPublishedDate(release.publishedAt),
             )
             return UpdateCheckState.UpdateAvailable(info)
         }
