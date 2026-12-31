@@ -2,6 +2,9 @@ package com.aperture.app.ui.navigation
 
 import com.aperture.app.BuildConfig
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -9,10 +12,12 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -348,67 +353,43 @@ fun ApertureNavHost(
                     navController = navController,
                     startDestination = ROUTE_MAIN_TABS,
                     enterTransition = {
-                        when {
-                            isTv -> fadeIn(animationSpec = tween(150))
-                            isExpressive -> slideInHorizontally(
-                                animationSpec = ApertureMotion.spatialDefault(),
-                                initialOffsetX = { fullWidth -> fullWidth / 5 },
-                            ) + scaleIn(
-                                initialScale = 0.96f,
-                                animationSpec = ApertureMotion.spatialDefault(),
-                            ) + fadeIn(animationSpec = tween(220))
-                            else -> slideInHorizontally(
-                                animationSpec = tween(240, easing = FastOutSlowInEasing),
-                                initialOffsetX = { fullWidth -> fullWidth / 6 },
-                            ) + fadeIn(animationSpec = tween(210))
+                        if (isTv) {
+                            fadeIn(animationSpec = tween(150))
+                        } else {
+                            slideInHorizontally(
+                                animationSpec = ApertureMotion.pageSlideSpec(),
+                                initialOffsetX = { fullWidth -> fullWidth },
+                            )
                         }
                     },
                     exitTransition = {
-                        when {
-                            isTv -> fadeOut(animationSpec = tween(150))
-                            isExpressive -> slideOutHorizontally(
-                                animationSpec = ApertureMotion.spatialDefault(),
-                                targetOffsetX = { fullWidth -> -fullWidth / 10 },
-                            ) + scaleOut(
-                                targetScale = 0.97f,
-                                animationSpec = ApertureMotion.spatialDefault(),
-                            ) + fadeOut(animationSpec = tween(180))
-                            else -> slideOutHorizontally(
-                                animationSpec = tween(220, easing = FastOutSlowInEasing),
-                                targetOffsetX = { fullWidth -> -fullWidth / 10 },
-                            ) + fadeOut(animationSpec = tween(180))
+                        if (isTv) {
+                            fadeOut(animationSpec = tween(150))
+                        } else {
+                            slideOutHorizontally(
+                                animationSpec = ApertureMotion.pageSlideSpec(),
+                                targetOffsetX = { fullWidth -> -(fullWidth * 28) / 100 },
+                            )
                         }
                     },
                     popEnterTransition = {
-                        when {
-                            isTv -> fadeIn(animationSpec = tween(150))
-                            isExpressive -> slideInHorizontally(
-                                animationSpec = ApertureMotion.spatialDefault(),
-                                initialOffsetX = { fullWidth -> -fullWidth / 8 },
-                            ) + scaleIn(
-                                initialScale = 0.97f,
-                                animationSpec = ApertureMotion.spatialDefault(),
-                            ) + fadeIn(animationSpec = tween(200))
-                            else -> slideInHorizontally(
-                                animationSpec = tween(220, easing = FastOutSlowInEasing),
-                                initialOffsetX = { fullWidth -> -fullWidth / 8 },
-                            ) + fadeIn(animationSpec = tween(200))
+                        if (isTv) {
+                            fadeIn(animationSpec = tween(150))
+                        } else {
+                            slideInHorizontally(
+                                animationSpec = ApertureMotion.pageSlideSpec(),
+                                initialOffsetX = { fullWidth -> -(fullWidth * 28) / 100 },
+                            )
                         }
                     },
                     popExitTransition = {
-                        when {
-                            isTv -> fadeOut(animationSpec = tween(150))
-                            isExpressive -> slideOutHorizontally(
-                                animationSpec = ApertureMotion.spatialDefault(),
-                                targetOffsetX = { fullWidth -> fullWidth / 5 },
-                            ) + scaleOut(
-                                targetScale = 0.96f,
-                                animationSpec = ApertureMotion.spatialDefault(),
-                            ) + fadeOut(animationSpec = tween(190))
-                            else -> slideOutHorizontally(
-                                animationSpec = tween(220, easing = FastOutSlowInEasing),
-                                targetOffsetX = { fullWidth -> fullWidth / 5 },
-                            ) + fadeOut(animationSpec = tween(190))
+                        if (isTv) {
+                            fadeOut(animationSpec = tween(150))
+                        } else {
+                            slideOutHorizontally(
+                                animationSpec = ApertureMotion.pageSlideSpec(),
+                                targetOffsetX = { fullWidth -> fullWidth },
+                            )
                         }
                     },
                     modifier = hostModifier.background(ApertureColors.PureBlack),
@@ -755,6 +736,14 @@ private fun ApertureGlassNavigationBar(
     val uiStyle = LocalUiStyle.current
     val isExpressive = uiStyle == ApertureUiStyle.EXPRESSIVE
     val isIos = uiStyle == ApertureUiStyle.IOS
+    if (isExpressive) {
+        ApertureExpressiveNavigationBar(
+            pagerState = pagerState,
+            accountSession = accountSession,
+            onSelect = onSelect,
+        )
+        return
+    }
     val dockTabs = remember { listOf(TopDestination.HOME, TopDestination.LIBRARY, TopDestination.SETTINGS) }
     val currentPage by remember(pagerState) { derivedStateOf { pagerState.currentPage } }
     val currentDest = TopDestination.entries.getOrNull(currentPage) ?: TopDestination.HOME
@@ -775,12 +764,12 @@ private fun ApertureGlassNavigationBar(
 
     val isLightPalette = ApertureColors.IsLight
     // Cache all static glass brushes so page swipes allocate zero gradients
-    val scrimBrush = remember(useGlassUi, pureBlackColor) {
+    val scrimBrush = remember(useGlassUi, isExpressive, pureBlackColor) {
         Brush.verticalGradient(
             colors = listOf(
                 Color.Transparent,
-                pureBlackColor.copy(alpha = if (useGlassUi) 0.22f else 0.72f),
-                pureBlackColor.copy(alpha = if (useGlassUi) 0.56f else 0.90f),
+                pureBlackColor.copy(alpha = if (useGlassUi) 0.22f else if (isExpressive) 0.60f else 0.72f),
+                pureBlackColor.copy(alpha = if (useGlassUi) 0.56f else if (isExpressive) 0.86f else 0.90f),
             ),
         )
     }
@@ -860,8 +849,19 @@ private fun ApertureGlassNavigationBar(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val dockModifier = if (useGlassUi || isIos) {
-                Modifier
+            val dockModifier = when {
+                isExpressive -> Modifier
+                    .weight(1f)
+                    .height(barHeight)
+                    .shadow(
+                        elevation = 6.dp,
+                        shape = CircleShape,
+                        ambientColor = Color.Black.copy(alpha = 0.35f),
+                        spotColor = Color.Black.copy(alpha = 0.45f),
+                    )
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, shape = CircleShape)
+                useGlassUi || isIos -> Modifier
                     .weight(1f)
                     .height(barHeight)
                     .shadow(
@@ -874,8 +874,7 @@ private fun ApertureGlassNavigationBar(
                     .hazeEffect(hazeState, DockHaze)
                     .background(dockGlassFill, shape = CircleShape)
                     .border(width = if (isIos && isLightPalette) 0.6.dp else 0.8.dp, brush = dockGlassBorder, shape = CircleShape)
-            } else {
-                Modifier
+                else -> Modifier
                     .weight(1f)
                     .height(barHeight)
                     .clip(CircleShape)
@@ -898,14 +897,19 @@ private fun ApertureGlassNavigationBar(
                 )
             }
 
-            // Detached frosted-glass circular Search pill matching the dock's refractive rim
+            // Detached circular Search button (M3 Expressive FAB in Expressive mode; frosted glass circle in Glass/iOS)
             val searchInteraction = remember { MutableInteractionSource() }
             val searchActiveScale by animateFloatAsState(
                 targetValue = if (isSearchSelected) 1.05f else 1f,
                 animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
                 label = "search_circle_scale",
             )
-            val searchShape = CircleShape
+            val searchCornerRadius by animateDpAsState(
+                targetValue = if (isExpressive && isSearchSelected) 20.dp else barHeight / 2,
+                animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                label = "search_fab_corner",
+            )
+            val searchShape = if (isExpressive) RoundedCornerShape(searchCornerRadius) else CircleShape
             Box(
                 modifier = Modifier
                     .size(barHeight)
@@ -914,43 +918,53 @@ private fun ApertureGlassNavigationBar(
                         scaleY = searchActiveScale
                     }
                     .then(
-                        if (useGlassUi || isIos) {
-                            Modifier.shadow(
+                        when {
+                            isExpressive -> Modifier.shadow(
+                                elevation = 6.dp,
+                                shape = searchShape,
+                                ambientColor = Color.Black.copy(alpha = 0.35f),
+                                spotColor = Color.Black.copy(alpha = 0.45f),
+                            )
+                            useGlassUi || isIos -> Modifier.shadow(
                                 elevation = if (isIos && isLightPalette) 12.dp else 6.dp,
                                 shape = searchShape,
                                 ambientColor = Color.Black.copy(alpha = if (isIos && isLightPalette) 0.16f else 0.55f),
                                 spotColor = Color.Black.copy(alpha = if (isIos && isLightPalette) 0.20f else 0.72f),
                             )
-                        } else {
-                            Modifier
+                            else -> Modifier
                         },
                     )
                     .aperturePressScale(interactionSource = searchInteraction, pressedScale = 0.90f)
                     .apertureFocusRing(shape = searchShape, focusedScale = 1.04f)
                     .clip(searchShape)
                     .then(
-                        if (useGlassUi || isIos) Modifier.hazeEffect(hazeState, DockHaze) else Modifier.background(Color(0xEB0E0E12)),
-                    )
-                    .then(
-                        if (useGlassUi || isIos) {
-                            Modifier.background(
-                                brush = if (isSearchSelected) searchSelectedFill else dockGlassFill,
+                        when {
+                            isExpressive -> Modifier.background(
+                                color = if (isSearchSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                },
                                 shape = searchShape,
                             )
-                        } else if (isSearchSelected) {
-                            Modifier.background(ApertureColors.CharcoalElevated, searchShape)
-                        } else {
-                            Modifier
+                            useGlassUi || isIos -> Modifier
+                                .hazeEffect(hazeState, DockHaze)
+                                .background(
+                                    brush = if (isSearchSelected) searchSelectedFill else dockGlassFill,
+                                    shape = searchShape,
+                                )
+                                .border(
+                                    width = if (isSearchSelected) 0.95.dp else 0.8.dp,
+                                    brush = if (isSearchSelected) searchSelectedBorder else dockGlassBorder,
+                                    shape = searchShape,
+                                )
+                            isSearchSelected -> Modifier
+                                .background(ApertureColors.CharcoalElevated, searchShape)
+                                .border(width = 0.75.dp, brush = fallbackBorder, shape = searchShape)
+                            else -> Modifier
+                                .background(Color(0xEB0E0E12), searchShape)
+                                .border(width = 0.75.dp, brush = fallbackBorder, shape = searchShape)
                         },
-                    )
-                    .border(
-                        width = if (isSearchSelected && (useGlassUi || isIos)) 0.95.dp else if (useGlassUi || isIos) 0.8.dp else 0.75.dp,
-                        brush = when {
-                            (useGlassUi || isIos) && isSearchSelected -> searchSelectedBorder
-                            useGlassUi || isIos -> dockGlassBorder
-                            else -> fallbackBorder
-                        },
-                        shape = searchShape,
                     )
                     .clickable(
                         interactionSource = searchInteraction,
@@ -964,6 +978,8 @@ private fun ApertureGlassNavigationBar(
                     imageVector = TopDestination.SEARCH.icon,
                     contentDescription = TopDestination.SEARCH.label,
                     tint = when {
+                        isExpressive && isSearchSelected -> MaterialTheme.colorScheme.onPrimary
+                        isExpressive -> MaterialTheme.colorScheme.onPrimaryContainer
                         isSearchSelected -> Color.White
                         isIos && isLightPalette -> Color(0xFF3E424E)
                         else -> ApertureColors.TextSecondary.copy(alpha = 0.86f)
@@ -971,6 +987,187 @@ private fun ApertureGlassNavigationBar(
                     modifier = Modifier.size(24.dp),
                 )
             }
+        }
+    }
+}
+
+/**
+ * Material 3 Expressive floating expanding-pill navigation bar.
+ * Left capsule holds Home, Library, and Settings; Search sits in a separate
+ * matching capsule right beside it. Whichever tab is active expands smoothly
+ * into a highlighted pill showing both icon and label, while inactive tabs
+ * collapse to clean icon-only targets.
+ */
+@Composable
+private fun ApertureExpressiveNavigationBar(
+    pagerState: PagerState,
+    accountSession: AccountSessionState,
+    onSelect: (TopDestination) -> Unit,
+) {
+    val currentPage by remember(pagerState) { derivedStateOf { pagerState.currentPage } }
+    val currentDest = TopDestination.entries.getOrNull(currentPage) ?: TopDestination.HOME
+    val dockTabs = remember { listOf(TopDestination.HOME, TopDestination.LIBRARY, TopDestination.SETTINGS) }
+    val scheme = MaterialTheme.colorScheme
+    val pureBlackColor = ApertureColors.PureBlack
+    val scrimBrush = remember(pureBlackColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                pureBlackColor.copy(alpha = 0.55f),
+                pureBlackColor.copy(alpha = 0.86f),
+            ),
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(scrimBrush)
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Main floating capsule: Home, Library, Settings
+            Row(
+                modifier = Modifier
+                    .shadow(
+                        elevation = 10.dp,
+                        shape = CircleShape,
+                        ambientColor = Color.Black.copy(alpha = 0.42f),
+                        spotColor = Color.Black.copy(alpha = 0.52f),
+                    )
+                    .clip(CircleShape)
+                    .background(scheme.surfaceContainerHigh, CircleShape)
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                    .animateContentSize(animationSpec = ApertureMotion.spatialExpressiveBounce()),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                dockTabs.forEach { dest ->
+                    ExpressiveNavPillItem(
+                        dest = dest,
+                        isSelected = dest == currentDest,
+                        accountSession = accountSession,
+                        onClick = { onSelect(dest) },
+                    )
+                }
+            }
+
+            // Separate matching Search capsule on the right
+            Row(
+                modifier = Modifier
+                    .shadow(
+                        elevation = 10.dp,
+                        shape = CircleShape,
+                        ambientColor = Color.Black.copy(alpha = 0.42f),
+                        spotColor = Color.Black.copy(alpha = 0.52f),
+                    )
+                    .clip(CircleShape)
+                    .background(scheme.surfaceContainerHigh, CircleShape)
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                    .animateContentSize(animationSpec = ApertureMotion.spatialExpressiveBounce()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ExpressiveNavPillItem(
+                    dest = TopDestination.SEARCH,
+                    isSelected = currentDest == TopDestination.SEARCH,
+                    accountSession = accountSession,
+                    onClick = { onSelect(TopDestination.SEARCH) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpressiveNavPillItem(
+    dest: TopDestination,
+    isSelected: Boolean,
+    accountSession: AccountSessionState,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val pillColor by animateColorAsState(
+        targetValue = if (isSelected) scheme.secondaryContainer else Color.Transparent,
+        animationSpec = ApertureMotion.effectsDefault(),
+        label = "m3e_nav_pill_${dest.route}",
+    )
+    val contentTint by animateColorAsState(
+        targetValue = if (isSelected) scheme.onSecondaryContainer else scheme.onSurface.copy(alpha = 0.88f),
+        animationSpec = ApertureMotion.effectsDefault(),
+        label = "m3e_nav_tint_${dest.route}",
+    )
+    val horizontalPadding by animateDpAsState(
+        targetValue = if (isSelected) 20.dp else 15.dp,
+        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+        label = "m3e_nav_pad_${dest.route}",
+    )
+    val labelText = if (dest == TopDestination.SETTINGS && accountSession.signedIn) {
+        accountSession.effectiveDisplayName.substringBefore(' ').take(10)
+    } else {
+        dest.label
+    }
+
+    Row(
+        modifier = Modifier
+            .height(52.dp)
+            .defaultMinSize(minWidth = 52.dp)
+            .aperturePressScale(interactionSource = interactionSource, pressedScale = 0.92f)
+            .apertureFocusRing(shape = CircleShape, focusedScale = 1.03f)
+            .clip(CircleShape)
+            .background(pillColor, CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = horizontalPadding)
+            .testTag("nav_${dest.route}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (dest == TopDestination.SETTINGS && accountSession.signedIn) {
+            ProfileAvatar(
+                avatarData = accountSession.effectiveAvatar,
+                name = accountSession.effectiveDisplayName,
+                accentColorHex = accountSession.effectiveAccentHex,
+                size = 22.dp,
+                showBorder = isSelected,
+                contentDescriptionText = "Profile and Settings",
+            )
+        } else {
+            Icon(
+                imageVector = dest.icon,
+                contentDescription = dest.label,
+                tint = contentTint,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        AnimatedVisibility(
+            visible = isSelected,
+            enter = expandHorizontally(
+                animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                expandFrom = Alignment.Start,
+            ) + fadeIn(animationSpec = tween(durationMillis = 150)),
+            exit = shrinkHorizontally(
+                animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                shrinkTowards = Alignment.Start,
+            ) + fadeOut(animationSpec = tween(durationMillis = 100)),
+        ) {
+            Text(
+                text = labelText,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = contentTint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 8.dp),
+            )
         }
     }
 }
@@ -1045,9 +1242,13 @@ private fun SlidingNavigationBarContent(
     val glassBorderSubtle = ApertureColors.GlassBorderSubtle
 
     val isLightPalette = ApertureColors.IsLight
+    val secondaryContainerColor = MaterialTheme.colorScheme.secondaryContainer
     // Cache sliding lens brushes so dragging never allocates Gradient objects
-    val pillFillBrush = remember(useGlassUi, isIos, isLightPalette, glassHighlight, charcoalElevated) {
+    val pillFillBrush = remember(useGlassUi, isExpressive, isIos, isLightPalette, glassHighlight, charcoalElevated, secondaryContainerColor) {
         when {
+            isExpressive -> Brush.verticalGradient(
+                colors = listOf(secondaryContainerColor, secondaryContainerColor),
+            )
             isIos && isLightPalette -> Brush.verticalGradient(
                 colors = listOf(Color(0x18000000), Color(0x10000000)),
             )
@@ -1063,8 +1264,11 @@ private fun SlidingNavigationBarContent(
             )
         }
     }
-    val pillBorderBrush = remember(useGlassUi, isIos, isLightPalette, glassHighlight, glassBorderSubtle) {
+    val pillBorderBrush = remember(useGlassUi, isExpressive, isIos, isLightPalette, glassHighlight, glassBorderSubtle) {
         when {
+            isExpressive -> Brush.verticalGradient(
+                colors = listOf(Color.Transparent, Color.Transparent),
+            )
             isIos && isLightPalette -> Brush.verticalGradient(
                 colors = listOf(Color(0x20000000), Color(0x10000000)),
             )
@@ -1175,10 +1379,16 @@ private fun SlidingNavigationBarContent(
                         )
                     }
                 }
-                .border(
-                    width = if (useGlassUi) 1.1.dp else 0.5.dp,
-                    brush = pillBorderBrush,
-                    shape = pillShape,
+                .then(
+                    if (isExpressive) {
+                        Modifier
+                    } else {
+                        Modifier.border(
+                            width = if (useGlassUi) 1.1.dp else 0.5.dp,
+                            brush = pillBorderBrush,
+                            shape = pillShape,
+                        )
+                    },
                 ),
         )
 
@@ -1257,10 +1467,12 @@ private fun SlidingNavigationBarContent(
                 }
                 val interactionSource = remember { MutableInteractionSource() }
                 val liftPx = with(density) { 1.5.dp.toPx() }
-                val itemTint = if (isHighlighted) {
-                    if (isIos) ApertureColors.AccentWhite else Color.White
-                } else {
-                    ApertureColors.TextSecondary.copy(alpha = 0.80f)
+                val itemTint = when {
+                    isExpressive && isHighlighted -> MaterialTheme.colorScheme.onSecondaryContainer
+                    isExpressive -> MaterialTheme.colorScheme.onSurfaceVariant
+                    isHighlighted && isIos -> ApertureColors.AccentWhite
+                    isHighlighted -> Color.White
+                    else -> ApertureColors.TextSecondary.copy(alpha = 0.80f)
                 }
 
                 Column(

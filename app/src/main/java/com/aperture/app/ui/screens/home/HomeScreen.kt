@@ -2,7 +2,13 @@ package com.aperture.app.ui.screens.home
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -153,6 +159,7 @@ import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
 import com.aperture.app.ui.screens.settings.TvQrTransferDialog
 import com.aperture.app.ui.screens.settings.ecosystemAccentColor
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
@@ -482,17 +489,37 @@ fun HomeScreen(
                             } else {
                                 Modifier
                             }
-                            when {
-                                feed != null -> HeroCarousel(
-                                    items = feed.featuredBanners,
-                                    onOpen = handleMediaClick,
-                                    onPlay = handleMediaClick,
-                                    playLabel = "Watch",
-                                    modifier = heroFocusMod,
-                                    header = topBar,
-                                )
-                                uiState.isLoading || uiState.isRefreshing -> HeroSkeleton(topBar)
-                                else -> topBar()
+                            val heroKey = when {
+                                feed != null -> "feed"
+                                uiState.isLoading || uiState.isRefreshing -> "skeleton"
+                                else -> "topbar"
+                            }
+                            AnimatedContent(
+                                targetState = heroKey,
+                                transitionSpec = {
+                                    (fadeIn(tween(260)) + scaleIn(initialScale = 0.985f, animationSpec = ApertureMotion.spatialDefault())) togetherWith
+                                        fadeOut(tween(160))
+                                },
+                                label = "home_hero_transition",
+                            ) { targetHero ->
+                                when (targetHero) {
+                                    "feed" -> {
+                                        if (feed != null) {
+                                            HeroCarousel(
+                                                items = feed.featuredBanners,
+                                                onOpen = handleMediaClick,
+                                                onPlay = handleMediaClick,
+                                                playLabel = "Watch",
+                                                modifier = heroFocusMod,
+                                                header = topBar,
+                                            )
+                                        } else {
+                                            topBar()
+                                        }
+                                    }
+                                    "skeleton" -> HeroSkeleton(topBar)
+                                    else -> topBar()
+                                }
                             }
                         }
 

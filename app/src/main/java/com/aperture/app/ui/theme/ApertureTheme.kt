@@ -3,9 +3,12 @@ package com.aperture.app.ui.theme
 import android.app.Activity
 import android.content.Context
 import android.os.Build
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +73,9 @@ data class AperturePalette(
     val errorRed: Color = Color(0xFFE5484D),
     val ratingGold: Color = Color(0xFFE5B84B),
     val isLight: Boolean = false,
+    val outline: Color = glassBorder,
+    val outlineVariant: Color = glassBorderSubtle,
+    val surfaceContainerHighest: Color = Color.Unspecified,
 )
 
 private val ExpressiveBlackPalette = AperturePalette(
@@ -102,6 +108,27 @@ private val ExpressiveBlackPalette = AperturePalette(
     dockSurface = Color(0xCC151720),
     modalSurface = Color(0xF0151720),
     cardSurfaceTranslucent = Color(0x9917171D),
+)
+
+private fun AperturePalette.withExpressiveTonalRoles(
+    surfaceContainer: Color,
+    surfaceContainerHigh: Color,
+    surfaceContainerHighest: Color,
+    outline: Color,
+    outlineVariant: Color,
+    modalSurface: Color = surfaceContainerHigh,
+    dockSurface: Color = surfaceContainerHigh,
+): AperturePalette = copy(
+    charcoal = surfaceContainer,
+    charcoalElevated = surfaceContainerHigh,
+    expressiveSurface = surfaceContainer,
+    expressiveContainer = surfaceContainerHigh,
+    dockSurface = dockSurface,
+    modalSurface = modalSurface,
+    cardSurfaceTranslucent = surfaceContainer,
+    outline = outline,
+    outlineVariant = outlineVariant,
+    surfaceContainerHighest = surfaceContainerHighest,
 )
 
 private val ExpressiveGrayPalette = AperturePalette(
@@ -224,8 +251,8 @@ private fun paletteFromDynamicScheme(
         surfaceDark = surfaceLow,
         charcoal = scheme.surfaceContainer,
         charcoalElevated = scheme.surfaceContainerHigh,
-        expressiveSurface = scheme.surfaceContainer.copy(alpha = 0.88f),
-        expressiveContainer = scheme.surfaceContainerHigh.copy(alpha = 0.94f),
+        expressiveSurface = scheme.surfaceContainer,
+        expressiveContainer = scheme.surfaceContainerHigh,
         glassSurface = scheme.surfaceContainerLow.copy(alpha = 0.86f),
         glassBorder = scheme.primary.copy(alpha = 0.28f),
         glassBorderSubtle = scheme.outlineVariant.copy(alpha = 0.35f),
@@ -246,10 +273,13 @@ private fun paletteFromDynamicScheme(
         onTertiaryContainer = scheme.onTertiaryContainer,
         heroTopScrim = scheme.surfaceContainerHigh,
         heroBottomScrim = backgroundBase,
-        dockSurface = scheme.surfaceContainerHigh.copy(alpha = 0.90f),
-        modalSurface = scheme.surfaceContainerHigh.copy(alpha = 0.97f),
-        cardSurfaceTranslucent = scheme.surfaceContainer.copy(alpha = 0.80f),
+        dockSurface = scheme.surfaceContainerHigh,
+        modalSurface = scheme.surfaceContainerHigh,
+        cardSurfaceTranslucent = scheme.surfaceContainer,
         errorRed = scheme.error,
+        outline = scheme.outline,
+        outlineVariant = scheme.outlineVariant,
+        surfaceContainerHighest = scheme.surfaceContainerHighest,
     )
 }
 
@@ -547,6 +577,22 @@ object ApertureColors {
 
     val IsLight: Boolean
         @Composable @ReadOnlyComposable get() = LocalAperturePalette.current.isLight
+
+    val Outline: Color
+        @Composable @ReadOnlyComposable get() = LocalAperturePalette.current.outline
+
+    val OutlineVariant: Color
+        @Composable @ReadOnlyComposable get() = LocalAperturePalette.current.outlineVariant
+
+    val SurfaceContainerHighest: Color
+        @Composable @ReadOnlyComposable get() {
+            val p = LocalAperturePalette.current
+            return if (p.surfaceContainerHighest != Color.Unspecified) {
+                p.surfaceContainerHighest
+            } else {
+                p.accentContainer
+            }
+        }
 }
 
 /**
@@ -577,6 +623,12 @@ object ApertureMotion {
     fun <T> effectsDefault(): SpringSpec<T> = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = Spring.StiffnessMediumLow,
+    )
+
+    /** Global unified horizontal slide timing for push/pop screen navigation. */
+    fun <T> pageSlideSpec(): TweenSpec<T> = tween(
+        durationMillis = 300,
+        easing = FastOutSlowInEasing,
     )
 }
 
@@ -637,9 +689,13 @@ private fun colorSchemeFromPalette(
         surfaceContainerLow = palette.surfaceDark,
         surfaceContainer = palette.charcoal,
         surfaceContainerHigh = palette.charcoalElevated,
-        surfaceContainerHighest = palette.accentContainer,
-        outline = palette.glassBorder,
-        outlineVariant = palette.glassBorderSubtle,
+        surfaceContainerHighest = if (palette.surfaceContainerHighest != Color.Unspecified) {
+            palette.surfaceContainerHighest
+        } else {
+            palette.accentContainer
+        },
+        outline = palette.outline,
+        outlineVariant = palette.outlineVariant,
         error = palette.errorRed,
         onError = palette.textPrimary,
     )
@@ -790,6 +846,101 @@ private fun iosPaletteFor(
     )
 }
 
+private fun expressiveTonalPaletteFor(
+    base: AperturePalette,
+    colorTheme: ExpressiveColorTheme,
+    amoledBlack: Boolean,
+): AperturePalette {
+    // Dynamic palettes from Android 12+ already carry exact tonal roles from Material You.
+    if (base.surfaceContainerHighest != Color.Unspecified && colorTheme == ExpressiveColorTheme.DYNAMIC) {
+        return base.copy(
+            pureBlack = if (amoledBlack) Color(0xFF000000) else base.pureBlack,
+        )
+    }
+    return when (colorTheme) {
+        ExpressiveColorTheme.DYNAMIC -> base.withExpressiveTonalRoles(
+            surfaceContainer = Color(0xFF1E2026),
+            surfaceContainerHigh = Color(0xFF282A31),
+            surfaceContainerHighest = Color(0xFF33353E),
+            outline = Color(0xFF8E909A),
+            outlineVariant = Color(0xFF44474F),
+        ).copy(
+            pureBlack = if (amoledBlack) Color(0xFF000000) else Color(0xFF111318),
+            surfaceDark = if (amoledBlack) Color(0xFF111318) else Color(0xFF191C22),
+        )
+        ExpressiveColorTheme.GOOGLE_DEFAULT -> base.withExpressiveTonalRoles(
+            surfaceContainer = Color(0xFF211F26),
+            surfaceContainerHigh = Color(0xFF2B2930),
+            surfaceContainerHighest = Color(0xFF36343B),
+            outline = Color(0xFF938F99),
+            outlineVariant = Color(0xFF49454F),
+        ).copy(
+            pureBlack = if (amoledBlack) Color(0xFF000000) else Color(0xFF141218),
+            surfaceDark = Color(0xFF1D1B20),
+        )
+        ExpressiveColorTheme.BLACK -> base.withExpressiveTonalRoles(
+            surfaceContainer = Color(0xFF18191D),
+            surfaceContainerHigh = Color(0xFF232429),
+            surfaceContainerHighest = Color(0xFF2E3036),
+            outline = Color(0xFF8F9199),
+            outlineVariant = Color(0xFF44464D),
+        ).copy(
+            pureBlack = if (amoledBlack) Color(0xFF000000) else Color(0xFF101114),
+            surfaceDark = Color(0xFF121317),
+        )
+        ExpressiveColorTheme.GRAY -> base.withExpressiveTonalRoles(
+            surfaceContainer = Color(0xFF20222A),
+            surfaceContainerHigh = Color(0xFF2A2D36),
+            surfaceContainerHighest = Color(0xFF353842),
+            outline = Color(0xFF9195A1),
+            outlineVariant = Color(0xFF464A54),
+        ).copy(
+            pureBlack = if (amoledBlack) Color(0xFF000000) else Color(0xFF121318),
+            surfaceDark = Color(0xFF191B21),
+        )
+        ExpressiveColorTheme.OCEAN -> base.withExpressiveTonalRoles(
+            surfaceContainer = Color(0xFF132033),
+            surfaceContainerHigh = Color(0xFF1B2B43),
+            surfaceContainerHighest = Color(0xFF243652),
+            outline = Color(0xFF8296B3),
+            outlineVariant = Color(0xFF394B66),
+        ).copy(
+            pureBlack = if (amoledBlack) Color(0xFF000000) else Color(0xFF0A1220),
+            surfaceDark = Color(0xFF0E1828),
+        )
+        ExpressiveColorTheme.EMERALD -> base.withExpressiveTonalRoles(
+            surfaceContainer = Color(0xFF12231B),
+            surfaceContainerHigh = Color(0xFF1A2F25),
+            surfaceContainerHighest = Color(0xFF243C31),
+            outline = Color(0xFF7FA390),
+            outlineVariant = Color(0xFF374F43),
+        ).copy(
+            pureBlack = if (amoledBlack) Color(0xFF000000) else Color(0xFF09130F),
+            surfaceDark = Color(0xFF0E1B15),
+        )
+        ExpressiveColorTheme.SUNSET -> base.withExpressiveTonalRoles(
+            surfaceContainer = Color(0xFF241B15),
+            surfaceContainerHigh = Color(0xFF2F241C),
+            surfaceContainerHighest = Color(0xFF3B2E25),
+            outline = Color(0xFFA68E7C),
+            outlineVariant = Color(0xFF524236),
+        ).copy(
+            pureBlack = if (amoledBlack) Color(0xFF000000) else Color(0xFF130D09),
+            surfaceDark = Color(0xFF1B140E),
+        )
+        ExpressiveColorTheme.CRIMSON -> base.withExpressiveTonalRoles(
+            surfaceContainer = Color(0xFF27151C),
+            surfaceContainerHigh = Color(0xFF331D26),
+            surfaceContainerHighest = Color(0xFF402631),
+            outline = Color(0xFFA9838F),
+            outlineVariant = Color(0xFF553A44),
+        ).copy(
+            pureBlack = if (amoledBlack) Color(0xFF000000) else Color(0xFF140A0E),
+            surfaceDark = Color(0xFF1E1016),
+        )
+    }
+}
+
 private val ApertureIosShapes = Shapes(
     extraSmall = RoundedCornerShape(10.dp),
     small = RoundedCornerShape(14.dp),
@@ -808,7 +959,7 @@ fun ApertureTheme(
     val context = LocalContext.current
     val isExpressive = uiStyle == ApertureUiStyle.EXPRESSIVE
     val isIos = uiStyle == ApertureUiStyle.IOS
-    val palette = when (uiStyle) {
+    val basePalette = when (uiStyle) {
         ApertureUiStyle.IOS -> iosPaletteFor(
             colorTheme = expressiveColorTheme,
             amoledBlack = amoledBlack,
@@ -822,6 +973,15 @@ fun ApertureTheme(
             amoledBlack = amoledBlack,
             context = context,
         )
+    }
+    val palette = if (isExpressive) {
+        expressiveTonalPaletteFor(
+            base = basePalette,
+            colorTheme = expressiveColorTheme,
+            amoledBlack = amoledBlack,
+        )
+    } else {
+        basePalette
     }
     val scheme = colorSchemeFromPalette(palette = palette, isExpressive = isExpressive)
     val view = LocalView.current

@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -145,12 +147,16 @@ import com.aperture.app.data.addon.supportedLanguages
 import com.aperture.app.data.extension.InstalledNativeExtension
 import com.aperture.app.data.extension.NativeExtensionConsentRequiredException
 import com.aperture.app.ui.components.ApertureLoadingIndicator
+import com.aperture.app.ui.components.ApertureSwitch
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.RoundIconButton
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.tvDpadVerticalFocusExit
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -641,58 +647,95 @@ private fun ExtensionsWorkspaceTopBar(
 
         // Right cluster pill: Repositories / Testing / Add Source
         if (workspace != AddonWorkspace.TESTING) {
-            GlassPanel(
-                shape = RoundedCornerShape(28.dp),
-                borderColor = ApertureColors.GlassBorder,
-            ) {
+            val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+            val scheme = MaterialTheme.colorScheme
+            val toolbarContent: @Composable () -> Unit = {
                 Row(
                     modifier = Modifier
                         .then(if (LocalIsTv.current) Modifier.focusGroup() else Modifier)
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                        .padding(horizontal = if (isExpressive) 6.dp else 4.dp, vertical = if (isExpressive) 4.dp else 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = if (isExpressive) Arrangement.spacedBy(2.dp) else Arrangement.Start,
                 ) {
                     IconButton(
                         onClick = { onSwitchWorkspace(AddonWorkspace.TESTING) },
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
                             .apertureFocusRing(shape = CircleShape)
                             .testTag("addons_test_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Science,
                             contentDescription = "Addon Testing",
-                            tint = ApertureColors.TextSecondary,
+                            tint = if (isExpressive) scheme.onSurfaceVariant else ApertureColors.TextSecondary,
                             modifier = Modifier.size(20.dp),
                         )
                     }
                     IconButton(
                         onClick = onOpenQrTransfer,
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
                             .apertureFocusRing(shape = CircleShape)
                             .testTag("addons_qr_transfer_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.QrCode2,
                             contentDescription = "Send addons from phone via QR code",
-                            tint = ApertureColors.AccentWhite,
+                            tint = if (isExpressive) scheme.onSurface else ApertureColors.AccentWhite,
                             modifier = Modifier.size(20.dp),
                         )
                     }
-                    IconButton(
-                        onClick = onOpenAddAddon,
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .apertureFocusRing(shape = CircleShape)
-                            .testTag("addons_add_source_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "Add Addon",
-                            tint = ApertureColors.AccentWhite,
-                            modifier = Modifier.size(22.dp),
-                        )
+                    if (isExpressive) {
+                        Surface(
+                            onClick = onOpenAddAddon,
+                            shape = CircleShape,
+                            color = scheme.primaryContainer,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .apertureFocusRing(shape = CircleShape)
+                                .testTag("addons_add_source_button"),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Add Addon",
+                                    tint = scheme.onPrimaryContainer,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        IconButton(
+                            onClick = onOpenAddAddon,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .apertureFocusRing(shape = CircleShape)
+                                .testTag("addons_add_source_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Add Addon",
+                                tint = ApertureColors.AccentWhite,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
+                }
+            }
+            if (isExpressive) {
+                Surface(
+                    shape = CircleShape,
+                    color = scheme.surfaceContainerHigh,
+                    shadowElevation = 2.dp,
+                ) {
+                    toolbarContent()
+                }
+            } else {
+                GlassPanel(
+                    shape = RoundedCornerShape(28.dp),
+                    borderColor = ApertureColors.GlassBorder,
+                ) {
+                    toolbarContent()
                 }
             }
         }
@@ -704,9 +747,89 @@ private fun CategorySelectorBar(
     selectedCategory: AddonContentCategory,
     onSelectCategory: (AddonContentCategory) -> Unit,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val scheme = MaterialTheme.colorScheme
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val showIcons = maxWidth >= 560.dp
         val useScroll = maxWidth < 480.dp
+        if (isExpressive) {
+            val entries = AddonContentCategory.entries
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (LocalIsTv.current) Modifier.focusGroup() else Modifier)
+                    .then(if (useScroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                entries.forEachIndexed { index, cat ->
+                    val selected = cat == selectedCategory
+                    val label = categoryTabLabel(cat)
+                    val startRadius by animateDpAsState(
+                        targetValue = if (selected || index == 0) 24.dp else 8.dp,
+                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                        label = "m3e_addon_cat_start_$index",
+                    )
+                    val endRadius by animateDpAsState(
+                        targetValue = if (selected || index == entries.lastIndex) 24.dp else 8.dp,
+                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                        label = "m3e_addon_cat_end_$index",
+                    )
+                    val segShape = RoundedCornerShape(
+                        topStart = startRadius,
+                        bottomStart = startRadius,
+                        topEnd = endRadius,
+                        bottomEnd = endRadius,
+                    )
+                    val bgColor by animateColorAsState(
+                        targetValue = if (selected) scheme.primary else scheme.surfaceContainerHigh,
+                        animationSpec = ApertureMotion.effectsDefault(),
+                        label = "m3e_addon_cat_bg_$index",
+                    )
+                    val fgColor by animateColorAsState(
+                        targetValue = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
+                        animationSpec = ApertureMotion.effectsDefault(),
+                        label = "m3e_addon_cat_fg_$index",
+                    )
+                    Surface(
+                        shape = segShape,
+                        color = bgColor,
+                        modifier = Modifier
+                            .then(if (useScroll) Modifier.widthIn(min = 76.dp) else Modifier.weight(1f))
+                            .defaultMinSize(minHeight = 46.dp)
+                            .clip(segShape)
+                            .apertureFocusRing(shape = segShape)
+                            .clickable { onSelectCategory(cat) }
+                            .testTag("addon_category_${cat.key}"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = if (useScroll) 16.dp else 8.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (showIcons) {
+                                Icon(
+                                    imageVector = categoryIcon(cat),
+                                    contentDescription = label,
+                                    tint = fgColor,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = fgColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+            return@BoxWithConstraints
+        }
         GlassPanel(shape = RoundedCornerShape(16.dp)) {
             Row(
                 modifier = Modifier
@@ -903,42 +1026,70 @@ private fun ExtensionsWorkspaceContent(
         categoryAddons.filter { it.availableUpdateVersion.isNotBlank() }
     }
 
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val scheme = MaterialTheme.colorScheme
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Installed | Download Switcher
-        GlassPanel(shape = RoundedCornerShape(16.dp)) {
+        if (isExpressive) {
+            val tabs = CategoryAddonTab.entries
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                CategoryAddonTab.entries.forEach { tab ->
+                tabs.forEachIndexed { index, tab ->
                     val isSelected = activeTab == tab
                     val tabCount = when (tab) {
                         CategoryAddonTab.INSTALLED -> categoryAddons.size
                         CategoryAddonTab.DOWNLOAD -> availableFromRepos.size
                     }
+                    val startRadius by animateDpAsState(
+                        targetValue = if (isSelected || index == 0) 24.dp else 8.dp,
+                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                        label = "m3e_addon_tab_start_$index",
+                    )
+                    val endRadius by animateDpAsState(
+                        targetValue = if (isSelected || index == tabs.lastIndex) 24.dp else 8.dp,
+                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                        label = "m3e_addon_tab_end_$index",
+                    )
+                    val tabShape = RoundedCornerShape(
+                        topStart = startRadius,
+                        bottomStart = startRadius,
+                        topEnd = endRadius,
+                        bottomEnd = endRadius,
+                    )
+                    val bgColor by animateColorAsState(
+                        targetValue = if (isSelected) scheme.primary else scheme.surfaceContainerHigh,
+                        animationSpec = ApertureMotion.effectsDefault(),
+                        label = "m3e_addon_tab_bg_$index",
+                    )
+                    val fgColor by animateColorAsState(
+                        targetValue = if (isSelected) scheme.onPrimary else scheme.onSurfaceVariant,
+                        animationSpec = ApertureMotion.effectsDefault(),
+                        label = "m3e_addon_tab_fg_$index",
+                    )
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) ApertureColors.AccentWhite else Color.Transparent,
+                        shape = tabShape,
+                        color = bgColor,
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .apertureFocusRing(shape = RoundedCornerShape(12.dp))
+                            .clip(tabShape)
+                            .apertureFocusRing(shape = tabShape)
                             .clickable { onSelectTab(tab) }
                             .testTag("category_tab_${tab.name.lowercase()}"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = tab.label,
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isSelected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = fgColor,
                             )
                             if (tabCount > 0) {
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -946,12 +1097,62 @@ private fun ExtensionsWorkspaceContent(
                                     text = tabCount.toString(),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isSelected) {
-                                        ApertureColors.OnAccent.copy(alpha = 0.72f)
-                                    } else {
-                                        ApertureColors.TextTertiary
-                                    },
+                                    color = fgColor.copy(alpha = 0.78f),
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            GlassPanel(shape = RoundedCornerShape(16.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CategoryAddonTab.entries.forEach { tab ->
+                        val isSelected = activeTab == tab
+                        val tabCount = when (tab) {
+                            CategoryAddonTab.INSTALLED -> categoryAddons.size
+                            CategoryAddonTab.DOWNLOAD -> availableFromRepos.size
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) ApertureColors.AccentWhite else Color.Transparent,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .apertureFocusRing(shape = RoundedCornerShape(12.dp))
+                                .clickable { onSelectTab(tab) }
+                                .testTag("category_tab_${tab.name.lowercase()}"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = tab.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isSelected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
+                                )
+                                if (tabCount > 0) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = tabCount.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) {
+                                            ApertureColors.OnAccent.copy(alpha = 0.72f)
+                                        } else {
+                                            ApertureColors.TextTertiary
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -970,14 +1171,14 @@ private fun ExtensionsWorkspaceContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = if (ApertureColors.IsLight) Color(0xFFECEEF2) else Color(0x66101218),
-                    border = BorderStroke(1.dp, ApertureColors.GlassBorderSubtle),
+                    shape = if (isExpressive) CircleShape else RoundedCornerShape(24.dp),
+                    color = if (isExpressive) scheme.surfaceContainerHigh else if (ApertureColors.IsLight) Color(0xFFECEEF2) else Color(0x66101218),
+                    border = if (isExpressive) null else BorderStroke(1.dp, ApertureColors.GlassBorderSubtle),
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = 56.dp)
-                        .apertureFocusRing(shape = RoundedCornerShape(24.dp), borderWidth = 2.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                        .apertureFocusRing(shape = if (isExpressive) CircleShape else RoundedCornerShape(24.dp), borderWidth = 2.dp)
+                        .clip(if (isExpressive) CircleShape else RoundedCornerShape(24.dp))
                         .clickable { isSearchEditing = true }
                         .testTag("addons_search_input"),
                 ) {
@@ -1196,14 +1397,14 @@ private fun ExtensionsWorkspaceContent(
                     focusManager.moveFocus(FocusDirection.Down)
                 },
             ),
-            shape = RoundedCornerShape(24.dp),
+            shape = if (isExpressive) CircleShape else RoundedCornerShape(24.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = ApertureColors.GlassBorder,
-                unfocusedBorderColor = ApertureColors.GlassBorderSubtle,
-                focusedContainerColor = if (ApertureColors.IsLight) Color(0xFFECEEF2) else Color(0x88101218),
-                unfocusedContainerColor = if (ApertureColors.IsLight) Color(0xFFECEEF2) else Color(0x66101218),
-                focusedTextColor = ApertureColors.TextPrimary,
-                unfocusedTextColor = ApertureColors.TextPrimary,
+                focusedBorderColor = if (isExpressive) Color.Transparent else ApertureColors.GlassBorder,
+                unfocusedBorderColor = if (isExpressive) Color.Transparent else ApertureColors.GlassBorderSubtle,
+                focusedContainerColor = if (isExpressive) scheme.surfaceContainerHighest else if (ApertureColors.IsLight) Color(0xFFECEEF2) else Color(0x88101218),
+                unfocusedContainerColor = if (isExpressive) scheme.surfaceContainerHigh else if (ApertureColors.IsLight) Color(0xFFECEEF2) else Color(0x66101218),
+                focusedTextColor = if (isExpressive) scheme.onSurface else ApertureColors.TextPrimary,
+                unfocusedTextColor = if (isExpressive) scheme.onSurface else ApertureColors.TextPrimary,
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -1214,7 +1415,7 @@ private fun ExtensionsWorkspaceContent(
                     }
                 }
                 .tvDpadVerticalFocusExit()
-                .apertureFocusRing(shape = RoundedCornerShape(24.dp), borderWidth = 2.dp)
+                .apertureFocusRing(shape = if (isExpressive) CircleShape else RoundedCornerShape(24.dp), borderWidth = 2.dp)
                 .testTag("addons_search_input"),
         )
 
@@ -1225,6 +1426,7 @@ private fun ExtensionsWorkspaceContent(
         ) {
             item(key = "eco_filter_all") {
                 val selected = selectedEcosystemFilter == null
+                val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(14.dp)
                 FilterChip(
                     selected = selected,
                     onClick = { onSelectEcosystemFilter(null) },
@@ -1235,25 +1437,25 @@ private fun ExtensionsWorkspaceContent(
                             modifier = Modifier.size(16.dp),
                         )
                     },
-                    label = { Text("All") },
+                    label = { Text("All", fontWeight = if (isExpressive && selected) FontWeight.SemiBold else FontWeight.Medium) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = ApertureColors.AccentWhite,
-                        selectedLabelColor = ApertureColors.OnAccent,
-                        selectedLeadingIconColor = ApertureColors.OnAccent,
-                        containerColor = ApertureColors.Charcoal,
-                        labelColor = ApertureColors.TextSecondary,
-                        iconColor = ApertureColors.TextSecondary,
+                        selectedContainerColor = if (isExpressive) scheme.primary else ApertureColors.AccentWhite,
+                        selectedLabelColor = if (isExpressive) scheme.onPrimary else ApertureColors.OnAccent,
+                        selectedLeadingIconColor = if (isExpressive) scheme.onPrimary else ApertureColors.OnAccent,
+                        containerColor = if (isExpressive) scheme.surfaceContainerHigh else ApertureColors.Charcoal,
+                        labelColor = if (isExpressive) scheme.onSurfaceVariant else ApertureColors.TextSecondary,
+                        iconColor = if (isExpressive) scheme.onSurfaceVariant else ApertureColors.TextSecondary,
                     ),
-                    border = FilterChipDefaults.filterChipBorder(
+                    border = if (isExpressive) null else FilterChipDefaults.filterChipBorder(
                         enabled = true,
                         selected = selected,
                         borderColor = ApertureColors.GlassBorderSubtle,
                         selectedBorderColor = ApertureColors.AccentWhite,
                     ),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = chipShape,
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .apertureFocusRing(shape = RoundedCornerShape(14.dp)),
+                        .defaultMinSize(minHeight = if (isExpressive) 44.dp else 48.dp)
+                        .apertureFocusRing(shape = chipShape),
                 )
             }
             val orderedEcosystems = listOf(
@@ -1266,6 +1468,7 @@ private fun ExtensionsWorkspaceContent(
             )
             items(orderedEcosystems, key = { "eco_chip_${it.key}" }) { eco ->
                 val selected = selectedEcosystemFilter == eco
+                val chipShape = if (isExpressive) CircleShape else RoundedCornerShape(14.dp)
                 FilterChip(
                     selected = selected,
                     onClick = { onSelectEcosystemFilter(if (selected) null else eco) },
@@ -1275,26 +1478,26 @@ private fun ExtensionsWorkspaceContent(
                             contentDescription = eco.displayName,
                             modifier = Modifier
                                 .size(18.dp)
-                                .clip(RoundedCornerShape(4.dp)),
+                                .clip(if (isExpressive) CircleShape else RoundedCornerShape(4.dp)),
                         )
                     },
-                    label = { Text(eco.displayName) },
+                    label = { Text(eco.displayName, fontWeight = if (isExpressive && selected) FontWeight.SemiBold else FontWeight.Medium) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = ApertureColors.AccentWhite,
-                        selectedLabelColor = ApertureColors.OnAccent,
-                        containerColor = ApertureColors.Charcoal,
-                        labelColor = ApertureColors.TextPrimary,
+                        selectedContainerColor = if (isExpressive) scheme.primary else ApertureColors.AccentWhite,
+                        selectedLabelColor = if (isExpressive) scheme.onPrimary else ApertureColors.OnAccent,
+                        containerColor = if (isExpressive) scheme.surfaceContainerHigh else ApertureColors.Charcoal,
+                        labelColor = if (isExpressive) scheme.onSurface else ApertureColors.TextPrimary,
                     ),
-                    border = FilterChipDefaults.filterChipBorder(
+                    border = if (isExpressive) null else FilterChipDefaults.filterChipBorder(
                         enabled = true,
                         selected = selected,
                         borderColor = ApertureColors.GlassBorderSubtle,
                         selectedBorderColor = ApertureColors.AccentWhite,
                     ),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = chipShape,
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .apertureFocusRing(shape = RoundedCornerShape(14.dp))
+                        .defaultMinSize(minHeight = if (isExpressive) 44.dp else 48.dp)
+                        .apertureFocusRing(shape = chipShape)
                         .testTag("ecosystem_filter_${eco.key}"),
                 )
             }
@@ -1575,38 +1778,65 @@ private fun ExtensionTestingWorkspaceContent(
 
     val allSelected = categoryAddons.isNotEmpty() && selectedAddonIds.size == categoryAddons.size
     val isTesting = testingAddonIds.any { id -> categoryAddons.any { it.manifest.id == id } }
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val scheme = MaterialTheme.colorScheme
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             text = "Test Type",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
-            color = ApertureColors.TextPrimary,
+            color = if (isExpressive) scheme.onSurface else ApertureColors.TextPrimary,
         )
 
         // Ping | Basic | Full Segmented Bar
-        GlassPanel(shape = RoundedCornerShape(16.dp)) {
+        if (isExpressive) {
+            val modes = AddonTestMode.entries
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                AddonTestMode.entries.forEach { mode ->
+                modes.forEachIndexed { index, mode ->
                     val selected = selectedMode == mode
                     val icon = when (mode) {
                         AddonTestMode.PING -> Icons.Rounded.Speed
                         AddonTestMode.BASIC -> Icons.Rounded.Tune
                         AddonTestMode.FULL -> Icons.Rounded.FactCheck
                     }
+                    val startRadius by animateDpAsState(
+                        targetValue = if (selected || index == 0) 24.dp else 8.dp,
+                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                        label = "m3e_test_mode_start_$index",
+                    )
+                    val endRadius by animateDpAsState(
+                        targetValue = if (selected || index == modes.lastIndex) 24.dp else 8.dp,
+                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                        label = "m3e_test_mode_end_$index",
+                    )
+                    val segShape = RoundedCornerShape(
+                        topStart = startRadius,
+                        bottomStart = startRadius,
+                        topEnd = endRadius,
+                        bottomEnd = endRadius,
+                    )
+                    val bgColor by animateColorAsState(
+                        targetValue = if (selected) scheme.primary else scheme.surfaceContainerHigh,
+                        animationSpec = ApertureMotion.effectsDefault(),
+                        label = "m3e_test_mode_bg_$index",
+                    )
+                    val fgColor by animateColorAsState(
+                        targetValue = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
+                        animationSpec = ApertureMotion.effectsDefault(),
+                        label = "m3e_test_mode_fg_$index",
+                    )
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) ApertureColors.AccentWhite else Color.Transparent,
+                        shape = segShape,
+                        color = bgColor,
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .apertureFocusRing(shape = RoundedCornerShape(12.dp))
+                            .clip(segShape)
+                            .apertureFocusRing(shape = segShape)
                             .clickable { selectedMode = mode }
                             .testTag("test_mode_${mode.key}"),
                     ) {
@@ -1618,16 +1848,65 @@ private fun ExtensionTestingWorkspaceContent(
                             Icon(
                                 imageVector = icon,
                                 contentDescription = mode.label,
-                                tint = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
+                                tint = fgColor,
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = mode.label,
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = fgColor,
                             )
+                        }
+                    }
+                }
+            }
+        } else {
+            GlassPanel(shape = RoundedCornerShape(16.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    AddonTestMode.entries.forEach { mode ->
+                        val selected = selectedMode == mode
+                        val icon = when (mode) {
+                            AddonTestMode.PING -> Icons.Rounded.Speed
+                            AddonTestMode.BASIC -> Icons.Rounded.Tune
+                            AddonTestMode.FULL -> Icons.Rounded.FactCheck
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) ApertureColors.AccentWhite else Color.Transparent,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .apertureFocusRing(shape = RoundedCornerShape(12.dp))
+                                .clickable { selectedMode = mode }
+                                .testTag("test_mode_${mode.key}"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = mode.label,
+                                    tint = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
+                                )
+                            }
                         }
                     }
                 }
@@ -1650,13 +1929,13 @@ private fun ExtensionTestingWorkspaceContent(
         if (isTvTest && !isTestQueryEditing) {
             Surface(
                 onClick = { isTestQueryEditing = true },
-                shape = RoundedCornerShape(24.dp),
-                color = ApertureColors.Charcoal,
-                border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                shape = if (isExpressive) CircleShape else RoundedCornerShape(24.dp),
+                color = if (isExpressive) scheme.surfaceContainerHigh else ApertureColors.Charcoal,
+                border = if (isExpressive) null else BorderStroke(0.75.dp, ApertureColors.GlassBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 56.dp)
-                    .apertureFocusRing(shape = RoundedCornerShape(24.dp), borderWidth = 2.dp)
+                    .apertureFocusRing(shape = if (isExpressive) CircleShape else RoundedCornerShape(24.dp), borderWidth = 2.dp)
                     .testTag("test_query_input"),
             ) {
                 Row(
@@ -1702,14 +1981,14 @@ private fun ExtensionTestingWorkspaceContent(
                     testFocusManager.moveFocus(FocusDirection.Down)
                 },
             ),
-            shape = RoundedCornerShape(24.dp),
+            shape = if (isExpressive) CircleShape else RoundedCornerShape(24.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = ApertureColors.AccentWhite.copy(alpha = 0.7f),
-                unfocusedBorderColor = ApertureColors.GlassBorder,
-                focusedContainerColor = ApertureColors.Charcoal,
-                unfocusedContainerColor = ApertureColors.Charcoal,
-                focusedTextColor = ApertureColors.TextPrimary,
-                unfocusedTextColor = ApertureColors.TextPrimary,
+                focusedBorderColor = if (isExpressive) Color.Transparent else ApertureColors.AccentWhite.copy(alpha = 0.7f),
+                unfocusedBorderColor = if (isExpressive) Color.Transparent else ApertureColors.GlassBorder,
+                focusedContainerColor = if (isExpressive) scheme.surfaceContainerHighest else ApertureColors.Charcoal,
+                unfocusedContainerColor = if (isExpressive) scheme.surfaceContainerHigh else ApertureColors.Charcoal,
+                focusedTextColor = if (isExpressive) scheme.onSurface else ApertureColors.TextPrimary,
+                unfocusedTextColor = if (isExpressive) scheme.onSurface else ApertureColors.TextPrimary,
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -1720,7 +1999,7 @@ private fun ExtensionTestingWorkspaceContent(
                     }
                 }
                 .tvDpadVerticalFocusExit()
-                .apertureFocusRing(shape = RoundedCornerShape(24.dp), borderWidth = 2.dp)
+                .apertureFocusRing(shape = if (isExpressive) CircleShape else RoundedCornerShape(24.dp), borderWidth = 2.dp)
                 .testTag("test_query_input"),
         )
 
@@ -1734,38 +2013,53 @@ private fun ExtensionTestingWorkspaceContent(
                 text = "Select Addons",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = ApertureColors.TextPrimary,
+                color = if (isExpressive) scheme.onSurface else ApertureColors.TextPrimary,
             )
             Surface(
                 onClick = {
                     selectedAddonIds = if (allSelected) emptySet() else categoryAddons.map { it.manifest.id }.toSet()
                 },
-                shape = RoundedCornerShape(50),
-                color = ApertureColors.CharcoalElevated,
-                border = BorderStroke(0.6.dp, ApertureColors.GlassBorderSubtle),
+                shape = CircleShape,
+                color = if (isExpressive) scheme.secondaryContainer else ApertureColors.CharcoalElevated,
+                border = if (isExpressive) null else BorderStroke(0.6.dp, ApertureColors.GlassBorderSubtle),
                 modifier = Modifier
                     .defaultMinSize(minHeight = 40.dp)
-                    .apertureFocusRing(shape = RoundedCornerShape(50), borderWidth = 2.dp)
+                    .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
                     .testTag("test_select_all_button"),
             ) {
                 Text(
                     text = if (allSelected) "Clear all" else "Select all",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = ApertureColors.TextPrimary,
+                    color = if (isExpressive) scheme.onSecondaryContainer else ApertureColors.TextPrimary,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                 )
             }
         }
 
         if (categoryAddons.isEmpty()) {
-            GlassPanel(shape = RoundedCornerShape(18.dp)) {
-                Text(
-                    text = "No ${category.shortLabel} addons installed to test.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ApertureColors.TextSecondary,
-                    modifier = Modifier.padding(16.dp),
-                )
+            if (isExpressive) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = scheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "No ${category.shortLabel} addons installed to test.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(18.dp),
+                    )
+                }
+            } else {
+                GlassPanel(shape = RoundedCornerShape(18.dp)) {
+                    Text(
+                        text = "No ${category.shortLabel} addons installed to test.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ApertureColors.TextSecondary,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2160,7 +2454,7 @@ private fun InstalledAddonRowCard(
                     }
                 }
 
-                Switch(
+                ApertureSwitch(
                     checked = addon.isEnabled,
                     onCheckedChange = onToggle,
                     modifier = Modifier
@@ -2447,6 +2741,89 @@ private fun EmptyAddonStateCard(
     secondaryLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
 ) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    if (isExpressive) {
+        val scheme = MaterialTheme.colorScheme
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = scheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.primaryContainer,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Extension,
+                                contentDescription = null,
+                                tint = scheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = scheme.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = onPrimaryAction,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = scheme.primary,
+                            contentColor = scheme.onPrimary,
+                        ),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 46.dp)
+                            .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp),
+                    ) {
+                        Text(primaryLabel, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (secondaryLabel != null && onSecondaryAction != null) {
+                        Button(
+                            onClick = onSecondaryAction,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = scheme.secondaryContainer,
+                                contentColor = scheme.onSecondaryContainer,
+                            ),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 46.dp)
+                                .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp),
+                        ) {
+                            Text(secondaryLabel, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
     GlassPanel(shape = RoundedCornerShape(18.dp)) {
         Column(
             modifier = Modifier

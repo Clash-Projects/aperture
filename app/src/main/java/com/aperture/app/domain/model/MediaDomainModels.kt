@@ -222,7 +222,7 @@ enum class ApertureUiStyle(
     EXPRESSIVE(
         key = "expressive",
         label = "M3 Expressive",
-        description = "Google Material 3 Expressive with frosted glass, morphing loaders & spring physics",
+        description = "Material 3 Expressive with tonal containers, morphing shapes, spring physics & wavy sliders",
     ),
     GLASS(
         key = "glass",
@@ -438,6 +438,7 @@ data class UserPreferences(
     val subtitleFontSizeSp: Float = 18f,
     val amoledBlackMode: Boolean = true,
     val subtleBlurEnabled: Boolean = true,
+    val predictiveGesturesEnabled: Boolean = true,
     val allowNsfwContent: Boolean = false,
     val uiStyle: String = ApertureUiStyle.EXPRESSIVE.key,
     val expressiveColorTheme: String = ExpressiveColorTheme.DYNAMIC.key,

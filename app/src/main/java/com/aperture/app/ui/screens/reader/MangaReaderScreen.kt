@@ -117,8 +117,11 @@ import com.aperture.app.domain.model.MangaPageAnimation
 import com.aperture.app.domain.model.MangaReaderTheme
 import com.aperture.app.domain.model.MangaReadingModePref
 import com.aperture.app.domain.model.MangaSpreadMode
+import com.aperture.app.domain.model.ApertureUiStyle
+import com.aperture.app.ui.components.ApertureSlider
 import com.aperture.app.ui.components.KeepScreenOn
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.navigation.MangaReaderPayload
 import com.aperture.app.ui.theme.ApertureColors
@@ -1703,11 +1706,14 @@ internal fun MangaBottomBar(
             }
 
             if (totalPages > 1) {
-                Slider(
+                ApertureSlider(
                     value = sliderValue.coerceIn(0f, (totalPages - 1).toFloat()),
                     onValueChange = onSliderChange,
                     onValueChangeFinished = onSliderChangeFinished,
                     valueRange = 0f..(totalPages - 1).toFloat(),
+                    trackHeight = 12.dp,
+                    handleHeight = 32.dp,
+                    valueLabel = { "${it.roundToInt() + 1}" },
                     colors = SliderDefaults.colors(
                         thumbColor = ApertureColors.AccentWhite,
                         activeTrackColor = ApertureColors.AccentWhite,
@@ -1771,13 +1777,20 @@ internal fun MangaReaderSettingsBar(
     onClose: () -> Unit,
     extraContent: (@Composable () -> Unit)? = null,
 ) {
+    val isExpressiveSheet = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-            .background(Color(0xF20D0E13))
-            .border(1.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+            .clip(RoundedCornerShape(topStart = if (isExpressiveSheet) 28.dp else 20.dp, topEnd = if (isExpressiveSheet) 28.dp else 20.dp))
+            .background(if (isExpressiveSheet) MaterialTheme.colorScheme.surfaceContainerLow else Color(0xF20D0E13))
+            .then(
+                if (isExpressiveSheet) {
+                    Modifier
+                } else {
+                    Modifier.border(1.dp, ApertureColors.GlassBorderSubtle, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                },
+            )
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 14.dp)
             .testTag("manga_reader_settings_bar"),
@@ -1888,10 +1901,13 @@ internal fun MangaReaderSettingsBar(
                 color = ApertureColors.TextSecondary,
                 modifier = Modifier.width(86.dp),
             )
-            Slider(
+            ApertureSlider(
                 value = pageDim,
                 onValueChange = onPageDimChange,
                 valueRange = 0f..0.55f,
+                trackHeight = 14.dp,
+                handleHeight = 34.dp,
+                valueLabel = { "${(it * 100f).roundToInt()}%" },
                 colors = SliderDefaults.colors(
                     thumbColor = ApertureColors.AccentWhite,
                     activeTrackColor = ApertureColors.AccentWhite,

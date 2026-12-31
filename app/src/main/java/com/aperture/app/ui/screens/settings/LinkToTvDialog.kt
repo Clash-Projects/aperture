@@ -69,7 +69,10 @@ import com.aperture.app.data.addon.TvPairedSession
 import com.aperture.app.data.addon.TvPushProgress
 import com.aperture.app.data.addon.TvPushSummary
 import com.aperture.app.data.addon.TvTransferSecurity
+import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.theme.ApertureColors
@@ -99,6 +102,9 @@ fun LinkToTvDialog(
     onDismiss: () -> Unit,
 ) {
     val useGlass = LocalUseGlassUi.current
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val isTv = LocalIsTv.current
+    val scheme = MaterialTheme.colorScheme
     var codeInput by remember { mutableStateOf("") }
     var showManualAddress by remember { mutableStateOf(false) }
     var manualAddress by remember { mutableStateOf("") }
@@ -139,14 +145,14 @@ fun LinkToTvDialog(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(44.dp)
                             .clip(CircleShape)
-                            .background(ApertureColors.SecondaryContainer),
+                            .background(if (isExpressive) scheme.primaryContainer else ApertureColors.SecondaryContainer),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.CastConnected,
                             contentDescription = null,
-                            tint = ApertureColors.AccentWhite,
+                            tint = if (isExpressive) scheme.onPrimaryContainer else ApertureColors.AccentWhite,
                             modifier = Modifier.size(21.dp),
                         )
                     }
@@ -177,45 +183,90 @@ fun LinkToTvDialog(
                 }
 
                 // Inventory summary
-                GlassPanel(
-                    shape = RoundedCornerShape(16.dp),
-                    borderColor = ApertureColors.GlassBorderSubtle,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                if (isExpressive) {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = scheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tv,
-                            contentDescription = null,
-                            tint = ApertureColors.AccentWhite,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            val summaryLine = buildString {
-                                append("$addonCount addon${if (addonCount == 1) "" else "s"}")
-                                if (nativeAddonCount > 0) append(" ($nativeAddonCount .cs3)")
-                                if (repoCount > 0) append(" • $repoCount repo${if (repoCount == 1) "" else "s"}")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tv,
+                                contentDescription = null,
+                                tint = scheme.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                val summaryLine = buildString {
+                                    append("$addonCount addon${if (addonCount == 1) "" else "s"}")
+                                    if (nativeAddonCount > 0) append(" ($nativeAddonCount .cs3)")
+                                    if (repoCount > 0) append(" • $repoCount repo${if (repoCount == 1) "" else "s"}")
+                                }
+                                Text(
+                                    text = summaryLine,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = scheme.onSurface,
+                                )
+                                Text(
+                                    text = if (addonCount == 0 && repoCount == 0) {
+                                        "Install addons on this device first to transfer them."
+                                    } else {
+                                        "Transfers every addon, repo, language setting, and .cs3 package over Wi-Fi."
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant,
+                                )
                             }
-                            Text(
-                                text = summaryLine,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = ApertureColors.TextPrimary,
+                        }
+                    }
+                } else {
+                    GlassPanel(
+                        shape = RoundedCornerShape(16.dp),
+                        borderColor = ApertureColors.GlassBorderSubtle,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tv,
+                                contentDescription = null,
+                                tint = ApertureColors.AccentWhite,
+                                modifier = Modifier.size(20.dp),
                             )
-                            Text(
-                                text = if (addonCount == 0 && repoCount == 0) {
-                                    "Install addons on this device first to transfer them."
-                                } else {
-                                    "Transfers every addon, repo, language setting, and .cs3 package over Wi-Fi."
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ApertureColors.TextSecondary,
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                val summaryLine = buildString {
+                                    append("$addonCount addon${if (addonCount == 1) "" else "s"}")
+                                    if (nativeAddonCount > 0) append(" ($nativeAddonCount .cs3)")
+                                    if (repoCount > 0) append(" • $repoCount repo${if (repoCount == 1) "" else "s"}")
+                                }
+                                Text(
+                                    text = summaryLine,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ApertureColors.TextPrimary,
+                                )
+                                Text(
+                                    text = if (addonCount == 0 && repoCount == 0) {
+                                        "Install addons on this device first to transfer them."
+                                    } else {
+                                        "Transfers every addon, repo, language setting, and .cs3 package over Wi-Fi."
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ApertureColors.TextSecondary,
+                                )
+                            }
                         }
                     }
                 }
@@ -413,19 +464,33 @@ fun LinkToTvDialog(
                                 if (canSubmit) onSendAddons(normalizedCode, manualAddress)
                             },
                         ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = ApertureColors.AccentWhite,
-                            unfocusedBorderColor = ApertureColors.GlassBorder,
-                            focusedTextColor = ApertureColors.TextPrimary,
-                            unfocusedTextColor = ApertureColors.TextPrimary,
-                            focusedLabelColor = ApertureColors.AccentWhite,
-                            unfocusedLabelColor = ApertureColors.TextTertiary,
-                            cursorColor = ApertureColors.AccentWhite,
-                        ),
-                        shape = RoundedCornerShape(18.dp),
+                        colors = if (isExpressive) {
+                            OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = scheme.surfaceContainerHigh,
+                                unfocusedContainerColor = scheme.surfaceContainerHigh,
+                                focusedBorderColor = scheme.primary,
+                                unfocusedBorderColor = scheme.outlineVariant,
+                                focusedTextColor = scheme.onSurface,
+                                unfocusedTextColor = scheme.onSurface,
+                                focusedLabelColor = scheme.primary,
+                                unfocusedLabelColor = scheme.onSurfaceVariant,
+                                cursorColor = scheme.primary,
+                            )
+                        } else {
+                            OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = ApertureColors.AccentWhite,
+                                unfocusedBorderColor = ApertureColors.GlassBorder,
+                                focusedTextColor = ApertureColors.TextPrimary,
+                                unfocusedTextColor = ApertureColors.TextPrimary,
+                                focusedLabelColor = ApertureColors.AccentWhite,
+                                unfocusedLabelColor = ApertureColors.TextTertiary,
+                                cursorColor = ApertureColors.AccentWhite,
+                            )
+                        },
+                        shape = RoundedCornerShape(if (isExpressive) 20.dp else 18.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .apertureFocusRing(RoundedCornerShape(18.dp))
+                            .then(if (isTv) Modifier.apertureFocusRing(RoundedCornerShape(if (isExpressive) 20.dp else 18.dp)) else Modifier)
                             .testTag("link_to_tv_code_input"),
                     )
 
@@ -555,32 +620,71 @@ fun LinkToTvDialog(
                             .focusGroup(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                     ) {
-                        OutlinedButton(
-                            onClick = { onPair(normalizedCode, manualAddress) },
-                            enabled = canPair,
-                            border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
-                            modifier = Modifier.apertureFocusRing(RoundedCornerShape(50)),
-                        ) {
-                            Text(
-                                text = if (uiState.isPairing) "Pairing…" else "Pair Only",
-                                color = ApertureColors.TextPrimary,
-                            )
-                        }
-                        Button(
-                            onClick = { onSendAddons(normalizedCode, manualAddress) },
-                            enabled = canSubmit,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = ApertureColors.AccentWhite,
-                                contentColor = ApertureColors.OnAccent,
-                            ),
-                            modifier = Modifier
-                                .apertureFocusRing(RoundedCornerShape(50))
-                                .testTag("link_to_tv_send_button"),
-                        ) {
-                            Text(
-                                text = if (uiState.isSending) "Sending…" else "Send All Addons",
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                        if (isExpressive) {
+                            Button(
+                                onClick = { onPair(normalizedCode, manualAddress) },
+                                enabled = canPair,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = scheme.secondaryContainer,
+                                    contentColor = scheme.onSecondaryContainer,
+                                    disabledContainerColor = scheme.surfaceContainerHigh,
+                                    disabledContentColor = scheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                ),
+                                modifier = Modifier.apertureFocusRing(CircleShape),
+                            ) {
+                                Text(
+                                    text = if (uiState.isPairing) "Pairing…" else "Pair Only",
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            Button(
+                                onClick = { onSendAddons(normalizedCode, manualAddress) },
+                                enabled = canSubmit,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = scheme.primary,
+                                    contentColor = scheme.onPrimary,
+                                    disabledContainerColor = scheme.surfaceContainerHighest,
+                                    disabledContentColor = scheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                ),
+                                modifier = Modifier
+                                    .apertureFocusRing(CircleShape)
+                                    .testTag("link_to_tv_send_button"),
+                            ) {
+                                Text(
+                                    text = if (uiState.isSending) "Sending…" else "Send All Addons",
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { onPair(normalizedCode, manualAddress) },
+                                enabled = canPair,
+                                border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                                modifier = Modifier.apertureFocusRing(RoundedCornerShape(50)),
+                            ) {
+                                Text(
+                                    text = if (uiState.isPairing) "Pairing…" else "Pair Only",
+                                    color = ApertureColors.TextPrimary,
+                                )
+                            }
+                            Button(
+                                onClick = { onSendAddons(normalizedCode, manualAddress) },
+                                enabled = canSubmit,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ApertureColors.AccentWhite,
+                                    contentColor = ApertureColors.OnAccent,
+                                ),
+                                modifier = Modifier
+                                    .apertureFocusRing(RoundedCornerShape(50))
+                                    .testTag("link_to_tv_send_button"),
+                            ) {
+                                Text(
+                                    text = if (uiState.isSending) "Sending…" else "Send All Addons",
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                     }
                 }

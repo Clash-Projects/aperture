@@ -4,6 +4,13 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -86,6 +93,7 @@ import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.tvDpadVerticalFocusExit
 import com.aperture.app.ui.components.tvFocusRowScale
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -398,8 +406,27 @@ fun SearchScreen(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        when {
-            state.hasLoadedAddons && state.activeTargetKind == SearchTargetKind.NONE -> {
+        val searchContentState = when {
+            state.hasLoadedAddons && state.activeTargetKind == SearchTargetKind.NONE -> "no_addon"
+            !state.hasSearched && state.query.isBlank() -> "suggestions"
+            state.isLoading && state.displayedResults.isEmpty() -> "loading"
+            state.error != null && state.displayedResults.isEmpty() -> "error"
+            state.displayedResults.isEmpty() -> "empty"
+            else -> "results"
+        }
+        AnimatedContent(
+            targetState = searchContentState,
+            transitionSpec = {
+                (fadeIn(tween(220)) +
+                    slideInVertically(ApertureMotion.spatialDefault()) { it / 20 } +
+                    scaleIn(initialScale = 0.98f, animationSpec = ApertureMotion.spatialDefault())) togetherWith
+                    fadeOut(tween(140))
+            },
+            label = "search_state_transition",
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) { targetSearchState ->
+        when (targetSearchState) {
+            "no_addon" -> {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -430,7 +457,7 @@ fun SearchScreen(
                     }
                 }
             }
-            !state.hasSearched && state.query.isBlank() -> {
+            "suggestions" -> {
                 val search: (String) -> Unit = { term ->
                     viewModel.onQueryChange(term)
                     viewModel.submitSearch()
@@ -510,7 +537,7 @@ fun SearchScreen(
                     }
                 }
             }
-            state.isLoading && state.displayedResults.isEmpty() -> {
+            "loading" -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     ApertureLoadingIndicator(
                         size = 44.dp,
@@ -519,13 +546,13 @@ fun SearchScreen(
                     )
                 }
             }
-            state.error != null && state.displayedResults.isEmpty() -> {
+            "error" -> {
                 ErrorStateView(
                     message = state.error ?: "Search failed",
                     onRetry = viewModel::submitSearch,
                 )
             }
-            state.displayedResults.isEmpty() -> {
+            "empty" -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -620,6 +647,7 @@ fun SearchScreen(
                 }
                 }
             }
+        }
         }
     }
     }

@@ -1,6 +1,7 @@
 package com.aperture.app.ui.screens.library
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -10,6 +11,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -131,6 +135,7 @@ import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.tvDpadVerticalFocusExit
 import com.aperture.app.ui.screens.details.PlaybackLaunchPayload
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -363,7 +368,28 @@ fun LibraryScreen(
             )
         }
 
-        if (selectedSource != SavedSource.APERTURE && selectedTab in 0..3) {
+        val libraryContentKey = Pair(selectedSource, selectedTab)
+        val isTvLibrary = LocalIsTv.current
+        AnimatedContent(
+            targetState = libraryContentKey,
+            transitionSpec = {
+                val (prevSrc, prevTab) = initialState
+                val (nextSrc, nextTab) = targetState
+                val forward = if (prevSrc == nextSrc) nextTab > prevTab else nextSrc.ordinal > prevSrc.ordinal
+                when {
+                    isTvLibrary -> fadeIn(tween(140)) togetherWith fadeOut(tween(110))
+                    forward ->
+                        slideInHorizontally(ApertureMotion.pageSlideSpec()) { fullWidth -> fullWidth } togetherWith
+                            slideOutHorizontally(ApertureMotion.pageSlideSpec()) { fullWidth -> -(fullWidth * 28) / 100 }
+                    else ->
+                        slideInHorizontally(ApertureMotion.pageSlideSpec()) { fullWidth -> -(fullWidth * 28) / 100 } togetherWith
+                            slideOutHorizontally(ApertureMotion.pageSlideSpec()) { fullWidth -> fullWidth }
+                }
+            },
+            label = "library_tab_transition",
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) { (activeSource, activeTab) ->
+        if (activeSource != SavedSource.APERTURE && activeTab in 0..3) {
             when {
                 !isSourceConnected -> Box(
                     modifier = Modifier.fillMaxSize().padding(28.dp),
@@ -449,7 +475,7 @@ fun LibraryScreen(
                     }
                 }
             }
-        } else when (selectedTab) {
+        } else when (activeTab) {
             0 -> {
                 if (continueWatching.isEmpty()) {
                     EmptyLibraryMessage(
@@ -636,6 +662,7 @@ fun LibraryScreen(
                     }
                 }
             }
+        }
         }
         }
 
@@ -836,7 +863,7 @@ private fun DownloadCompactCard(
             }
 
             if (item.isActive) {
-                val trackBg = if (isExpressive) ApertureColors.AccentContainer.copy(alpha = 0.55f) else ApertureColors.CharcoalElevated
+                val trackBg = if (isExpressive) MaterialTheme.colorScheme.secondaryContainer else ApertureColors.CharcoalElevated
                 val isPaused = item.status == DownloadStatus.PAUSED
                 val barColor = if (isPaused) ApertureColors.TextSecondary else ApertureColors.AccentWhite
                 val animate = item.status == DownloadStatus.RUNNING

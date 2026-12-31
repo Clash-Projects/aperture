@@ -21,6 +21,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -60,8 +61,10 @@ import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -153,6 +156,7 @@ fun formatLanguageLabel(raw: String): String = when (raw.lowercase()) {
     else -> "Sub"
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun EmbedPlayerScreen(
@@ -1146,46 +1150,96 @@ fun EmbedPlayerScreen(
                             ApertureWavyProgressBar(
                                 progress = embedProgress,
                                 animateWave = isPlaying && !isUserSeeking,
-                                height = 14.dp,
-                                strokeWidth = 3.2.dp,
-                                waveAmplitude = if (isUserSeeking) 1.4.dp else 2.4.dp,
+                                height = 16.dp,
+                                strokeWidth = 3.6.dp,
+                                waveAmplitude = if (isUserSeeking) 1.5.dp else 2.6.dp,
                                 wavelength = 24.dp,
-                                color = Color.White,
-                                trackColor = Color.White.copy(alpha = 0.24f),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f),
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                        }
-                        Slider(
-                            value = embedProgress,
-                            onValueChange = { frac ->
-                                if (durationMs > 0L) {
-                                    isUserSeeking = true
-                                    seekSliderMs = (frac * durationMs).toLong()
-                                    bumpControls()
-                                }
-                            },
-                            onValueChangeFinished = {
-                                if (durationMs > 0L) {
-                                    val targetSec = seekSliderMs / 1000.0
-                                    currentPosMs = seekSliderMs
-                                    webViewRef?.evaluateJavascript(
-                                        "window.__apSeekTo && window.__apSeekTo($targetSec);",
-                                        null,
+                            Slider(
+                                value = embedProgress,
+                                onValueChange = { frac ->
+                                    if (durationMs > 0L) {
+                                        isUserSeeking = true
+                                        seekSliderMs = (frac * durationMs).toLong()
+                                        bumpControls()
+                                    }
+                                },
+                                onValueChangeFinished = {
+                                    if (durationMs > 0L) {
+                                        val targetSec = seekSliderMs / 1000.0
+                                        currentPosMs = seekSliderMs
+                                        webViewRef?.evaluateJavascript(
+                                            "window.__apSeekTo && window.__apSeekTo($targetSec);",
+                                            null,
+                                        )
+                                    }
+                                    isUserSeeking = false
+                                },
+                                enabled = durationMs > 0L,
+                                thumb = {
+                                    val hW by animateFloatAsState(
+                                        targetValue = if (isUserSeeking) 2.5f else 4f,
+                                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                                        label = "embed_thumb_w",
                                     )
-                                }
-                                isUserSeeking = false
-                            },
-                            enabled = durationMs > 0L,
-                            colors = SliderDefaults.colors(
-                                thumbColor = Color.White,
-                                activeTrackColor = if (isExpressiveBar) Color.Transparent else Color.White,
-                                inactiveTrackColor = if (isExpressiveBar) Color.Transparent else Color.White.copy(alpha = 0.24f),
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(28.dp)
-                                .testTag("embed_player_seek_slider"),
-                        )
+                                    val hH by animateFloatAsState(
+                                        targetValue = if (isUserSeeking) 30f else 26f,
+                                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                                        label = "embed_thumb_h",
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = hW.dp, height = hH.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary),
+                                    )
+                                },
+                                colors = SliderDefaults.colors(
+                                    thumbColor = MaterialTheme.colorScheme.primary,
+                                    activeTrackColor = Color.Transparent,
+                                    inactiveTrackColor = Color.Transparent,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(32.dp)
+                                    .testTag("embed_player_seek_slider"),
+                            )
+                        } else {
+                            Slider(
+                                value = embedProgress,
+                                onValueChange = { frac ->
+                                    if (durationMs > 0L) {
+                                        isUserSeeking = true
+                                        seekSliderMs = (frac * durationMs).toLong()
+                                        bumpControls()
+                                    }
+                                },
+                                onValueChangeFinished = {
+                                    if (durationMs > 0L) {
+                                        val targetSec = seekSliderMs / 1000.0
+                                        currentPosMs = seekSliderMs
+                                        webViewRef?.evaluateJavascript(
+                                            "window.__apSeekTo && window.__apSeekTo($targetSec);",
+                                            null,
+                                        )
+                                    }
+                                    isUserSeeking = false
+                                },
+                                enabled = durationMs > 0L,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = Color.White,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.24f),
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(28.dp)
+                                    .testTag("embed_player_seek_slider"),
+                            )
+                        }
                     }
                     Text(
                         text = if (durationMs > 0L && showRemainingTime) {

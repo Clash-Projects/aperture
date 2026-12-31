@@ -2,6 +2,7 @@ package com.aperture.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -92,6 +93,7 @@ import androidx.compose.ui.platform.testTag
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -266,12 +268,12 @@ fun RoundIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modif
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val cornerPercent by animateIntAsState(
-        targetValue = if (useGlass && pressed) 30 else 50,
+        targetValue = if ((isExpressive || useGlass) && pressed) 30 else 50,
         animationSpec = ApertureMotion.spatialExpressiveBounce(),
         label = "round_icon_corner",
     )
-    val buttonShape = if (useGlass) RoundedCornerShape(percent = cornerPercent) else CircleShape
-    val rimBrush = if (useGlass) {
+    val buttonShape = if (isExpressive || useGlass) RoundedCornerShape(percent = cornerPercent) else CircleShape
+    val rimBrush = if (!isExpressive && useGlass) {
         remember {
             Brush.verticalGradient(
                 colors = listOf(
@@ -297,7 +299,7 @@ fun RoundIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modif
                 .clip(buttonShape)
                 .background(
                     when {
-                        isExpressive -> ApertureColors.SecondaryContainer.copy(alpha = 0.64f)
+                        isExpressive -> MaterialTheme.colorScheme.secondaryContainer
                         useGlass -> Color(0x700B0C10)
                         else -> Color.Black.copy(alpha = 0.62f)
                     },
@@ -314,7 +316,7 @@ fun RoundIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modif
             Icon(
                 icon,
                 contentDescription = label,
-                tint = if (isExpressive) ApertureColors.OnSecondaryContainer else Color.White,
+                tint = if (isExpressive) MaterialTheme.colorScheme.onSecondaryContainer else Color.White,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -387,8 +389,75 @@ fun RowScope.DetailAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tint: Color = ApertureColors.TextPrimary,
+    active: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    if (isExpressive) {
+        val pressed by interaction.collectIsPressedAsState()
+        val scheme = MaterialTheme.colorScheme
+        val isCustomErrorTint = tint == ApertureColors.ErrorRed && active
+        val containerColor by animateColorAsState(
+            targetValue = when {
+                isCustomErrorTint -> scheme.errorContainer
+                active -> scheme.secondaryContainer
+                else -> scheme.surfaceContainerHigh
+            },
+            animationSpec = ApertureMotion.effectsDefault(),
+            label = "m3e_detail_action_bg",
+        )
+        val iconColor by animateColorAsState(
+            targetValue = when {
+                isCustomErrorTint -> scheme.onErrorContainer
+                active -> scheme.onSecondaryContainer
+                tint != ApertureColors.TextPrimary -> tint
+                else -> scheme.onSurface
+            },
+            animationSpec = ApertureMotion.effectsDefault(),
+            label = "m3e_detail_action_icon",
+        )
+        val cornerRadius by animateDpAsState(
+            targetValue = if (pressed) 14.dp else if (active) 16.dp else 24.dp,
+            animationSpec = ApertureMotion.spatialExpressiveBounce(),
+            label = "m3e_detail_action_corner",
+        )
+        val containerShape = RoundedCornerShape(cornerRadius)
+        val outerShape = RoundedCornerShape(18.dp)
+        Column(
+            modifier = modifier
+                .weight(1f)
+                .apertureFocusRing(shape = outerShape, borderWidth = 2.dp)
+                .clip(outerShape)
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                .padding(vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                shape = containerShape,
+                color = containerColor,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconColor,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        return
+    }
     val shape = RoundedCornerShape(18.dp)
     Column(
         modifier = modifier

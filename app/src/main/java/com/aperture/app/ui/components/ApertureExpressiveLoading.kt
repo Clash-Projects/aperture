@@ -172,25 +172,7 @@ fun ApertureLoadingIndicator(
             modifier = modifier
                 .size(outerSize)
                 .clip(CircleShape)
-                .background(resolvedContainer)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            ApertureColors.AccentWhite.copy(alpha = 0.14f),
-                            ApertureColors.AccentWhite.copy(alpha = 0f),
-                        ),
-                    ),
-                )
-                .border(
-                    width = 0.85.dp,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            ApertureColors.AccentWhite.copy(alpha = 0.34f),
-                            Color.White.copy(alpha = 0.08f),
-                        ),
-                    ),
-                    shape = CircleShape,
-                ),
+                .background(resolvedContainer),
         ) {
             innerContent(Modifier.size(outerSize * 0.56f))
         }
@@ -234,7 +216,7 @@ fun ApertureWavyProgressBar(
     val uiStyle = LocalUiStyle.current
     val resolvedColor = if (color == Color.Unspecified) ApertureColors.AccentWhite else color
     val resolvedTrackColor = if (trackColor == Color.Unspecified) {
-        if (uiStyle == ApertureUiStyle.EXPRESSIVE) ApertureColors.AccentContainer.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.18f)
+        if (uiStyle == ApertureUiStyle.EXPRESSIVE) ApertureColors.SecondaryContainer else Color.White.copy(alpha = 0.18f)
     } else {
         trackColor
     }

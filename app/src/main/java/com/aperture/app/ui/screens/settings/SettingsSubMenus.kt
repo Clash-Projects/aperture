@@ -1,6 +1,7 @@
 package com.aperture.app.ui.screens.settings
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.SwipeRight
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.NewReleases
@@ -120,6 +122,7 @@ import com.aperture.app.domain.model.PlaybackPreferenceResolver
 import com.aperture.app.domain.model.PlayerTarget
 import com.aperture.app.domain.model.PlayerUiScale
 import com.aperture.app.domain.model.UserPreferences
+import com.aperture.app.ui.components.ApertureSwitch
 import com.aperture.app.ui.components.ApertureWavyProgressBar
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalUiStyle
@@ -166,6 +169,7 @@ internal fun AppearanceSubMenu(
     onSelectExpressiveColor: (ExpressiveColorTheme) -> Unit,
     onSetAmoledBlack: (Boolean) -> Unit,
     onSetSubtleBlur: (Boolean) -> Unit,
+    onSetPredictiveGestures: (Boolean) -> Unit = {},
 ) {
     val selectedStyle = ApertureUiStyle.fromKey(prefs.uiStyle)
     val selectedColorTheme = ExpressiveColorTheme.fromKey(prefs.expressiveColorTheme)
@@ -175,6 +179,15 @@ internal fun AppearanceSubMenu(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(
+                        if (LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE) {
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                        } else {
+                            Modifier
+                        },
+                    )
                     .padding(14.dp),
             ) {
                 val isWideRow = maxWidth >= 560.dp
@@ -288,6 +301,15 @@ internal fun AppearanceSubMenu(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(
+                        if (LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE) {
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                        } else {
+                            Modifier
+                        },
+                    )
                     .padding(14.dp),
             ) {
                 val columns = if (maxWidth >= 540.dp) 4 else 2
@@ -342,6 +364,15 @@ internal fun AppearanceSubMenu(
                     modifier = Modifier.testTag("settings_subtle_blur"),
                 )
             }
+            SettingsDivider()
+            SettingsToggleRow(
+                icon = Icons.Rounded.SwipeRight,
+                title = "Predictive gestures",
+                subtitle = "Follow your finger while swiping back; off plays a slide animation.",
+                checked = prefs.predictiveGesturesEnabled,
+                onCheckedChange = onSetPredictiveGestures,
+                modifier = Modifier.testTag("settings_predictive_gestures"),
+            )
         }
     }
 }
@@ -469,7 +500,7 @@ private fun UiStyleOptionCard(
     val context = LocalContext.current
     val isExpressiveOption = style == ApertureUiStyle.EXPRESSIVE
     val isIosOption = style == ApertureUiStyle.IOS
-    val isGlassLike = style == ApertureUiStyle.EXPRESSIVE || style == ApertureUiStyle.GLASS || isIosOption
+    val isGlassLike = style == ApertureUiStyle.GLASS || isIosOption
     val previewPalette = remember(style, expressiveColorTheme, context) {
         if (isExpressiveOption) {
             expressivePaletteFor(expressiveColorTheme, amoledBlack = true, context = context)
@@ -477,7 +508,7 @@ private fun UiStyleOptionCard(
             expressivePaletteFor(ExpressiveColorTheme.BLACK, amoledBlack = true)
         }
     }
-    val shape = RoundedCornerShape(if (isIosOption) 14.dp else if (isExpressiveOption) 22.dp else 18.dp)
+    val shape = RoundedCornerShape(if (isIosOption) 14.dp else if (isExpressiveOption) 24.dp else 18.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val borderColor by animateColorAsState(
         targetValue = if (selected) {
@@ -493,8 +524,8 @@ private fun UiStyleOptionCard(
         isIosOption && ApertureColors.IsLight -> Color(0xFFFFFFFF)
         isIosOption && selected -> Color(0xFF1C2330)
         isIosOption -> Color(0xFF1C1C1E)
-        selected && isExpressiveOption -> previewPalette.expressiveContainer
-        isExpressiveOption -> previewPalette.expressiveSurface
+        selected && isExpressiveOption -> previewPalette.accentContainer.copy(alpha = 0.55f)
+        isExpressiveOption -> previewPalette.charcoalElevated
         selected && isGlassLike -> Color(0xAA1C1C24)
         isGlassLike -> Color(0x7014141A)
         selected -> ApertureColors.CharcoalElevated
@@ -508,8 +539,8 @@ private fun UiStyleOptionCard(
             .clip(shape)
             .background(bgColor)
             .border(
-                width = if (selected) 1.5.dp else 0.75.dp,
-                color = borderColor,
+                width = if (selected) 2.dp else if (isExpressiveOption) 0.dp else 0.75.dp,
+                color = if (isExpressiveOption && !selected) Color.Transparent else borderColor,
                 shape = shape,
             )
             .apertureFocusRing(shape = shape)
@@ -530,7 +561,7 @@ private fun UiStyleOptionCard(
                 .background(
                     when {
                         isExpressiveOption -> Brush.verticalGradient(
-                            colors = listOf(previewPalette.heroTopScrim, previewPalette.pureBlack),
+                            colors = listOf(previewPalette.charcoal, previewPalette.surfaceDark),
                         )
                         isGlassLike -> Brush.verticalGradient(
                             colors = listOf(Color(0xFF1A1B24), Color(0xFF0A0A0E)),
@@ -540,7 +571,13 @@ private fun UiStyleOptionCard(
                         )
                     },
                 )
-                .border(0.5.dp, previewPalette.glassBorderSubtle, RoundedCornerShape(12.dp))
+                .then(
+                    if (isExpressiveOption) {
+                        Modifier
+                    } else {
+                        Modifier.border(0.5.dp, previewPalette.glassBorderSubtle, RoundedCornerShape(12.dp))
+                    },
+                )
                 .padding(8.dp),
         ) {
             Row(
@@ -550,35 +587,52 @@ private fun UiStyleOptionCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .weight(0.68f)
-                        .height(14.dp)
-                        .clip(RoundedCornerShape(if (isGlassLike) 8.dp else 5.dp))
-                        .background(
-                            if (isExpressiveOption) previewPalette.accentWhite.copy(alpha = 0.16f)
-                            else if (isGlassLike) Color.White.copy(alpha = 0.14f)
-                            else ApertureColors.CharcoalElevated,
-                        )
-                        .border(
-                            0.5.dp,
-                            if (isExpressiveOption) previewPalette.glassBorder
-                            else if (isGlassLike) Color.White.copy(alpha = 0.28f)
-                            else ApertureColors.GlassBorderSubtle,
-                            RoundedCornerShape(if (isGlassLike) 8.dp else 5.dp),
-                        ),
-                )
                 if (isExpressiveOption) {
+                    // Mini M3 Expressive toggle pill
+                    Box(
+                        modifier = Modifier
+                            .width(24.dp)
+                            .height(14.dp)
+                            .clip(CircleShape)
+                            .background(previewPalette.accentWhite)
+                            .padding(end = 2.dp),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(previewPalette.onAccent),
+                        )
+                    }
+                    // Mini M3 Expressive thick wavy bar
                     ApertureWavyProgressBar(
-                        progress = 0.72f,
+                        progress = 0.68f,
                         animateWave = true,
-                        height = 8.dp,
-                        strokeWidth = 2.dp,
-                        waveAmplitude = 1.4.dp,
-                        wavelength = 14.dp,
+                        height = 10.dp,
+                        strokeWidth = 2.5.dp,
+                        waveAmplitude = 1.6.dp,
+                        wavelength = 12.dp,
                         color = previewPalette.accentWhite,
-                        trackColor = Color.White.copy(alpha = 0.2f),
-                        modifier = Modifier.weight(0.32f),
+                        trackColor = previewPalette.secondaryContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .weight(0.68f)
+                            .height(14.dp)
+                            .clip(RoundedCornerShape(if (isGlassLike) 8.dp else 5.dp))
+                            .background(
+                                if (isGlassLike) Color.White.copy(alpha = 0.14f)
+                                else ApertureColors.CharcoalElevated,
+                            )
+                            .border(
+                                0.5.dp,
+                                if (isGlassLike) Color.White.copy(alpha = 0.28f)
+                                else ApertureColors.GlassBorderSubtle,
+                                RoundedCornerShape(if (isGlassLike) 8.dp else 5.dp),
+                            ),
                     )
                 }
             }
@@ -593,29 +647,34 @@ private fun UiStyleOptionCard(
                     modifier = Modifier
                         .weight(1f)
                         .height(18.dp)
-                        .clip(RoundedCornerShape(if (isGlassLike) 12.dp else 7.dp))
+                        .clip(if (isExpressiveOption) CircleShape else RoundedCornerShape(if (isGlassLike) 12.dp else 7.dp))
                         .background(
-                            if (isExpressiveOption) previewPalette.dockSurface
+                            if (isExpressiveOption) previewPalette.charcoalElevated
                             else if (isGlassLike) Color(0xB31B1B22)
                             else Color(0xFF151517),
                         )
-                        .border(
-                            0.75.dp,
-                            if (isExpressiveOption) previewPalette.glassBorder
-                            else if (isGlassLike) Color.White.copy(alpha = 0.32f)
-                            else ApertureColors.GlassBorderSubtle,
-                            RoundedCornerShape(if (isGlassLike) 12.dp else 7.dp),
+                        .then(
+                            if (isExpressiveOption) {
+                                Modifier
+                            } else {
+                                Modifier.border(
+                                    0.75.dp,
+                                    if (isGlassLike) Color.White.copy(alpha = 0.32f)
+                                    else ApertureColors.GlassBorderSubtle,
+                                    RoundedCornerShape(if (isGlassLike) 12.dp else 7.dp),
+                                )
+                            },
                         ),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Box(
                         modifier = Modifier
-                            .padding(start = 5.dp)
+                            .padding(start = 4.dp)
                             .width(24.dp)
-                            .height(10.dp)
-                            .clip(RoundedCornerShape(50))
+                            .height(11.dp)
+                            .clip(CircleShape)
                             .background(
-                                if (isExpressiveOption) previewPalette.accentWhite.copy(alpha = 0.42f)
+                                if (isExpressiveOption) previewPalette.secondaryContainer
                                 else if (isGlassLike) Color.White.copy(alpha = 0.30f)
                                 else ApertureColors.CharcoalElevated,
                             ),
@@ -626,8 +685,7 @@ private fun UiStyleOptionCard(
                         modifier = Modifier
                             .size(18.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(previewPalette.accentWhite.copy(alpha = 0.24f))
-                            .border(0.75.dp, previewPalette.accentWhite.copy(alpha = 0.42f), RoundedCornerShape(6.dp)),
+                            .background(previewPalette.accentContainer),
                     )
                 }
             }
@@ -639,6 +697,7 @@ private fun UiStyleOptionCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -653,22 +712,10 @@ private fun UiStyleOptionCard(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = ApertureColors.TextPrimary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                if (isExpressiveOption) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = previewPalette.accentContainer,
-                        border = BorderStroke(0.5.dp, previewPalette.accentWhite.copy(alpha = 0.35f)),
-                    ) {
-                        Text(
-                            text = "Default",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = previewPalette.onAccentContainer,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                        )
-                    }
-                }
             }
             if (selected) {
                 Icon(
@@ -939,119 +986,248 @@ private fun PlayerUiScaleSelectorRow(
         }
 
         // Frosted segmented selector for Small / Normal / Zoomed
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = if (useGlass) ApertureColors.DockSurface.copy(alpha = 0.7f) else ApertureColors.CharcoalElevated,
-            border = BorderStroke(0.75.dp, ApertureColors.GlassBorder.copy(alpha = 0.7f)),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        val isExpressiveScale = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+        if (isExpressiveScale) {
+            val scheme = MaterialTheme.colorScheme
+            val presets = PlayerUiScale.entries
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                PlayerUiScale.entries.forEach { preset ->
+                presets.forEachIndexed { index, preset ->
                     val isSelected = preset == selectedScale
-                    val chipShape = RoundedCornerShape(10.dp)
+                    val startRadius by animateDpAsState(
+                        targetValue = if (isSelected || index == 0) 24.dp else 8.dp,
+                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                        label = "m3e_player_scale_start_$index",
+                    )
+                    val endRadius by animateDpAsState(
+                        targetValue = if (isSelected || index == presets.lastIndex) 24.dp else 8.dp,
+                        animationSpec = ApertureMotion.spatialExpressiveBounce(),
+                        label = "m3e_player_scale_end_$index",
+                    )
+                    val chipShape = RoundedCornerShape(
+                        topStart = startRadius,
+                        bottomStart = startRadius,
+                        topEnd = endRadius,
+                        bottomEnd = endRadius,
+                    )
                     val bgColor by animateColorAsState(
-                        targetValue = if (isSelected) ApertureColors.AccentWhite else Color.Transparent,
-                        animationSpec = tween(180),
-                        label = "player_scale_chip_bg",
+                        targetValue = if (isSelected) scheme.primary else scheme.surfaceContainerHigh,
+                        animationSpec = ApertureMotion.effectsDefault(),
+                        label = "m3e_player_scale_bg_$index",
                     )
                     val textColor by animateColorAsState(
-                        targetValue = if (isSelected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
-                        animationSpec = tween(180),
-                        label = "player_scale_chip_fg",
+                        targetValue = if (isSelected) scheme.onPrimary else scheme.onSurfaceVariant,
+                        animationSpec = ApertureMotion.effectsDefault(),
+                        label = "m3e_player_scale_fg_$index",
                     )
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    Surface(
+                        shape = chipShape,
+                        color = bgColor,
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .apertureFocusRing(shape = chipShape)
                             .clip(chipShape)
-                            .background(bgColor)
                             .clickable { onSelect(preset) }
                             .testTag("settings_player_scale_${preset.key}"),
                     ) {
-                        Text(
-                            text = preset.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = textColor,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
-
-        // Compact live visual preview of seekbar + Skip Intro pill at the chosen scale
-        GlassPanel(
-            shape = RoundedCornerShape(14.dp),
-            borderColor = ApertureColors.GlassBorder.copy(alpha = 0.55f),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "04:12 / 24:00",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = MaterialTheme.typography.labelSmall.fontSize * previewFactor,
-                        ),
-                        color = ApertureColors.TextSecondary,
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = ApertureColors.DockSurface.copy(alpha = 0.85f),
-                        border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(
-                                horizontal = (10f * previewFactor).dp,
-                                vertical = (4f * previewFactor).dp,
-                            ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy((4f * previewFactor).dp),
-                        ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = "Skip Intro",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = MaterialTheme.typography.labelSmall.fontSize * previewFactor,
-                                ),
-                                fontWeight = FontWeight.SemiBold,
-                                color = ApertureColors.TextPrimary,
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.SkipNext,
-                                contentDescription = null,
-                                tint = ApertureColors.TextPrimary,
-                                modifier = Modifier.size((13f * previewFactor).dp),
+                                text = preset.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = textColor,
+                                maxLines = 1,
                             )
                         }
                     }
                 }
-                ApertureWavyProgressBar(
-                    progress = 0.42f,
-                    animateWave = false,
-                    height = (10f * previewFactor).dp,
-                    strokeWidth = (2.6f * previewFactor).dp,
-                    waveAmplitude = (1.8f * previewFactor).dp,
-                    wavelength = (20f * previewFactor).dp,
-                    color = ApertureColors.AccentWhite,
-                    trackColor = ApertureColors.TextPrimary.copy(alpha = 0.18f),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            }
+
+            // Borderless tonal M3 Expressive preview container
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = scheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "04:12 / 24:00",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = MaterialTheme.typography.labelSmall.fontSize * previewFactor,
+                            ),
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = scheme.secondaryContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(
+                                    horizontal = (12f * previewFactor).dp,
+                                    vertical = (5f * previewFactor).dp,
+                                ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy((4f * previewFactor).dp),
+                            ) {
+                                Text(
+                                    text = "Skip Intro",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = MaterialTheme.typography.labelSmall.fontSize * previewFactor,
+                                    ),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = scheme.onSecondaryContainer,
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.SkipNext,
+                                    contentDescription = null,
+                                    tint = scheme.onSecondaryContainer,
+                                    modifier = Modifier.size((14f * previewFactor).dp),
+                                )
+                            }
+                        }
+                    }
+                    ApertureWavyProgressBar(
+                        progress = 0.42f,
+                        animateWave = false,
+                        height = (12f * previewFactor).dp,
+                        strokeWidth = (3.4f * previewFactor).dp,
+                        waveAmplitude = (2.4f * previewFactor).dp,
+                        wavelength = (22f * previewFactor).dp,
+                        color = scheme.primary,
+                        trackColor = scheme.surfaceContainerHighest,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        } else {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (useGlass) ApertureColors.DockSurface.copy(alpha = 0.7f) else ApertureColors.CharcoalElevated,
+                border = BorderStroke(0.75.dp, ApertureColors.GlassBorder.copy(alpha = 0.7f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    PlayerUiScale.entries.forEach { preset ->
+                        val isSelected = preset == selectedScale
+                        val chipShape = RoundedCornerShape(10.dp)
+                        val bgColor by animateColorAsState(
+                            targetValue = if (isSelected) ApertureColors.AccentWhite else Color.Transparent,
+                            animationSpec = tween(180),
+                            label = "player_scale_chip_bg",
+                        )
+                        val textColor by animateColorAsState(
+                            targetValue = if (isSelected) ApertureColors.OnAccent else ApertureColors.TextSecondary,
+                            animationSpec = tween(180),
+                            label = "player_scale_chip_fg",
+                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .apertureFocusRing(shape = chipShape)
+                                .clip(chipShape)
+                                .background(bgColor)
+                                .clickable { onSelect(preset) }
+                                .testTag("settings_player_scale_${preset.key}"),
+                        ) {
+                            Text(
+                                text = preset.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = textColor,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Compact live visual preview of seekbar + Skip Intro pill at the chosen scale
+            GlassPanel(
+                shape = RoundedCornerShape(14.dp),
+                borderColor = ApertureColors.GlassBorder.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "04:12 / 24:00",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = MaterialTheme.typography.labelSmall.fontSize * previewFactor,
+                            ),
+                            color = ApertureColors.TextSecondary,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = ApertureColors.DockSurface.copy(alpha = 0.85f),
+                            border = BorderStroke(0.75.dp, ApertureColors.GlassBorder),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(
+                                    horizontal = (10f * previewFactor).dp,
+                                    vertical = (4f * previewFactor).dp,
+                                ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy((4f * previewFactor).dp),
+                            ) {
+                                Text(
+                                    text = "Skip Intro",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = MaterialTheme.typography.labelSmall.fontSize * previewFactor,
+                                    ),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ApertureColors.TextPrimary,
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.SkipNext,
+                                    contentDescription = null,
+                                    tint = ApertureColors.TextPrimary,
+                                    modifier = Modifier.size((13f * previewFactor).dp),
+                                )
+                            }
+                        }
+                    }
+                    ApertureWavyProgressBar(
+                        progress = 0.42f,
+                        animateWave = false,
+                        height = (10f * previewFactor).dp,
+                        strokeWidth = (2.6f * previewFactor).dp,
+                        waveAmplitude = (1.8f * previewFactor).dp,
+                        wavelength = (20f * previewFactor).dp,
+                        color = ApertureColors.AccentWhite,
+                        trackColor = ApertureColors.TextPrimary.copy(alpha = 0.18f),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }
@@ -1288,6 +1464,19 @@ internal fun MangaReaderSubMenu(
                 MangaReaderTheme.DARK -> Color(0xFFE6E6EA)
             }
             val isSpreadPreview = spreadMode == MangaSpreadMode.TWO_PAGE || spreadMode == MangaSpreadMode.AUTO
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE) {
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -1362,6 +1551,7 @@ internal fun MangaReaderSubMenu(
                 color = ApertureColors.TextSecondary,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
             )
+            }
         }
 
         SettingsSection(title = "Reading Experience") {
@@ -1478,6 +1668,15 @@ internal fun MangaReaderSubMenu(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .then(
+                                if (LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
                         Column(
@@ -1513,6 +1712,15 @@ internal fun MangaReaderSubMenu(
                         horizontalArrangement = Arrangement.End,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .then(
+                                if (LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .padding(horizontal = 12.dp, vertical = 4.dp),
                     ) {
                         TextButton(onClick = { viewModel.clearAllSavedReadingPreferences() }) {
@@ -1786,6 +1994,15 @@ internal fun AboutDeveloperSubMenu(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(
+                        if (LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE) {
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                        } else {
+                            Modifier
+                        },
+                    )
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1931,16 +2148,30 @@ internal fun SettingsSection(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val isIos = LocalUiStyle.current == ApertureUiStyle.IOS
+    val uiStyle = LocalUiStyle.current
+    val isIos = uiStyle == ApertureUiStyle.IOS
+    val isExpressive = uiStyle == ApertureUiStyle.EXPRESSIVE
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(if (isIos) 8.dp else 10.dp),
     ) {
         Text(
             text = if (isIos) title.uppercase() else title,
-            style = if (isIos) MaterialTheme.typography.labelSmall else MaterialTheme.typography.titleSmall,
-            fontWeight = if (isIos) FontWeight.Medium else FontWeight.SemiBold,
-            color = if (isIos) ApertureColors.TextSecondary.copy(alpha = 0.72f) else ApertureColors.TextSecondary,
+            style = when {
+                isIos -> MaterialTheme.typography.labelSmall
+                isExpressive -> MaterialTheme.typography.labelLarge
+                else -> MaterialTheme.typography.titleSmall
+            },
+            fontWeight = when {
+                isIos -> FontWeight.Medium
+                isExpressive -> FontWeight.Bold
+                else -> FontWeight.SemiBold
+            },
+            color = when {
+                isIos -> ApertureColors.TextSecondary.copy(alpha = 0.72f)
+                isExpressive -> MaterialTheme.colorScheme.primary
+                else -> ApertureColors.TextSecondary
+            },
             modifier = Modifier.padding(start = 16.dp),
         )
         SettingsPanel(content = content)
@@ -1952,34 +2183,55 @@ internal fun SettingsPanel(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val isIos = LocalUiStyle.current == ApertureUiStyle.IOS
-    if (isIos) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = ApertureColors.Charcoal,
-            border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
-            modifier = modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) { content() }
+    val uiStyle = LocalUiStyle.current
+    val isIos = uiStyle == ApertureUiStyle.IOS
+    val isExpressive = uiStyle == ApertureUiStyle.EXPRESSIVE
+    when {
+        isIos -> {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = ApertureColors.Charcoal,
+                border = BorderStroke(0.5.dp, ApertureColors.GlassBorderSubtle),
+                modifier = modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) { content() }
+            }
         }
-    } else {
-        GlassPanel(
-            shape = RoundedCornerShape(26.dp),
-            modifier = modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) { content() }
+        isExpressive -> {
+            // M3 Expressive segmented group: outer corners clipped to 24dp while inner rows use 6dp corners with 2dp gaps.
+            Column(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp)),
+            ) {
+                content()
+            }
+        }
+        else -> {
+            GlassPanel(
+                shape = RoundedCornerShape(26.dp),
+                modifier = modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) { content() }
+            }
         }
     }
 }
 
 @Composable
 internal fun SettingsDivider() {
-    val isIos = LocalUiStyle.current == ApertureUiStyle.IOS
-    HorizontalDivider(
-        thickness = if (isIos) 0.5.dp else 1.dp,
-        color = ApertureColors.GlassBorderSubtle,
-        modifier = Modifier.padding(start = if (isIos) 60.dp else 64.dp),
-    )
+    val uiStyle = LocalUiStyle.current
+    val isIos = uiStyle == ApertureUiStyle.IOS
+    val isExpressive = uiStyle == ApertureUiStyle.EXPRESSIVE
+    if (isExpressive) {
+        Spacer(modifier = Modifier.height(2.dp))
+    } else {
+        HorizontalDivider(
+            thickness = if (isIos) 0.5.dp else 1.dp,
+            color = ApertureColors.GlassBorderSubtle,
+            modifier = Modifier.padding(start = if (isIos) 60.dp else 64.dp),
+        )
+    }
 }
 
 @Composable
@@ -2012,14 +2264,14 @@ internal fun SettingsLeadingIcon(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(ApertureColors.SecondaryContainer.copy(alpha = 0.72f)),
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondaryContainer),
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = ApertureColors.OnSecondaryContainer,
-                    modifier = Modifier.size(21.dp),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -2050,9 +2302,18 @@ internal fun SettingsToggleRow(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = if (isIos) 56.dp else 68.dp)
-            .apertureFocusRing(shape = RoundedCornerShape(if (isIos) 12.dp else 20.dp))
+            .then(
+                if (isExpressive) {
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                } else {
+                    Modifier
+                },
+            )
+            .apertureFocusRing(shape = RoundedCornerShape(if (isIos) 12.dp else if (isExpressive) 6.dp else 20.dp))
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = if (isExpressive) 16.dp else 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2061,34 +2322,15 @@ internal fun SettingsToggleRow(
             Text(title, style = MaterialTheme.typography.bodyLarge, color = ApertureColors.TextPrimary)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ApertureColors.TextTertiary)
         }
-        Switch(
+        ApertureSwitch(
             checked = checked,
             onCheckedChange = null,
-            thumbContent = if (isExpressive && checked) {
-                {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(SwitchDefaults.IconSize),
-                    )
-                }
-            } else {
-                null
-            },
             colors = when {
                 isIos -> SwitchDefaults.colors(
                     checkedThumbColor = ApertureColors.OnAccent,
                     checkedTrackColor = ApertureColors.AccentWhite,
                     uncheckedThumbColor = Color.White,
                     uncheckedTrackColor = if (ApertureColors.IsLight) Color(0xFFD2D5DD) else Color.White.copy(alpha = 0.16f),
-                    uncheckedBorderColor = Color.Transparent,
-                )
-                isExpressive -> SwitchDefaults.colors(
-                    checkedThumbColor = ApertureColors.OnAccentContainer,
-                    checkedTrackColor = ApertureColors.AccentContainer,
-                    checkedIconColor = ApertureColors.AccentContainer,
-                    uncheckedThumbColor = ApertureColors.TextSecondary,
-                    uncheckedTrackColor = ApertureColors.SecondaryContainer.copy(alpha = 0.55f),
                     uncheckedBorderColor = Color.Transparent,
                 )
                 else -> SwitchDefaults.colors(
@@ -2121,15 +2363,24 @@ internal fun SettingsValueRow(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 68.dp)
             .then(
+                if (isExpressive) {
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                } else {
+                    Modifier
+                },
+            )
+            .then(
                 if (onClick != null) {
                     Modifier
-                        .apertureFocusRing(shape = RoundedCornerShape(20.dp))
+                        .apertureFocusRing(shape = RoundedCornerShape(if (isExpressive) 6.dp else 20.dp))
                         .clickable(onClick = onClick)
                 } else {
                     Modifier
                 },
             )
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = if (isExpressive) 16.dp else 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2144,8 +2395,8 @@ internal fun SettingsValueRow(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(ApertureColors.SecondaryContainer.copy(alpha = 0.72f))
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
                 Text(
@@ -2197,7 +2448,7 @@ internal fun SettingsDropdownRow(
             expanded = expanded,
             onDismissRequest = onDismiss,
             shape = RoundedCornerShape(if (isExpressive) 20.dp else 12.dp),
-            containerColor = if (isExpressive) ApertureColors.ModalSurface else ApertureColors.CharcoalElevated,
+            containerColor = if (isExpressive) MaterialTheme.colorScheme.surfaceContainerHigh else ApertureColors.CharcoalElevated,
         ) {
             options.forEach { option ->
                 val selected = option == value
@@ -2206,12 +2457,24 @@ internal fun SettingsDropdownRow(
                         Text(
                             text = option,
                             color = when {
-                                selected && isExpressive -> ApertureColors.OnAccentContainer
+                                selected && isExpressive -> MaterialTheme.colorScheme.onSecondaryContainer
                                 selected -> ApertureColors.AccentWhite
                                 else -> ApertureColors.TextSecondary
                             },
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         )
+                    },
+                    trailingIcon = if (selected && isExpressive) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Selected",
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    } else {
+                        null
                     },
                     onClick = { onSelect(option) },
                     modifier = Modifier
@@ -2219,7 +2482,7 @@ internal fun SettingsDropdownRow(
                         .clip(RoundedCornerShape(if (isExpressive) 14.dp else 0.dp))
                         .background(
                             if (selected && isExpressive) {
-                                ApertureColors.AccentContainer.copy(alpha = 0.80f)
+                                MaterialTheme.colorScheme.secondaryContainer
                             } else {
                                 Color.Transparent
                             },

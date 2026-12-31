@@ -1,6 +1,21 @@
 package com.aperture.app.ui.screens.addon
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,6 +75,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +87,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -125,6 +142,7 @@ import com.aperture.app.ui.screens.home.HeroSkeleton
 import com.aperture.app.ui.screens.home.HomeTopBar
 import com.aperture.app.ui.screens.player.EmbedPlaybackPayload
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -252,6 +270,57 @@ fun AddonBrowserScreen(
     // Titles left through "More like this", so Back walks the same way home.
     val openedFrom = remember { mutableStateListOf<MediaItem>() }
 
+    val lastSelectedItem = remember { mutableStateOf<MediaItem?>(null) }
+    var isDetailOpen by remember { mutableStateOf(false) }
+    var isDetailDragging by remember { mutableStateOf(false) }
+    var detailDragProgress by remember { mutableFloatStateOf(0f) }
+    if (state.selectedItem != null) {
+        lastSelectedItem.value = state.selectedItem
+    }
+    LaunchedEffect(state.selectedItem) {
+        isDetailOpen = state.selectedItem != null
+        if (state.selectedItem != null) {
+            isDetailDragging = false
+            detailDragProgress = 0f
+        }
+    }
+    val detailSlideTarget = when {
+        isDetailDragging -> detailDragProgress.coerceIn(0f, 1f)
+        isDetailOpen -> 0f
+        else -> 1f
+    }
+    val detailDismissProgress by animateFloatAsState(
+        targetValue = detailSlideTarget,
+        animationSpec = if (isDetailDragging) snap() else ApertureMotion.pageSlideSpec(),
+        label = "addon_detail_slide",
+    )
+    LaunchedEffect(isDetailOpen, detailDismissProgress, isDetailDragging) {
+        if (!isDetailOpen && !isDetailDragging && detailDismissProgress >= 0.999f && state.selectedItem != null) {
+            viewModel.closeItemDetail()
+            if (shouldExitOnDetailBack) {
+                shouldExitOnDetailBack = false
+                onBack()
+            }
+        }
+    }
+    val closeDetailAnimated: () -> Unit = {
+        viewModel.cancelActiveStreamLoads()
+        val previous = openedFrom.removeLastOrNull()
+        if (previous != null) {
+            viewModel.openItemDetail(previous)
+        } else {
+            isDetailDragging = false
+            detailDragProgress = 0f
+            isDetailOpen = false
+        }
+    }
+
+    val isTvBrowser = LocalIsTv.current
+    val isCatalogReady = state.hasLoadedAddons &&
+        (state.isVirtualAniListCatalog || state.isVirtualMdblistCatalog || state.isVirtualTraktCatalog || state.isVirtualSimklCatalog || (state.addon != null && state.addon?.isEnabled != false))
+    val showDetailOverlay = isCatalogReady && lastSelectedItem.value != null &&
+        (state.selectedItem != null || isDetailOpen || isDetailDragging || detailDismissProgress < 0.999f)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -260,12 +329,14 @@ fun AddonBrowserScreen(
     ) {
         when {
             !state.hasLoadedAddons -> {
-                ApertureLoadingIndicator(
-                    size = 44.dp,
-                    contained = true,
-                    color = ApertureColors.AccentWhite,
-                    modifier = Modifier.align(Alignment.Center),
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    ApertureLoadingIndicator(
+                        size = 44.dp,
+                        contained = true,
+                        color = ApertureColors.AccentWhite,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
             }
 
             !state.isVirtualAniListCatalog && !state.isVirtualMdblistCatalog && !state.isVirtualTraktCatalog && !state.isVirtualSimklCatalog && state.addon == null -> {
@@ -286,7 +357,7 @@ fun AddonBrowserScreen(
                     BackHandler(onBack = onBack)
                 }
                 AddonGateScreen(
-                    title = "${state.addon!!.manifest.name} is turned off",
+                    title = "${state.addon?.manifest?.name.orEmpty()} is turned off",
                     message = "Enable this addon to load its catalog, episodes, and stream providers inside Aperture.",
                     primaryLabel = "Enable Addon",
                     onPrimaryClick = viewModel::enableAddon,
@@ -296,23 +367,159 @@ fun AddonBrowserScreen(
                 )
             }
 
-            state.selectedItem != null -> {
-                val item = state.selectedItem!!
-                val activeManifest = state.addon?.manifest
-                val downloadSheetState = remember(
-                    state.isPreparingDownload,
-                    state.isQueueingDownloads,
-                    state.downloadSeason,
-                    state.downloadEpisode,
-                    state.downloadSelectedDubId,
-                    state.downloadAudioLabel,
-                    state.downloadStreams,
-                    state.downloadSubtitles,
-                    state.downloadError,
-                    state.episodeMetadataBySeason,
-                ) {
-                    state.toDownloadSheetState()
+            else -> {
+                // Layer 1: Real Catalog ALWAYS mounted so predictive back reveals it with its exact scroll position!
+                BackHandler(enabled = !showDetailOverlay && (!isHostedInHome || state.isSearchActive)) {
+                    if (state.isSearchActive) {
+                        viewModel.toggleSearch(false)
+                    } else {
+                        viewModel.cancelActiveStreamLoads()
+                        onBack()
+                    }
                 }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val openFrac = if (!showDetailOverlay) 0f else (1f - detailDismissProgress).coerceIn(0f, 1f)
+                            translationX = -size.width * 0.28f * openFrac
+                        },
+                ) {
+                CompositionLocalProvider(LocalCatalogId provides (state.addon?.manifest?.id ?: state.addonId)) {
+                    NativeAddonHomeContent(
+                        addonName = addonDisplayName.ifBlank { state.addon?.manifest?.name ?: "Catalog" },
+                        activeAddonLogoRes = activeAddonLogoRes,
+                        activeAddonLogoUrl = activeAddonLogoUrl,
+                        isHostedInHome = isHostedInHome,
+                        onActiveAddonClick = onActiveAddonClick,
+                        onQrConnectClick = onQrConnectClick,
+                        onToggleProvider = { aid, provider ->
+                            val currentManifest = state.addon?.manifest
+                            val isJsRepoProvider = currentManifest != null &&
+                                currentManifest.id == aid &&
+                                currentManifest.isProviderRepo &&
+                                (provider.format.equals("js", true) || provider.scriptFormat in setOf("zangetsu", "sora", "seanime", "lnreader"))
+                            if (isJsRepoProvider && provider.isEnabled && state.activeJsProviderId != provider.id) {
+                                viewModel.selectJsProvider(provider.id)
+                            } else {
+                                viewModel.setProviderEnabled(aid, provider.id, !provider.isEnabled)
+                            }
+                        },
+                        state = state,
+                        continueWatching = continueWatching,
+                        recentlyWatched = recentlyWatched,
+                        filterChips = viewModel.filterChipsFor(state),
+                        sortOptions = viewModel.sortOptionsFor(state.isMangaCatalog),
+                        onBack = onBack,
+                        onRefresh = viewModel::refreshFeed,
+                        onSelectFilter = viewModel::selectFilter,
+                        onSelectStremioGenre = viewModel::selectStremioGenre,
+                        onSelectSort = viewModel::selectSort,
+                        onLoadMoreFilter = viewModel::loadMoreFilterItems,
+                        onToggleSearch = viewModel::toggleSearch,
+                        onSearchQueryChange = viewModel::onSearchQueryChange,
+                        onSearchSubmit = viewModel::submitSearch,
+                        onLoadMoreSearch = viewModel::loadMoreSearchResults,
+                        onOpenItem = { item ->
+                            openedFrom.clear()
+                            isDetailDragging = false
+                            detailDragProgress = 0f
+                            lastSelectedItem.value = item
+                            isDetailOpen = true
+                            viewModel.openItemDetail(item)
+                        },
+                        onResumeItem = viewModel::openProgressEntry,
+                        onRemoveContinueWatching = { entry ->
+                            viewModel.removeContinueWatchingItem(entry) { removed ->
+                                scope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    val res = snackbarHostState.showSnackbar(
+                                        message = "Removed ${removed.title}",
+                                        actionLabel = "Undo",
+                                        duration = SnackbarDuration.Short,
+                                    )
+                                    if (res == SnackbarResult.ActionPerformed) {
+                                        viewModel.restoreProgressEntries(listOf(removed))
+                                    }
+                                }
+                            }
+                        },
+                        onRemoveRecentlyWatched = { item ->
+                            viewModel.removeRecentlyWatchedItem(item) { removedEntries ->
+                                scope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    val res = snackbarHostState.showSnackbar(
+                                        message = "Removed ${item.title}",
+                                        actionLabel = if (removedEntries.isNotEmpty()) "Undo" else null,
+                                        duration = SnackbarDuration.Short,
+                                    )
+                                    if (res == SnackbarResult.ActionPerformed && removedEntries.isNotEmpty()) {
+                                        viewModel.restoreProgressEntries(removedEntries)
+                                    }
+                                }
+                            }
+                        },
+                        onQuickPlay = { item ->
+                            val isJsWithoutDetail = item.detailPath.startsWith("js::") || item.detailPath.startsWith("cs3::")
+                            val isReadingItem = state.isMangaCatalog ||
+                                item.category == MediaCategory.MANGA ||
+                                item.category == MediaCategory.NOVEL
+                            if (!isReadingItem && !isJsWithoutDetail) {
+                                viewModel.openStreamPickerForPlay(
+                                    item = item,
+                                    season = 1,
+                                    episode = 1,
+                                    forcePicker = false,
+                                    onLaunchNativePlayer = onLaunchPlayer,
+                                )
+                            } else {
+                                viewModel.playEpisodeInNativePlayer(
+                                    item = item,
+                                    detail = null,
+                                    episode = 1,
+                                    onLaunchNativePlayer = onLaunchPlayer,
+                                )
+                            }
+                        },
+                    )
+                }
+                }
+
+                // Layer 2: AddonDetailView slides smoothly over the real Catalog (zero black bar!)
+                if (showDetailOverlay) {
+                    val item = state.selectedItem ?: lastSelectedItem.value!!
+                    val activeManifest = state.addon?.manifest
+                    val downloadSheetState = remember(
+                        state.isPreparingDownload,
+                        state.isQueueingDownloads,
+                        state.downloadSeason,
+                        state.downloadEpisode,
+                        state.downloadSelectedDubId,
+                        state.downloadAudioLabel,
+                        state.downloadStreams,
+                        state.downloadSubtitles,
+                        state.downloadError,
+                        state.episodeMetadataBySeason,
+                    ) {
+                        state.toDownloadSheetState()
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val openFrac = (1f - detailDismissProgress).coerceIn(0f, 1f)
+                                alpha = openFrac * 0.42f
+                            }
+                            .background(Color.Black),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                translationX = if (isTvBrowser) 0f else detailDismissProgress.coerceIn(0f, 1f) * size.width
+                            }
+                            .background(ApertureColors.PureBlack),
+                    ) {
                 AddonDetailView(
                     addonName = activeManifest?.name
                         ?: when {
@@ -510,130 +717,36 @@ fun AddonBrowserScreen(
                         openedFrom.add(item)
                         viewModel.openItemDetail(related)
                     },
-                    onBack = {
+                    onBack = closeDetailAnimated,
+                    onPredictiveBackComplete = {
                         viewModel.cancelActiveStreamLoads()
                         val previous = openedFrom.removeLastOrNull()
                         if (previous != null) {
+                            isDetailDragging = false
+                            detailDragProgress = 0f
                             viewModel.openItemDetail(previous)
-                            return@AddonDetailView
+                        } else {
+                            isDetailDragging = false
+                            isDetailOpen = false
                         }
-                        viewModel.closeItemDetail()
-                        if (shouldExitOnDetailBack) {
-                            shouldExitOnDetailBack = false
-                            onBack()
-                        }
+                    },
+                    onPredictiveBackProgress = { dragging, prog ->
+                        isDetailDragging = dragging
+                        detailDragProgress = prog
                     },
                     bottomContentPadding = if (isHostedInHome) 110.dp else 44.dp,
                 )
-            }
-
-            else -> {
-                BackHandler(enabled = !isHostedInHome || state.isSearchActive) {
-                    if (state.isSearchActive) {
-                        viewModel.toggleSearch(false)
-                    } else {
-                        viewModel.cancelActiveStreamLoads()
-                        onBack()
                     }
-                }
-                CompositionLocalProvider(LocalCatalogId provides (state.addon?.manifest?.id ?: state.addonId)) {
-                    NativeAddonHomeContent(
-                        addonName = addonDisplayName.ifBlank { state.addon?.manifest?.name ?: "Catalog" },
-                        activeAddonLogoRes = activeAddonLogoRes,
-                        activeAddonLogoUrl = activeAddonLogoUrl,
-                        isHostedInHome = isHostedInHome,
-                        onActiveAddonClick = onActiveAddonClick,
-                        onQrConnectClick = onQrConnectClick,
-                        onToggleProvider = { aid, provider ->
-                            val currentManifest = state.addon?.manifest
-                            val isJsRepoProvider = currentManifest != null &&
-                                currentManifest.id == aid &&
-                                currentManifest.isProviderRepo &&
-                                (provider.format.equals("js", true) || provider.scriptFormat in setOf("zangetsu", "sora", "seanime", "lnreader"))
-                            if (isJsRepoProvider && provider.isEnabled && state.activeJsProviderId != provider.id) {
-                                viewModel.selectJsProvider(provider.id)
-                            } else {
-                                viewModel.setProviderEnabled(aid, provider.id, !provider.isEnabled)
-                            }
-                        },
-                        state = state,
-                        continueWatching = continueWatching,
-                        recentlyWatched = recentlyWatched,
-                        filterChips = viewModel.filterChipsFor(state),
-                        sortOptions = viewModel.sortOptionsFor(state.isMangaCatalog),
-                        onBack = onBack,
-                        onRefresh = viewModel::refreshFeed,
-                        onSelectFilter = viewModel::selectFilter,
-                        onSelectStremioGenre = viewModel::selectStremioGenre,
-                        onSelectSort = viewModel::selectSort,
-                        onLoadMoreFilter = viewModel::loadMoreFilterItems,
-                        onToggleSearch = viewModel::toggleSearch,
-                        onSearchQueryChange = viewModel::onSearchQueryChange,
-                        onSearchSubmit = viewModel::submitSearch,
-                        onLoadMoreSearch = viewModel::loadMoreSearchResults,
-                        onOpenItem = { item ->
-                            viewModel.openItemDetail(item)
-                        },
-                        onResumeItem = viewModel::openProgressEntry,
-                        onRemoveContinueWatching = { entry ->
-                            viewModel.removeContinueWatchingItem(entry) { removed ->
-                                scope.launch {
-                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                    val res = snackbarHostState.showSnackbar(
-                                        message = "Removed ${removed.title}",
-                                        actionLabel = "Undo",
-                                        duration = SnackbarDuration.Short,
-                                    )
-                                    if (res == SnackbarResult.ActionPerformed) {
-                                        viewModel.restoreProgressEntries(listOf(removed))
-                                    }
-                                }
-                            }
-                        },
-                        onRemoveRecentlyWatched = { item ->
-                            viewModel.removeRecentlyWatchedItem(item) { removedEntries ->
-                                scope.launch {
-                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                    val res = snackbarHostState.showSnackbar(
-                                        message = "Removed ${item.title}",
-                                        actionLabel = if (removedEntries.isNotEmpty()) "Undo" else null,
-                                        duration = SnackbarDuration.Short,
-                                    )
-                                    if (res == SnackbarResult.ActionPerformed && removedEntries.isNotEmpty()) {
-                                        viewModel.restoreProgressEntries(removedEntries)
-                                    }
-                                }
-                            }
-                        },
-                        onQuickPlay = { item ->
-                            val isJsWithoutDetail = item.detailPath.startsWith("js::") || item.detailPath.startsWith("cs3::")
-                            val isReadingItem = state.isMangaCatalog ||
-                                item.category == MediaCategory.MANGA ||
-                                item.category == MediaCategory.NOVEL
-                            if (!isReadingItem && !isJsWithoutDetail) {
-                                viewModel.openStreamPickerForPlay(
-                                    item = item,
-                                    season = 1,
-                                    episode = 1,
-                                    forcePicker = false,
-                                    onLaunchNativePlayer = onLaunchPlayer,
-                                )
-                            } else {
-                                viewModel.playEpisodeInNativePlayer(
-                                    item = item,
-                                    detail = null,
-                                    episode = 1,
-                                    onLaunchNativePlayer = onLaunchPlayer,
-                                )
-                            }
-                        },
-                    )
                 }
             }
         }
 
         // Resolving overlay when launching from hero banner on browse screen
-        if (state.selectedItem == null && state.isResolvingPlayback) {
+        AnimatedVisibility(
+            visible = state.selectedItem == null && state.isResolvingPlayback,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = ApertureMotion.spatialDefault()),
+            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.94f),
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1267,7 +1380,7 @@ private fun NativeAddonHomeContent(
                 }
             }
         }
-                        StatusBarScrim(listState)
+                        StatusBarScrim(listState, Modifier.align(Alignment.TopCenter))
     }
 }
 }

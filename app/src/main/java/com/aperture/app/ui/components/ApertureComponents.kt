@@ -417,6 +417,8 @@ val LocalExpressiveColorTheme = compositionLocalOf { ExpressiveColorTheme.DYNAMI
 
 val LocalSubtleBlur = compositionLocalOf { true }
 
+val LocalPredictiveGesturesEnabled = compositionLocalOf { true }
+
 fun adaptivePosterColumns(availableWidth: Dp): Int =
     ((availableWidth - 22.dp) / 122.dp).toInt().coerceIn(3, 9)
 
@@ -616,15 +618,28 @@ fun GlassPanel(
     val isIos = uiStyle == ApertureUiStyle.IOS
     val isDefaultBg = backgroundColor == Color.Unspecified || backgroundColor == ApertureColors.GlassSurface
     val isDefaultBorder = borderColor == Color.Unspecified || borderColor == ApertureColors.GlassBorder
+    if (isExpressive) {
+        val expressiveShape = if (shape == RoundedCornerShape(20.dp)) RoundedCornerShape(24.dp) else shape
+        val expressiveBg = if (isDefaultBg) MaterialTheme.colorScheme.surfaceContainer else backgroundColor
+        Surface(
+            modifier = modifier,
+            shape = expressiveShape,
+            color = expressiveBg,
+            contentColor = ApertureColors.TextPrimary,
+            border = if (isDefaultBorder) null else BorderStroke(1.dp, borderColor),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            content = content,
+        )
+        return
+    }
     val resolvedShape = when {
         isIos && shape == RoundedCornerShape(20.dp) -> RoundedCornerShape(22.dp)
-        isExpressive && shape == RoundedCornerShape(20.dp) -> RoundedCornerShape(26.dp)
         useGlass && shape == RoundedCornerShape(20.dp) -> RoundedCornerShape(22.dp)
         else -> shape
     }
     val resolvedBackground = when {
         isIos && isDefaultBg -> ApertureColors.Charcoal
-        isExpressive && isDefaultBg -> ApertureColors.ExpressiveSurface.copy(alpha = 0.78f)
         useGlass && isDefaultBg -> Color(0x660B0C10)
         isDefaultBg -> ApertureColors.GlassSurface
         else -> backgroundColor

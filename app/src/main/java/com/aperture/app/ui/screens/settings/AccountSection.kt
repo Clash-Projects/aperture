@@ -97,6 +97,7 @@ import com.aperture.app.data.cloud.ProfileAccentColors
 import com.aperture.app.data.cloud.WatchProfile
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.ui.components.ApertureLoadingIndicator
+import com.aperture.app.ui.components.ApertureSwitch
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.ProfileAvatar
@@ -1120,7 +1121,7 @@ private fun ProfileEditorDialog(
                             color = ApertureColors.TextTertiary,
                         )
                     }
-                    Switch(
+                    ApertureSwitch(
                         checked = kidsProfile,
                         enabled = !saving,
                         onCheckedChange = null,

@@ -1,6 +1,18 @@
 package com.aperture.app.ui.screens.details
 
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -96,6 +108,7 @@ import com.aperture.app.ui.components.ExpandableText
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalPredictiveGesturesEnabled
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.RoundIconButton
 import com.aperture.app.ui.components.StatusBarScrim
@@ -104,6 +117,7 @@ import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.shareTitle
 import com.aperture.app.ui.screens.addon.nextUnwatchedEpisode
 import com.aperture.app.ui.theme.ApertureColors
+import com.aperture.app.ui.theme.ApertureMotion
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -141,13 +155,63 @@ fun DetailsScreen(
         deriveSearchQuery(viewModel.fallbackTitle, viewModel.detailPath)
     }
 
+    val isTvRoot = LocalIsTv.current
+    val predictiveGesturesEnabled = LocalPredictiveGesturesEnabled.current
+    var isPredictiveDragging by remember { mutableStateOf(false) }
+    var predictiveDragProgress by remember { mutableFloatStateOf(0f) }
+    val effectiveBackProgress by animateFloatAsState(
+        targetValue = if (isPredictiveDragging) predictiveDragProgress.coerceIn(0f, 1f) else 0f,
+        animationSpec = if (isPredictiveDragging) snap() else ApertureMotion.spatialDefault(),
+        label = "details_back_slide",
+    )
+    if (predictiveGesturesEnabled && !isTvRoot) {
+        PredictiveBackHandler(enabled = true) { progress ->
+            try {
+                isPredictiveDragging = true
+                progress.collect { backEvent ->
+                    predictiveDragProgress = backEvent.progress.coerceIn(0f, 1f)
+                }
+                isPredictiveDragging = false
+                predictiveDragProgress = 0f
+                onBack()
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                isPredictiveDragging = false
+                predictiveDragProgress = 0f
+            }
+        }
+    }
+
+    val detailsScreenState = when {
+        state.isLoading -> "loading"
+        state.error != null && state.detail == null -> "error"
+        state.detail != null && !allowNsfw && !ContentSafetyFilter.isSafe(state.detail!!) -> "blocked"
+        state.detail != null -> "content"
+        else -> "empty"
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                val p = effectiveBackProgress.coerceIn(0f, 1f)
+                if (p > 0.001f) {
+                    translationX = size.width * p * 0.92f
+                }
+            }
             .background(ApertureColors.PureBlack),
     ) {
-        when {
-            state.isLoading -> {
+        AnimatedContent(
+            targetState = detailsScreenState,
+            transitionSpec = {
+                (fadeIn(tween(240)) +
+                    slideInVertically(ApertureMotion.spatialDefault()) { it / 16 } +
+                    scaleIn(initialScale = 0.97f, animationSpec = ApertureMotion.spatialDefault())) togetherWith
+                    fadeOut(tween(160))
+            },
+            label = "details_screen_state",
+            modifier = Modifier.fillMaxSize(),
+        ) { screenState ->
+        when (screenState) {
+            "loading" -> {
                 Box(modifier = Modifier.fillMaxSize()) {
                     RoundIconButton(
                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -187,7 +251,7 @@ fun DetailsScreen(
                     }
                 }
             }
-            state.error != null && state.detail == null -> {
+            "error" -> {
                 val errorText = state.error.orEmpty()
                 val blockedBySafety = ContentSafetyFilter.isBlockedError(errorText)
                 val shouldRedirect = !blockedBySafety && fallbackQuery.isNotBlank()
@@ -270,7 +334,7 @@ fun DetailsScreen(
                     }
                 }
             }
-            state.detail != null && !allowNsfw && !ContentSafetyFilter.isSafe(state.detail!!) -> {
+            "blocked" -> {
                 Box(modifier = Modifier.fillMaxSize()) {
                     ErrorStateView(
                         message = "This title is blocked by content safety filters. Enable NSFW in Settings to view 18+ content.",
@@ -287,7 +351,7 @@ fun DetailsScreen(
                     )
                 }
             }
-            state.detail != null -> {
+            "content" -> {
                 val detail = state.detail!!
                 val item = detail.item
                 val isSeries = detail.seasons.isNotEmpty() || detail.totalSeasons > 0
@@ -403,6 +467,7 @@ fun DetailsScreen(
                     detail.contentRating,
                 )
                 val listState = rememberLazyListState()
+                Box(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -506,12 +571,14 @@ fun DetailsScreen(
                                     icon = if (inWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                                     label = if (inWatchlist) "Saved" else "Watchlist",
                                     onClick = viewModel::toggleWatchlist,
+                                    active = inWatchlist,
                                 )
                                 DetailAction(
                                     icon = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                     label = "Favorite",
                                     onClick = viewModel::toggleFavorite,
                                     tint = if (isFav) ApertureColors.ErrorRed else ApertureColors.TextPrimary,
+                                    active = isFav,
                                 )
                                 DetailAction(
                                     icon = Icons.Rounded.Download,
@@ -799,6 +866,7 @@ fun DetailsScreen(
                                 },
                                 onDownload = { viewModel.openDownloadSheet(currentSeason.seasonNumber, epNum) },
                                 modifier = Modifier
+                                    .animateItem()
                                     .padding(horizontal = 12.dp)
                                     .testTag("episode_card_$epNum"),
                             )
@@ -810,7 +878,8 @@ fun DetailsScreen(
                         item(key = "cast") { CastRow(uniqueCast, Modifier.padding(top = 18.dp)) }
                     }
                 }
-                StatusBarScrim(listState)
+                StatusBarScrim(listState, Modifier.align(Alignment.TopCenter))
+                }
 
                 if (showInfoDialog) {
                     val providerNames = state.providerResults
@@ -953,6 +1022,8 @@ fun DetailsScreen(
                     )
                 }
             }
+            else -> Unit
+        }
         }
 
         SnackbarHost(

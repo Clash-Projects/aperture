@@ -106,6 +106,7 @@ import com.aperture.app.data.addon.InstalledAddon
 import com.aperture.app.data.addon.primaryCategory
 import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.ui.components.ApertureChip
+import com.aperture.app.ui.components.ApertureSwitch
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.PillButton
 import com.aperture.app.ui.components.apertureFocusRing
@@ -857,7 +858,7 @@ private fun AddonSwitcherCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Switch(
+                ApertureSwitch(
                     checked = addon.isEnabled,
                     onCheckedChange = onToggleAddon,
                     modifier = Modifier
@@ -1071,7 +1072,7 @@ private fun ProviderToggleRow(
                 )
             }
         }
-        Switch(
+        ApertureSwitch(
             checked = provider.isEnabled,
             onCheckedChange = null,
             colors = SwitchDefaults.colors(
