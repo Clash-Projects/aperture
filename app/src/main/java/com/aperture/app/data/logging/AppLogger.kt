@@ -95,73 +95,85 @@ class AppLogger @Inject constructor(
         filter: DiagnosticsLogFilter,
         maxChars: Int = 120_000,
     ): String = synchronized(lock) {
-        val sb = StringBuilder()
-        if (backupLog.exists()) {
-            sb.append(runCatching { backupLog.readText() }.getOrDefault(""))
-        }
-        if (primaryLog.exists()) {
-            sb.append(runCatching { primaryLog.readText() }.getOrDefault(""))
-        }
-        val raw = sb.toString()
-        if (raw.isEmpty()) return@synchronized ""
-        if (filter == DiagnosticsLogFilter.ALL) {
-            return@synchronized if (raw.length <= maxChars) raw else raw.takeLast(maxChars)
-        }
-        // Group multiline entries (stack traces) with their timestamped header line.
-        val headerRegex = Regex("""^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[""")
-        val matched = StringBuilder()
-        val currentEntry = StringBuilder()
-        var currentHeader = ""
-        fun flushEntry() {
-            if (currentEntry.isEmpty()) return
-            val matches = when (filter) {
-                DiagnosticsLogFilter.ALL -> true
-                DiagnosticsLogFilter.CRASHES -> currentHeader.contains("[CRASH/")
-                DiagnosticsLogFilter.ERRORS -> currentHeader.contains("[ERROR/") || currentHeader.contains("[CRASH/")
-                DiagnosticsLogFilter.JS -> currentHeader.contains("NuvioJsRunner") || currentEntry.contains("[JS]")
-                DiagnosticsLogFilter.ADDONS -> currentHeader.contains("Addon") || currentHeader.contains("Stremio") || currentHeader.contains("NuvioJsRunner") || currentHeader.contains("RestEmbed") || currentHeader.contains("Debrid") || currentHeader.contains("Legado") || currentHeader.contains("CloudStream") || currentHeader.contains("NativeExtension")
-            }
-            if (matches) matched.append(currentEntry)
-            currentEntry.setLength(0)
-        }
-        for (line in raw.lineSequence()) {
-            if (headerRegex.containsMatchIn(line)) {
-                flushEntry()
-                currentHeader = line
-            }
-            currentEntry.append(line).append('\n')
-        }
-        flushEntry()
-        val out = matched.toString()
-        if (out.length <= maxChars) out else out.takeLast(maxChars)
+        val raw = readCombinedLogText(backupLog, primaryLog)
+        filterLogText(raw, filter, maxChars)
     }
 
     fun getLogSummary(): DiagnosticsLogSummary = synchronized(lock) {
-        val sb = StringBuilder()
-        if (backupLog.exists()) sb.append(runCatching { backupLog.readText() }.getOrDefault(""))
-        if (primaryLog.exists()) sb.append(runCatching { primaryLog.readText() }.getOrDefault(""))
-        var crashes = 0
-        var errors = 0
-        var warnings = 0
-        var jsEvents = 0
-        var addonEvents = 0
-        for (line in sb.toString().lineSequence()) {
-            if (!line.contains(" [")) continue
-            when {
-                line.contains("[CRASH/") -> crashes++
-                line.contains("[ERROR/") -> errors++
-                line.contains("[WARN/") -> warnings++
-            }
-            if (line.contains("NuvioJsRunner") || line.contains("[JS]")) jsEvents++
-            if (line.contains("Addon") || line.contains("Stremio") || line.contains("NuvioJsRunner") || line.contains("RestEmbed") || line.contains("CloudStream") || line.contains("NativeExtension")) addonEvents++
+        summarizeLogText(readCombinedLogText(backupLog, primaryLog))
+    }
+
+    companion object {
+        private val LOG_HEADER_REGEX = Regex("""^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[""")
+
+        internal fun readCombinedLogText(backupLog: File, primaryLog: File): String {
+            val sb = StringBuilder()
+            if (backupLog.exists()) sb.append(runCatching { backupLog.readText() }.getOrDefault(""))
+            if (primaryLog.exists()) sb.append(runCatching { primaryLog.readText() }.getOrDefault(""))
+            return sb.toString()
         }
-        DiagnosticsLogSummary(
-            crashes = crashes,
-            errors = errors,
-            warnings = warnings,
-            jsEvents = jsEvents,
-            addonEvents = addonEvents,
-        )
+
+        internal fun filterLogText(
+            raw: String,
+            filter: DiagnosticsLogFilter,
+            maxChars: Int = 120_000,
+        ): String {
+            if (raw.isEmpty()) return ""
+            if (filter == DiagnosticsLogFilter.ALL) {
+                return if (raw.length <= maxChars) raw else raw.takeLast(maxChars)
+            }
+            // Group multiline entries (stack traces) with their timestamped header line.
+            val matched = StringBuilder()
+            val currentEntry = StringBuilder()
+            var currentHeader = ""
+            fun flushEntry() {
+                if (currentEntry.isEmpty()) return
+                val matches = when (filter) {
+                    DiagnosticsLogFilter.ALL -> true
+                    DiagnosticsLogFilter.CRASHES -> currentHeader.contains("[CRASH/")
+                    DiagnosticsLogFilter.ERRORS -> currentHeader.contains("[ERROR/") || currentHeader.contains("[CRASH/")
+                    DiagnosticsLogFilter.JS -> currentHeader.contains("NuvioJsRunner") || currentEntry.contains("[JS]")
+                    DiagnosticsLogFilter.ADDONS -> currentHeader.contains("Addon") || currentHeader.contains("Stremio") || currentHeader.contains("NuvioJsRunner") || currentHeader.contains("RestEmbed") || currentHeader.contains("Debrid") || currentHeader.contains("Legado") || currentHeader.contains("CloudStream") || currentHeader.contains("NativeExtension")
+                }
+                if (matches) matched.append(currentEntry)
+                currentEntry.setLength(0)
+            }
+            for (line in raw.lineSequence()) {
+                if (LOG_HEADER_REGEX.containsMatchIn(line)) {
+                    flushEntry()
+                    currentHeader = line
+                }
+                currentEntry.append(line).append('\n')
+            }
+            flushEntry()
+            val out = matched.toString()
+            return if (out.length <= maxChars) out else out.takeLast(maxChars)
+        }
+
+        internal fun summarizeLogText(raw: String): DiagnosticsLogSummary {
+            var crashes = 0
+            var errors = 0
+            var warnings = 0
+            var jsEvents = 0
+            var addonEvents = 0
+            for (line in raw.lineSequence()) {
+                if (!line.contains(" [")) continue
+                when {
+                    line.contains("[CRASH/") -> crashes++
+                    line.contains("[ERROR/") -> errors++
+                    line.contains("[WARN/") -> warnings++
+                }
+                if (line.contains("NuvioJsRunner") || line.contains("[JS]")) jsEvents++
+                if (line.contains("Addon") || line.contains("Stremio") || line.contains("NuvioJsRunner") || line.contains("RestEmbed") || line.contains("CloudStream") || line.contains("NativeExtension")) addonEvents++
+            }
+            return DiagnosticsLogSummary(
+                crashes = crashes,
+                errors = errors,
+                warnings = warnings,
+                jsEvents = jsEvents,
+                addonEvents = addonEvents,
+            )
+        }
     }
 
     /**

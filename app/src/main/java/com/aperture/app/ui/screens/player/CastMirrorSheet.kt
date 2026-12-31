@@ -82,12 +82,15 @@ import com.aperture.app.ui.theme.ApertureColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 
 /**
  * Holds an active cast / web-share session so playback controls remain alive
  * after closing the picker dialog.
  */
-class ActiveCastController {
+class ActiveCastController(
+    private val okHttpClient: OkHttpClient,
+) {
     var activeDevice by mutableStateOf<DlnaCastDevice?>(null)
     var adaptedReason by mutableStateOf("")
     var isRemotePlaying by mutableStateOf(false)
@@ -109,6 +112,7 @@ class ActiveCastController {
             sourceHeaders = stream.headers,
             title = title,
             initialPositionSec = (positionMs / 1000L).coerceAtLeast(0L),
+            baseOkHttpClient = okHttpClient,
         )
         return server.start().onSuccess { sess ->
             mediaServer = server
