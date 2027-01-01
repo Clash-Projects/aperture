@@ -70,6 +70,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -89,6 +90,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -1151,10 +1154,45 @@ private fun ApertureExpressiveNavigationBar(
     accountSession: AccountSessionState,
     onSelect: (TopDestination) -> Unit,
 ) {
-    val currentPage by remember(pagerState) { derivedStateOf { pagerState.currentPage } }
-    val currentDest = TopDestination.entries.getOrNull(currentPage) ?: TopDestination.HOME
+    val activePage by remember(pagerState) { derivedStateOf { pagerState.targetPage } }
+    val currentDest = TopDestination.entries.getOrNull(activePage) ?: TopDestination.HOME
     val dockTabs = remember { listOf(TopDestination.HOME, TopDestination.LIBRARY, TopDestination.SETTINGS) }
+    val allNavTabs = remember { listOf(TopDestination.HOME, TopDestination.LIBRARY, TopDestination.SETTINGS, TopDestination.SEARCH) }
     val scheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val maxOverscrollPx = with(density) { 8.dp.toPx() }
+
+    val tabCentersInRoot = remember { mutableStateMapOf<TopDestination, Float>() }
+    var barRootLeft by remember { mutableFloatStateOf(0f) }
+    var barRootRight by remember { mutableFloatStateOf(0f) }
+
+    var isScrubbingBar by remember { mutableStateOf(false) }
+    var previewDest by remember { mutableStateOf<TopDestination?>(null) }
+    var scrubOverscrollPx by remember { mutableFloatStateOf(0f) }
+    var releaseOverscrollPx by remember { mutableFloatStateOf(0f) }
+    val dragLift = remember { Animatable(0f) }
+    val overscrollAnim = remember { Animatable(0f) }
+
+    LaunchedEffect(isScrubbingBar) {
+        dragLift.animateTo(
+            targetValue = if (isScrubbingBar) 1f else 0f,
+            animationSpec = spring(dampingRatio = 0.68f, stiffness = 360f),
+        )
+    }
+
+    LaunchedEffect(isScrubbingBar) {
+        if (!isScrubbingBar && abs(releaseOverscrollPx) > 0.25f) {
+            overscrollAnim.snapTo(releaseOverscrollPx)
+            releaseOverscrollPx = 0f
+            overscrollAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.58f, stiffness = 320f),
+            )
+        }
+    }
+
+    val displayedDest = if (isScrubbingBar) (previewDest ?: currentDest) else currentDest
 
     Box(
         modifier = Modifier
@@ -1166,10 +1204,86 @@ private fun ApertureExpressiveNavigationBar(
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .onGloballyPositioned { coords ->
+                    val bounds = coords.boundsInRoot()
+                    barRootLeft = bounds.left
+                    barRootRight = bounds.right
+                }
+                .pointerInput(allNavTabs, maxOverscrollPx) {
+                    var frozenCenters: List<Pair<TopDestination, Float>> = emptyList()
+                    var lastHapticDest: TopDestination? = null
+                    detectHorizontalDragGestures(
+                        onDragStart = { startOffset ->
+                            frozenCenters = allNavTabs.mapNotNull { tab ->
+                                tabCentersInRoot[tab]?.let { tab to it }
+                            }
+                            if (frozenCenters.isEmpty()) return@detectHorizontalDragGestures
+                            isScrubbingBar = true
+                            scrubOverscrollPx = 0f
+                            val fingerRootX = barRootLeft + startOffset.x
+                            val nearest = frozenCenters.minByOrNull { abs(it.second - fingerRootX) }?.first
+                                ?: currentDest
+                            previewDest = nearest
+                            lastHapticDest = nearest
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            if (frozenCenters.isEmpty()) return@detectHorizontalDragGestures
+                            change.consume()
+                            val fingerRootX = barRootLeft + change.position.x
+                            val nearest = frozenCenters.minByOrNull { abs(it.second - fingerRootX) }?.first
+                                ?: return@detectHorizontalDragGestures
+                            if (nearest != lastHapticDest) {
+                                lastHapticDest = nearest
+                                previewDest = nearest
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            val overscrollRaw = when {
+                                fingerRootX < barRootLeft -> fingerRootX - barRootLeft
+                                fingerRootX > barRootRight -> fingerRootX - barRootRight
+                                else -> 0f
+                            }
+                            scrubOverscrollPx = if (abs(overscrollRaw) > 0.5f) {
+                                val sign = if (overscrollRaw >= 0f) 1f else -1f
+                                sign * (maxOverscrollPx * (1f - 1f / (1f + abs(overscrollRaw) / (maxOverscrollPx * 2.4f))))
+                            } else {
+                                0f
+                            }
+                        },
+                        onDragEnd = {
+                            val target = previewDest
+                            releaseOverscrollPx = scrubOverscrollPx
+                            isScrubbingBar = false
+                            scrubOverscrollPx = 0f
+                            previewDest = null
+                            frozenCenters = emptyList()
+                            if (target != null) {
+                                onSelect(target)
+                            }
+                        },
+                        onDragCancel = {
+                            releaseOverscrollPx = scrubOverscrollPx
+                            isScrubbingBar = false
+                            scrubOverscrollPx = 0f
+                            previewDest = null
+                            frozenCenters = emptyList()
+                        },
+                    )
+                },
         ) {
             // Main floating capsule: Home, Library, Settings
             Row(
                 modifier = Modifier
+                    .graphicsLayer {
+                        val lift = dragLift.value
+                        val edgeX = if (isScrubbingBar) scrubOverscrollPx else overscrollAnim.value
+                        val isMainActive = displayedDest != TopDestination.SEARCH
+                        val scale = 1f + if (isMainActive) 0.025f * lift else 0f
+                        translationX = edgeX
+                        scaleX = scale
+                        scaleY = scale
+                    }
                     .shadow(
                         elevation = 10.dp,
                         shape = CircleShape,
@@ -1186,9 +1300,10 @@ private fun ApertureExpressiveNavigationBar(
                 dockTabs.forEach { dest ->
                     ExpressiveNavPillItem(
                         dest = dest,
-                        isSelected = dest == currentDest,
+                        isSelected = dest == displayedDest,
                         accountSession = accountSession,
                         onClick = { onSelect(dest) },
+                        onCenterMeasured = { centerX -> tabCentersInRoot[dest] = centerX },
                     )
                 }
             }
@@ -1196,6 +1311,15 @@ private fun ApertureExpressiveNavigationBar(
             // Separate matching Search capsule on the right
             Row(
                 modifier = Modifier
+                    .graphicsLayer {
+                        val lift = dragLift.value
+                        val edgeX = if (isScrubbingBar) scrubOverscrollPx else overscrollAnim.value
+                        val isSearchActive = displayedDest == TopDestination.SEARCH
+                        val scale = 1f + if (isSearchActive) 0.03f * lift else 0f
+                        translationX = edgeX
+                        scaleX = scale
+                        scaleY = scale
+                    }
                     .shadow(
                         elevation = 10.dp,
                         shape = CircleShape,
@@ -1210,9 +1334,10 @@ private fun ApertureExpressiveNavigationBar(
             ) {
                 ExpressiveNavPillItem(
                     dest = TopDestination.SEARCH,
-                    isSelected = currentDest == TopDestination.SEARCH,
+                    isSelected = displayedDest == TopDestination.SEARCH,
                     accountSession = accountSession,
                     onClick = { onSelect(TopDestination.SEARCH) },
+                    onCenterMeasured = { centerX -> tabCentersInRoot[TopDestination.SEARCH] = centerX },
                 )
             }
         }
@@ -1225,6 +1350,7 @@ private fun ExpressiveNavPillItem(
     isSelected: Boolean,
     accountSession: AccountSessionState,
     onClick: () -> Unit,
+    onCenterMeasured: (Float) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
@@ -1251,6 +1377,9 @@ private fun ExpressiveNavPillItem(
 
     Row(
         modifier = Modifier
+            .onGloballyPositioned { coords ->
+                onCenterMeasured(coords.boundsInRoot().center.x)
+            }
             .height(52.dp)
             .defaultMinSize(minWidth = 52.dp)
             .aperturePressScale(interactionSource = interactionSource, pressedScale = 0.92f)
