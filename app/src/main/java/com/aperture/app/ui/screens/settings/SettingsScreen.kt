@@ -262,8 +262,6 @@ fun SettingsScreen(
         requestedAddonCategory = target.category
         openedAddonsFromShortcut = true
         activeMenu = SettingsSubMenu.ADDONS
-        shownSubMenu = SettingsSubMenu.ADDONS
-        isSubMenuOpen = true
         subMenuSessionId += 1
         onAddonsSettingsTargetConsumed()
     }
