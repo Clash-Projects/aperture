@@ -354,9 +354,9 @@ fun StatusBarScrim(
     val isLight = ApertureColors.IsLight
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val isTv = LocalIsTv.current
-    val blurEnabled = LocalSubtleBlur.current && LocalStatusBarBlur.current
-    if (!isTv && !blurEnabled) return
-    val useHazeBlur = hazeState != null && blurEnabled && !isTv
+    val isStatusBarBlurEnabled = LocalSubtleBlur.current && LocalStatusBarBlur.current
+    if (!isTv && !isStatusBarBlurEnabled) return
+    val useHazeBlur = hazeState != null && isStatusBarBlurEnabled && !isTv
 
     val targetAlpha by remember(listState) {
         derivedStateOf {
