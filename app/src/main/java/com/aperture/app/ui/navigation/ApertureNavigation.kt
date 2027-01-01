@@ -812,10 +812,13 @@ private fun PersistentBottomNavBlur(
     modifier: Modifier = Modifier,
 ) {
     val useGlassUi = LocalUseGlassUi.current
-    val isIos = LocalUiStyle.current == ApertureUiStyle.IOS
+    val uiStyle = LocalUiStyle.current
+    val isIos = uiStyle == ApertureUiStyle.IOS
+    val isExpressive = uiStyle == ApertureUiStyle.EXPRESSIVE
+    if (!LocalSubtleBlur.current || !LocalNavBlur.current) return
     val isLightPalette = ApertureColors.IsLight
     val pureBlackColor = ApertureColors.PureBlack
-    val useBackdropBlur = LocalSubtleBlur.current && LocalNavBlur.current && (useGlassUi || isIos)
+    val useBackdropBlur = useGlassUi || isIos || isExpressive
 
     val backdropHazeStyle = remember(pureBlackColor, isLightPalette) {
         HazeStyle(
@@ -826,24 +829,12 @@ private fun PersistentBottomNavBlur(
             fallbackTint = HazeTint(pureBlackColor.copy(alpha = if (isLightPalette) 0.62f else 0.58f)),
         )
     }
-    val scrimBrush = remember(useGlassUi, useBackdropBlur, pureBlackColor) {
+    val scrimBrush = remember(useBackdropBlur, pureBlackColor) {
         Brush.verticalGradient(
             colors = listOf(
                 Color.Transparent,
-                pureBlackColor.copy(
-                    alpha = when {
-                        useBackdropBlur -> 0.08f
-                        useGlassUi -> 0.18f
-                        else -> 0.66f
-                    },
-                ),
-                pureBlackColor.copy(
-                    alpha = when {
-                        useBackdropBlur -> 0.24f
-                        useGlassUi -> 0.42f
-                        else -> 0.84f
-                    },
-                ),
+                pureBlackColor.copy(alpha = if (useBackdropBlur) 0.08f else 0.18f),
+                pureBlackColor.copy(alpha = if (useBackdropBlur) 0.24f else 0.42f),
             ),
         )
     }
@@ -1164,21 +1155,10 @@ private fun ApertureExpressiveNavigationBar(
     val currentDest = TopDestination.entries.getOrNull(currentPage) ?: TopDestination.HOME
     val dockTabs = remember { listOf(TopDestination.HOME, TopDestination.LIBRARY, TopDestination.SETTINGS) }
     val scheme = MaterialTheme.colorScheme
-    val pureBlackColor = ApertureColors.PureBlack
-    val scrimBrush = remember(pureBlackColor) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.Transparent,
-                pureBlackColor.copy(alpha = 0.55f),
-                pureBlackColor.copy(alpha = 0.86f),
-            ),
-        )
-    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(scrimBrush)
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
