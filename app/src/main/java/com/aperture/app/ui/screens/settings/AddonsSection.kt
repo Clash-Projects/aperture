@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -318,6 +319,9 @@ fun AddonsSection(
     onTestAllAddons: (List<String>, AddonTestMode, String) -> Unit = { _, _, _ -> },
     onStatusMessage: (String) -> Unit,
     showBackButton: Boolean = true,
+    initialCategory: AddonContentCategory? = null,
+    hiddenCategoriesCount: Int = 0,
+    onOpenHiddenCategories: (() -> Unit)? = null,
     tvTransferState: TvTransferState = TvTransferState(),
     onStartQrTransfer: () -> Unit = {},
     onStopQrTransfer: () -> Unit = {},
@@ -327,7 +331,12 @@ fun AddonsSection(
 ) {
     val isTv = LocalIsTv.current
     var workspace by remember { mutableStateOf(AddonWorkspace.EXTENSIONS) }
-    var selectedCategory by remember { mutableStateOf(AddonContentCategory.MOVIES_TV) }
+    var selectedCategory by remember { mutableStateOf(initialCategory ?: AddonContentCategory.MOVIES_TV) }
+    LaunchedEffect(initialCategory) {
+        if (initialCategory != null) {
+            selectedCategory = initialCategory
+        }
+    }
     var activeCategoryTab by remember { mutableStateOf(CategoryAddonTab.INSTALLED) }
     var selectedEcosystemFilter by remember { mutableStateOf<AddonEcosystem?>(null) }
     var showAddAddonDialog by remember { mutableStateOf(false) }
@@ -358,6 +367,8 @@ fun AddonsSection(
             },
             onSwitchWorkspace = { workspace = it },
             onOpenAddAddon = { showAddAddonDialog = true },
+            onOpenHiddenCategories = onOpenHiddenCategories,
+            hiddenCategoriesCount = hiddenCategoriesCount,
             onOpenQrTransfer = {
                 if (!isTv && onOpenLinkToTv != null) {
                     onOpenLinkToTv()
@@ -603,6 +614,8 @@ private fun ExtensionsWorkspaceTopBar(
     onSwitchWorkspace: (AddonWorkspace) -> Unit,
     onOpenAddAddon: () -> Unit,
     onOpenQrTransfer: () -> Unit,
+    onOpenHiddenCategories: (() -> Unit)? = null,
+    hiddenCategoriesCount: Int = 0,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -657,6 +670,26 @@ private fun ExtensionsWorkspaceTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = if (isExpressive) Arrangement.spacedBy(2.dp) else Arrangement.Start,
                 ) {
+                    if (onOpenHiddenCategories != null) {
+                        IconButton(
+                            onClick = onOpenHiddenCategories,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .apertureFocusRing(shape = CircleShape)
+                                .testTag("addons_hidden_categories_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Menu,
+                                contentDescription = if (hiddenCategoriesCount > 0) {
+                                    "Browse categories ($hiddenCategoriesCount hidden)"
+                                } else {
+                                    "Browse categories"
+                                },
+                                tint = ApertureColors.TextSecondary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = { onSwitchWorkspace(AddonWorkspace.TESTING) },
                         modifier = Modifier

@@ -65,6 +65,8 @@ import com.aperture.app.ui.components.LocalAllowNsfw
 import com.aperture.app.ui.components.LocalExpressiveColorTheme
 import com.aperture.app.ui.components.LocalPredictiveGesturesEnabled
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalNavBlur
+import com.aperture.app.ui.components.LocalStatusBarBlur
 import com.aperture.app.ui.components.LocalSubtleBlur
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.LocalUseGlassUi
@@ -395,6 +397,8 @@ class MainActivity : ComponentActivity() {
                     LocalExpressiveColorTheme provides expressiveColorTheme,
                     LocalUseGlassUi provides (uiStyle == ApertureUiStyle.GLASS || uiStyle == ApertureUiStyle.IOS),
                     LocalSubtleBlur provides prefs.subtleBlurEnabled,
+                    LocalNavBlur provides prefs.navBlurEnabled,
+                    LocalStatusBarBlur provides prefs.statusBarBlurEnabled,
                     LocalPredictiveGesturesEnabled provides prefs.predictiveGesturesEnabled,
                 ) {
                     if (!startupState.isInitialized) {

@@ -130,6 +130,8 @@ import com.aperture.app.domain.model.ExpressiveColorTheme
 import com.aperture.app.domain.model.MangaPageAnimation
 import com.aperture.app.domain.model.MangaReaderTheme
 import com.aperture.app.ui.components.GlassPanel
+import com.aperture.app.data.addon.AddonContentCategory
+import com.aperture.app.ui.navigation.AddonsSettingsTarget
 import com.aperture.app.ui.components.LocalIsTv
 import com.aperture.app.ui.components.LocalPredictiveGesturesEnabled
 import com.aperture.app.ui.components.LocalTvNavMenu
@@ -163,6 +165,9 @@ private enum class SettingsSubMenu(
 @Composable
 fun SettingsScreen(
     isVisible: Boolean = true,
+    addonsSettingsTarget: AddonsSettingsTarget? = null,
+    onAddonsSettingsTargetConsumed: () -> Unit = {},
+    onReturnFromAddonsShortcut: (() -> Unit)? = null,
     onSubMenuOpenChanged: (Boolean) -> Unit = {},
     onOpenMdblistQuery: (String) -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -206,6 +211,8 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var activeMenu by remember { mutableStateOf(SettingsSubMenu.HUB) }
     var previousMenu by remember { mutableStateOf(SettingsSubMenu.HUB) }
+    var requestedAddonCategory by remember { mutableStateOf<AddonContentCategory?>(null) }
+    var openedAddonsFromShortcut by remember { mutableStateOf(false) }
     var subMenuSessionId by remember { mutableIntStateOf(0) }
     var tabExitResetSignal by remember { mutableIntStateOf(0) }
     val hubListState = rememberLazyListState()
@@ -246,6 +253,19 @@ fun SettingsScreen(
                     .onFailure { statusBanner = it.message ?: "Could not read this file" }
             }
         }
+    }
+
+    LaunchedEffect(addonsSettingsTarget?.requestId, isVisible) {
+        val target = addonsSettingsTarget ?: return@LaunchedEffect
+        // Wait until the Settings tab is actually visible so pager traversal does not reset activeMenu back to HUB.
+        if (!isVisible) return@LaunchedEffect
+        requestedAddonCategory = target.category
+        openedAddonsFromShortcut = true
+        activeMenu = SettingsSubMenu.ADDONS
+        shownSubMenu = SettingsSubMenu.ADDONS
+        isSubMenuOpen = true
+        subMenuSessionId += 1
+        onAddonsSettingsTargetConsumed()
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -373,8 +393,9 @@ fun SettingsScreen(
             }
         }
 
-        LaunchedEffect(isVisible) {
-            if (!isVisible) {
+        LaunchedEffect(isVisible, addonsSettingsTarget?.requestId) {
+            if (!isVisible && addonsSettingsTarget == null) {
+                openedAddonsFromShortcut = false
                 clearTransientSettingsState(resetToHub = true)
             }
         }
@@ -393,7 +414,14 @@ fun SettingsScreen(
                         predictiveDragProgress = backEvent.progress.coerceIn(0f, 1f)
                     }
                     isPredictiveDragging = false
-                    isSubMenuOpen = false
+                    if (activeMenu == SettingsSubMenu.ADDONS && openedAddonsFromShortcut && onReturnFromAddonsShortcut != null) {
+                        openedAddonsFromShortcut = false
+                        requestedAddonCategory = null
+                        activeMenu = SettingsSubMenu.HUB
+                        onReturnFromAddonsShortcut()
+                    } else {
+                        isSubMenuOpen = false
+                    }
                 } catch (_: CancellationException) {
                     isPredictiveDragging = false
                     predictiveDragProgress = 0f
@@ -401,7 +429,14 @@ fun SettingsScreen(
             }
         } else {
             BackHandler(enabled = isSubMenuOpen) {
-                closeSubMenuAnimated()
+                if (activeMenu == SettingsSubMenu.ADDONS && openedAddonsFromShortcut && onReturnFromAddonsShortcut != null) {
+                    openedAddonsFromShortcut = false
+                    requestedAddonCategory = null
+                    activeMenu = SettingsSubMenu.HUB
+                    onReturnFromAddonsShortcut()
+                } else {
+                    closeSubMenuAnimated()
+                }
             }
         }
 
@@ -821,6 +856,8 @@ fun SettingsScreen(
                         },
                         onSetAmoledBlack = viewModel::setAmoledBlack,
                         onSetSubtleBlur = viewModel::setSubtleBlur,
+                        onSetNavBlur = viewModel::setNavBlur,
+                        onSetStatusBarBlur = viewModel::setStatusBarBlur,
                         onSetPredictiveGestures = viewModel::setPredictiveGesturesEnabled,
                     )
                 }
@@ -874,8 +911,21 @@ fun SettingsScreen(
                         updatingAddonIds = updatingAddonIds,
                         isBulkUpdatingAddons = isBulkUpdatingAddons,
                         showRepoCreatorBadge = prefs.showRepoCreatorBadge,
+                        initialCategory = requestedAddonCategory,
+                        hiddenCategoriesCount = hiddenCategories.size,
+                        onOpenHiddenCategories = { showHiddenCategoriesDialog = true },
                         showBackButton = showBackButtonInBody,
-                        onNavigateBack = { activeMenu = SettingsSubMenu.HUB },
+                        onNavigateBack = {
+                            val returnCallback = if (openedAddonsFromShortcut) onReturnFromAddonsShortcut else null
+                            openedAddonsFromShortcut = false
+                            requestedAddonCategory = null
+                            if (returnCallback != null) {
+                                activeMenu = SettingsSubMenu.HUB
+                                returnCallback.invoke()
+                            } else {
+                                closeSubMenuAnimated()
+                            }
+                        },
                         onSetShowRepoCreatorBadge = viewModel::setShowRepoCreatorBadge,
                         onInstallUrl = { url, eco, cb -> viewModel.installAddonFromUrl(url, eco, cb) },
                         onInstallJson = { json, eco, cb -> viewModel.installAddonFromJson(json, eco, cb) },

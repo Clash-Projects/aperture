@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -80,6 +81,43 @@ private const val AUTO_ADVANCE_MS = 7000L
 private const val LOOP_LAPS = 1000
 
 /**
+ * Stationary artwork-derived ambient backdrop rendered as a sibling behind PullToRefreshBox
+ * so pulling the foreground LazyColumn downward never drags or clips the gradient.
+ */
+@Composable
+internal fun StationaryHeroAmbientBackdrop(
+    targetTint: Color,
+    listState: LazyListState,
+    modifier: Modifier = Modifier,
+) {
+    val background = ApertureColors.PureBlack
+    val tint by animateColorAsState(
+        targetValue = targetTint.takeOrElse { background },
+        animationSpec = tween(900),
+        label = "stationary_hero_tint",
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = if (listState.firstVisibleItemIndex > 0) {
+                    0f
+                } else {
+                    (1f - listState.firstVisibleItemScrollOffset / (size.height * 0.85f).coerceAtLeast(1f))
+                        .coerceIn(0f, 1f)
+                }
+            }
+            .drawBehind {
+                drawRect(
+                    Brush.verticalGradient(
+                        listOf(tint, tint.copy(alpha = 0.55f), tint.copy(alpha = 0f)),
+                    ),
+                )
+            },
+    )
+}
+
+/**
  * Featured titles at the top of Home. Phones get peeking poster cards on a backdrop tinted by the
  * artwork; tablets and TV get one full-width backdrop.
  */
@@ -90,6 +128,7 @@ fun HeroCarousel(
     onPlay: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
     playLabel: String = "Play",
+    onAmbientTintChanged: ((Color) -> Unit)? = null,
     header: @Composable () -> Unit,
 ) {
     val allowNsfw = LocalAllowNsfw.current
@@ -109,7 +148,13 @@ fun HeroCarousel(
         var hasFocus by remember { mutableStateOf(false) }
         AutoAdvance(pagerState, enabled = !isTv && titles.size > 1 && !hasFocus)
 
-        BoxWithConstraints(modifier.fillMaxWidth().onFocusChanged { hasFocus = it.hasFocus }.testTag("home_hero")) {
+        BoxWithConstraints(
+            modifier
+                .fillMaxWidth()
+                .apertureContentEntrance(key = "hero_${titles.firstOrNull()?.id.orEmpty()}")
+                .onFocusChanged { hasFocus = it.hasFocus }
+                .testTag("home_hero"),
+        ) {
             val screenHeight = LocalConfiguration.current.screenHeightDp.dp
             when {
                 isTv -> {
@@ -117,11 +162,11 @@ fun HeroCarousel(
                 }
                 maxWidth >= 700.dp -> {
                     val cardHeight = (screenHeight * 0.62f).coerceIn(360.dp, 580.dp)
-                    TabletCardHero(titles, pagerState, cardHeight, playLabel, onOpen, onPlay, header)
+                    TabletCardHero(titles, pagerState, cardHeight, playLabel, onOpen, onPlay, onAmbientTintChanged, header)
                 }
                 else -> {
                     val cardHeight = ((maxWidth - 72.dp) * 1.38f).coerceAtMost(screenHeight * 0.6f)
-                    PosterHero(titles, pagerState, cardHeight.coerceAtLeast(300.dp), playLabel, onOpen, onPlay, header)
+                    PosterHero(titles, pagerState, cardHeight.coerceAtLeast(300.dp), playLabel, onOpen, onPlay, onAmbientTintChanged, header)
                 }
             }
         }
@@ -156,12 +201,17 @@ private fun PosterHero(
     playLabel: String,
     onOpen: (MediaItem) -> Unit,
     onPlay: (MediaItem) -> Unit,
+    onAmbientTintChanged: ((Color) -> Unit)? = null,
     header: @Composable () -> Unit,
 ) {
     val background = ApertureColors.PureBlack
     val current = titles[pagerState.currentPage % titles.size]
+    val rawTint = rememberArtworkTint(current.posterUrl)
+    LaunchedEffect(rawTint, onAmbientTintChanged) {
+        onAmbientTintChanged?.invoke(rawTint)
+    }
     val tint by animateColorAsState(
-        targetValue = rememberArtworkTint(current.posterUrl).takeOrElse { background },
+        targetValue = rawTint.takeOrElse { background },
         animationSpec = tween(900),
         label = "hero_tint",
     )
@@ -172,7 +222,15 @@ private fun PosterHero(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .drawBehind { drawRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.55f), tint.copy(alpha = 0f)))) },
+            .then(
+                if (onAmbientTintChanged == null) {
+                    Modifier.drawBehind {
+                        drawRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.55f), tint.copy(alpha = 0f))))
+                    }
+                } else {
+                    Modifier
+                },
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -258,12 +316,17 @@ private fun TabletCardHero(
     playLabel: String,
     onOpen: (MediaItem) -> Unit,
     onPlay: (MediaItem) -> Unit,
+    onAmbientTintChanged: ((Color) -> Unit)? = null,
     header: @Composable () -> Unit,
 ) {
     val background = ApertureColors.PureBlack
     val current = titles[pagerState.currentPage % titles.size]
+    val rawTint = rememberArtworkTint(current.backdropUrl.ifBlank { current.posterUrl })
+    LaunchedEffect(rawTint, onAmbientTintChanged) {
+        onAmbientTintChanged?.invoke(rawTint)
+    }
     val tint by animateColorAsState(
-        targetValue = rememberArtworkTint(current.backdropUrl.ifBlank { current.posterUrl }).takeOrElse { background },
+        targetValue = rawTint.takeOrElse { background },
         animationSpec = tween(900),
         label = "tablet_hero_tint",
     )
@@ -274,7 +337,15 @@ private fun TabletCardHero(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .drawBehind { drawRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.50f), tint.copy(alpha = 0f)))) },
+            .then(
+                if (onAmbientTintChanged == null) {
+                    Modifier.drawBehind {
+                        drawRect(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.50f), tint.copy(alpha = 0f))))
+                    }
+                } else {
+                    Modifier
+                },
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -480,7 +551,7 @@ private fun HeroButtons(
         val share = if (fill) Modifier.weight(1f) else Modifier
         val isIosLight = !isTv && LocalUiStyle.current == com.aperture.app.domain.model.ApertureUiStyle.IOS && ApertureColors.IsLight
         if (!isIosLight) {
-            PillButton(playLabel, Icons.Rounded.PlayArrow, onClick = { onPlay(item) }, modifier = share, prominent = true)
+            PillButton(playLabel, Icons.Rounded.PlayArrow, onClick = { onPlay(item) }, modifier = share, prominent = true, compact = true)
         }
         if (isTv) {
             val isExpressive = LocalUiStyle.current == com.aperture.app.domain.model.ApertureUiStyle.EXPRESSIVE
@@ -494,14 +565,14 @@ private fun HeroButtons(
                     contentColor = tonalFg,
                 ),
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .apertureFocusRing(shape = CircleShape)
                     .testTag("hero_watchlist_icon_button"),
             ) {
                 Icon(
                     imageVector = if (saved) Icons.Rounded.Check else Icons.Rounded.Add,
                     contentDescription = if (saved) "Saved in My List" else "Add to My List",
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
             if (onOpen != null) {
@@ -513,14 +584,14 @@ private fun HeroButtons(
                         contentColor = tonalFg,
                     ),
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .apertureFocusRing(shape = CircleShape)
                         .testTag("hero_details_icon_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Info,
                         contentDescription = "Details",
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -530,20 +601,22 @@ private fun HeroButtons(
                     onClick = { onPlay(item) },
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF111216)),
-                    modifier = share.height(48.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    modifier = share.height(42.dp),
                 ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(playLabel, style = MaterialTheme.typography.labelLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
                 }
                 Button(
                     onClick = { actions.toggleWatchlist(item, catalogId) },
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.22f), contentColor = Color.White),
-                    modifier = share.height(48.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    modifier = share.height(42.dp),
                 ) {
-                    Icon(if (saved) Icons.Rounded.Check else Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(if (saved) Icons.Rounded.Check else Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(if (saved) "Saved" else "My List", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
                 if (onOpen != null) {
@@ -551,7 +624,8 @@ private fun HeroButtons(
                         onClick = { onOpen(item) },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.22f), contentColor = Color.White),
-                        modifier = Modifier.height(48.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        modifier = Modifier.height(42.dp),
                     ) {
                         Text("Details", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                     }
@@ -562,8 +636,9 @@ private fun HeroButtons(
                     icon = if (saved) Icons.Rounded.Check else Icons.Rounded.Add,
                     onClick = { actions.toggleWatchlist(item, catalogId) },
                     modifier = share,
+                    compact = true,
                 )
-                if (onOpen != null) PillButton("Details", null, onClick = { onOpen(item) })
+                if (onOpen != null) PillButton("Details", null, onClick = { onOpen(item) }, compact = true)
             }
         }
     }

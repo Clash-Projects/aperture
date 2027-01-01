@@ -1,11 +1,17 @@
 package com.aperture.app.ui.screens.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -13,14 +19,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -69,6 +80,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -79,9 +91,12 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -108,10 +123,18 @@ import com.aperture.app.data.addon.supportedCategories
 import com.aperture.app.ui.components.ApertureChip
 import com.aperture.app.ui.components.ApertureSwitch
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalSubtleBlur
+import com.aperture.app.ui.components.LocalUiStyle
+import com.aperture.app.ui.components.LocalUseGlassUi
 import com.aperture.app.ui.components.PillButton
 import com.aperture.app.ui.components.apertureFocusRing
 import com.aperture.app.ui.components.aperturePressScale
 import com.aperture.app.ui.components.tvDpadVerticalFocusExit
+import com.aperture.app.domain.model.ApertureUiStyle
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.yield
 import com.aperture.app.ui.screens.settings.ecosystemAccentColor
 import com.aperture.app.ui.theme.ApertureColors
@@ -132,7 +155,10 @@ internal fun CatalogSwitcherSheet(
     onAddAddonClick: () -> Unit,
     onUploadAddonFile: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenCategorySettings: (AddonContentCategory) -> Unit = { onOpenSettings() },
     onDismiss: () -> Unit,
+    hazeState: HazeState? = null,
+    visible: Boolean = true,
 ) {
     val activeCategory = remember(homeCatalogMode, activeHomeAddonId, installedAddons) {
         when (homeCatalogMode) {
@@ -171,30 +197,8 @@ internal fun CatalogSwitcherSheet(
     }
 
     val isTvSheet = LocalIsTv.current
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = ApertureColors.Charcoal,
-        contentColor = ApertureColors.TextPrimary,
-        dragHandle = if (isTvSheet) {
-            null
-        } else {
-            {
-                BottomSheetDefaults.DragHandle(
-                    color = ApertureColors.TextTertiary.copy(alpha = 0.42f),
-                )
-            }
-        },
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 600.dp)
-                .align(Alignment.CenterHorizontally)
-                .navigationBarsPadding()
-                .padding(top = if (isTvSheet) 20.dp else 0.dp, bottom = 18.dp),
-        ) {
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val sheetContent: @Composable ColumnScope.() -> Unit = {
             // Header
             Row(
                 modifier = Modifier
@@ -221,7 +225,7 @@ internal fun CatalogSwitcherSheet(
                     )
                 }
                 IconButton(
-                    onClick = onOpenSettings,
+                    onClick = { onOpenCategorySettings(selectedCategory) },
                     modifier = Modifier
                         .size(48.dp)
                         .apertureFocusRing(shape = CircleShape, borderWidth = 2.dp)
@@ -229,7 +233,7 @@ internal fun CatalogSwitcherSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Tune,
-                        contentDescription = "Manage extensions",
+                        contentDescription = "Manage ${selectedCategory.shortLabel} addons",
                         tint = ApertureColors.TextPrimary,
                         modifier = Modifier.size(22.dp),
                     )
@@ -530,6 +534,159 @@ internal fun CatalogSwitcherSheet(
                         .weight(1f)
                         .testTag("addon_switcher_upload_file_button"),
                 )
+            }
+    }
+
+    if (isTvSheet) {
+        if (visible) {
+            ModalBottomSheet(
+                onDismissRequest = onDismiss,
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                shape = sheetShape,
+                containerColor = ApertureColors.Charcoal,
+                contentColor = ApertureColors.TextPrimary,
+                dragHandle = null,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp)
+                        .align(Alignment.CenterHorizontally)
+                        .navigationBarsPadding()
+                        .padding(top = 20.dp, bottom = 18.dp),
+                    content = sheetContent,
+                )
+            }
+        }
+    } else {
+        BackHandler(enabled = visible) { onDismiss() }
+        val useGlass = LocalUseGlassUi.current
+        val isIos = LocalUiStyle.current == ApertureUiStyle.IOS
+        val subtleBlur = LocalSubtleBlur.current
+        val isLight = ApertureColors.IsLight
+        val charcoalColor = ApertureColors.Charcoal
+        val borderColor = ApertureColors.GlassBorder
+        val useSheetBlur = hazeState != null && subtleBlur && (useGlass || isIos)
+        val density = LocalDensity.current
+        val dismissThresholdPx = remember(density) { with(density) { 110.dp.toPx() } }
+        var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+        var isDragging by remember { mutableStateOf(false) }
+        LaunchedEffect(visible) {
+            if (visible) {
+                dragOffsetPx = 0f
+                isDragging = false
+            }
+        }
+        val animatedDragOffset by animateFloatAsState(
+            targetValue = dragOffsetPx,
+            animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
+            label = "browse_sheet_drag_offset",
+        )
+        val sheetHazeStyle = remember(charcoalColor, isLight) {
+            HazeStyle(
+                backgroundColor = charcoalColor,
+                tints = listOf(HazeTint(charcoalColor.copy(alpha = if (isLight) 0.56f else 0.52f))),
+                blurRadius = 26.dp,
+                noiseFactor = 0f,
+                fallbackTint = HazeTint(charcoalColor.copy(alpha = if (isLight) 0.90f else 0.88f)),
+            )
+        }
+        val sheetBorderBrush = remember(borderColor) {
+            Brush.verticalGradient(
+                colors = listOf(borderColor, borderColor.copy(alpha = 0.08f)),
+            )
+        }
+        val dragModifier = Modifier.draggable(
+            orientation = Orientation.Vertical,
+            state = rememberDraggableState { delta ->
+                isDragging = true
+                dragOffsetPx = (dragOffsetPx + delta).coerceAtLeast(0f)
+            },
+            onDragStopped = { velocity ->
+                isDragging = false
+                if (dragOffsetPx >= dismissThresholdPx || velocity > 900f) {
+                    dragOffsetPx = 0f
+                    onDismiss()
+                } else {
+                    dragOffsetPx = 0f
+                }
+            },
+        )
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn(tween(220, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(180, easing = FastOutSlowInEasing)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = if (useSheetBlur) 0.36f else 0.52f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismiss,
+                        ),
+                )
+            }
+            AnimatedVisibility(
+                visible = visible,
+                enter = slideInVertically(
+                    animationSpec = tween(260, easing = FastOutSlowInEasing),
+                    initialOffsetY = { it },
+                ) + fadeIn(tween(200, easing = FastOutSlowInEasing)),
+                exit = slideOutVertically(
+                    animationSpec = tween(200, easing = FastOutSlowInEasing),
+                    targetOffsetY = { it },
+                ) + fadeOut(tween(160, easing = FastOutSlowInEasing)),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 600.dp)
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            translationY = if (isDragging) dragOffsetPx else animatedDragOffset
+                        }
+                        .clip(sheetShape)
+                        .then(
+                            if (useSheetBlur) {
+                                Modifier
+                                    .hazeEffect(state = hazeState!!, style = sheetHazeStyle) {
+                                        blurEnabled = true
+                                    }
+                                    .border(width = 0.8.dp, brush = sheetBorderBrush, shape = sheetShape)
+                            } else {
+                                Modifier.background(charcoalColor, shape = sheetShape)
+                            },
+                        )
+                        // Consume clicks inside the sheet so taps don't dismiss through the scrim.
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(bottom = 18.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(dragModifier),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            BottomSheetDefaults.DragHandle(
+                                color = ApertureColors.TextTertiary.copy(alpha = 0.42f),
+                            )
+                        }
+                        sheetContent()
+                    }
+                }
             }
         }
     }

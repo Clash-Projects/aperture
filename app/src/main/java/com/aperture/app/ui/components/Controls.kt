@@ -1,7 +1,10 @@
 package com.aperture.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.EaseIn
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -44,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +69,11 @@ import com.aperture.app.domain.model.MediaItem
 import com.aperture.app.ui.theme.ApertureColors
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.ui.theme.ApertureMotion
+import dev.chrisbanes.haze.HazeProgressive
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 
 /** Filter, tab and season chip. The tap target stays 48dp although the pill is drawn smaller. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -178,6 +187,7 @@ fun PillButton(
     modifier: Modifier = Modifier,
     prominent: Boolean = false,
     enabled: Boolean = true,
+    compact: Boolean = false,
 ) {
     val useGlass = LocalUseGlassUi.current
     val uiStyle = LocalUiStyle.current
@@ -243,15 +253,15 @@ fun PillButton(
                 else -> Color.White
             },
         ),
-        contentPadding = PaddingValues(horizontal = 20.dp),
+        contentPadding = PaddingValues(horizontal = if (compact) 16.dp else 20.dp),
         modifier = modifier
-            .height(48.dp)
+            .height(if (compact) 42.dp else 48.dp)
             .aperturePressScale(interaction)
             .apertureFocusRing(shape = buttonShape),
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(21.dp))
-            Spacer(Modifier.width(6.dp))
+            Icon(icon, contentDescription = null, modifier = Modifier.size(if (compact) 18.dp else 21.dp))
+            Spacer(Modifier.width(if (compact) 5.dp else 6.dp))
         }
         Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -333,28 +343,86 @@ fun <T> SortMenuButton(
     }
 }
 
-/** Keeps the clock and battery readable once content scrolls behind them. */
+/** Keeps the clock and battery readable with a progressive backdrop blur once content scrolls behind them. */
 @Composable
-fun StatusBarScrim(listState: LazyListState, modifier: Modifier = Modifier) {
-    val color = ApertureColors.PureBlack
+fun StatusBarScrim(
+    listState: LazyListState,
+    modifier: Modifier = Modifier,
+    hazeState: HazeState? = null,
+) {
+    val baseColor = ApertureColors.PureBlack
+    val isLight = ApertureColors.IsLight
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val scrimBrush = remember(color) {
-        Brush.verticalGradient(
-            0f to color.copy(alpha = 0.96f),
-            0.7f to color.copy(alpha = 0.88f),
-            1f to color.copy(alpha = 0f),
+    val useHazeBlur = hazeState != null && LocalSubtleBlur.current && LocalStatusBarBlur.current && !LocalIsTv.current
+
+    val targetAlpha by remember(listState) {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                (listState.firstVisibleItemScrollOffset / 280f).coerceIn(0f, 1f)
+            }
+        }
+    }
+    val scrimAlpha by animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = tween(durationMillis = 180),
+        label = "statusBarScrimAlpha",
+    )
+
+    if (useHazeBlur) {
+        val hazeStyle = remember(baseColor, isLight) {
+            HazeStyle(
+                backgroundColor = baseColor,
+                tints = listOf(HazeTint(baseColor.copy(alpha = if (isLight) 0.42f else 0.34f))),
+                blurRadius = 20.dp,
+                noiseFactor = 0f,
+                fallbackTint = HazeTint(baseColor.copy(alpha = if (isLight) 0.88f else 0.86f)),
+            )
+        }
+        val blurScrimBrush = remember(baseColor, isLight) {
+            Brush.verticalGradient(
+                0f to baseColor.copy(alpha = if (isLight) 0.46f else 0.40f),
+                0.55f to baseColor.copy(alpha = if (isLight) 0.18f else 0.16f),
+                1f to Color.Transparent,
+            )
+        }
+        Box(
+            modifier
+                .fillMaxWidth()
+                .wrapContentHeight(Alignment.Top)
+                .requiredHeight(statusBarTop + 26.dp)
+                .graphicsLayer { alpha = scrimAlpha }
+                .hazeEffect(state = hazeState!!, style = hazeStyle) {
+                    blurEnabled = true
+                    progressive = HazeProgressive.verticalGradient(
+                        easing = EaseIn,
+                        startY = 0f,
+                        startIntensity = 1f,
+                        endY = Float.POSITIVE_INFINITY,
+                        endIntensity = 0f,
+                        preferPerformance = true,
+                    )
+                }
+                .background(blurScrimBrush),
+        )
+    } else {
+        val scrimBrush = remember(baseColor) {
+            Brush.verticalGradient(
+                0f to baseColor.copy(alpha = 0.94f),
+                0.7f to baseColor.copy(alpha = 0.72f),
+                1f to Color.Transparent,
+            )
+        }
+        Box(
+            modifier
+                .fillMaxWidth()
+                .wrapContentHeight(Alignment.Top)
+                .requiredHeight(statusBarTop + 18.dp)
+                .graphicsLayer { alpha = scrimAlpha }
+                .background(scrimBrush),
         )
     }
-    Box(
-        modifier
-            .fillMaxWidth()
-            .wrapContentHeight(Alignment.Top)
-            .requiredHeight(statusBarTop + 18.dp)
-            .graphicsLayer {
-                alpha = if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / 400f).coerceAtMost(1f)
-            }
-            .background(scrimBrush),
-    )
 }
 
 /** Reading is slow enough for the screen to time out, so pages keep it awake. */

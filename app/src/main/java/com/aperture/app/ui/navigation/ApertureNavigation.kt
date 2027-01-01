@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -19,7 +20,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,10 +36,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -82,6 +87,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -104,6 +110,7 @@ import com.aperture.app.data.remote.MediaApiConfig
 import com.aperture.app.domain.model.ApertureUiStyle
 import com.aperture.app.domain.model.PlayerTarget
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalNavBlur
 import com.aperture.app.ui.components.LocalTvNavMenu
 import com.aperture.app.ui.components.TvMinimalBringIntoViewSpec
 import com.aperture.app.ui.components.LocalSubtleBlur
@@ -132,6 +139,7 @@ import com.aperture.app.ui.screens.settings.SettingsScreen
 import com.aperture.app.ui.theme.ApertureColors
 import com.aperture.app.ui.theme.ApertureMotion
 import dev.chrisbanes.haze.HazeDefaults
+import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -179,8 +187,11 @@ fun ApertureNavHost(
     val focusManager = LocalFocusManager.current
 
     var pendingSearchQuery by remember { mutableStateOf<String?>(null) }
+    var pendingAddonsTarget by remember { mutableStateOf<AddonsSettingsTarget?>(null) }
+    var returnFromAddonsTarget by remember { mutableStateOf<TopDestination?>(null) }
     var isSettingsSubMenuOpen by remember { mutableStateOf(false) }
     var isHomeDetailOpen by remember { mutableStateOf(false) }
+    var isModalSheetOpen by remember { mutableStateOf(false) }
     var pendingExternalPayload by remember { mutableStateOf<PlaybackLaunchPayload?>(null) }
 
     val context = LocalContext.current
@@ -217,6 +228,15 @@ fun ApertureNavHost(
                 },
             )
         }
+    }
+
+    fun openAddonsSettings(
+        category: com.aperture.app.data.addon.AddonContentCategory? = null,
+        returnTo: TopDestination? = null,
+    ) {
+        returnFromAddonsTarget = returnTo
+        pendingAddonsTarget = AddonsSettingsTarget(category = category)
+        navigateToTopDestination(TopDestination.SETTINGS)
     }
 
     LaunchedEffect(requestedTab) {
@@ -419,6 +439,9 @@ fun ApertureNavHost(
                                             navController.navigate("addon_browser/$encoded")
                                         },
                                         onOpenSettings = { navigateToTopDestination(TopDestination.SETTINGS) },
+                                        onOpenAddonsCategory = { category ->
+                                            openAddonsSettings(category = category, returnTo = TopDestination.HOME)
+                                        },
                                         onLaunchPlayer = ::launchVideoPayload,
                                         onLaunchEmbedPlayer = { payload ->
                                             playbackSessionHolder.currentEmbedPayload = payload
@@ -441,6 +464,7 @@ fun ApertureNavHost(
                                             }
                                         },
                                         onDetailOpenChanged = { open -> isHomeDetailOpen = open },
+                                        onModalSheetOpenChanged = { open -> isModalSheetOpen = open },
                                     )
                                 }
 
@@ -488,6 +512,14 @@ fun ApertureNavHost(
                                     }
                                     SettingsScreen(
                                         isVisible = isSettingsActive,
+                                        addonsSettingsTarget = pendingAddonsTarget,
+                                        onAddonsSettingsTargetConsumed = { pendingAddonsTarget = null },
+                                        onReturnFromAddonsShortcut = returnFromAddonsTarget?.let { dest ->
+                                            {
+                                                returnFromAddonsTarget = null
+                                                navigateToTopDestination(dest)
+                                            }
+                                        },
                                         onSubMenuOpenChanged = { open -> isSettingsSubMenuOpen = open },
                                         onOpenMdblistQuery = { title ->
                                             pendingSearchQuery = title
@@ -626,7 +658,7 @@ fun ApertureNavHost(
                             },
                             exitOnDetailBack = openItem,
                             onBack = { navController.popBackStack() },
-                            onOpenAddonsSettings = { navigateToTopDestination(TopDestination.SETTINGS) },
+                            onOpenAddonsSettings = { openAddonsSettings(null) },
                             onLaunchPlayer = ::launchVideoPayload,
                             onLaunchEmbedPlayer = { payload ->
                                 playbackSessionHolder.currentEmbedPayload = payload
@@ -657,20 +689,68 @@ fun ApertureNavHost(
             if (isTv) {
                 navHostContent(Modifier.fillMaxSize())
             } else {
+                val dockController = rememberScrollAwareDockController()
+                val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
+                LaunchedEffect(currentRoute, pagerState.currentPage, isSettingsSubMenuOpen, isHomeDetailOpen) {
+                    if (currentRoute != ROUTE_MAIN_TABS || pagerState.currentPage != TopDestination.HOME.ordinal) {
+                        isModalSheetOpen = false
+                    }
+                    dockController.show()
+                }
+
                 Scaffold(
                     containerColor = ApertureColors.PureBlack,
                     bottomBar = {
                         if (showBottomBar) {
-                            ApertureGlassNavigationBar(
-                                hazeState = hazeState,
-                                pagerState = pagerState,
-                                accountSession = accountSession,
-                                onSelect = ::navigateToTopDestination,
-                            )
+                            val showNavArea = !isImeVisible && !isModalSheetOpen
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.BottomCenter,
+                            ) {
+                                AnimatedVisibility(
+                                    visible = showNavArea,
+                                    enter = fadeIn(
+                                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                                    ),
+                                    exit = fadeOut(
+                                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                                    ),
+                                ) {
+                                    PersistentBottomNavBlur(hazeState = hazeState)
+                                }
+                                AnimatedVisibility(
+                                    visible = dockController.isVisible && showNavArea,
+                                    enter = slideInVertically(
+                                        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                                        initialOffsetY = { fullHeight -> fullHeight },
+                                    ) + fadeIn(
+                                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                                    ),
+                                    exit = slideOutVertically(
+                                        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                        targetOffsetY = { fullHeight -> fullHeight },
+                                    ) + fadeOut(
+                                        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                                    ),
+                                ) {
+                                    ApertureGlassNavigationBar(
+                                        hazeState = hazeState,
+                                        pagerState = pagerState,
+                                        accountSession = accountSession,
+                                        onSelect = ::navigateToTopDestination,
+                                    )
+                                }
+                            }
                         }
                     },
                 ) { _ ->
-                    navHostContent(Modifier.fillMaxSize().hazeSource(hazeState))
+                    navHostContent(
+                        Modifier
+                            .fillMaxSize()
+                            .nestedScroll(dockController.nestedScrollConnection)
+                            .hazeSource(hazeState),
+                    )
                 }
             }
 
@@ -725,6 +805,75 @@ private val DockHaze = HazeStyle(
     fallbackTint = HazeTint(Color(0xD80A0B0E)),
 )
 
+/** Subtle persistent frosted backdrop strip kept visible even while the dock hides on scroll. */
+@Composable
+private fun PersistentBottomNavBlur(
+    hazeState: HazeState,
+    modifier: Modifier = Modifier,
+) {
+    val useGlassUi = LocalUseGlassUi.current
+    val isIos = LocalUiStyle.current == ApertureUiStyle.IOS
+    val isLightPalette = ApertureColors.IsLight
+    val pureBlackColor = ApertureColors.PureBlack
+    val useBackdropBlur = LocalSubtleBlur.current && LocalNavBlur.current && (useGlassUi || isIos)
+
+    val backdropHazeStyle = remember(pureBlackColor, isLightPalette) {
+        HazeStyle(
+            backgroundColor = pureBlackColor,
+            tints = listOf(HazeTint(pureBlackColor.copy(alpha = if (isLightPalette) 0.16f else 0.14f))),
+            blurRadius = 10.dp,
+            noiseFactor = 0f,
+            fallbackTint = HazeTint(pureBlackColor.copy(alpha = if (isLightPalette) 0.62f else 0.58f)),
+        )
+    }
+    val scrimBrush = remember(useGlassUi, useBackdropBlur, pureBlackColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                pureBlackColor.copy(
+                    alpha = when {
+                        useBackdropBlur -> 0.08f
+                        useGlassUi -> 0.18f
+                        else -> 0.66f
+                    },
+                ),
+                pureBlackColor.copy(
+                    alpha = when {
+                        useBackdropBlur -> 0.24f
+                        useGlassUi -> 0.42f
+                        else -> 0.84f
+                    },
+                ),
+            ),
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (useBackdropBlur) {
+                    Modifier.hazeEffect(state = hazeState, style = backdropHazeStyle) {
+                        blurEnabled = true
+                        progressive = HazeProgressive.verticalGradient(
+                            easing = EaseOut,
+                            startY = 0f,
+                            startIntensity = 0f,
+                            endY = Float.POSITIVE_INFINITY,
+                            endIntensity = 1f,
+                            preferPerformance = true,
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .background(scrimBrush)
+            .navigationBarsPadding()
+            .height(68.dp),
+    )
+}
+
 @Composable
 private fun ApertureGlassNavigationBar(
     hazeState: HazeState,
@@ -763,15 +912,22 @@ private fun ApertureGlassNavigationBar(
     }
 
     val isLightPalette = ApertureColors.IsLight
-    // Cache all static glass brushes so page swipes allocate zero gradients
-    val scrimBrush = remember(useGlassUi, isExpressive, pureBlackColor) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.Transparent,
-                pureBlackColor.copy(alpha = if (useGlassUi) 0.22f else if (isExpressive) 0.60f else 0.72f),
-                pureBlackColor.copy(alpha = if (useGlassUi) 0.56f else if (isExpressive) 0.86f else 0.90f),
-            ),
-        )
+    // Theme-aware frosted glass for the dock pill and search circle.
+    val dockHazeStyle = remember(pureBlackColor, isLightPalette) {
+        if (isLightPalette) {
+            HazeStyle(
+                backgroundColor = Color(0xFFF6F7FB),
+                tints = listOf(HazeTint(Color(0x42F6F7FB))),
+                blurRadius = 18.dp,
+                noiseFactor = 0f,
+                fallbackTint = HazeTint(Color(0xCCF6F7FB)),
+            )
+        } else {
+            DockHaze.copy(
+                tints = listOf(HazeTint(Color(0x3D0A0B0E))),
+                blurRadius = 18.dp,
+            )
+        }
     }
     val dockGlassFill = remember(glassHighlight, isIos, isLightPalette) {
         if (isIos && isLightPalette) {
@@ -827,6 +983,7 @@ private fun ApertureGlassNavigationBar(
             )
         }
     }
+    val fallbackBg = if (isLightPalette) Color(0xF0FFFFFF) else Color(0xEB0E0E12)
     val fallbackBorder = remember(glassBorderColor, glassBorderSubtleColor) {
         Brush.verticalGradient(
             colors = listOf(glassBorderColor, glassBorderSubtleColor),
@@ -836,7 +993,6 @@ private fun ApertureGlassNavigationBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(scrimBrush)
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
@@ -871,14 +1027,14 @@ private fun ApertureGlassNavigationBar(
                         spotColor = Color.Black.copy(alpha = if (isIos && isLightPalette) 0.20f else 0.72f),
                     )
                     .clip(CircleShape)
-                    .hazeEffect(hazeState, DockHaze)
+                    .hazeEffect(hazeState, dockHazeStyle)
                     .background(dockGlassFill, shape = CircleShape)
                     .border(width = if (isIos && isLightPalette) 0.6.dp else 0.8.dp, brush = dockGlassBorder, shape = CircleShape)
                 else -> Modifier
                     .weight(1f)
                     .height(barHeight)
                     .clip(CircleShape)
-                    .background(if (isLightPalette) Color(0xF0FFFFFF) else Color(0xEB0E0E12), CircleShape)
+                    .background(fallbackBg, CircleShape)
                     .border(0.75.dp, ApertureColors.GlassBorder, CircleShape)
             }
 
@@ -948,7 +1104,7 @@ private fun ApertureGlassNavigationBar(
                                 shape = searchShape,
                             )
                             useGlassUi || isIos -> Modifier
-                                .hazeEffect(hazeState, DockHaze)
+                                .hazeEffect(hazeState, dockHazeStyle)
                                 .background(
                                     brush = if (isSearchSelected) searchSelectedFill else dockGlassFill,
                                     shape = searchShape,
@@ -962,7 +1118,7 @@ private fun ApertureGlassNavigationBar(
                                 .background(ApertureColors.CharcoalElevated, searchShape)
                                 .border(width = 0.75.dp, brush = fallbackBorder, shape = searchShape)
                             else -> Modifier
-                                .background(if (isLightPalette) Color(0xF0FFFFFF) else Color(0xEB0E0E12), searchShape)
+                                .background(fallbackBg, searchShape)
                                 .border(width = 0.75.dp, brush = fallbackBorder, shape = searchShape)
                         },
                     )

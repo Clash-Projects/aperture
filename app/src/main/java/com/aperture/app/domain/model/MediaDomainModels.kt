@@ -438,6 +438,8 @@ data class UserPreferences(
     val subtitleFontSizeSp: Float = 18f,
     val amoledBlackMode: Boolean = true,
     val subtleBlurEnabled: Boolean = true,
+    val navBlurEnabled: Boolean = true,
+    val statusBarBlurEnabled: Boolean = true,
     val predictiveGesturesEnabled: Boolean = true,
     val allowNsfwContent: Boolean = false,
     val uiStyle: String = ApertureUiStyle.EXPRESSIVE.key,

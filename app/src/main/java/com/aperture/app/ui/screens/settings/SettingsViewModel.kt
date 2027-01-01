@@ -269,6 +269,14 @@ class SettingsViewModel @Inject constructor(
         preferencesRepository.updateSubtleBlur(enabled)
     }
 
+    fun setNavBlur(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.updateNavBlur(enabled)
+    }
+
+    fun setStatusBarBlur(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.updateStatusBarBlur(enabled)
+    }
+
     fun setPredictiveGesturesEnabled(enabled: Boolean) = viewModelScope.launch {
         preferencesRepository.updatePredictiveGesturesEnabled(enabled)
     }

@@ -53,6 +53,8 @@ class UserPreferencesRepository @Inject constructor(
         val SUBTITLE_FONT_SIZE = floatPreferencesKey("subtitle_font_size")
         val AMOLED_BLACK = booleanPreferencesKey("amoled_black")
         val SUBTLE_BLUR = booleanPreferencesKey("subtle_blur")
+        val NAV_BLUR = booleanPreferencesKey("nav_blur")
+        val STATUS_BAR_BLUR = booleanPreferencesKey("status_bar_blur")
         val PREDICTIVE_GESTURES = booleanPreferencesKey("predictive_gestures")
         val ALLOW_NSFW_CONTENT = booleanPreferencesKey("allow_nsfw_content")
         val UI_STYLE = stringPreferencesKey("ui_style")
@@ -101,6 +103,8 @@ class UserPreferencesRepository @Inject constructor(
             subtitleFontSizeSp = prefs[Keys.SUBTITLE_FONT_SIZE] ?: 18f,
             amoledBlackMode = prefs[Keys.AMOLED_BLACK] ?: true,
             subtleBlurEnabled = prefs[Keys.SUBTLE_BLUR] ?: true,
+            navBlurEnabled = prefs[Keys.NAV_BLUR] ?: true,
+            statusBarBlurEnabled = prefs[Keys.STATUS_BAR_BLUR] ?: true,
             predictiveGesturesEnabled = prefs[Keys.PREDICTIVE_GESTURES] ?: true,
             allowNsfwContent = if (BuildConfig.SAFE_ONLY) false else (prefs[Keys.ALLOW_NSFW_CONTENT] ?: false),
             uiStyle = ApertureUiStyle.fromKey(prefs[Keys.UI_STYLE]).key,
@@ -197,6 +201,14 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun updateSubtleBlur(enabled: Boolean) {
         context.dataStore.edit { it[Keys.SUBTLE_BLUR] = enabled }
+    }
+
+    suspend fun updateNavBlur(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NAV_BLUR] = enabled }
+    }
+
+    suspend fun updateStatusBarBlur(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.STATUS_BAR_BLUR] = enabled }
     }
 
     suspend fun updatePredictiveGesturesEnabled(enabled: Boolean) {

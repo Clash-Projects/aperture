@@ -4,11 +4,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import dev.chrisbanes.haze.HazeDefaults
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -91,6 +96,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,8 +108,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -136,9 +145,13 @@ import com.aperture.app.ui.components.AperturePosterCard
 import com.aperture.app.ui.components.ErrorStateView
 import com.aperture.app.ui.components.GlassPanel
 import com.aperture.app.ui.components.HeroCarousel
+import com.aperture.app.ui.components.StationaryHeroAmbientBackdrop
 import com.aperture.app.ui.components.HomeRefreshingBanner
+import com.aperture.app.ui.components.PullToRefreshHeader
+import com.aperture.app.ui.components.RefreshMessagePicker
 import com.aperture.app.ui.components.InlineErrorRetryCard
 import com.aperture.app.ui.components.LocalIsTv
+import com.aperture.app.ui.components.LocalSubtleBlur
 import com.aperture.app.ui.components.LocalTvNavMenu
 import com.aperture.app.ui.components.LocalUiStyle
 import com.aperture.app.ui.components.SkeletonStructuredRow
@@ -174,11 +187,13 @@ fun HomeScreen(
     onOpenLibrary: () -> Unit = {},
     onAddonClick: (String) -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    onOpenAddonsCategory: (com.aperture.app.data.addon.AddonContentCategory) -> Unit = { onOpenSettings() },
     onLaunchPlayer: (PlaybackLaunchPayload) -> Unit = {},
     onLaunchEmbedPlayer: (EmbedPlaybackPayload) -> Unit = {},
     onLaunchMangaReader: (MangaReaderPayload) -> Unit = {},
     onLaunchNovelReader: (NovelReaderPayload) -> Unit = {},
     onDetailOpenChanged: (Boolean) -> Unit = {},
+    onModalSheetOpenChanged: (Boolean) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val handleMediaClick: (MediaItem) -> Unit = { item ->
@@ -301,9 +316,20 @@ fun HomeScreen(
         }
     }
 
+    val sheetHazeState = rememberHazeState(
+        blurEnabled = showAddonSwitcher && LocalSubtleBlur.current && HazeDefaults.blurEnabled(),
+    )
+    LaunchedEffect(showAddonSwitcher, showQuickAddAddonDialog) {
+        onModalSheetOpenChanged(showAddonSwitcher || showQuickAddAddonDialog)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onModalSheetOpenChanged(false) }
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .then(if (!isTv) Modifier.hazeSource(sheetHazeState) else Modifier)
             .background(ApertureColors.PureBlack),
     ) {
         when {
@@ -437,18 +463,64 @@ fun HomeScreen(
 
             else -> {
                 val feed = uiState.feed
+                val listState = rememberLazyListState()
+                val pullRefreshState = if (isTv) null else rememberPullToRefreshState()
+                val refreshMessagePicker = remember { RefreshMessagePicker() }
+                var activeRefreshMessage by remember { mutableStateOf(refreshMessagePicker.current) }
+                var wasManualRefreshing by remember { mutableStateOf(false) }
+                LaunchedEffect(uiState.isManualRefreshing) {
+                    if (uiState.isManualRefreshing && !wasManualRefreshing) {
+                        activeRefreshMessage = refreshMessagePicker.next()
+                    }
+                    wasManualRefreshing = uiState.isManualRefreshing
+                }
+                val pullMaxOffsetPx = with(LocalDensity.current) { 78.dp.toPx() }
+                val animatedPullFraction by animateFloatAsState(
+                    targetValue = if (uiState.isManualRefreshing) 1f else 0f,
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 380f),
+                    label = "home_pull_settle",
+                )
+                var heroAmbientTint by remember { mutableStateOf(Color.Unspecified) }
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val gridColumns = adaptivePosterColumns(maxWidth)
                     val cwColumns = adaptiveContinueWatchingColumns(maxWidth)
+                    if (!isTv) {
+                        StationaryHeroAmbientBackdrop(
+                            targetTint = heroAmbientTint,
+                            listState = listState,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .height((maxHeight * 0.78f).coerceAtLeast(420.dp)),
+                        )
+                    }
                     val homeFeedContent: @Composable () -> Unit = {
-                        val listState = rememberLazyListState()
+                        val statusBarHazeState = rememberHazeState()
                         var heroHadFocus by remember { mutableStateOf(false) }
                         val filteredRows = remember(uiState.filteredItems, gridColumns) {
                             uiState.filteredItems.chunked(gridColumns)
                         }
                         LazyColumn(
                             state = listState,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (!isTv) {
+                                        Modifier.graphicsLayer {
+                                            val rawPull = (pullRefreshState?.distanceFraction ?: 0f).coerceIn(0f, 1.25f)
+                                            val effectiveFraction = if (uiState.isManualRefreshing) {
+                                                maxOf(rawPull, animatedPullFraction)
+                                            } else if (rawPull > 0f) {
+                                                rawPull
+                                            } else {
+                                                animatedPullFraction
+                                            }
+                                            translationY = effectiveFraction * pullMaxOffsetPx
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .hazeSource(statusBarHazeState),
                             contentPadding = PaddingValues(bottom = 114.dp),
                             verticalArrangement = Arrangement.spacedBy(if (isTv) 10.dp else 22.dp),
                         ) {
@@ -498,6 +570,7 @@ fun HomeScreen(
                                                 onPlay = handleMediaClick,
                                                 playLabel = "Watch",
                                                 modifier = heroFocusMod,
+                                                onAmbientTintChanged = if (!isTv) { tint -> heroAmbientTint = tint } else null,
                                                 header = topBar,
                                             )
                                         } else {
@@ -507,14 +580,6 @@ fun HomeScreen(
                                     "skeleton" -> HeroSkeleton(topBar)
                                     else -> topBar()
                                 }
-                            }
-                        }
-
-                        if (uiState.isLoading || uiState.isRefreshing) {
-                            item(key = "home_refresh_banner") {
-                                HomeRefreshingBanner(
-                                    onRefreshClick = { viewModel.loadTab(tabId, forceRefresh = true) },
-                                )
                             }
                         }
 
@@ -717,6 +782,11 @@ fun HomeScreen(
                                     SkeletonStructuredRow(
                                         title = structureTitle,
                                         columns = gridColumns,
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = tween(220),
+                                            fadeOutSpec = tween(200),
+                                            placementSpec = null,
+                                        ),
                                     )
                                 }
                             } else if (feed == null && uiState.error != null) {
@@ -763,20 +833,20 @@ fun HomeScreen(
                             }
                         }
                     }
-                        StatusBarScrim(listState)
+                        StatusBarScrim(listState, hazeState = statusBarHazeState)
                     }
-                    if (isTv) {
+                    if (isTv || pullRefreshState == null) {
                         homeFeedContent()
                     } else {
-                        val pullRefreshState = rememberPullToRefreshState()
                         PullToRefreshBox(
-                            isRefreshing = uiState.isRefreshing,
-                            onRefresh = { viewModel.loadTab(tabId, forceRefresh = true) },
+                            isRefreshing = uiState.isManualRefreshing,
+                            onRefresh = { viewModel.manualRefreshTab(tabId) },
                             state = pullRefreshState,
                             indicator = {
-                                ApertureExpressivePullToRefreshIndicator(
-                                    state = pullRefreshState,
-                                    isRefreshing = uiState.isRefreshing,
+                                PullToRefreshHeader(
+                                    pullFraction = pullRefreshState.distanceFraction,
+                                    isRefreshing = uiState.isManualRefreshing,
+                                    message = activeRefreshMessage,
                                     modifier = Modifier.align(Alignment.TopCenter),
                                 )
                             },
@@ -795,6 +865,50 @@ fun HomeScreen(
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 16.dp, vertical = 92.dp),
         )
+    }
+    CatalogSwitcherSheet(
+        visible = showAddonSwitcher,
+        hazeState = if (!isTv) sheetHazeState else null,
+        installedAddons = installedAddons,
+        activeHomeAddonId = activeHomeAddon?.manifest?.id.orEmpty(),
+        homeCatalogMode = homeCatalogMode,
+        installError = installAddonError,
+        onSelectCatalogMode = { mode ->
+            viewModel.selectHomeCatalogMode(mode)
+            showAddonSwitcher = false
+        },
+        onSelectAddon = { addonId ->
+            viewModel.selectActiveHomeAddon(addonId)
+            showAddonSwitcher = false
+        },
+        onToggleAddon = { addonId, enabled ->
+            viewModel.setAddonEnabled(addonId, enabled)
+        },
+        onToggleProvider = { addonId, providerId, enabled ->
+            viewModel.setProviderEnabled(addonId, providerId, enabled)
+        },
+        onToggleAllProviders = { addonId, enabled ->
+            viewModel.setAllProvidersEnabled(addonId, enabled)
+        },
+        onAddAddonClick = {
+            installAddonError = null
+            showAddonSwitcher = false
+            showQuickAddAddonDialog = true
+        },
+        onUploadAddonFile = launchAddonFilePicker,
+        onOpenSettings = {
+            showAddonSwitcher = false
+            onOpenSettings()
+        },
+        onOpenCategorySettings = { category ->
+            showAddonSwitcher = false
+            onOpenAddonsCategory(category)
+        },
+        onDismiss = {
+            installAddonError = null
+            showAddonSwitcher = false
+        },
+    )
     }
 
     pendingHideCategory?.let { categoryTitle ->
@@ -938,45 +1052,7 @@ fun HomeScreen(
         )
     }
 
-    if (showAddonSwitcher) {
-        CatalogSwitcherSheet(
-            installedAddons = installedAddons,
-            activeHomeAddonId = activeHomeAddon?.manifest?.id.orEmpty(),
-            homeCatalogMode = homeCatalogMode,
-            installError = installAddonError,
-            onSelectCatalogMode = { mode ->
-                viewModel.selectHomeCatalogMode(mode)
-                showAddonSwitcher = false
-            },
-            onSelectAddon = { addonId ->
-                viewModel.selectActiveHomeAddon(addonId)
-                showAddonSwitcher = false
-            },
-            onToggleAddon = { addonId, enabled ->
-                viewModel.setAddonEnabled(addonId, enabled)
-            },
-            onToggleProvider = { addonId, providerId, enabled ->
-                viewModel.setProviderEnabled(addonId, providerId, enabled)
-            },
-            onToggleAllProviders = { addonId, enabled ->
-                viewModel.setAllProvidersEnabled(addonId, enabled)
-            },
-            onAddAddonClick = {
-                installAddonError = null
-                showAddonSwitcher = false
-                showQuickAddAddonDialog = true
-            },
-            onUploadAddonFile = launchAddonFilePicker,
-            onOpenSettings = {
-                showAddonSwitcher = false
-                onOpenSettings()
-            },
-            onDismiss = {
-                installAddonError = null
-                showAddonSwitcher = false
-            },
-        )
-    }
+
 
     if (showQuickAddAddonDialog) {
         HomeQuickAddAddonSheet(

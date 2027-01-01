@@ -7,6 +7,9 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.graphicsLayer
+import com.aperture.app.ui.components.apertureContentEntrance
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -534,12 +537,14 @@ fun AddonDetailView(
             }
             .background(ApertureColors.PureBlack),
     ) {
+    val statusBarHazeState = rememberHazeState()
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val gridColumns = adaptivePosterColumns(maxWidth)
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
+            .hazeSource(statusBarHazeState)
             .background(ApertureColors.PureBlack),
         contentPadding = PaddingValues(bottom = bottomContentPadding),
     ) {
@@ -550,6 +555,7 @@ fun AddonDetailView(
                 posterUrl = poster,
                 backdropUrl = backdrop,
                 rating = ratingLabel,
+                modifier = Modifier.apertureContentEntrance(key = "addon_detail_hero_${item.id}"),
                 facts = listOf(
                     yearOrSeason,
                     formatLabel,
@@ -1308,7 +1314,7 @@ fun AddonDetailView(
         }
     }
     }
-    StatusBarScrim(listState, Modifier.align(Alignment.TopCenter))
+    StatusBarScrim(listState, Modifier.align(Alignment.TopCenter), hazeState = statusBarHazeState)
     }
 
     if (showInfoDialog) {

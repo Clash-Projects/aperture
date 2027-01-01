@@ -26,9 +26,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -112,6 +113,60 @@ fun LinkToTvDialog(
     val isBusy = uiState.isPairing || uiState.isSending || uiState.isDownloadingLogs
     val canPair = normalizedCode.length == 6 && !isBusy
     val canSubmit = canPair && (addonCount > 0 || repoCount > 0)
+    val hasError = !uiState.errorMessage.isNullOrBlank()
+    val inputShape = RoundedCornerShape(if (isExpressive) 20.dp else 16.dp)
+    val textFieldColors = if (isExpressive) {
+        OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = scheme.surfaceContainerHigh,
+            unfocusedContainerColor = scheme.surfaceContainerHigh,
+            errorContainerColor = scheme.surfaceContainerHigh,
+            focusedBorderColor = scheme.primary,
+            unfocusedBorderColor = scheme.outlineVariant,
+            errorBorderColor = scheme.error,
+            disabledBorderColor = scheme.outlineVariant.copy(alpha = 0.5f),
+            focusedTextColor = scheme.onSurface,
+            unfocusedTextColor = scheme.onSurface,
+            disabledTextColor = scheme.onSurfaceVariant.copy(alpha = 0.6f),
+            focusedLabelColor = scheme.primary,
+            unfocusedLabelColor = scheme.onSurfaceVariant,
+            errorLabelColor = scheme.error,
+            focusedPlaceholderColor = scheme.onSurfaceVariant,
+            unfocusedPlaceholderColor = scheme.onSurfaceVariant,
+            cursorColor = scheme.primary,
+            errorCursorColor = scheme.error,
+        )
+    } else {
+        OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = ApertureColors.AccentWhite,
+            unfocusedBorderColor = ApertureColors.GlassBorder,
+            errorBorderColor = ApertureColors.ErrorRed,
+            disabledBorderColor = ApertureColors.GlassBorderSubtle,
+            focusedTextColor = ApertureColors.TextPrimary,
+            unfocusedTextColor = ApertureColors.TextPrimary,
+            disabledTextColor = ApertureColors.TextTertiary,
+            focusedLabelColor = ApertureColors.AccentWhite,
+            unfocusedLabelColor = ApertureColors.TextTertiary,
+            errorLabelColor = ApertureColors.ErrorRed,
+            focusedPlaceholderColor = ApertureColors.TextTertiary,
+            unfocusedPlaceholderColor = ApertureColors.TextTertiary,
+            disabledPlaceholderColor = ApertureColors.TextTertiary.copy(alpha = 0.6f),
+            cursorColor = ApertureColors.AccentWhite,
+            errorCursorColor = ApertureColors.ErrorRed,
+        )
+    }
+    val rootBackgroundModifier = if (useGlass) {
+        Modifier.background(
+            Brush.verticalGradient(
+                colors = listOf(
+                    ApertureColors.HeroTopScrim,
+                    ApertureColors.HeroBottomScrim,
+                    ApertureColors.PureBlack,
+                ),
+            ),
+        )
+    } else {
+        Modifier.background(ApertureColors.PureBlack)
+    }
 
     Dialog(
         onDismissRequest = { if (!uiState.isSending) onDismiss() },
@@ -123,7 +178,7 @@ fun LinkToTvDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(ApertureColors.PureBlack)
+                .then(rootBackgroundModifier)
                 .statusBarsPadding()
                 .navigationBarsPadding(),
             contentAlignment = Alignment.TopCenter,
@@ -142,6 +197,23 @@ fun LinkToTvDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    IconButton(
+                        onClick = {
+                            if (showManualAddress) {
+                                showManualAddress = false
+                            } else {
+                                onDismiss()
+                            }
+                        },
+                        enabled = !uiState.isSending,
+                        modifier = Modifier.then(if (isTv) Modifier.apertureFocusRing(CircleShape) else Modifier),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = ApertureColors.TextSecondary,
+                        )
+                    }
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -158,26 +230,19 @@ fun LinkToTvDialog(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Link to TV",
+                            text = if (showManualAddress) "TV Address" else "Link to TV",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = ApertureColors.TextPrimary,
                         )
                         Text(
-                            text = "Enter the 6-digit code shown on your TV",
+                            text = if (showManualAddress) {
+                                "Connect directly using your TV’s local Wi-Fi address"
+                            } else {
+                                "Enter the 6-digit code shown on your TV"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = ApertureColors.TextTertiary,
-                        )
-                    }
-                    IconButton(
-                        onClick = onDismiss,
-                        enabled = !uiState.isSending,
-                        modifier = Modifier.apertureFocusRing(CircleShape),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close",
-                            tint = ApertureColors.TextSecondary,
                         )
                     }
                 }
@@ -440,11 +505,13 @@ fun LinkToTvDialog(
                             codeInput = TvTransferSecurity.formatPairingCode(digits)
                         },
                         enabled = !uiState.isSending,
+                        isError = hasError,
                         singleLine = true,
                         label = { Text("TV Code (6 digits)") },
                         placeholder = {
                             Text(
-                                text = "482 917",
+                                text = "123 456",
+                                color = if (isExpressive) scheme.onSurfaceVariant else ApertureColors.TextTertiary,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -464,34 +531,23 @@ fun LinkToTvDialog(
                                 if (canSubmit) onSendAddons(normalizedCode, manualAddress)
                             },
                         ),
-                        colors = if (isExpressive) {
-                            OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = scheme.surfaceContainerHigh,
-                                unfocusedContainerColor = scheme.surfaceContainerHigh,
-                                focusedBorderColor = scheme.primary,
-                                unfocusedBorderColor = scheme.outlineVariant,
-                                focusedTextColor = scheme.onSurface,
-                                unfocusedTextColor = scheme.onSurface,
-                                focusedLabelColor = scheme.primary,
-                                unfocusedLabelColor = scheme.onSurfaceVariant,
-                                cursorColor = scheme.primary,
-                            )
-                        } else {
-                            OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = ApertureColors.AccentWhite,
-                                unfocusedBorderColor = ApertureColors.GlassBorder,
-                                focusedTextColor = ApertureColors.TextPrimary,
-                                unfocusedTextColor = ApertureColors.TextPrimary,
-                                focusedLabelColor = ApertureColors.AccentWhite,
-                                unfocusedLabelColor = ApertureColors.TextTertiary,
-                                cursorColor = ApertureColors.AccentWhite,
-                            )
-                        },
-                        shape = RoundedCornerShape(if (isExpressive) 20.dp else 18.dp),
+                        colors = textFieldColors,
+                        shape = inputShape,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(if (isTv) Modifier.apertureFocusRing(RoundedCornerShape(if (isExpressive) 20.dp else 18.dp)) else Modifier)
+                            .then(if (isTv) Modifier.apertureFocusRing(inputShape) else Modifier)
                             .testTag("link_to_tv_code_input"),
+                    )
+
+                    // Concise Link to TV instructions
+                    TvGuideCard(
+                        title = "How to link",
+                        steps = listOf(
+                            "Open Aperture on your TV and go to Settings → Addons → QR icon to display the 6-digit code.",
+                            "Keep both devices on the same Wi-Fi network and enter the code above.",
+                            "Tap Pair Only or Send All Addons to link and transfer your setup.",
+                            "If the code expires or fails, reopen the TV screen for a new code or enter the TV address manually below.",
+                        ),
                     )
 
                     // Optional manual address toggle
@@ -518,35 +574,49 @@ fun LinkToTvDialog(
                     }
 
                     AnimatedVisibility(visible = showManualAddress) {
-                        OutlinedTextField(
-                            value = manualAddress,
-                            onValueChange = { manualAddress = it },
-                            enabled = !uiState.isSending,
-                            singleLine = true,
-                            label = { Text("TV Wi-Fi address") },
-                            placeholder = { Text("192.168.1.45:47831") },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Uri,
-                                imeAction = ImeAction.Send,
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onSend = {
-                                    if (canSubmit) onSendAddons(normalizedCode, manualAddress)
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = manualAddress,
+                                onValueChange = { manualAddress = it },
+                                enabled = !uiState.isSending,
+                                isError = hasError && manualAddress.isNotBlank(),
+                                singleLine = true,
+                                label = { Text("TV Wi-Fi address") },
+                                placeholder = {
+                                    Text(
+                                        text = "192.168.1.45:47831",
+                                        color = if (isExpressive) scheme.onSurfaceVariant else ApertureColors.TextTertiary,
+                                    )
                                 },
-                            ),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = ApertureColors.AccentWhite,
-                                unfocusedBorderColor = ApertureColors.GlassBorder,
-                                focusedTextColor = ApertureColors.TextPrimary,
-                                unfocusedTextColor = ApertureColors.TextPrimary,
-                                focusedLabelColor = ApertureColors.AccentWhite,
-                                unfocusedLabelColor = ApertureColors.TextTertiary,
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("link_to_tv_manual_address_input"),
-                        )
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Uri,
+                                    imeAction = ImeAction.Send,
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onSend = {
+                                        if (canSubmit) onSendAddons(normalizedCode, manualAddress)
+                                    },
+                                ),
+                                colors = textFieldColors,
+                                shape = inputShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("link_to_tv_manual_address_input"),
+                            )
+
+                            TvGuideCard(
+                                title = "Finding your TV address",
+                                steps = listOf(
+                                    "Look beneath the pairing code on your TV screen for the local Wi-Fi address.",
+                                    "You can also check your TV’s Wi-Fi / Network settings for its IPv4 address.",
+                                    "Enter it as IP:port (for example, 192.168.1.45:47831).",
+                                    "Confirm both devices share the same Wi-Fi network before retrying.",
+                                ),
+                            )
+                        }
                     }
 
                     // Live progress
@@ -690,5 +760,64 @@ fun LinkToTvDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TvGuideCard(
+    title: String,
+    steps: List<String>,
+    modifier: Modifier = Modifier,
+) {
+    val isExpressive = LocalUiStyle.current == ApertureUiStyle.EXPRESSIVE
+    val scheme = MaterialTheme.colorScheme
+    val content: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isExpressive) scheme.onSurface else ApertureColors.TextPrimary,
+            )
+            steps.forEachIndexed { index, step ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Text(
+                        text = "${index + 1}.",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isExpressive) scheme.primary else ApertureColors.AccentWhite,
+                    )
+                    Text(
+                        text = step,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isExpressive) scheme.onSurfaceVariant else ApertureColors.TextSecondary,
+                    )
+                }
+            }
+        }
+    }
+    if (isExpressive) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = scheme.surfaceContainerHigh,
+            modifier = modifier.fillMaxWidth(),
+            content = content,
+        )
+    } else {
+        GlassPanel(
+            shape = RoundedCornerShape(16.dp),
+            borderColor = ApertureColors.GlassBorderSubtle,
+            modifier = modifier.fillMaxWidth(),
+            content = { content() },
+        )
     }
 }

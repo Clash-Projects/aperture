@@ -13,6 +13,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import com.aperture.app.ui.components.apertureContentEntrance
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -468,9 +471,12 @@ fun DetailsScreen(
                 )
                 val listState = rememberLazyListState()
                 Box(modifier = Modifier.fillMaxSize()) {
+                val statusBarHazeState = rememberHazeState()
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .hazeSource(statusBarHazeState),
                     contentPadding = PaddingValues(bottom = 80.dp),
                 ) {
                     item(key = "hero") {
@@ -488,6 +494,7 @@ fun DetailsScreen(
                             genres = item.genres,
                             onBack = onBack,
                             backTestTag = "details_back_button",
+                            modifier = Modifier.apertureContentEntrance(key = "details_hero_${item.id}"),
                             onShare = { shareTitle(context, item) },
                         )
                     }
@@ -878,7 +885,7 @@ fun DetailsScreen(
                         item(key = "cast") { CastRow(uniqueCast, Modifier.padding(top = 18.dp)) }
                     }
                 }
-                StatusBarScrim(listState, Modifier.align(Alignment.TopCenter))
+                StatusBarScrim(listState, Modifier.align(Alignment.TopCenter), hazeState = statusBarHazeState)
                 }
 
                 if (showInfoDialog) {

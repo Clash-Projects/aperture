@@ -40,6 +40,7 @@ import javax.inject.Inject
 data class HomeUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
+    val isManualRefreshing: Boolean = false,
     val feed: HomeFeed? = null,
     val error: String? = null,
     val selectedFilter: String = "All",
@@ -334,6 +335,7 @@ class HomeViewModel @Inject constructor(
                                 filteredItems = emptyList(),
                                 isLoading = false,
                                 isRefreshing = false,
+                                isManualRefreshing = false,
                                 isLoadingFilter = false,
                                 error = null,
                             )
@@ -433,59 +435,96 @@ class HomeViewModel @Inject constructor(
         return flow.asStateFlow()
     }
 
-    fun loadTab(tabId: MediaApiConfig.TabId, forceRefresh: Boolean = false) {
+    fun manualRefreshTab(tabId: MediaApiConfig.TabId) {
+        val flow = feedStates.getOrPut(tabId) { MutableStateFlow(HomeUiState()) }
+        if (flow.value.isManualRefreshing) return
+        loadTab(tabId, forceRefresh = true, isManual = true)
+    }
+
+    fun loadTab(
+        tabId: MediaApiConfig.TabId,
+        forceRefresh: Boolean = false,
+        isManual: Boolean = false,
+    ) {
         val flow = feedStates.getOrPut(tabId) { MutableStateFlow(HomeUiState()) }
         if (forceRefresh) {
             lastRefreshTriggerAtMs[tabId] = System.currentTimeMillis()
         }
+        val manualFlag = isManual && forceRefresh
         tabLoadJobs[tabId]?.cancel()
         tabLoadJobs[tabId] = viewModelScope.launch {
             if (forceRefresh) {
                 filterCache.keys.removeAll { it.first == tabId }
                 if (flow.value.feed != null) {
-                    flow.value = flow.value.copy(isRefreshing = true, error = null)
+                    flow.value = flow.value.copy(
+                        isRefreshing = true,
+                        isManualRefreshing = manualFlag,
+                        error = null,
+                    )
                 } else {
-                    flow.value = flow.value.copy(isLoading = true, isRefreshing = true, error = null)
+                    flow.value = flow.value.copy(
+                        isLoading = true,
+                        isRefreshing = true,
+                        isManualRefreshing = manualFlag,
+                        error = null,
+                    )
                 }
             } else if (flow.value.feed == null) {
-                flow.value = flow.value.copy(isLoading = true, error = null)
+                flow.value = flow.value.copy(
+                    isLoading = true,
+                    isManualRefreshing = false,
+                    error = null,
+                )
             }
 
-            mediaRepository.observeHomeFeed(tabId, forceRefresh = forceRefresh).collect { result ->
-                result
-                    .onSuccess { feed ->
-                        val hiddenKeys = hiddenCategoryKeys.value
-                        val visibleFeed = if (hiddenKeys.isEmpty()) {
-                            feed
-                        } else {
-                            feed.copy(
-                                sections = feed.sections.filterNot {
-                                    HiddenCategoriesRepository.normalize(it.title) in hiddenKeys
-                                },
+            try {
+                mediaRepository.observeHomeFeed(tabId, forceRefresh = forceRefresh).collect { result ->
+                    result
+                        .onSuccess { feed ->
+                            val hiddenKeys = hiddenCategoryKeys.value
+                            val visibleFeed = if (hiddenKeys.isEmpty()) {
+                                feed
+                            } else {
+                                feed.copy(
+                                    sections = feed.sections.filterNot {
+                                        HiddenCategoriesRepository.normalize(it.title) in hiddenKeys
+                                    },
+                                )
+                            }
+                            val currentFilter = flow.value.selectedFilter
+                            flow.value = flow.value.copy(
+                                isLoading = false,
+                                feed = visibleFeed,
+                                error = null,
+                            )
+                            if (currentFilter != "All") {
+                                selectFilter(tabId, currentFilter, forceReload = forceRefresh)
+                            }
+                        }
+                        .onFailure { err ->
+                            flow.value = flow.value.copy(
+                                isLoading = false,
+                                isRefreshing = false,
+                                isManualRefreshing = false,
+                                error = err.message ?: "Network error",
                             )
                         }
-                        val currentFilter = flow.value.selectedFilter
-                        flow.value = flow.value.copy(
-                            isLoading = false,
-                            feed = visibleFeed,
-                            error = null,
-                        )
-                        if (currentFilter != "All") {
-                            selectFilter(tabId, currentFilter, forceReload = forceRefresh)
-                        }
-                    }
-                    .onFailure { err ->
-                        flow.value = flow.value.copy(
-                            isLoading = false,
-                            isRefreshing = false,
-                            error = err.message ?: "Network error",
-                        )
-                    }
+                }
+                flow.value = flow.value.copy(
+                    isLoading = false,
+                    isRefreshing = false,
+                    isManualRefreshing = false,
+                )
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                flow.value = flow.value.copy(
+                    isLoading = false,
+                    isRefreshing = false,
+                    isManualRefreshing = false,
+                    error = t.message ?: "Network error",
+                )
             }
-            flow.value = flow.value.copy(
-                isLoading = false,
-                isRefreshing = false,
-            )
         }
     }
 
