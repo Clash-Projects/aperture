@@ -50,7 +50,7 @@ concurrency:
 jobs:
   capture:
     name: Capture (${{ inputs.mode == 'tv-player' && 'tv-player' || inputs.device }})
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 25
     steps:
       - name: Checkout repository
@@ -110,13 +110,13 @@ jobs:
         run: |
           chmod +x gradlew .github/scripts/run_tv_player_check.sh
           if [ "${{ inputs.mode }}" = "tv-player" ]; then
-            bash ./gradlew :app:testTvDebugUnitTest assembleTvDebug --console=plain
+            bash ./gradlew :app:testTvDebugUnitTest assembleTvDebug --console=plain -Dorg.gradle.jvmargs="-Xmx8g -XX:+UseParallelGC -XX:MaxMetaspaceSize=1g" -Dkotlin.daemon.jvmargs="-Xmx3g -XX:+UseParallelGC" --max-workers=8
             mkdir -p apk-out && cp app/build/outputs/apk/tv/debug/*.apk apk-out/app-debug.apk
           elif [ "${{ inputs.device }}" = "tv" ]; then
-            bash ./gradlew assembleTvDebug --console=plain
+            bash ./gradlew assembleTvDebug --console=plain -Dorg.gradle.jvmargs="-Xmx8g -XX:+UseParallelGC -XX:MaxMetaspaceSize=1g" -Dkotlin.daemon.jvmargs="-Xmx3g -XX:+UseParallelGC" --max-workers=8
             mkdir -p apk-out && cp app/build/outputs/apk/tv/debug/*.apk apk-out/app-debug.apk
           else
-            bash ./gradlew assembleMobileDebug --console=plain
+            bash ./gradlew assembleMobileDebug --console=plain -Dorg.gradle.jvmargs="-Xmx8g -XX:+UseParallelGC -XX:MaxMetaspaceSize=1g" -Dkotlin.daemon.jvmargs="-Xmx3g -XX:+UseParallelGC" --max-workers=8
             mkdir -p apk-out && cp app/build/outputs/apk/mobile/debug/*.apk apk-out/app-debug.apk
           fi
 

@@ -13,7 +13,7 @@ on:
 jobs:
   build-safe:
     name: Build Safe Release APK (No 18+ - Mobile )
-    runs-on: blacksmith-32vcpu-ubuntu-2604
+    runs-on: blacksmith-8vcpu-ubuntu-2604
     env:
       KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -83,7 +83,7 @@ jobs:
           ANILIST_CLIENT_ID: ${{ secrets.ANILIST_CLIENT_ID }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleMobileRelease -PsafeOnly=true --console=plain
+          ./gradlew assembleMobileRelease -PsafeOnly=true --console=plain -Dorg.gradle.jvmargs="-Xmx8g -XX:+UseParallelGC -XX:MaxMetaspaceSize=1g" -Dkotlin.daemon.jvmargs="-Xmx3g -XX:+UseParallelGC" --max-workers=8
           grep -q 'SAFE_ONLY = true;' app/build/generated/source/buildConfig/mobile/release/com/aperture/app/BuildConfig.java || { echo "::error::SAFE_ONLY was not true in release BuildConfig"; exit 1; }
           mkdir -p "${{ runner.temp }}/safe-release"
           cp app/build/outputs/apk/mobile/release/*.apk "${{ runner.temp }}/safe-release/aperture-safe-release.apk"

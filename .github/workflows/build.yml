@@ -19,7 +19,7 @@ concurrency:
 jobs:
   build:
     name: Build Aperture Release APK
-    runs-on: blacksmith-32vcpu-ubuntu-2604
+    runs-on: blacksmith-8vcpu-ubuntu-2604
     env:
       KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -80,7 +80,7 @@ jobs:
           ANILIST_CLIENT_ID: ${{ secrets.ANILIST_CLIENT_ID }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleMobileRelease --console=plain
+          ./gradlew assembleMobileRelease --console=plain -Dorg.gradle.jvmargs="-Xmx8g -XX:+UseParallelGC -XX:MaxMetaspaceSize=1g" -Dkotlin.daemon.jvmargs="-Xmx3g -XX:+UseParallelGC" --max-workers=8
           mkdir -p "${{ runner.temp }}/mobile-release"
           cp app/build/outputs/apk/mobile/release/*.apk "${{ runner.temp }}/mobile-release/aperture-mobile-release.apk"
 

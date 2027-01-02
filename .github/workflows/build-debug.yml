@@ -22,7 +22,7 @@ jobs:
   debug-standard:
     name: Debug APK (Standard)
     if: ${{ inputs.target == 'all' || inputs.target == 'standard' || inputs.target == '' }}
-    runs-on: blacksmith-16vcpu-ubuntu-2604
+    runs-on: blacksmith-4vcpu-ubuntu-2604
 
     steps:
       - name: Checkout repository
@@ -71,7 +71,7 @@ jobs:
           ANILIST_CLIENT_ID: ${{ secrets.ANILIST_CLIENT_ID }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:testMobileDebugUnitTest assembleMobileDebug --console=plain
+          ./gradlew :app:testMobileDebugUnitTest assembleMobileDebug --console=plain -Dorg.gradle.jvmargs="-Xmx6g -XX:+UseParallelGC -XX:MaxMetaspaceSize=1g" -Dkotlin.daemon.jvmargs="-Xmx3g -XX:+UseParallelGC" --max-workers=4
           mkdir -p "${{ runner.temp }}/mobile-debug"
           cp app/build/outputs/apk/mobile/debug/*.apk "${{ runner.temp }}/mobile-debug/aperture-debug.apk"
 
@@ -85,7 +85,7 @@ jobs:
   debug-tv:
     name: Debug APK (Android TV / Google TV)
     if: ${{ inputs.target == 'all' || inputs.target == 'tv' }}
-    runs-on: blacksmith-16vcpu-ubuntu-2604
+    runs-on: blacksmith-4vcpu-ubuntu-2604
 
     steps:
       - name: Checkout repository
@@ -143,7 +143,7 @@ jobs:
           ANILIST_CLIENT_ID: ${{ secrets.ANILIST_CLIENT_ID }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:testTvDebugUnitTest assembleTvDebug --console=plain
+          ./gradlew :app:testTvDebugUnitTest assembleTvDebug --console=plain -Dorg.gradle.jvmargs="-Xmx6g -XX:+UseParallelGC -XX:MaxMetaspaceSize=1g" -Dkotlin.daemon.jvmargs="-Xmx3g -XX:+UseParallelGC" --max-workers=4
           grep -q 'IS_TV_BUILD = true;' app/build/generated/source/buildConfig/tv/debug/com/aperture/app/BuildConfig.java || { echo "::error::IS_TV_BUILD was not true in tv debug BuildConfig"; exit 1; }
           mkdir -p "${{ runner.temp }}/tv-debug"
           cp app/build/outputs/apk/tv/debug/*.apk "${{ runner.temp }}/tv-debug/aperture-tv-debug.apk"
@@ -158,7 +158,7 @@ jobs:
   debug-safe:
     name: Debug APK (Safe — No 18+)
     if: ${{ inputs.target == 'all' || inputs.target == 'safe' }}
-    runs-on: blacksmith-16vcpu-ubuntu-2604
+    runs-on: blacksmith-4vcpu-ubuntu-2604
 
     steps:
       - name: Checkout repository
@@ -219,7 +219,7 @@ jobs:
           ANILIST_CLIENT_ID: ${{ secrets.ANILIST_CLIENT_ID }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:testMobileDebugUnitTest assembleMobileDebug -PsafeOnly=true --console=plain
+          ./gradlew :app:testMobileDebugUnitTest assembleMobileDebug -PsafeOnly=true --console=plain -Dorg.gradle.jvmargs="-Xmx6g -XX:+UseParallelGC -XX:MaxMetaspaceSize=1g" -Dkotlin.daemon.jvmargs="-Xmx3g -XX:+UseParallelGC" --max-workers=4
           grep -q 'SAFE_ONLY = true;' app/build/generated/source/buildConfig/mobile/debug/com/aperture/app/BuildConfig.java || { echo "::error::SAFE_ONLY was not true in debug BuildConfig"; exit 1; }
           mkdir -p "${{ runner.temp }}/safe-debug"
           cp app/build/outputs/apk/mobile/debug/*.apk "${{ runner.temp }}/safe-debug/aperture-safe-debug.apk"
